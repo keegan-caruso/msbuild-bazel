@@ -7,7 +7,7 @@ internal static partial class Program
         "nuget.lock.json", "runtime-product.json", "runtime_product.bzl",
         "verifier/contract.json", "verifier/Program.cs", "verifier/Verify.csproj", "verifier/test.sh",
         "source_repository.bzl", "LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT", "app/contract.json",
-        "native/driver-contract.json", "native/BUILD.bazel", "native/native_action.bzl", "native/native_inputs.bzl",
+        "native/BUILD.bazel", "native/native_inputs.bzl",
         "native/coreclr.sh", "native/libraries.sh", "native/host.sh", "libraries/BUILD.bazel", "host/BUILD.bazel",
     ];
 
@@ -56,12 +56,9 @@ internal static partial class Program
         if (contract["DefinitionDigests"] is JsonObject definitions) inputs.UnionWith(definitions.Select(p => p.Key));
         if (contract["Restore"] is JsonObject restore) inputs.UnionWith(restore.Strings("Inputs"));
         foreach (var (_, node) in Nodes(contract)) inputs.UnionWith(node.Strings("Inputs"));
-        foreach (var file in new[] { "app/contract.json", "native/driver-contract.json" })
-        {
-            var extra = Read(Combine(root, file));
-            foreach (var path in extra.Strings("SharedInputs").Concat(Nodes(extra).SelectMany(pair => pair.Node.Strings("Inputs"))))
-                inputs.Add(GetDirectoryName(file) + "/" + path);
-        }
+        var app = Read(Combine(root, "app/contract.json"));
+        foreach (var path in app.Strings("SharedInputs").Concat(Nodes(app).SelectMany(pair => pair.Node.Strings("Inputs"))))
+            inputs.Add("app/" + path);
         List<string> excluded = [".nuget/", ".graph-tools/"];
         if (contract["InputTrees"] is JsonObject trees) excluded.AddRange(trees.Select(p => p.Key + "/"));
         inputs.RemoveWhere(name => excluded.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal)));

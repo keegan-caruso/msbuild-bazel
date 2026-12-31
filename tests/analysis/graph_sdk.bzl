@@ -4,7 +4,6 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_graph_runner")
 load("//msbuild:sync.bzl", "msbuild_sync_runner")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
-load("//msbuild/source_sdk:source_action.bzl", "native_driver")
 load("//msbuild/testing:defs.bzl", "sdk_components_for_target", "sdk_components_target", "sdk_files", "sdk_runner", "sdk_runtime")
 load(":helpers.bzl", "action", "failure_test", "paths")
 
@@ -270,12 +269,6 @@ def sdk_tests(name):
     )
     msbuild_toolchain(name = "adapter_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":sdk_files", reuse_sdk_assemblies = True, tags = ["manual"])
     native.toolchain(name = "adapter_toolchain", toolchain = ":adapter_sdk", toolchain_type = "//msbuild:toolchain_type", tags = ["manual"])
-    native_driver(name = "driver_bootstrap", driver_project = "App.csproj", driver_source = "Source.cs", driver_sdk = ":fake_sdk", tags = ["manual"])
-    analysis_test(
-        name = name + "_driver_bootstrap",
-        target = ":driver_bootstrap",
-        impl = lambda env, target: _deterministic_bootstrap(env, action(target, "SourceSdkDriver")),
-    )
     msbuild_graph_runner(name = "adapter_runner", tags = ["manual"])
     msbuild_sync_runner(name = "sdk_sync_runner", tags = ["manual"])
     analysis_test(

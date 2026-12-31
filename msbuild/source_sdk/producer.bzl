@@ -7,7 +7,7 @@ load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "controller_action", 
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo")
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/source_runtime:package.bzl", "runtime_package")
-load(":source_action.bzl", "native_driver", "source_sdk")
+load(":source_action.bzl", "source_sdk")
 
 def _prepare(ctx):
     sources = ctx.actions.declare_file(ctx.label.name + "/sources.tar")
@@ -164,20 +164,12 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
     )
     for group in ["bootstrap", "sources"]:
         native.filegroup(name = group, srcs = [":prepare"], output_group = group)
-    native_driver(
-        name = "driver",
-        driver_sdk = controller + "sdk_toolchain",
-        driver_project = "Driver.csproj",
-        driver_source = "Driver.cs",
-        exec_compatible_with = platforms,
-    )
     source_sdk(
         name = "product",
         split_fsharp = split_fsharp,
         stages = [Label(":runtime.sh"), Label(":compiler.sh")] if components else [],
         sources = ":sources",
         bootstrap = ":bootstrap",
-        driver = ":driver",
         exec_compatible_with = platforms,
     )
     view = "sdk_layout" if runtime_only else "layout"

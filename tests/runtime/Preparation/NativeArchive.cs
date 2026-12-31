@@ -46,9 +46,8 @@ internal static partial class Preparation
             archive.Write(new byte[1024]);
             archive.Write(new byte[(10240 - archive.Position % 10240) % 10240]);
         }
-        WriteNativeDriver(folder, project: core ? null : Combine(origin, "Task.csproj"));
-        List<string> lines = ["load(\":native_action.bzl\",\"native_graph_driver\",\"native_runtime\")", "native_graph_driver(name=\"driver\")",
-            "native_runtime(name=\"runtime\",driver=\":driver\",script=\"build-native.sh\",source_archive=\"source.tar\",products=" + NativeJson(products) + ",visibility=[\"//visibility:public\"])"];
+        List<string> lines = ["load(\"@rules_msbuild//msbuild/source_native:native_action.bzl\",\"native_runtime\")",
+            "native_runtime(name=\"runtime\",script=\"build-native.sh\",source_archive=\"source.tar\",products=" + NativeJson(products) + ",visibility=[\"//visibility:public\"])"];
         IEnumerable<string> groups = core ? new[] { "coreclr", "jit", "host" }.Concat(products.Select(pair => pair.Key).Except(["coreclr", "jit", "host"]).Order(StringComparer.Ordinal)) : products.Select(pair => pair.Key);
         lines.AddRange(groups.Select(group => "filegroup(name=" + NativeJson(group) + ",srcs=[\":runtime\"],output_group=" + NativeJson(group) + ",visibility=[\"//visibility:public\"])"));
         File.WriteAllText(Combine(folder, "BUILD.bazel"), string.Join("\n", lines) + "\n");

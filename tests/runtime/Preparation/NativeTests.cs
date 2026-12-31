@@ -17,6 +17,17 @@ internal static partial class Preparation
         });
     }
 
+    static void Worker(string temp, params string[] args)
+    {
+        try
+        {
+            var relative = args.Select(arg => IsPathRooted(arg) ? GetRelativePath(temp, arg) : arg);
+            Run("/bin/bash", [Combine(Root, "msbuild/source_native/build.sh"), .. relative], cwd: temp,
+                environment: new() { ["TMPDIR"] = temp, ["TEST_WORKER_SECRET"] = "hidden" });
+        }
+        catch (InvalidOperationException error) { throw new InvalidDataException(error.Message, error); }
+    }
+
     static void TestWorker(string root)
     {
         if (OperatingSystem.IsWindows()) return;
@@ -24,19 +35,18 @@ internal static partial class Preparation
         string manifest = Combine(root, "manifest.json"), pin = Combine(root, "worker.sha256");
         File.WriteAllText(manifest, "{}");
         File.WriteAllText(pin, Digest(manifest) + "\n");
-        var driver = new NativeBuild
-        {
-            Toolchain = pin, Sources = Combine(root, "source.tar"), Script = Combine(root, "worker.sh"),
-            Output = Combine(output, "runtime.tar"), Products = [Combine(output, "fixture")]
-        };
-        using (var writer = new TarWriter(File.Create(driver.Sources), TarEntryFormat.Ustar))
+        string sources = Combine(root, "source.tar"), script = Combine(root, "worker.sh");
+        string report = Combine(output, "runtime.tar"), product = Combine(output, "fixture");
+        void Build() => Worker(output, pin, manifest, sources, report, "runtime", script, product);
+        using (var writer = new TarWriter(File.Create(sources), TarEntryFormat.Ustar))
             AddText(writer, "input", "worker fixture");
-        File.WriteAllText(driver.Script, """
+        File.WriteAllText(script, """
             set -euo pipefail
             test "$TMPDIR" -ef "$PWD/.tmp"
             test -w "$TMPDIR"
             test "$HOME" = "$TMPDIR"
             test "$TZ" = UTC
+            test -z "${TEST_WORKER_SECRET:-}"
             test "$SOURCE_DATE_EPOCH" = 315532800
             test "$ZERO_AR_DATE" = 1
             test "$EXTRA_LDFLAGS" = -Wl,--build-id=sha1
@@ -44,15 +54,15 @@ internal static partial class Preparation
             cp input result/fixture
             tar -cf result.tar -C result fixture
             """);
-        driver.Execute(manifest);
-        Require(File.ReadAllText(driver.Products.Single()) == "worker fixture" && File.Exists(driver.Output)
+        Build();
+        Require(File.ReadAllText(product) == "worker fixture" && File.Exists(report)
             && !Directory.Exists(Combine(output, "native-scratch")), "Missing worker product or unclean scratch");
-        var temp = Environment.GetEnvironmentVariable("TMPDIR");
-        Environment.SetEnvironmentVariable("TMPDIR", output);
-        try { TestSdkWorker(output, pin, manifest); }
-        finally { Environment.SetEnvironmentVariable("TMPDIR", temp); }
+        File.WriteAllText(script, "echo failed-recipe >&2\nexit 17\n");
+        Reject(Build, "failed-recipe");
+        Require(!Directory.Exists(Combine(output, "native-scratch")), "Failed recipe left native scratch");
+        TestSdkWorker(output, pin, manifest);
         File.AppendAllText(manifest, "\n");
-        Reject(() => driver.Execute(manifest), "Toolchain manifest does not match");
+        Reject(Build, "Toolchain manifest does not match");
     }
 
     static void TestSdkWorker(string root, string pin, string manifest)
@@ -90,25 +100,21 @@ internal static partial class Preparation
         {
             var output = Directory.CreateDirectory(Combine(root, staged ? "assembled" : "full")).FullName;
             string[] stages = staged
-                ? ["--sdk-stage", stage, "--sdk-input", Combine(root, "runtime"), "--sdk-input", Combine(root, "compiler")]
+                ? ["--stage", stage, "--input", Combine(root, "runtime"), "--input", Combine(root, "compiler")]
                 : [];
-            var driver = NativeBuild.Parse(["--worker", pin, sources, "build-native.sh", Combine(output, "report.tar"),
-                Combine(output, "sdk"), "--bootstrap", bootstrap, .. stages, "--sdk-product"]);
+            var report = Combine(output, "report.tar");
+            var product = Directory.CreateDirectory(Combine(output, "sdk")).FullName;
+            void Build() => Worker(root, [pin, manifest, sources, report, "sdk", bootstrap, .. stages, product]);
             var scratch = Directory.CreateDirectory(Combine(root, "rules-msbuild-vmr"));
             var marker = Combine(scratch.FullName, "other-build");
             File.WriteAllText(marker, "busy");
-            try
-            {
-                driver.Execute(manifest);
-                throw new InvalidOperationException("SDK driver accepted shared scratch");
-            }
-            catch (IOException error) when (error.Message.Contains("/bin/mkdir failed")) { }
-            Require(File.ReadAllText(marker) == "busy", "SDK driver altered another build");
+            Reject(Build, "rules-msbuild-vmr");
+            Require(File.ReadAllText(marker) == "busy", "SDK worker altered another build");
             scratch.Delete(true);
-            driver.Execute(manifest);
+            Build();
             Require(!Directory.Exists(scratch.FullName) && !File.Exists(Combine(output, "repositories.log")), "SDK scratch was not cleaned");
             Require(File.ReadAllText(Combine(output, "sdk/product")) == (staged ? "bootstrapruntimecompiler" : "bootstrap")
-                && File.Exists(driver.Output) && !Directory.Exists(Combine(output, "native-scratch")), "SDK worker handoff or cleanup failed");
+                && File.Exists(report) && !Directory.Exists(Combine(output, "native-scratch")), "SDK worker handoff or cleanup failed");
         }
         Require(File.ReadAllText(Combine(root, "runtime/member")) == "runtime", "SDK cleanup changed a component input");
     }
@@ -155,7 +161,6 @@ internal static partial class Preparation
         using (var writer = new TarWriter(File.Create(Combine(source, "source.tar")), TarEntryFormat.Ustar))
             foreach (var pair in files)
                 AddText(writer, pair.Key, pair.Value);
-        File.WriteAllText(Combine(source, "Task.csproj"), "<Project/>");
         foreach (string component in new[] { "host", "support", "crypto", "compression", "libraries" })
         {
             string output = Combine(root, component);

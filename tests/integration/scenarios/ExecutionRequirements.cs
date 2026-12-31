@@ -28,7 +28,7 @@ internal sealed partial class Scenario
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_restore", "msbuild_graph_runner", "msbuild_layout")
             load("@rules_msbuild//msbuild:toolchain.bzl", "msbuild_toolchain")
             load("@rules_msbuild//msbuild/source_native:native_action.bzl", "native_runtime")
-            load("@rules_msbuild//msbuild/source_sdk:source_action.bzl", "native_driver", "source_sdk")
+            load("@rules_msbuild//msbuild/source_sdk:source_action.bzl", "source_sdk")
 
             platform(name = "generic", constraint_values = ["@platforms//os:linux", "@platforms//cpu:aarch64"])
             filegroup(name = "sdk_files", srcs = ["sdk/dotnet", "sdk/sdk.txt"])
@@ -55,15 +55,12 @@ internal sealed partial class Scenario
             msbuild_layout(name = "tool_layout", paths = {"Runner.dll": "Tasks.dll"})
             native_runtime(
                 name = "native",
-                driver = ":tool_layout",
                 source_archive = "sdk/sdk.txt",
                 script = "Source.cs",
             )
-            native_driver(name = "driver", driver_sdk = ":fake_sdk", driver_project = "App.csproj", driver_source = "Source.cs")
-            source_sdk(name = "full", driver = ":driver", sources = "sdk/sdk.txt", bootstrap = "Runner.dll")
+            source_sdk(name = "full", sources = "sdk/sdk.txt", bootstrap = "Runner.dll")
             source_sdk(
                 name = "split",
-                driver = ":driver",
                 sources = "sdk/sdk.txt",
                 bootstrap = "Runner.dll",
                 split_fsharp = True,
@@ -126,21 +123,24 @@ internal sealed partial class Scenario
                 $"Unexpected executionInfo for {label}: {JsonSerializer.Serialize(actual)}");
             if (label is "//:full" or "//:split")
                 Contains(action["executionPlatform"]!.ToString(), "//msbuild/source_native:source_build_platform");
-            if (label == "//:native")
+            if (label is "//:native" or "//:full" or "//:split")
             {
-                Contains(action["executionPlatform"]!.ToString(), "//msbuild/source_native:native_runtime_platform");
                 var args = action["arguments"]!.AsArray().Select(item => item!.GetValue<string>()).ToArray();
-                Check(args[2] == "--worker" && args[3].EndsWith("/msbuild/debian-trixie.sha256", StringComparison.Ordinal)
-                    && args[4] == "sdk/sdk.txt" && args[5] == "Source.cs" && args[6].EndsWith("/native.generated/runtime.tar", StringComparison.Ordinal),
+                var index = Array.FindIndex(args, a => a.EndsWith("/msbuild/source_native/build.sh", StringComparison.Ordinal));
+                Check(index >= 0 && args[index + 1].EndsWith("/msbuild/debian-trixie.sha256", StringComparison.Ordinal)
+                    && args[index + 2] == "/etc/rules-msbuild-toolchain.json" && args[index + 3] == "sdk/sdk.txt",
                     "Unexpected worker inputs: " + string.Join(" ", args));
-            }
-            if (label is "//:full" or "//:split")
-            {
-                var args = action["arguments"]!.AsArray().Select(item => item!.GetValue<string>()).ToArray();
-                Check(args[2] == "--worker" && args[3].EndsWith("/msbuild/debian-trixie.sha256", StringComparison.Ordinal)
-                    && args[4] == "sdk/sdk.txt" && args[5] == "build-native.sh" && args[^1] == "--sdk-product",
-                    "Unexpected SDK worker inputs: " + string.Join(" ", args));
-                sdkActions.Add(action["mnemonic"]!.GetValue<string>());
+                if (label == "//:native")
+                {
+                    Contains(action["executionPlatform"]!.ToString(), "//msbuild/source_native:native_runtime_platform");
+                    Check(args[index + 4].EndsWith("/native.generated/runtime.tar", StringComparison.Ordinal)
+                        && args[index + 5] == "runtime" && args[index + 6] == "Source.cs", "Unexpected runtime recipe");
+                }
+                else
+                {
+                    Check(args[index + 5] == "sdk" && args[index + 6] == "Runner.dll", "Unexpected SDK bootstrap");
+                    sdkActions.Add(action["mnemonic"]!.GetValue<string>());
+                }
             }
             seen.Add(label);
         }

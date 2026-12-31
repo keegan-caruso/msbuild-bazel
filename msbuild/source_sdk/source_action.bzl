@@ -1,68 +1,12 @@
 """SDK source producer shared by the public toolchain and qualification workspaces."""
 
 load("@rules_msbuild//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "controller_action", "controller_attrs")
-load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
 load("@rules_msbuild//msbuild/private:sdk_layout_files.bzl", "sdk_layout_info")
+load("@rules_msbuild//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
+load("@rules_msbuild//msbuild/source_native:native_action.bzl", "worker_action", "worker_attrs")
 load("@rules_msbuild//msbuild/source_native:worker.bzl", "SOURCE_WORKER")
 
-NativeDriverInfo = provider("Compiled qualification driver and its execution SDK.", fields = ["sdk", "directory"])
-
-def _native_driver(ctx):
-    # Resolving the controller's sdk_host would select the SDK we are building.
-    bootstrap = ctx.attr.driver_sdk[platform_common.ToolchainInfo]
-    driver = ctx.actions.declare_directory(ctx.label.name + ".driver")
-    bootstrap_project(
-        ctx,
-        bootstrap.dotnet,
-        ctx.file.driver_project,
-        depset([ctx.file.driver_project, ctx.file.driver_source]),
-        [driver],
-        "SourceSdkDriver",
-        path_map = True,
-        sdk_version = bootstrap.sdk_version,
-        sdk_files = bootstrap.sdk,
-    )
-    return [DefaultInfo(files = depset([driver])), NativeDriverInfo(sdk = bootstrap, directory = driver)]
-
-native_driver = rule(
-    implementation = _native_driver,
-    attrs = {
-        "driver_sdk": attr.label(providers = [platform_common.ToolchainInfo], mandatory = True, cfg = "exec"),
-        "driver_project": attr.label(allow_single_file = True, mandatory = True),
-        "driver_source": attr.label(allow_single_file = True, mandatory = True),
-    },
-)
-
-def _vmr_action(ctx, bootstrap, driver, report, outputs, mnemonic, message, stage = None, previous = []):
-    inputs = [ctx.file.sources, ctx.file.bootstrap, ctx.file._worker_pin]
-    tools = [driver]
-    args = ctx.actions.args()
-    args.add_all([driver], format_each = "%s/Driver.dll", expand_directories = False)
-    args.add_all(["--worker", ctx.file._worker_pin, ctx.file.sources, "build-native.sh", report], expand_directories = False)
-    args.add_all(outputs, expand_directories = False)
-    args.add_all([ctx.file.bootstrap], before_each = "--bootstrap", expand_directories = False)
-    if stage:
-        inputs += previous
-        tools.append(stage)
-        args.add("--sdk-stage", stage)
-        args.add_all(previous, before_each = "--sdk-input", expand_directories = False)
-    args.add("--sdk-product")
-    ctx.actions.run(
-        executable = bootstrap.dotnet,
-        arguments = [args],
-        inputs = inputs,
-        tools = depset(tools, transitive = [bootstrap.runtime]),
-        outputs = outputs + [report],
-        mnemonic = mnemonic,
-        progress_message = message,
-        execution_requirements = {"block-network": "1"},
-        env = {"LANG": "C.UTF-8", "TZ": "UTC"},
-    )
-
 def _source_sdk(ctx):
-    driver_info = ctx.attr.driver[NativeDriverInfo]
-    bootstrap = driver_info.sdk
-    driver = driver_info.directory
     root = ctx.label.name + "/"
     products = [ctx.actions.declare_file(root + file) for file in ["dotnet", "dnx", "LICENSE.txt", "ThirdPartyNotices.txt"]]
     products += [ctx.actions.declare_directory(root + directory) for directory in ["host", "shared", "sdk", "packs", "sdk-manifests", "templates", "library-packs", "metadata"]]
@@ -87,33 +31,33 @@ def _source_sdk(ctx):
         root = ctx.label.name + ".stages/" + name + "/"
         component = ctx.actions.declare_directory(root + name)
         report = ctx.actions.declare_file(root + "report.tar")
-        _vmr_action(
+        worker_action(
             ctx,
-            bootstrap,
-            driver,
+            ctx.file.sources,
             report,
             [component],
             "SourceSdkComponent" + name.capitalize(),
             "Building VMR " + name + " dependencies",
-            stage,
+            bootstrap = ctx.file.bootstrap,
+            stage = stage,
             # Both compiler branches require the runtime handoff only.
-            previous[:1],
+            previous = previous[:1],
         )
         previous.append(component)
         reports.append(report)
     evidence = ctx.actions.declare_file(ctx.label.name + ".generated/result.tar")
-    _vmr_action(
+    worker_action(
         ctx,
-        bootstrap,
-        driver,
+        ctx.file.sources,
         evidence,
         outputs,
         "SourceSdkAssemble" if previous else "SourceSdkBuild",
         "Building the SDK from VMR components" if previous else "Building the .NET SDK and runtime from source on the Debian worker",
-        assemble,
-        previous,
+        bootstrap = ctx.file.bootstrap,
+        stage = assemble,
+        previous = previous,
     )
-    groups = {"evidence": depset([evidence]), "driver": depset([driver])}
+    groups = {"evidence": depset([evidence])}
     if previous:
         groups.update(components = depset(previous), profile = depset(reports + [evidence]))
     groups.update(dotnet = depset([products[0]]), modes = depset([modes]))
@@ -125,11 +69,10 @@ source_sdk = rule(
     attrs = {
         "split_fsharp": attr.bool(),
         "stages": attr.label_list(allow_files = [".sh"]),
-        "driver": attr.label(providers = [NativeDriverInfo], mandatory = True, cfg = "exec"),
         "sources": attr.label(allow_single_file = True, mandatory = True),
         "bootstrap": attr.label(allow_single_file = True, mandatory = True),
-        "_worker_pin": attr.label(default = Label("@rules_msbuild//msbuild:debian-trixie.sha256"), allow_single_file = True),
-    },
+    } | worker_attrs(),
+    toolchains = [SHELL_TOOLCHAIN],
 )
 
 def _sdk_zstd(ctx):

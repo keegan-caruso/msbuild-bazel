@@ -65,29 +65,6 @@ internal static partial class Preparation
         return (products, prefix + string.Join("\n", lines) + "\n");
     }
 
-    static void WriteNativeDriver(string folder, bool preparation = false, string? project = null)
-    {
-        string[] sources = preparation ? ["NativePreparation.cs"] : [];
-        foreach (var name in new[] { "NativeBuild.cs" }.Concat(sources))
-            File.Copy(Combine(Root, "msbuild/source_native", name + ".txt"), Combine(folder, name));
-        File.Copy(Combine(Root, "msbuild/source_native/native_action.bzl"), Combine(folder, "native_action.bzl"));
-        if (project != null) File.Copy(project, Combine(folder, "Task.csproj"));
-        else File.WriteAllText(Combine(folder, "Task.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType>" +
-            (preparation ? "<StartupObject>NativePreparation</StartupObject>" : "") + "</PropertyGroup></Project>");
-        Write(Combine(folder, "driver-contract.json"), new
-        {
-            Version = 1,
-            Entry = "Task.csproj",
-            SdkVersion,
-            Properties = new { Configuration = "Release" },
-            SharedInputs = Array.Empty<string>(),
-            Projects = new Dictionary<string, object>
-            {
-                ["Task.csproj"] = new { Inputs = new[] { "Task.csproj", "NativeBuild.cs" }.Concat(sources), OutputDirectories = new[] { "bin/Release/net11.0", "obj/Release/net11.0" } }
-            },
-        });
-    }
-
     static JsonNode DeclareNativeInputs(string root, string preparation)
     {
         var value = Read(Combine(preparation, "inputs.json"));
@@ -98,18 +75,17 @@ internal static partial class Preparation
         string folder = Combine(root, "native");
         Require(!Directory.Exists(folder), "Native declaration already exists");
         Directory.CreateDirectory(folder);
-        WriteNativeDriver(folder, preparation: true);
         File.Copy(Combine(Root, "tests/runtime/native_inputs.bzl"), Combine(folder, "native_inputs.bzl"));
         File.Copy(Combine(Root, "tests/runtime/source_repository.bzl"), Combine(root, "source_repository.bzl"));
         File.AppendAllText(Combine(root, "MODULE.bazel"), "\nruntime_source=use_repo_rule(\"//:source_repository.bzl\",\"runtime_source\")\n" +
             "runtime_source(name=\"runtime_source\",urls=" + NativeJson(source["urls"]!) + ",sha256=" + NativeJson(source["sha256"]!) + ",commit=" + NativeJson(source["commit"]!) + ")\n");
-        List<string> lines = ["load(\":native_action.bzl\",\"native_graph_driver\",\"native_runtime\")", "load(\":native_inputs.bzl\",\"native_inputs\")",
-            "native_graph_driver(name=\"driver\",sources=[\"NativePreparation.cs\"])", "native_inputs(name=\"sources\",commit=" + NativeJson(source["commit"]!) + ")"];
+        List<string> lines = ["load(\"@rules_msbuild//msbuild/source_native:native_action.bzl\",\"native_runtime\")", "load(\":native_inputs.bzl\",\"native_inputs\")",
+            "native_inputs(name=\"sources\",commit=" + NativeJson(source["commit"]!) + ")"];
         foreach (string component in new[] { "coreclr", "libraries", "host" })
         {
             var (products, script) = BuildNativeRecipe(component, source["commit"]!.ToString());
             File.WriteAllText(Combine(folder, component + ".sh"), script);
-            lines.Add("native_runtime(name=" + NativeJson("runtime_" + component) + ",driver=\":driver\",source_archive=\":sources\",script=" + NativeJson(component + ".sh") + ",products=" + NativeJson(products) + ")");
+            lines.Add("native_runtime(name=" + NativeJson("runtime_" + component) + ",source_archive=\":sources\",script=" + NativeJson(component + ".sh") + ",products=" + NativeJson(products) + ")");
             foreach (var (group, _) in products)
             {
                 string label = component == "coreclr" ? group : component + "_" + group;

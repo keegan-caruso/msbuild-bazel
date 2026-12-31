@@ -57,15 +57,6 @@ _inputs_repo = repository_rule(
 
 def _producer(ctx):
     revision = json.decode(ctx.read(ctx.attr._pin))["sourceRevision"]
-    ctx.file("Driver.cs", ctx.read(ctx.attr._driver), executable = False)
-    ctx.file("Driver.csproj", """<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <OutputType>Exe</OutputType>
-    <Nullable>enable</Nullable>
-  </PropertyGroup>
-</Project>
-""")
     doctor = sdk_doctor(ctx, "11.0.101", "11.0.1", ["linux-arm64"], "components" if ctx.attr.components else "source")
     ctx.file("BUILD.bazel", doctor + """load(%s, "source_sdk_toolchain")
 package(default_visibility = ["//visibility:public"])
@@ -82,7 +73,6 @@ _producer_repo = repository_rule(
         "components": attr.bool(),
         "split_fsharp": attr.bool(),
         "prefix": attr.string(mandatory = True),
-        "_driver": attr.label(default = Label("//msbuild/source_native:NativeBuild.cs.txt")),
         "_producer": attr.label(default = Label("//msbuild/source_sdk:producer.bzl")),
     },
 )

@@ -27,7 +27,6 @@ def sdk_targets(sdk_version, runtime_version, layout, managed_only = False, zstd
     layout = dict(layout, controller = "@producer//:controller", exec_compatible_with = ["@platforms//os:linux", "@platforms//cpu:aarch64"])
     framework = "net" + sdk_version.split(".")[0] + ".0"
     native.alias(name = "sdk", actual = "@producer//:archive")
-    native.alias(name = "driver", actual = "@producer//:driver")
     native.filegroup(name = "evidence", srcs = ["@producer//:layout"], output_group = "profile")
     sdk_layout(name = "layout", archive = ":sdk", **dict(layout, **({"managed_only": True} if managed_only else {})))
     native.filegroup(name = "dotnet", srcs = [":layout"], output_group = "dotnet")

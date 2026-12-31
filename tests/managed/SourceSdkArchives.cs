@@ -325,28 +325,27 @@ public sealed class SourceSdkArchiveTests : ToolFixture
     public void SelectsNativeSourcesAndSealsGeneratedVersions()
     {
         if (OperatingSystem.IsWindows()) return;
-        WriteArchive("runtime.gz", ("runtime-rev/eng/Versions.props", "versions"),
-            ("runtime-rev/eng/native/version/_version.h", "h"),
-            ("runtime-rev/eng/native/version/runtime_version.h", "runtime"),
-            ("runtime-rev/eng/native/version/_version.c", "c"),
-            ("runtime-rev/eng/common/native/build.sh", "build"),
-            ("runtime-rev/src/native/BUILD", "nested"),
-            ("runtime-rev/src/coreclr/file", "coreclr"),
-            ("runtime-rev/src/unrelated", "skip"));
-        Write("driver", """
-            #!/bin/sh
-            set -eu
-            test "$1" = Task.dll && test "$2" = versions && test "$7" = rev && test "${11}" = 11.0.1 || exit 1
-            for f in "$3" "$4" "$5" "$6"; do test -f "$f"; done
-            printf h > "$8"
-            printf runtime > "$9"
-            printf c > "${10}"
-            """);
-        File.SetUnixFileMode(PathOf("driver"), (UnixFileMode)0x1ed);
+        const string revision = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const string prefix = "runtime-" + revision + "/";
+        const string marker = "@(#)No version information produced";
+        var fields = "AssemblyMajor AssemblyMinor FileMajor FileMinor FileBuild FileRevision ProductMajor ProductMinor ProductPatch Product".Split(' ');
+        WriteArchive("runtime.gz", (prefix + "eng/Versions.props", """
+            <Project><PropertyGroup><ProductVersion>$(MajorVersion).$(MinorVersion).$(PatchVersion)</ProductVersion>
+            <MajorVersion>11</MajorVersion><MinorVersion>0</MinorVersion><PatchVersion>1</PatchVersion></PropertyGroup></Project>
+            """),
+            (prefix + "eng/native/version/_version.h", "00,00,00,00000 \"0.0.0\""),
+            (prefix + "eng/native/version/runtime_version.h", string.Concat(fields.Select(f => $"#define Runtime{f}Version 0\n"))),
+            (prefix + "eng/native/version/_version.c", marker + "\n" + marker),
+            (prefix + "eng/common/native/build.sh", "build"),
+            (prefix + "src/native/BUILD", "nested"),
+            (prefix + "src/coreclr/file", "coreclr"),
+            (prefix + "src/unrelated", "skip"));
+        var mismatch = Run(Dotnet, [ArtifactRunner, "runtime-native-sources", "runtime.gz", revision, "11.0.2", "bad.tar"], Root);
+        Assert.NotEqual(0, mismatch.Code);
+        Assert.Contains("Native product version differs", mismatch.Stderr);
         foreach (var dest in new[] { "first.tar", "second.tar" })
         {
-            var result = Run(Dotnet, [ArtifactRunner, "runtime-native-sources", PathOf("driver"), "Task.dll", "runtime.gz",
-                "rev", "11.0.1", dest], Root);
+            var result = Run(Dotnet, [ArtifactRunner, "runtime-native-sources", "runtime.gz", revision, "11.0.1", dest], Root);
             Assert.True(result.Code == 0, result.Stderr);
         }
         Assert.Equal(File.ReadAllBytes(PathOf("first.tar")), File.ReadAllBytes(PathOf("second.tar")));
@@ -354,9 +353,10 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         Dictionary<string, string> contents = [];
         while (reader.GetNextEntry() is { } file)
             if (file.DataStream != null) contents.Add(file.Name, new StreamReader(file.DataStream).ReadToEnd());
-        Assert.Equal("runtime", contents["artifacts/obj/runtime_version.h"]);
-        Assert.Equal("h", contents["artifacts/obj/_version.h"]);
-        Assert.Equal("c", contents["artifacts/obj/_version.c"]);
+        Assert.Contains("#define RuntimeProductVersion 11.0.1\n", contents["artifacts/obj/runtime_version.h"]);
+        Assert.Equal("11,0,1,0 \"11.0.1\"", contents["artifacts/obj/_version.h"]);
+        var version = "@(#)Version 11.0.1 @Commit: " + revision;
+        Assert.Equal(version + "\n" + version, contents["artifacts/obj/_version.c"]);
         Assert.Equal("nested", contents["src/native/BUILD"]);
         Assert.Equal("build", contents["eng/common/native/build.sh"]);
         Assert.Equal("coreclr", contents["src/coreclr/file"]);

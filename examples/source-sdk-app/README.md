@@ -22,7 +22,7 @@ Expect `Hello from MSBuild and Bazel`. The [Publish target](BUILD.bazel) exports
 
 ## What Bazel builds
 
-[MODULE.bazel](MODULE.bazel) registers the SDK and runtime toolchains together. Bazel verifies the signed source and pinned bootstrap packages. A downloaded controller SDK builds the driver and archive tool. The driver checks the Debian manifest against the declared digest before running the offline VMR build with bootstrap SDK 11.0.100 and previously source-built packages. The resulting SDK compiles the app and supplies its runtime.
+[MODULE.bazel](MODULE.bazel) registers the SDK and runtime toolchains together. Bazel verifies the signed source and pinned bootstrap packages. A downloaded controller SDK builds ArtifactTools. The [worker script](../../msbuild/source_native/build.sh) checks the Debian manifest against the declared digest before running the offline VMR build with bootstrap SDK 11.0.100 and previously source-built packages. The resulting SDK compiles the app and supplies its runtime.
 
 The default SDK build runs as one long action after signature verification and bootstrap preparation.
 
@@ -32,7 +32,7 @@ For live repository milestones, use this optional launcher from the same example
 bash ../../msbuild/source_sdk/progress.sh run //:app
 ```
 
-Use `build`, `run` or `test`. Put startup options such as `--output_base=/work/base` before the command. The launcher uses the same Bazel overrides as preflight. It checks once a second, so short steps can disappear before the next check. Cache hits have no live output. For build failures, look for the last repository event and first compiler or restore errors in Bazel’s action output. The driver removes scratch logs on exit.
+Use `build`, `run` or `test`. Put startup options such as `--output_base=/work/base` before the command. The launcher uses the same Bazel overrides as preflight. It checks once a second, so short steps can disappear before the next check. Cache hits have no live output. For build failures, look for the last repository event and first compiler or restore errors in Bazel’s action output. The worker script removes scratch logs on exit.
 
 To try [separate runtime, compiler and SDK actions](../../docs/api.md#cache-sdk-components-separately), add `components = True,` inside `dotnet.source_sdk(...)` in [MODULE.bazel](MODULE.bazel) before starting. Use the same commands above. To get the sorted lists of completed repositories, run `bazelisk build @dotnet//:layout --output_groups=+profile`.
 

@@ -31,9 +31,7 @@ filegroup(
         "native_inputs.bzl",
         "native_recipe.json",
         "source_repository.bzl",
-        "//msbuild/source_native:NativeBuild.cs.txt",
-        "//msbuild/source_native:NativePreparation.cs.txt",
-        "//msbuild/source_native:native_action.bzl",
+        "//msbuild/source_native:build.sh",
     ],
     visibility = [
         "//tests/integration:__pkg__",
@@ -47,8 +45,7 @@ qualification_sources(
     shared = [
         "//tests/graph_build:upstream/verifier/Program.cs",
         "Measurement/RecoveryTools.cs",
-        "//msbuild/source_native:NativePreparation.cs.txt",
-        "//msbuild/source_native:NativeBuild.cs.txt",
+        "//tools/ArtifactTools:NativeVersions.cs",
         "//tools/ProjectSync:StarlarkLiteral.cs",
     ],
 )
