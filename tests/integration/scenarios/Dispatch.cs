@@ -76,6 +76,7 @@ internal sealed partial class Scenario
             case "cached_sync": CachedSync(); break;
             case "catalog_web": CatalogWeb(); break;
             case "compiler_inputs": CompilerInputs(); break;
+            case "cross_os_execution": CrossOsExecution(); break;
             case "dynamic_sources": DynamicSources(); break;
             case "external_projects": ExternalProjects(); break;
             case "project_groups": ProjectGroups(); break;
