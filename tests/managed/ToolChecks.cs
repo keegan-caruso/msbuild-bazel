@@ -26,7 +26,7 @@ public sealed class ToolChecks : ToolFixture
         {
             var result = Run("bash", [Path.Combine(Repository, "tests/suites/check_toolchain.sh"),
                 PathOf("sdk/dotnet"), "11.0.101", "0.0.0", "9.4.0"], Root, env);
-            Assert.True((result.Code == 0) == (failure == null), result.Stdout + result.Stderr);
+            result.Check(failure == null);
             if (failure != null) Assert.Contains(failure, result.Stderr);
         }
         Probe();
@@ -59,7 +59,7 @@ public sealed class ToolChecks : ToolFixture
             ["RULES_MSBUILD_BAZEL"] = PathOf("fake-bazel"),
             ["CAPTURE"] = PathOf("managed-args"),
         };
-        Assert.Equal(0, Run("bash", [PathOf("scripts/managed.sh"), "tests/managed/ManagedTests.csproj", "-class", "ToolChecks"], Root, env).Code);
+        Run("bash", [PathOf("scripts/managed.sh"), "tests/managed/ManagedTests.csproj", "-class", "ToolChecks"], Root, env).Check();
         Assert.Equal(["run", "--project", "tests/managed/ManagedTests.csproj", "-c", "Release", "--", "-class", "ToolChecks"],
             File.ReadAllLines(PathOf("managed-args")));
 
@@ -72,7 +72,7 @@ public sealed class ToolChecks : ToolFixture
             ["CAPTURE"] = PathOf("win-args"),
             ["PATH"] = PathOf("stub-bin") + ":" + Environment.GetEnvironmentVariable("PATH"),
         };
-        Assert.Equal(0, Run("bash", [PathOf("scripts/managed.sh"), "tests/managed/ManagedTests.csproj", "-class", "Observations"], Root, winEnv).Code);
+        Run("bash", [PathOf("scripts/managed.sh"), "tests/managed/ManagedTests.csproj", "-class", "Observations"], Root, winEnv).Check();
         Assert.Contains("win-exe:run --project tests/managed/ManagedTests.csproj", Read("win-args"));
     }
 }

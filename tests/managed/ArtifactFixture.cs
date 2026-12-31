@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Formats.Tar;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -9,19 +8,18 @@ public abstract class ArtifactFixture : ToolFixture
     protected string Invoke(string operation, object request, string? argument = null, bool success = true,
         Dictionary<string, string?>? env = null, string? heldChild = null)
     {
-        Write("request.json", JsonSerializer.Serialize(request));
+        Json("request.json", request);
         string[] args = [ArtifactRunner, operation, PathOf("request.json")];
         if (argument != null)
             args = [.. args, argument];
 
-        var (code, stdout, stderr) = heldChild == null
-            ? Run(Dotnet, args, env: env)
+        var result = heldChild == null
+            ? DotnetRun(args, env: env)
             : RunWithHeldChild(args, env ?? [], heldChild);
-        Assert.True((code == 0) == success, stdout + stderr);
-        return stdout + stderr;
+        return result.Check(success);
     }
 
-    private (int, string, string) RunWithHeldChild(string[] args, Dictionary<string, string?> env, string directory)
+    private ToolResult RunWithHeldChild(string[] args, Dictionary<string, string?> env, string directory)
     {
         var start = new ProcessStartInfo(Dotnet, args)
         {
@@ -38,8 +36,7 @@ public abstract class ArtifactFixture : ToolFixture
             start.Environment[key] = value;
         using var process = Process.Start(start)!;
         process.StandardInput.Close();
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
+        var capture = process.ReadAllTextAsync();
         try
         {
             // Wait only for process exit, independent of inherited stream handles.
@@ -72,7 +69,8 @@ public abstract class ArtifactFixture : ToolFixture
                 Assert.True(SpinWait.SpinUntil(() => File.Exists(Path.Combine(directory, "done")), 5000),
                     "Fixture child did not acknowledge release.");
         }
-        return (process.ExitCode, stdout.GetAwaiter().GetResult(), stderr.GetAwaiter().GetResult());
+        var (stdout, stderr) = capture.GetAwaiter().GetResult();
+        return new(process.ExitCode, stdout, stderr);
     }
 
     protected string CompileReporter(string assembly, string source)
@@ -89,9 +87,7 @@ public abstract class ArtifactFixture : ToolFixture
             </Project>
             """);
         File.WriteAllText(Path.Combine(app, "Program.cs"), source);
-        var result = Run(Dotnet, ["build", project, "-c", "Release", "--disable-build-servers",
-            "-p:NuGetAudit=false", "-p:RestoreSources=" + Root]);
-        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        BuildDotnetProject(project, ["--disable-build-servers", "-p:NuGetAudit=false", "-p:RestoreSources=" + Root]);
         return Path.Combine(app, "bin", "Release", "net11.0");
     }
 
@@ -105,10 +101,8 @@ public abstract class ArtifactFixture : ToolFixture
     protected object RuntimeHost => new { directory = "host", entryPoint = Path.GetFileName(Dotnet) };
 
     protected void ExpectBytes(string expected, string relative) =>
-        Assert.Equal(Encoding.UTF8.GetBytes(expected), File.ReadAllBytes(PathOf(relative)));
+        Assert.Equal(Encoding.UTF8.GetBytes(expected), Bytes(relative));
 
     protected string Reject(string operation, object request, string? argument = null) =>
         Invoke(operation, request, argument, success: false);
-
-    protected static string Digest(string file) => Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file)));
 }

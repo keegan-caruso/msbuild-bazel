@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../tools/MSBuildAdapter.props" />
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <OutputType>Exe</OutputType>
@@ -10,12 +11,20 @@
   </PropertyGroup>
   <ItemGroup>
     <Using Include="Xunit" />
-    <Compile Include="../../tools/IsolatedDotnet.cs;../../tools/ArtifactTools/Staging.cs;../../tools/RelativePathComponents.cs;../../tools/Runfiles.cs;../../tools/FileDigests.cs;../../tools/MSBuildPolicy.cs;../../tools/CppCliOutputPaths.cs;../../tools/GraphContract.cs;../../tools/GraphSourcePattern.cs;../../tools/NuGetLocks.cs" />
     <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.4" />
-    <Compile Include="../../tools/ProjectSync/SyncFiles.cs" />
-    <Compile Include="../../tools/ProjectSync/FileObservation.cs;../../tools/ProjectSync/NuGetRestoreMetadata.cs;../../tools/OutputOwnershipIndex.cs;../../tools/GraphBuild/OutputOwnership.cs;../../tools/NoLinkTree.cs;../../tools/ConfiguredProjectKey.cs" />
-    <Compile Include="../../tools/GraphBuild/ContractFiles.cs;../../tools/GraphBuild/GraphPublication.cs;../../tools/GraphBuild/PartitionMetadata.cs" />
-    <Reference Include="Microsoft.Build" HintPath="$(MSBuildBinPath)/Microsoft.Build.dll" />
-    <Reference Include="Microsoft.Build.Framework" HintPath="$(MSBuildBinPath)/Microsoft.Build.Framework.dll" />
+    <Compile Include="../support/ProcessCapture.cs" />
+    <Compile Include="../../tools/ArtifactTools/Staging.cs;../../tools/Runfiles.cs;../../tools/PackageContents.cs" />
+    <Compile Include="../../tools/GraphBuild/*.cs;../../tools/ProjectSync/*.cs"
+             Exclude="../../tools/GraphBuild/Program.cs;../../tools/ProjectSync/Program.cs" />
+    <Reference Include="NuGet.Versioning" HintPath="$(MSBuildBinPath)/NuGet.Versioning.dll" />
+    <Reference Include="NuGet.Build.Tasks.Pack" HintPath="$(MSBuildBinPath)/NuGet.Build.Tasks.Pack.dll" />
+    <Reference Include="Microsoft.Build.Tasks.Core" HintPath="$(MSBuildBinPath)/Microsoft.Build.Tasks.Core.dll" />
   </ItemGroup>
+  <!-- Exercise the desktop host in its own process, compiled once against the portable SDK. -->
+  <Target Name="CompileDesktopHost" AfterTargets="Build">
+    <Csc Sources="../../tools/DesktopGraphHost/Program.cs;../../tools/AnalyzerConfigs.cs"
+         References="@(ReferencePathWithRefAssemblies)" TargetType="Exe" OutputAssembly="$(TargetDir)DesktopHost.dll"
+         NoStandardLib="true" NoConfig="true" Deterministic="true" TreatWarningsAsErrors="true"
+         EnvironmentVariables="$(CscEnvironment)" UseSharedCompilation="$(UseSharedCompilation)" />
+  </Target>
 </Project>
