@@ -12,7 +12,8 @@ internal static class GraphRunner
         var rawContract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(request.Contract))
             ?? throw new InvalidDataException("Missing graph contract");
         rawContract = options.ApplyArguments(rawContract);
-        if (options.ManagedSdk && (rawContract.Properties.GetValueOrDefault("PublishAot")?.Equals("true", StringComparison.OrdinalIgnoreCase) == true ||
+        if (options.ManagedSdk && (rawContract.NativeAot ||
+            rawContract.Properties.Any(pair => pair.Key.Equals("PublishAot", StringComparison.OrdinalIgnoreCase) && pair.Value.Equals("true", StringComparison.OrdinalIgnoreCase)) ||
             rawContract.Projects.Keys.Any(path => !path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))))
         {
             throw new InvalidDataException("managed_sdk requires C# projects without NativeAOT. Set managed_sdk = False for a full SDK.");

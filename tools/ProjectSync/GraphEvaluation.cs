@@ -177,6 +177,10 @@ internal static class GraphEvaluation
         }
         var relativePath = relative(path);
         var (traversal, cpp) = ValidateSupportedProject(project, path, relativePath, mappings, isSdk, isRestored, isBoundReference);
+        if (options.CompileMembership && project.GetPropertyValue("PublishAot").Equals("true", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("NativeAOT requires a full SDK and offline Restore. Set full_sync = True on msbuild_contract and managed_sdk = False on msbuild_graph: " + relativePath);
+        }
         ValidatePackageReferences(project, relativePath, options.PackageBuild, state.PackageIdentities, inventory.AssetsCache);
         var documents = project.Imports.Select(import => import.ImportedProject).Append(project.Xml)
             .Where(document => !isSdk(document.FullPath) && !isRestored(document.FullPath))
@@ -195,13 +199,9 @@ internal static class GraphEvaluation
         {
             throw new InvalidDataException("Reference inference requires reviewed SDK projects without custom build logic: " + relativePath);
         }
-        if (options.CompileMembership && project.GetPropertyValue("PublishAot").Equals("true", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidDataException("NativeAOT requires a full SDK and offline Restore. Use a mapped or locked contract with managed_sdk = False: " + relativePath);
-        }
         if (options.CompileMembership && !SupportsCompileMembership(project, relativePath, documents))
         {
-            throw new InvalidDataException("Compile membership requires plain C# SDK projects with literal properties and items and no authored imports or targets. Supply mappings for full qualification: " + relativePath);
+            throw new InvalidDataException("Compile membership requires plain C# SDK projects with literal properties and items and no authored imports or targets. Set full_sync = True on msbuild_contract: " + relativePath);
         }
         var (declared, generated) = CollectProjectInputs(project, relativePath, cpp, documents, binding, context);
 
@@ -439,7 +439,9 @@ internal static class GraphEvaluation
             {
                 "PropertyGroup" => group.Elements().All(property => !property.HasElements && !property.HasAttributes &&
                     IsLiteral(property.Value) && property.Name.LocalName is "TargetFramework" or "TargetFrameworks" or "AssemblyName" or "OutputType" or "UseAppHost" or
-                        "Nullable" or "ImplicitUsings" or "LangVersion" or "EnableDefaultCompileItems" or "NoWarn" or "TreatWarningsAsErrors"),
+                        "Nullable" or "ImplicitUsings" or "LangVersion" or "EnableDefaultCompileItems" or "NoWarn" or "TreatWarningsAsErrors" or
+                        "RootNamespace" or "AllowUnsafeBlocks" or "DefineConstants" or "Version" or "PackageId" or "IsPackable" or
+                        "SelfContained" or "RuntimeIdentifier" or "PublishSingleFile"),
                 "ItemGroup" => group.Elements().All(item => !item.HasElements && string.IsNullOrWhiteSpace(item.Value) &&
                     item.Name.LocalName is "Compile" or "ProjectReference" && item.Attributes().All(attribute =>
                         IsLiteral(attribute.Value) && (attribute.Name == "Include" || item.Name.LocalName == "Compile" &&

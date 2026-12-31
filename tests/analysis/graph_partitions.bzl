@@ -228,7 +228,8 @@ def partitions_tests(name, common):
         runtime_copies = {"app": ["lib/Library.dll", "lib/Library.pdb"]},
     )
     groups = {"app": ["App.csproj"], "lib": ["Library.csproj"]}
-    msbuild_toolchain(name = "osx_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":sdk_files", runtime_identifier = "osx-arm64", tags = ["manual"])
+    native.filegroup(name = "osx_sdk_files", srcs = [":sdk_files", "templates/optional.txt"], tags = ["manual"])
+    msbuild_toolchain(name = "osx_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":osx_sdk_files", runtime_identifier = "osx-arm64", tags = ["manual"])
     native.toolchain(name = "osx_toolchain", toolchain = ":osx_sdk", toolchain_type = "//msbuild:toolchain_type", tags = ["manual"])
     msbuild_graph_runner(name = "osx_runner", tags = ["manual"])
     msbuild_graph_generated(
