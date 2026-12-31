@@ -84,8 +84,8 @@ def shell_launcher(ctx, script):
     if not ctx.target_platform_has_constraint(ctx.attr._launcher_windows_constraint[platform_common.ConstraintValueInfo]):
         return script
     shell = ctx.toolchains[SHELL_TOOLCHAIN]
-    if not shell or not shell.path or not shell.launcher:
-        fail("Windows MSBuild launchers require a shell toolchain with Bash and launcher; set BAZEL_SH to bash.exe on Windows")
+    if not shell or not shell.path or not shell.path.lower().endswith(".exe") or not shell.launcher:
+        fail("Windows MSBuild launchers require a shell toolchain with Windows Bash and launcher; set BAZEL_SH to bash.exe on Windows or register a target native helper")
     maker = ctx.toolchains[LAUNCHER_MAKER_TOOLCHAIN]
     if not maker:
         fail("Windows MSBuild shell launchers require a launcher-maker toolchain")

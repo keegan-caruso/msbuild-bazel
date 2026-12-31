@@ -43,7 +43,7 @@ def _launchers(ctx):
             label = struct(name = name),
             runfiles = ctx.runfiles,
             target_platform_has_constraint = ctx.target_platform_has_constraint,
-            toolchains = {Label("//msbuild:native_tools_type"): None, SHELL_TOOLCHAIN: ctx.toolchains[SHELL_TOOLCHAIN], LAUNCHER_MAKER_TOOLCHAIN: ctx.toolchains[LAUNCHER_MAKER_TOOLCHAIN]},
+            toolchains = {Label("//msbuild:target_native_tools_type"): None, Label("//msbuild:native_tools_type"): None, SHELL_TOOLCHAIN: ctx.toolchains[SHELL_TOOLCHAIN], LAUNCHER_MAKER_TOOLCHAIN: ctx.toolchains[LAUNCHER_MAKER_TOOLCHAIN]},
             workspace_name = ctx.workspace_name,
         )
         data = [struct(file = ctx.file._project_launch_template, destination = "App.dll")] if mode == "conflict" else []

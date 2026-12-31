@@ -1,4 +1,4 @@
-"""Prebuilt Native AOT tools for the execution platform."""
+"""Prebuilt Native AOT tools for actions and target launchers."""
 
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 
@@ -10,22 +10,26 @@ def _tools(ctx):
         unified = ctx.attr.unified,
     )]
 
-_tools_impl = rule(
-    implementation = _tools,
-    attrs = {
-        "rid": attr.string(mandatory = True),
-        "artifact_tools": attr.label(allow_single_file = True, executable = True, mandatory = True, cfg = "exec"),
-        "build_launcher": attr.label(allow_single_file = True, executable = True, mandatory = True, cfg = "exec"),
-        "unified": attr.bool(default = False),
-    },
-)
+def _tools_rule(configuration):
+    return rule(
+        implementation = _tools,
+        attrs = {
+            "rid": attr.string(mandatory = True),
+            "artifact_tools": attr.label(allow_single_file = True, executable = True, mandatory = True, cfg = configuration),
+            "build_launcher": attr.label(allow_single_file = True, executable = True, mandatory = True, cfg = configuration),
+            "unified": attr.bool(default = False),
+        },
+    )
+
+_tools_impl = _tools_rule("exec")
+_target_tools_impl = _tools_rule("target")
 
 def msbuild_native_tools(name, runtime_identifier, artifact_tools, build_launcher = None, unified = None):
     """Declare a toolchain for register_toolchains in MODULE.bazel.
 
     Args:
-        name: Toolchain target name.
-        runtime_identifier: Execution OS and CPU, e.g. osx-arm64.
+        name: Register <name> for actions and <name>_target for launchers.
+        runtime_identifier: Binary OS and CPU, e.g. osx-arm64.
         artifact_tools: Executable ArtifactTools file.
         build_launcher: Optional executable BuildLauncher file. Omit to use a unified ArtifactTools binary.
         unified: Whether ArtifactTools provides unified launcher, diagnostic, and contract selection commands.
@@ -36,12 +40,19 @@ def msbuild_native_tools(name, runtime_identifier, artifact_tools, build_launche
             unified = True
     elif unified == None:
         unified = build_launcher == artifact_tools
-    _tools_impl(
-        name = name + "_impl",
+    attrs = dict(
         rid = runtime_identifier,
         artifact_tools = artifact_tools,
         build_launcher = build_launcher,
         unified = unified,
+    )
+    _tools_impl(name = name + "_impl", **attrs)
+    _target_tools_impl(name = name + "_target_impl", **attrs)
+    native.toolchain(
+        name = name + "_target",
+        toolchain = ":" + name + "_target_impl",
+        toolchain_type = Label("//msbuild:target_native_tools_type"),
+        target_compatible_with = SDK_PLATFORMS[runtime_identifier],
     )
     native.toolchain(
         name = name,
@@ -163,7 +174,7 @@ _enabled = rule(
 )
 
 def released_toolchains(name):
-    """Register lazy execution-platform bindings for published helpers.
+    """Register lazy execution and target bindings for published helpers.
 
     Args:
         name: Name of the boolean flag controlling the release bindings.
@@ -171,6 +182,13 @@ def released_toolchains(name):
     _enabled(name = name, build_setting_default = True)
     native.config_setting(name = "use_" + name, flag_values = {":" + name: "true"})
     for rid in _RELEASES:
+        native.toolchain(
+            name = "released_target_" + rid,
+            toolchain_type = Label(":target_native_tools_type"),
+            target_compatible_with = SDK_PLATFORMS[rid],
+            target_settings = [":use_" + name],
+            toolchain = Label("@msbuild_tools_" + rid.replace("-", "_") + "//:tools_target_impl"),
+        )
         native.toolchain(
             name = "released_" + rid,
             toolchain_type = Label(":native_tools_type"),
