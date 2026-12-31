@@ -1,4 +1,4 @@
-"""POSIX counters, disposable cache and deterministic payloads for managed benchmarks."""
+"""POSIX counters and deterministic payloads for managed benchmarks."""
 
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from threading import Event, Thread
+from threading import Event
 import time
 
 from process_memory import darwin_snapshot, sample_tree
@@ -29,25 +29,6 @@ def measure(command, root):
             raise subprocess.CalledProcessError(child.returncode, command)
         peak = usage.ru_maxrss * (1 if sys.platform == 'darwin' else 1024)
         return time.monotonic() - start, peak, sampler.result() if sampler else None
-
-
-def cache(root):
-    from linux_action_recovery import Cache
-    with Cache(root, 1024**3) as server:
-        thread = Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            print(server.server_port, flush=True)
-            for phase in sys.stdin:
-                with server.lock:
-                    server.phase = phase.strip()
-                    print(json.dumps(dict(cacheBytes=server.used, acReads=server.reads['consumer', 'ac'],
-                                          casReads=server.reads['consumer', 'cas'],
-                                          uploads=sum(n for (p, method, _), n in server.counts.items()
-                                                      if p == 'consumer' and method == 'PUT'))), flush=True)
-        finally:
-            server.shutdown()
-            thread.join()
 
 
 def immutable(path):
@@ -74,9 +55,7 @@ def immutable(path):
 
 if __name__ == '__main__':
     mode, root, *args = sys.argv[1:]
-    if mode == 'cache':
-        cache(Path(root))
-    elif mode == 'measure':
+    if mode == 'measure':
         Path(root).write_text(json.dumps(measure(args, Path.cwd())))
     elif mode == 'immutable':
         print(immutable(Path(root)))

@@ -36,9 +36,8 @@ internal sealed partial class Qualification
         else Executable(Combine(root, projectPrefix), false);
         Write(Combine(root, "mappings.json"), Mappings(true, null));
         var (targets, editedBranch) = grouped ? IncrementalGroups(root, sizes, locked, projectPrefix, entryLayoutOnly) : (WholeIncrementalGraph(root, locked, projectPrefix), null);
-        using var server = Interactive(Python, Host, "cache", Combine(folder, "cache"));
-        try { MeasureIncremental(root, folder, server, projects, leaves + 2 * branches, targets, comparison, editedBranch, extra, warmNoops, workspaceLayout); }
-        finally { Close(server); }
+        using var server = CacheServer.Local(Combine(folder, "cache"), 1L << 30);
+        MeasureIncremental(root, folder, server, projects, leaves + 2 * branches, targets, comparison, editedBranch, extra, warmNoops, workspaceLayout);
     }
 
     private static string IncrementalPrefix(string workspaceLayout) => workspaceLayout == "nested" ? "src/" : "";
@@ -108,12 +107,12 @@ internal sealed partial class Qualification
         return (["//:delivery", .. groups.Keys.Select(name => $"//:{name}_build")], leafBranch + "_build");
     }
 
-    private void MeasureIncremental(string root, string folder, Process server, int projects, int expected,
+    private void MeasureIncremental(string root, string folder, CacheServer server, int projects, int expected,
         string[] targets, string? comparison, string? editedBranch, string[] extra, int warmNoops, string workspaceLayout)
     {
         bool grouped = comparison != null;
         string projectPrefix = IncrementalPrefix(workspaceLayout), entryBin = projectPrefix + EntryBin;
-        string url = $"http://127.0.0.1:{int.Parse(Receive(server))}";
+        string url = server.Url;
         string source = Inside(root, projectPrefix + "Leaf1/Code.cs");
         string added = Inside(root, projectPrefix + "Leaf1/Added.cs");
         byte[] original = File.ReadAllBytes(source);

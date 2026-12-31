@@ -22,14 +22,12 @@ _NATIVE = [
     "//msbuild:debian-trixie.sha256",
     "//tests/runtime:native_preparation_sources",
 ]
-_RECOVERY = ["scripts/shared-cache-guest-relay.py", _FIXTURE_HOST, _GRAPH + "linux_action_recovery.py"]
 
 _RUNTIME_HOST = _NATIVE + [
     "tests/runtime/native_driver.py",
     ".bazelversion",
     _FIXTURE_HOST,
     "scripts/setup-source-runtime.py",
-    "scripts/shared-cache-guest-relay.py",
     "scripts/toolchains.json",
     "examples/source-runtime-app/source.json",
     "examples/source-runtime-app/source-x64.json",
@@ -40,11 +38,6 @@ _INPUTS = {
     "benchmarks/sustained": [_FIXTURE_HOST, ".bazelversion", "benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
     "source_sdk/worker_layer": ["//containers:worker_layer.py"],
     "source_sdk/process_memory": _BENCH,
-    "host_tooling/cross_host_recovery": _RECOVERY + [_GRAPH + "cross_host_recovery.py", _GRAPH + "private_http_cache.py"],
-    "host_tooling/linux_action_recovery": _RECOVERY,
-    "host_tooling/read_only_cache_proxy": [_GRAPH + "read_only_cache_proxy.py"],
-    "host_tooling/runtime_http_recovery": _RECOVERY + [_UPSTREAM + "runtime_http_recovery.py"],
-    "host_tooling/shared_cache_guest_relay": ["scripts/shared-cache-guest-relay.py"],
     "host_tooling/source_runtime": _RUNTIME_HOST,
 }
 
@@ -70,7 +63,6 @@ def contributor_tests(name = "contributor_tests"):
             "global.json",
             "scripts/toolchains.json",
             _FIXTURE_HOST,
-            _GRAPH + "linux_action_recovery.py",
             _SDK + "sdk_declarations.bzl",
             "//msbuild/source_sdk:pin-linux-arm64-11.json",
         ],
@@ -120,8 +112,14 @@ def contributor_tests(name = "contributor_tests"):
         project = _GRAPH + "Applications/Applications.csproj",
         data = [".bazelversion"],
     )
+    fixture_test(
+        name = "cache_recovery",
+        project = _GRAPH + "Cache/Cache.csproj",
+        data = [".bazelversion"],
+    )
     runtime_strip_test(name = "source_sdk_runtime_strip")
     suites = {
+        "host_tooling": [":cache_recovery"],
         "applications": [":application_qualification"],
         "runtime": [":runtime_host", ":runtime_measurement", ":runtime_preparation", ":runtime_qualification"],
         "source_sdk": [":source_sdk_runtime_strip", ":source_sdk_qualification", ":source_sdk_sdk_benchmark", ":managed_SourceSdkArchiveTests", "//tests/analysis:sdk_declarations", "//tests/analysis:sdk_layouts"],

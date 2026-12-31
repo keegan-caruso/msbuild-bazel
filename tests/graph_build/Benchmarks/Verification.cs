@@ -28,22 +28,6 @@ internal sealed partial class Qualification
         return Combine(driver, "bin/Release/net11.0/Probe.dll");
     }
 
-    private static Process Interactive(string executable, params string[] args)
-    {
-        var start = new ProcessStartInfo(executable) { RedirectStandardInput = true, RedirectStandardOutput = true };
-        foreach (var arg in args) start.ArgumentList.Add(arg);
-        return Process.Start(start)!;
-    }
-    private static string Receive(Process child) => child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult()
-        ?? throw new InvalidOperationException("Unexpected end of host response");
-    private static void Close(Process child)
-    {
-        child.StandardInput.Close();
-        if (!child.WaitForExit(30000)) child.Kill(true);
-        child.WaitForExit();
-        Require(child.ExitCode == 0, "Host process failed");
-    }
-
     private void VerifySdk(Options options)
     {
         string sdk = Resolved(Required(options, "sdk"));

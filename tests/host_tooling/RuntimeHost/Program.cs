@@ -292,18 +292,39 @@ internal sealed class RuntimeHost
         Script("tar", "#!/bin/sh\necho tar >> \"$FIXTURE/tar.log\"\n");
         foreach (var stamp in new[] { "a", "a", "b" }) Execute(null, "sh", "-c", extract, "extract-rules", stamp);
         Check(File.ReadAllLines(FileAt("tar.log")).Length == 2 && File.ReadAllText(FileAt("rules/.rules.sha256")).Trim() == "b", "Extraction stamp");
+        using var mounted = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        var mountedPath = Combine("/tmp", "msb-relay-" + Guid.NewGuid().ToString("N")[..12] + ".sock");
+        mounted.Bind(new UnixDomainSocketEndPoint(mountedPath));
         var relay = File.ReadAllText(Combine(folder, "relay.sh")).Replace("/tmp/rules-msbuild-source-runtime-relay", FileAt("relay"))
-            .Replace("nohup python3 ", "nohup \"$FIXTURE/child\" ").Replace("seq 1 100", "seq 1 2");
-        foreach (var timeout in new[] { false, true })
+            .Replace("/source-runtime/rules", Root).Replace("/var/host-services/shared-cache.sock", mountedPath)
+            .Replace("bash \"$rules/scripts/managed.sh\"", "bash \"$FIXTURE/child\"");
+        env["RULES_MSBUILD_RELAY_STARTUP_SECONDS"] = "1";
+        try
         {
-            Script("child", timeout ? "#!/bin/sh\necho $$ > \"$FIXTURE/pid\"\nexec sleep 30\n" : "#!/bin/sh\nexit 7\n");
-            Execute(timeout ? "timed out" : "", "sh", "-c", relay, "relay", Cache);
-            Check(!File.Exists(FileAt("relay.pid")) && !File.Exists(FileAt("relay.ready")), "Stale relay state");
-            if (timeout)
+            foreach (var timeout in new[] { false, true })
             {
-                int pid = int.Parse(File.ReadAllText(FileAt("pid")));
-                Check(SpinWait.SpinUntil(() => !Process.GetProcesses().Any(p => p.Id == pid), 1500), "Relay child still running");
+                Script("child", timeout ? "#!/bin/sh\necho \"$@\" > \"$FIXTURE/bootstrap\"\necho $$ > \"$FIXTURE/pid\"\nexec sleep 30\n" : "#!/bin/sh\necho \"$@\" > \"$FIXTURE/bootstrap\"\nexit 7\n");
+                Execute(timeout ? "timed out" : "", "sh", "-c", relay, "relay", Cache);
+                Check(!File.Exists(FileAt("relay.pid")) && !File.Exists(FileAt("relay.ready")), "Stale relay state");
+                Check(File.ReadAllText(FileAt("bootstrap")).Contains("tests/graph_build/Cache/Cache.csproj guest --url " + Cache), "Incorrect guest invocation");
+                if (timeout)
+                {
+                    int pid = int.Parse(File.ReadAllText(FileAt("pid")));
+                    Check(SpinWait.SpinUntil(() => !Process.GetProcesses().Any(p => p.Id == pid), 1500), "Relay child still running");
+                }
             }
+            using var unrelated = Process.Start("sleep", "30")!;
+            try
+            {
+                File.WriteAllText(FileAt("relay.pid"), unrelated.Id.ToString());
+                File.WriteAllText(FileAt("relay.ready"), "");
+                Script("child", "#!/bin/sh\nexit 7\n");
+                Execute("", "sh", "-c", relay, "relay", Cache);
+                Check(!unrelated.HasExited, "Relay startup stopped an unrelated PID");
+            }
+            finally { if (!unrelated.HasExited) unrelated.Kill(); unrelated.WaitForExit(); }
+
         }
+        finally { mounted.Dispose(); File.Delete(mountedPath); }
     }
 }

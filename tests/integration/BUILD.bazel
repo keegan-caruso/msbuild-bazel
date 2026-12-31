@@ -25,6 +25,7 @@ filegroup(
     srcs = [
         "Integration.csproj",
         "Scenario.cs",
+        "//tests/graph_build:Cache/CacheServer.cs",
         "//tests/managed:GraphChain.cs",
     ] + glob(["scenarios/*.cs"]),
 )
@@ -183,7 +184,6 @@ integration(
     data = [
         "sdk-11.0.101.metadata.json",
         ":native_preparation_helpers",
-        "//tests/graph_build:private_http_cache",
     ],
     env = {
         "NATIVE_HELPERS": "$(rootpath :native_preparation_helpers)",
@@ -401,7 +401,6 @@ integration(name = "group_builds")
 
 integration(
     name = "group_recovery",
-    data = ["//tests/graph_build:private_http_cache"],
     platforms = UNIX,
 )
 

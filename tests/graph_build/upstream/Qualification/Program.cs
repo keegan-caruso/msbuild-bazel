@@ -31,6 +31,7 @@ internal static partial class Program
 
     static int Main(string[] args)
     {
+        if (args is [Guard.ExecCommand, .. var arguments]) return Guard.Exec(arguments);
         if (args.Length == 0 || !Commands.TryGetValue(args[0], out var command) || args.Contains("--help"))
         {
             foreach (var (name, item) in Commands)

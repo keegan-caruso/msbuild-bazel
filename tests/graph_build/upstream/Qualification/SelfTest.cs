@@ -231,7 +231,7 @@ internal static partial class Program
         File.WriteAllText(Combine(nested, "Code.cs"), "source");
         File.WriteAllText(Combine(source, "bazel-authored.txt"), "authored");
         if (!OperatingSystem.IsWindows()) File.CreateSymbolicLink(Combine(source, "bazel-bin"), Combine(temp, "missing"));
-        var manifest = Tree(source, inputs: true);
+        var manifest = Products.Tree(source, inputs: true);
         var target = Combine(temp, "closure-copy");
         CopyClosure(source, target, manifest);
         Require(File.ReadAllText(Combine(target, "nested/bazel-authored/Code.cs")) == "source" &&
@@ -241,11 +241,11 @@ internal static partial class Program
         {
             var link = Combine(source, "output");
             File.CreateSymbolicLink(link, "bazel-authored.txt");
-            Rejected(() => Tree(source, inputs: true));
+            Rejected(() => Products.Tree(source, inputs: true));
             File.Delete(link);
         }
         Directory.CreateDirectory(Combine(source, "obj"));
-        Rejected(() => Tree(source, inputs: true));
+        Rejected(() => Products.Tree(source, inputs: true));
 
         var rows = ProductActions.SelectMany(pair => Enumerable.Range(0, pair.Value).Select(_ => new JsonObject
         {
