@@ -13,7 +13,7 @@ internal sealed partial class Scenario
     {
         if (settings != null)
             Write("BUILD.bazel", $"""
-                load("@rules_msbuild//msbuild:sync.bzl", "msbuild_nuget_update")
+                load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_update")
                 msbuild_nuget_update(name="update_packages", {settings})
 
                 """);
@@ -26,14 +26,14 @@ internal sealed partial class Scenario
     {
         Append("MODULE.bazel", """
 
-            nuget = use_extension("@rules_msbuild//msbuild:nuget.bzl", "nuget")
+            nuget = use_extension("@rules_msbuild//msbuild:extensions.bzl", "nuget")
             nuget.lock(name="nuget", lockfile="//:nuget.lock.json")
             use_repo(nuget, "nuget")
 
             """);
         Append("BUILD.bazel", $"""
 
-            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
             msbuild_sync(name="sync", {settings}, package_lock="@nuget//:packages", package_build=True)
 
             """);

@@ -59,10 +59,9 @@ internal sealed partial class Scenario
         graph["Restore"] = JsonSerializer.SerializeToNode(new { Inputs = inputs, Outputs = outputs });
         Save("contract.json", graph);
         Write(BuildFile, $"""
-            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_runner","msbuild_graph_restore","msbuild_graph_binary")
-            msbuild_graph_runner(name="runner")
-            msbuild_graph_restore(name="prepare",runner=":runner",contract="contract.json",srcs={JsonSerializer.Serialize(inputs)})
-            msbuild_graph(name="graph",runner=":runner",contract="contract.json",restore=":prepare",srcs={JsonSerializer.Serialize(sources)})
+            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_restore","msbuild_graph_binary")
+            msbuild_graph_restore(name="prepare",contract="contract.json",srcs={JsonSerializer.Serialize(inputs)})
+            msbuild_graph(name="graph",contract="contract.json",restore=":prepare",srcs={JsonSerializer.Serialize(sources)})
             msbuild_graph_binary(name="app",graph=":graph",assembly="P2/bin/Release/net11.0/P2.dll")
             """);
         void Sync() => Run(HostDotnet, SyncArguments(W2, "--mappings", Scratch + "/mapping.json"));
@@ -141,9 +140,8 @@ internal sealed partial class Scenario
         var node = project["Configurations"]?.AsArray().Single() ?? project;
         var inputs = contract["SharedInputs"]!.Deserialize<string[]>()!.Union(node["Inputs"]!.Deserialize<string[]>()!).Append("request.txt");
         Write(BuildFile, $"""
-            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_runner")
-            msbuild_graph_runner(name="runner")
-            msbuild_graph(name="graph",runner=":runner",contract="graph.generated.json",srcs={JsonSerializer.Serialize(inputs)},retain_intermediates=True)
+            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph")
+            msbuild_graph(name="graph",contract="graph.generated.json",srcs={JsonSerializer.Serialize(inputs)},retain_intermediates=True)
             """);
         var rows = new List<(string Name, string Digest)>();
         foreach (string row in new[] { "baseline", "edit", "restore" })

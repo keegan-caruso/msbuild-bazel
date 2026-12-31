@@ -1,7 +1,7 @@
 """Exercise SDK and layout contracts through real Starlark actions."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_native_toolchain")
+load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
 load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "bootstrap_project", "sdk_components", "sdk_runtime", "workspace_selection_args")
 load(":helpers.bzl", "action")
 
@@ -80,12 +80,6 @@ def _components(env, target):
         sets = classify([path])
         check(sets.restore, ["dotnet", path])
         check(sets.managed, ["dotnet", path])
-
-def _native_tree(env, target):
-    toolchain = target[platform_common.ToolchainInfo]
-    env.expect.that_bool(toolchain.root.is_directory).equals(True)
-    env.expect.that_str(toolchain.root_path).equals(toolchain.root.path)
-    env.expect.that_collection(toolchain.files.to_list()).contains_exactly([toolchain.root])
 
 def _selection_impl(ctx):
     tree = ctx.actions.declare_directory(ctx.label.name + ".tree")
@@ -198,8 +192,6 @@ def contract_tests(name):
         impl = _windows_sdk_runtime,
     )
     analysis_test(name = "sdk_component_sets", target = ":sdk_files", impl = _components)
-    msbuild_native_toolchain(name = "native_tree", root = ":private_bootstrap", tags = ["manual"])
-    analysis_test(name = "native_tree_binding", target = ":native_tree", impl = _native_tree)
     _selection(name = "combined_layout", projects = 50, directories = True, tags = ["manual"])
     _selection(name = "large_layout", projects = 1000, tags = ["manual"])
     for layout in ["combined_layout", "large_layout"]:

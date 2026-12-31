@@ -1,7 +1,8 @@
 """SDK bootstrap, runtime and native tool selection."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_graph_runner")
+load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
+load("//msbuild:graph.bzl", "msbuild_graph_runner")
 load("//msbuild:sync.bzl", "msbuild_sync_runner")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 load("//msbuild/testing:defs.bzl", "sdk_components_for_target", "sdk_components_target", "sdk_files", "sdk_runner", "sdk_runtime")

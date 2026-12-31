@@ -1,5 +1,7 @@
 """Verified SDK acquisition and downloaded/source-built runtime integration."""
 
+load("//msbuild:native_tools.bzl", _native_tools_archive = "native_tools_archive")
+load("//msbuild:nuget.bzl", _nuget = "nuget")
 load("//msbuild/private:global_json.bzl", "global_json_sdk")
 load("//msbuild/private:sdk_metadata.bzl", "resolve_runtime", "resolve_sdk", "runtime_selection", "sdk_platforms", "sdk_policy_version", "sdk_selection", "sdk_version", "select_sdk_version", "standalone_source")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS", "sdk_archive", "sdk_constraint_names", "sdk_doctor", "sdk_toolchains")
@@ -294,3 +296,6 @@ dotnet = module_extension(
     implementation = _runtimes,
     tag_classes = {"sdk": _dotnet_sdk, "source_sdk": _source_sdk, "source_runtime": _source_runtime, "runtime": _dotnet_runtime},
 )
+
+nuget = _nuget
+native_tools_archive = _native_tools_archive
