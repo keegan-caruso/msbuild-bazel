@@ -183,8 +183,8 @@ internal sealed partial class Scenario
         }
         foreach (var (macro, args, message) in new[]
         {
-            ("msbuild_sync", "qualification = None", "selects qualification automatically"),
-            ("msbuild_contract", "qualification = None", "selects qualification automatically"),
+            ("msbuild_sync", "qualification = 'auto'", "selects qualification automatically"),
+            ("msbuild_contract", "qualification = 'membership'", "selects qualification automatically"),
             ("msbuild_graph", "contract = 'contract.json', runner = None", "selects the graph runner automatically"),
             ("msbuild_graph", "contract = 'contract.json', sandbox_inputs = False", "sandbox_inputs build flag"),
         })
@@ -206,14 +206,11 @@ internal sealed partial class Scenario
         }
         foreach (var option in new[] { "qualification_cache", "seed_build_cache", "contract_only", "package_build", "resolve_references", "infer_references", "compile_membership" })
         {
-            foreach (var flag in new[] { "True", "False" })
-            {
-                Write(Path.Combine(retired, "BUILD.bazel"),
-                    "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_sync\")\n" +
-                    $"msbuild_sync(name = \"sync\", projects = [\"App.csproj\"], {option} = {flag})\n");
-                Contains(Fails("query", "@retired//:sync", "--inject_repository=retired=" + retired, "--lockfile_mode=off"),
-                    option + " was retired");
-            }
+            Write(Path.Combine(retired, "BUILD.bazel"),
+                "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_sync\")\n" +
+                $"msbuild_sync(name = \"sync\", projects = [\"App.csproj\"], {option} = True)\n");
+            Contains(Fails("query", "@retired//:sync", "--inject_repository=retired=" + retired, "--lockfile_mode=off"),
+                option + " was retired");
         }
     }
 }

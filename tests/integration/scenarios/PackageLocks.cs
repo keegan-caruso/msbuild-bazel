@@ -145,7 +145,7 @@ internal sealed partial class Scenario
         Contains(Fails("run", "//:sync"), "build/content assets");
         Write("shared/value.txt", "42");
         Write("App/Program.cs", "#if !PACKAGE_BUILD\n#error Missing restored package props\n#endif\nSystem.Console.WriteLine(Generated.Value); System.Console.WriteLine(System.IO.File.ReadAllText(\"message.txt\"));");
-        Write(BuildFile, Declarations("2.0.0").Replace("name=\"sync\",", "name=\"sync\",qualification=\"auto\",package_inputs=[\"shared/value.txt\"],"));
+        Write(BuildFile, Declarations("2.0.0").Replace("name=\"sync\",", "name=\"sync\",package_inputs=[\"shared/value.txt\"],"));
         var before = FileHashes("App").ToArray();
         Bazel("run", "//:sync"); Bazel("run", "//:sync", "--", "--check");
         Check(before.SequenceEqual(FileHashes("App")), "Package sync changed authored inputs");
