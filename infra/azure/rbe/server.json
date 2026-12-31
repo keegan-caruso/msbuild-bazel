@@ -1,0 +1,53 @@
+{
+  "stores": [
+    {
+      "name": "cas",
+      "filesystem": {
+        "content_path": "/var/lib/nativelink-server/cas",
+        "temp_path": "/var/lib/nativelink-server/cas-tmp",
+        "eviction_policy": { "max_bytes": 68719476736 }
+      }
+    },
+    {
+      "name": "ac",
+      "filesystem": {
+        "content_path": "/var/lib/nativelink-server/ac",
+        "temp_path": "/var/lib/nativelink-server/ac-tmp",
+        "eviction_policy": { "max_bytes": 1073741824 }
+      }
+    }
+  ],
+  "schedulers": [
+    {
+      "name": "scheduler",
+      "simple": {
+        "supported_platform_properties": {
+          "cpu_count": "minimum",
+          "OSFamily": "exact",
+          "container-image": "exact",
+          "rules-msbuild-worker": "exact",
+          "rules-msbuild-lock": "exact"
+        }
+      }
+    }
+  ],
+  "servers": [
+    {
+      "name": "bazel",
+      "listener": { "http": { "socket_address": "127.0.0.1:50051" } },
+      "services": {
+        "cas": [{ "cas_store": "cas" }],
+        "ac": [{ "ac_store": "ac" }],
+        "bytestream": [{ "cas_store": "cas" }],
+        "execution": [{ "cas_store": "cas", "scheduler": "scheduler" }],
+        "capabilities": [{ "remote_execution": { "scheduler": "scheduler" } }],
+        "health": {}
+      }
+    },
+    {
+      "name": "workers",
+      "listener": { "http": { "socket_address": "127.0.0.1:50061" } },
+      "services": { "worker_api": { "scheduler": "scheduler" } }
+    }
+  ]
+}

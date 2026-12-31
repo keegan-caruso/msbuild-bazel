@@ -1,0 +1,48 @@
+{
+  "stores": [
+    {
+      "name": "ac",
+      "grpc": {
+        "instance_name": "",
+        "store_type": "ac",
+        "endpoints": [{ "address": "grpc://127.0.0.1:50051" }]
+      }
+    },
+    {
+      "name": "inputs",
+      "fast_slow": {
+        "fast": {
+          "filesystem": {
+            "content_path": "/var/lib/nativelink-smoke/cas",
+            "temp_path": "/var/lib/nativelink-smoke/tmp",
+            "eviction_policy": { "max_bytes": 1073741824 }
+          }
+        },
+        "slow": {
+          "grpc": {
+            "instance_name": "",
+            "store_type": "cas",
+            "endpoints": [{ "address": "grpc://127.0.0.1:50051" }]
+          }
+        }
+      }
+    }
+  ],
+  "workers": [
+    {
+      "local": {
+        "name": "smoke",
+        "worker_api_endpoint": { "uri": "grpc://127.0.0.1:50061" },
+        "cas_fast_slow_store": "inputs",
+        "upload_action_result": { "ac_store": "ac" },
+        "work_directory": "/var/lib/nativelink-smoke/work",
+        "platform_properties": {
+          "cpu_count": { "values": ["1"] },
+          "OSFamily": { "values": ["linux"] },
+          "rules-msbuild-worker": { "values": ["smoke"] }
+        }
+      }
+    }
+  ],
+  "servers": []
+}
