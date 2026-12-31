@@ -31,8 +31,7 @@ internal sealed partial class Scenario
     {
         if (Env("INTEGRATION_STEPS") is string { Length: > 0 } plan)
         {
-            if (OperatingSystem.IsWindows())
-                Replace("MODULE.bazel", "global_json = ", $"platforms = [\"{Rid}\"], global_json = ");
+            WindowsSdk();
             foreach (var step in JsonNode.Parse(plan)!.AsArray())
             {
                 if (step!["absent"] is { } absent) Check(!File.Exists(absent.ToString()), $"Unexpected {absent}");

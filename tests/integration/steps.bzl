@@ -21,6 +21,7 @@ def _quickstart_app(contains = [], sync = 1):
     return command("run", "//:app", "--disk_cache=", "--remote_cache=", contains = contains, spawns = {"MSBuildSyncPrepare": sync, "MSBuildGraph": 1})
 
 QUICKSTART = [
+    command("query", "set(@dotnet//:sdk_win_x64 @dotnet//:runtime_win_x64)"),
     _quickstart_app(["Hello from MSBuild and Bazel"]),
     _TEST,
     write("App/Program.cs", 'System.Console.WriteLine("updated app body");'),

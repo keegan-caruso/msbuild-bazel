@@ -40,6 +40,24 @@ internal sealed partial class Scenario
 
     private static string SdkUri(string file) => new Uri(Path.GetFullPath(file)).AbsoluteUri;
 
+    // A fixture may already select multiple SDKs. Replace the entire pin and
+    // optional platform list together for tests with their own SDK metadata.
+    private const string GlobalPin = """global_json = "//:global.json",""";
+
+    private static string FixtureSdk(string module, string attributes) =>
+        Regex.Replace(module, Regex.Escape(GlobalPin) + @"(\s*platforms = \[[^\]]*\],)?", _ => attributes);
+
+    private void WindowsSdk()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string module = Read(ModuleFile);
+        const string list = "platforms = [";
+        if (!module.Contains(list, StringComparison.Ordinal))
+            Replace(ModuleFile, GlobalPin, $"{GlobalPin} {list}\"{Rid}\"],");
+        else if (!module.Contains($"\"{Rid}\"", StringComparison.Ordinal))
+            Replace(ModuleFile, list, $"{list}\"{Rid}\",");
+    }
+
     private void SelectSdk(string version = "10.0.302", string tfm = "net10.0", string? metadata = null, bool arm = false)
     {
         Write("global.json", JsonSerializer.Serialize(new { sdk = new { version, rollForward = "disable" } }));
@@ -47,8 +65,8 @@ internal sealed partial class Scenario
             .SelectMany(x => Directory.GetFiles(x, "*.csproj")))
             Write(path, Read(path).Replace("net11.0", tfm));
         if (metadata == null) return;
-        const string pin = "global_json = \"//:global.json\",";
-        Replace(ModuleFile, pin, pin + (arm ? " platforms = [\"linux-arm64\"]," : "") + $" metadata_urls = [\"{SdkUri(metadata)}\"],");
+        string platforms = arm ? " platforms = [\"linux-arm64\"]," : "";
+        Write(ModuleFile, FixtureSdk(Read(ModuleFile), $"{GlobalPin}{platforms} metadata_urls = [\"{SdkUri(metadata)}\"],"));
     }
 
     // These scenarios explicitly exercise source-tree publication and the generated macro.

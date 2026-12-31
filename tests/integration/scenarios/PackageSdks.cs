@@ -4,6 +4,7 @@ internal sealed partial class Scenario
 {
     private void PackageSdks()
     {
+        WindowsSdk();
         const string archive = "microsoft.dotnet.arcade.sdk.1.0.0.nupkg";
         using (var package = ZipFile.Open(archive, ZipArchiveMode.Create))
             foreach (var (path, text) in new[] {
