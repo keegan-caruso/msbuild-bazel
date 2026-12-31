@@ -1,0 +1,157 @@
+using System.CommandLine;
+using System.Diagnostics;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+
+namespace RulesMSBuild.ArtifactTools;
+
+internal static class SourceLayouts
+{
+    private const UnixFileMode Executable = (UnixFileMode)0x1ed;
+
+    internal static void AddCommands(RootCommand root)
+    {
+        void Add(string name, string description, int minimum, int maximum, Action<string[]> run)
+        {
+            var command = CliHost.CreateCommand(name, description);
+            var arguments = new Argument<string[]>("inputs") { Arity = maximum == int.MaxValue ? ArgumentArity.OneOrMore : new ArgumentArity(minimum, maximum) };
+            command.Add(arguments);
+            command.SetAction(result =>
+            {
+                run(result.GetRequiredValue(arguments));
+                return 0;
+            });
+            root.Add(command);
+        }
+        Add("apphost-pack", "Install the standalone apphost.", 2, 2, args => Install(args[0], args[1]));
+        Add("pack-sdk-layout", "Compose a compiler with standalone application packs.", 7, 8, PackSdk);
+        Add("source-runtime-layout", "Stage the two VMR shared frameworks.", 7, 7, Runtime);
+        Add("runtime-native-sources", "Prepare native runtime sources and version inputs.", 6, 6, NativeSources);
+        Add("sdk-layout", "Extract a declared SDK inventory and package overlays.", 9, int.MaxValue, SdkExtraction.Extract);
+    }
+
+    private static void Install(string source, string destination)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        File.Copy(source, destination);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(destination, Executable);
+        }
+    }
+
+    private static void PackSdk(string[] args)
+    {
+        var compiler = args[0];
+        var output = args[1];
+        const string hostPack = "Microsoft.NETCore.App.Host.";
+        var props = Path.Combine(compiler, "sdk/11.0.101/Microsoft.NETCoreSdk.BundledVersions.props");
+        var identifiers = XDocument.Load(props).Descendants()
+            .Where(element => element.Name.LocalName == "NETCoreSdkRuntimeIdentifier").Select(element => element.Value).ToArray();
+        if (identifiers is not [var rid] || rid != "linux-arm64" && !Regex.IsMatch(rid, @"\A[a-z][a-z0-9]*([.][0-9]+)+-arm64\z"))
+        {
+            throw new InvalidDataException("Expected a single Linux ARM64 NETCoreSdkRuntimeIdentifier in " + props);
+        }
+        Directory.CreateDirectory(output);
+        foreach (var name in new[] { "host", "shared", "sdk" })
+        {
+            Staging.CopyDirectory(Path.Combine(compiler, name), Path.Combine(output, name), []);
+        }
+        File.Copy(Path.Combine(compiler, "dotnet"), Path.Combine(output, "dotnet"));
+        var packs = Path.Combine(output, "packs");
+        var aspnet = args.Length == 8 ? args[7] : Path.Combine(compiler, "packs/Microsoft.AspNetCore.App.Ref");
+        Staging.CopyDirectory(aspnet, Path.Combine(packs, "Microsoft.AspNetCore.App.Ref"), []);
+        Staging.CopyDirectory(args[4], Path.Combine(packs, "Microsoft.NETCore.App.Ref"), []);
+        Staging.CopyDirectory(args[5], Path.Combine(packs, "Microsoft.NETCore.App.Runtime.linux-arm64"), []);
+        var portable = Path.Combine(packs, hostPack + "linux-arm64");
+        var apphost = Staging.Under(portable, args[2]);
+        if (args[3] == "file")
+        {
+            Install(args[6], apphost);
+        }
+        else if (args[3] == "tree")
+        {
+            Staging.CopyDirectory(args[6], portable, []);
+        }
+        else
+        {
+            throw new InvalidDataException("Expected apphost file or tree");
+        }
+        if (rid != "linux-arm64")
+        {
+            Install(apphost, Path.Combine(packs, hostPack + rid, "11.0.1/runtimes", rid, "native/apphost"));
+        }
+    }
+
+    private static void Runtime(string[] args)
+    {
+        var output = args[0];
+        Directory.CreateDirectory(output);
+        foreach (var path in args[2..])
+        {
+            Staging.Input(path, output, Path.GetFileName(path));
+        }
+        if (!File.Exists(Path.Combine(output, "host/fxr/11.0.1/libhostfxr.so")) ||
+            !OperatingSystem.IsWindows() && (File.GetUnixFileMode(Path.Combine(output, "dotnet")) & UnixFileMode.UserExecute) == 0)
+        {
+            throw new InvalidDataException("Missing VMR host or executable muxer");
+        }
+        foreach (var framework in new[] { "Microsoft.NETCore.App", "Microsoft.AspNetCore.App" })
+        {
+            var stamp = Path.Combine(output, "shared", framework, "11.0.1/.version");
+            if (File.ReadLines(stamp).Take(2).ToArray() is not [var commit, "11.0.1"] || commit != args[1])
+            {
+                throw new InvalidDataException($"Expected {framework} 11.0.1 from VMR commit {args[1]}");
+            }
+        }
+    }
+
+    private static void NativeSources(string[] args)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("Native runtime preparation requires Unix file modes");
+        }
+        var prefix = "runtime-" + args[3] + "/";
+        using var scratch = new Scratch();
+        string[] subtrees = ["eng/native", "eng/common/native", "src/coreclr", "src/native"];
+        string? Select(string name)
+        {
+            if (!name.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return null;
+            }
+            var relative = name[prefix.Length..];
+            return relative == "eng/Versions.props" || subtrees.Any(path =>
+                relative == path || relative.StartsWith(path + "/", StringComparison.Ordinal)) ? relative : null;
+        }
+        SdkExtraction.Unpack(args[2], scratch.Root, Select);
+        foreach (var subtree in subtrees)
+        {
+            if (!Directory.Exists(Path.Combine(scratch.Root, subtree)))
+            {
+                throw new InvalidDataException("Missing native runtime source directory: " + subtree);
+            }
+        }
+        var version = Path.Combine(scratch.Root, "eng/native/version");
+        var properties = Path.Combine(scratch.Root, "eng/Versions.props");
+        var obj = Directory.CreateDirectory(Path.Combine(scratch.Root, "artifacts/obj")).FullName;
+        var start = new ProcessStartInfo(args[0], [args[1], "versions", properties,
+            Path.Combine(version, "_version.h"), Path.Combine(version, "runtime_version.h"), Path.Combine(version, "_version.c"),
+            args[3], Path.Combine(obj, "_version.h"), Path.Combine(obj, "runtime_version.h"), Path.Combine(obj, "_version.c"), args[4]]);
+        if (ProcessRunner.Run(start) != 0)
+        {
+            throw new InvalidDataException("Native runtime version preparation failed");
+        }
+        File.Delete(properties);
+        foreach (var path in new[] { "eng", "eng/common", "src", "artifacts", "artifacts/obj" })
+        {
+            File.SetUnixFileMode(Path.Combine(scratch.Root, path), Executable);
+        }
+        foreach (var file in new[] { "_version.h", "runtime_version.h", "_version.c" })
+        {
+            File.SetUnixFileMode(Path.Combine(obj, file), (UnixFileMode)0x1a4);
+        }
+        NativeToolchainArchive.Write(scratch.Root, args[5]);
+    }
+}

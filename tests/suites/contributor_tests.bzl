@@ -84,6 +84,7 @@ def contributor_tests(name = "contributor_tests"):
     )
     fixture_test(
         name = "source_sdk_qualification",
+        artifacts = True,
         project = _SDK + "Qualification/Qualification.csproj",
         data = _TEMPLATES + [
             "global.json",
@@ -141,6 +142,7 @@ def contributor_tests(name = "contributor_tests"):
         target = directory + "_" + stem
         fixture_test(
             name = target,
+            artifacts = key == "source_sdk/sdk_zstd",
             src = "tests/%s/test_%s.py" % (directory, stem),
             data = data,
         )

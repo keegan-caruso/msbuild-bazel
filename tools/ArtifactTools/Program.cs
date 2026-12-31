@@ -90,6 +90,7 @@ internal static class Program
         }
 
         var root = CliHost.CreateRoot("Compose MSBuild artifacts, verify NuGet packages, run tests, and dispatch graph builds.");
+        SourceLayouts.AddCommands(root);
         GraphDispatch.AddCommands(root);
         root.Add(BuildExplanation.CreateCommand());
 

@@ -1,6 +1,7 @@
 """SDK source producer shared by the public toolchain and qualification workspaces."""
 
 load("@rules_msbuild//msbuild:defs.bzl", "MSBuildRuntimeInfo")
+load("@rules_msbuild//msbuild/private:native_tools.bzl", "controller_action", "controller_attrs")
 load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "NATIVE_TOOLS", "bootstrap_project", "build_launcher")
 load("@rules_msbuild//msbuild/private:sdk_layout_files.bzl", "sdk_layout_info")
 load("@rules_msbuild//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
@@ -199,26 +200,15 @@ def _sdk_layout(ctx):
         if not ctx.attr.keep_dotnet_tools:
             omitted.append(sdk_root + "DotnetTools")
 
-    # The managed output group alone still makes tar expand every directory.
-    # Exclude contents only, keeping the original top-level inventory checks.
+    # Keep empty directory roots in the inventory when omitting their contents.
     exclusions = []
     if ctx.attr.managed_only:
         if not sdk_version:
             fail("managed_only requires the pinned SDK inventory")
-        exclusions = ["--exclude=" + path + "/?*" for path in omitted]
+        exclusions = omitted
     if lean:
         if not (ctx.attr.managed_only and ctx.attr.split_frameworks and ctx.attr.keep_dotnet_tools and pack_names):
             fail("Lean extraction requires a split managed SDK with DotnetTools")
-        tools = sdk_root + "DotnetTools/"
-        exclusions += [
-            "--exclude=*.resources.dll",
-            "--exclude=packs/Microsoft.NETCore.App.Ref/*/ref/*/*.xml",
-            "--exclude=packs/Microsoft.AspNetCore.App.Ref/*/ref/*/*.xml",
-            "--exclude=shared/Microsoft.AspNetCore.App/?*",
-            "--exclude=templates/?*",
-            "--exclude=" + tools + "aspnetcoretools",
-            "--exclude=" + tools + "dotnet-watch",
-        ] + ["--exclude=" + tools + "dotnet-format/" + name for name in lean]
     managed_directories = [directory for name, directory in zip(directory_names, directories) if name not in omitted]
     host = directories[0]
     frameworks = directories[1:1 + len(shared)]
@@ -229,7 +219,7 @@ def _sdk_layout(ctx):
     args.add_joined(sdk_files, join_with = " ", omit_if_empty = False)
     args.add_joined(sdk_directories, join_with = " ", omit_if_empty = False)
     args.add_joined(exclusions, join_with = " ", omit_if_empty = False)
-    args.add(ctx.file._zipper if ctx.attr.packages else "")
+    args.add_joined(lean, join_with = " ", omit_if_empty = False)
     packages = []
     for target, destination in ctx.attr.packages.items():
         package = target[DefaultInfo].files.to_list()
@@ -237,69 +227,21 @@ def _sdk_layout(ctx):
             fail("SDK overlay packages require one archive per label")
         packages.append(package[0])
         args.add_all([package[0], destination], expand_directories = False)
-    layout_tools = [ctx.file._zipper] if ctx.attr.packages else []
-    env = {"CHECK_SDK_LINKS": "1"} if lean else {}
+    layout_tools = []
+    env = {}
     if ctx.file.archive.basename.endswith(".tar.zst"):
         if not ctx.executable.compressor:
             fail("A .tar.zst SDK requires a declared compressor")
         layout_tools.append(ctx.executable.compressor)
         env["SDK_ZSTD"] = ctx.executable.compressor.path
-    ctx.actions.run_shell(
-        toolchain = SHELL_TOOLCHAIN,
+    controller_action(
+        ctx,
         inputs = [ctx.file.archive] + packages,
-        tools = layout_tools,
+        extra_tools = layout_tools,
         outputs = files + directories,
         env = env,
         execution_requirements = {"block-network": "1"},
-        arguments = [args],
-        command = """set -euo pipefail
-archive="$1"; root="$2"; framework_mode="$3"; declared_packs="$4"; sdk_version="$5"; sdk_files="$6"; sdk_directories="$7"; shift 7
-# Only validated path components occur in these patterns. Never glob them in the shell.
-read -r -a tar_options <<< "--no-same-owner $1"
-zipper="$2"; shift 2
-mkdir -p "$root"
-case "$archive" in
-    *.tar.zst) "$SDK_ZSTD" --decompress "$archive" | tar "${tar_options[@]}" -xf - -C "$root" ;;
-    *) tar "${tar_options[@]}" -xzf "$archive" -C "$root" ;;
-esac
-for directory in host shared sdk packs sdk-manifests templates library-packs metadata; do mkdir -p "$root/$directory"; done
-while test "$#" -gt 0; do
-    package="$1"; destination="$2"; shift 2
-    mkdir -p "$root/$destination"
-    "$zipper" x "$package" -d "$root/$destination"
-done
-# Compare the names returned by the directory itself, even on case-insensitive
-# filesystems. Analysis guarantees unique, space-free names in both lists.
-shopt -s dotglob nullglob
-check_inventory() {
-    local dir="$root/$1" entry name
-    local entries=("$dir"/*) expected=($2 $3)
-    if [[ -L "$dir" || ! -d "$dir" || ${#entries[@]} -ne ${#expected[@]} ]]; then
-        echo "Unexpected SDK inventory in $dir" >&2
-        exit 1
-    fi
-    for entry in "${entries[@]}"; do
-        name="${entry##*/}"
-        if [[ ! -L "$entry" && "$name" != *" "* ]]; then
-            [[ -f "$entry" && " $2 " == *" $name "* ]] && continue
-            [[ -d "$entry" && " $3 " == *" $name "* ]] && continue
-        fi
-        echo "Unexpected SDK entry: $entry" >&2
-        exit 1
-    done
-}
-if [[ "$framework_mode" == split ]]; then check_inventory shared "" "Microsoft.NETCore.App Microsoft.AspNetCore.App"; fi
-if [[ -n "$declared_packs" ]]; then check_inventory packs "" "$declared_packs"; fi
-if [[ -n "$sdk_version" ]]; then
-    check_inventory sdk "" "$sdk_version"
-    check_inventory "sdk/$sdk_version" "$sdk_files" "$sdk_directories"
-fi
-if [[ -n "${CHECK_SDK_LINKS:-}" ]]; then
-    find "$root" -type l -print0 | while IFS= read -r -d '' link; do
-        [[ -e "$link" ]] || { echo "Broken SDK link: $link" >&2; exit 1; }
-    done
-fi
-""",
+        arguments = ["sdk-layout", args],
         mnemonic = "SourceSdkLayout",
         progress_message = "Extracting the source-built .NET SDK for %{label}",
     )
@@ -316,12 +258,11 @@ fi
 
 sdk_layout = rule(
     implementation = _sdk_layout,
-    toolchains = [SHELL_TOOLCHAIN],
-    attrs = {
+    toolchains = [NATIVE_TOOLS],
+    attrs = controller_attrs() | {
         "archive": attr.label(allow_single_file = [".tar.gz", ".tar.zst"], mandatory = True, cfg = "exec"),
         "compressor": attr.label(executable = True, cfg = "exec"),
         "packages": attr.label_keyed_string_dict(allow_files = [".nupkg"]),
-        "_zipper": attr.label(default = Label("@bazel_tools//tools/zip:zipper"), allow_single_file = True, cfg = "exec"),
         "split_frameworks": attr.bool(),
         "pack_names": attr.string_list(doc = "Exact pack directory inventory. Empty preserves the complete packs tree."),
         "native_aot_packs": attr.string_list(doc = "Pack directories omitted from the managed output group."),

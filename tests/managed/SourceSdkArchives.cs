@@ -82,4 +82,142 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         Assert.NotEqual(0, result.Code);
         Assert.Contains(message, result.Stderr);
     }
+
+    [Theory]
+    [InlineData("linux-arm64", true)]
+    [InlineData("debian.13-arm64", true)]
+    [InlineData("ubuntu.26.04-arm64", true)]
+    [InlineData("debian.13-x64", false)]
+    [InlineData("../bad-arm64", false)]
+    [InlineData("missing", false)]
+    [InlineData("duplicate", false)]
+    public void ConstructsPortableAndBootstrapApphostPacks(string rid, bool valid)
+    {
+        const string member = "11.0.1/runtimes/linux-arm64/native/apphost";
+        const string host = "packs/Microsoft.NETCore.App.Host.";
+        string Identifier(string value) => $"<NETCoreSdkRuntimeIdentifier>{value}</NETCoreSdkRuntimeIdentifier>";
+        var properties = rid switch
+        {
+            "missing" => "",
+            "duplicate" => Identifier("linux-arm64") + Identifier("debian.13-arm64"),
+            _ => Identifier(rid),
+        };
+        Write("compiler/sdk/11.0.101/Microsoft.NETCoreSdk.BundledVersions.props",
+            $"<Project>\r\n<PropertyGroup>{properties}</PropertyGroup>\r\n</Project>");
+        foreach (var path in new[] { "compiler/dotnet", "compiler/host/fxr", "compiler/shared/core",
+            "compiler/packs/Microsoft.AspNetCore.App.Ref/web", "ref/core", "runtime/core", "source host" })
+            Write(path, path);
+        var pack = Run(Dotnet, [ArtifactRunner, "apphost-pack", "source host", "apphost/" + member], Root);
+        Assert.True(pack.Code == 0, pack.Stderr);
+        foreach (var kind in new[] { "file", "tree" })
+        {
+            var result = Run(Dotnet, [ArtifactRunner, "pack-sdk-layout", "compiler", kind, member, kind,
+                "ref", "runtime", kind == "file" ? "source host" : "apphost"], Root);
+            if (!valid)
+            {
+                Assert.NotEqual(0, result.Code);
+                Assert.Contains("NETCoreSdkRuntimeIdentifier", result.Stderr);
+                continue;
+            }
+            Assert.True(result.Code == 0, result.Stderr);
+            foreach (var name in new[] { "linux-arm64", rid })
+            {
+                var file = PathOf(kind, host + name, "11.0.1/runtimes", name, "native/apphost");
+                Assert.Equal("source host", File.ReadAllText(file));
+                if (!OperatingSystem.IsWindows()) Assert.Equal((UnixFileMode)0x1ed, File.GetUnixFileMode(file));
+            }
+        }
+    }
+
+    [Fact]
+    public void ChecksBothRuntimeStamps()
+    {
+        foreach (var name in new[] { "dotnet", "host/fxr/11.0.1/libhostfxr.so", "LICENSE.txt", "ThirdPartyNotices.txt" })
+            Write(name, name);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(PathOf("dotnet"), (UnixFileMode)0x1ed);
+        const string core = "shared/Microsoft.NETCore.App/11.0.1/.version";
+        const string web = "shared/Microsoft.AspNetCore.App/11.0.1/.version";
+        foreach (var error in new[] { "", core, web })
+        {
+            Write(core, (error == core ? "wrong" : "revision") + "\n11.0.1\n");
+            Write(web, "revision\n" + (error == web ? "11.0.0" : "11.0.1") + "\n");
+            var result = Run(Dotnet, [ArtifactRunner, "source-runtime-layout", error == "" ? "ok" : error == core ? "core" : "web",
+                "revision", "dotnet", "host", "shared", "LICENSE.txt", "ThirdPartyNotices.txt"], Root);
+            if (error == "")
+            {
+                Assert.True(result.Code == 0, result.Stderr);
+                Assert.Equal(Read(web), Read("ok/" + web));
+            }
+            else
+            {
+                Assert.NotEqual(0, result.Code);
+                Assert.Contains("VMR commit revision", result.Stderr);
+            }
+        }
+    }
+
+    [Fact]
+    public void ExtractsOverlayAndRejectsTraversal()
+    {
+        using (var zip = ZipFile.Open(PathOf("pack.nupkg"), ZipArchiveMode.Create))
+        using (var writer = new StreamWriter(zip.CreateEntry("ref/demo").Open())) writer.Write("overlay");
+        foreach (var unsafePath in new[] { false, true })
+        {
+            var result = Run(Dotnet, [ArtifactRunner, "sdk-layout", "rc.gz", unsafePath ? "bad" : "layout",
+                "full", "Ref", "", "", "", "", "", "pack.nupkg", unsafePath ? "../outside" : "packs/Ref"], Root);
+            if (unsafePath)
+            {
+                Assert.NotEqual(0, result.Code);
+                Assert.Contains("Unsafe logical path", result.Stderr);
+            }
+            else
+            {
+                Assert.True(result.Code == 0, result.Stderr);
+                Assert.Equal("overlay", Read("layout/packs/Ref/ref/demo"));
+            }
+        }
+    }
+
+    [Fact]
+    public void SelectsNativeSourcesAndSealsGeneratedVersions()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        WriteArchive("runtime.gz", ("runtime-rev/eng/Versions.props", "versions"),
+            ("runtime-rev/eng/native/version/_version.h", "h"),
+            ("runtime-rev/eng/native/version/runtime_version.h", "runtime"),
+            ("runtime-rev/eng/native/version/_version.c", "c"),
+            ("runtime-rev/eng/common/native/build.sh", "build"),
+            ("runtime-rev/src/native/BUILD", "nested"),
+            ("runtime-rev/src/coreclr/file", "coreclr"),
+            ("runtime-rev/src/unrelated", "skip"));
+        Write("driver", """
+            #!/bin/sh
+            set -eu
+            test "$1" = Task.dll && test "$2" = versions && test "$7" = rev && test "${11}" = 11.0.1 || exit 1
+            for f in "$3" "$4" "$5" "$6"; do test -f "$f"; done
+            printf h > "$8"
+            printf runtime > "$9"
+            printf c > "${10}"
+            """);
+        File.SetUnixFileMode(PathOf("driver"), (UnixFileMode)0x1ed);
+        foreach (var dest in new[] { "first.tar", "second.tar" })
+        {
+            var result = Run(Dotnet, [ArtifactRunner, "runtime-native-sources", PathOf("driver"), "Task.dll", "runtime.gz",
+                "rev", "11.0.1", dest], Root);
+            Assert.True(result.Code == 0, result.Stderr);
+        }
+        Assert.Equal(File.ReadAllBytes(PathOf("first.tar")), File.ReadAllBytes(PathOf("second.tar")));
+        using var reader = new TarReader(File.OpenRead(PathOf("first.tar")));
+        Dictionary<string, string> contents = [];
+        while (reader.GetNextEntry() is { } file)
+            if (file.DataStream != null) contents.Add(file.Name, new StreamReader(file.DataStream).ReadToEnd());
+        Assert.Equal("runtime", contents["artifacts/obj/runtime_version.h"]);
+        Assert.Equal("h", contents["artifacts/obj/_version.h"]);
+        Assert.Equal("c", contents["artifacts/obj/_version.c"]);
+        Assert.Equal("nested", contents["src/native/BUILD"]);
+        Assert.Equal("build", contents["eng/common/native/build.sh"]);
+        Assert.Equal("coreclr", contents["src/coreclr/file"]);
+        Assert.DoesNotContain("eng/Versions.props", contents.Keys);
+        Assert.DoesNotContain("src/unrelated", contents.Keys);
+    }
 }

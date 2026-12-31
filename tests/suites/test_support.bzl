@@ -104,7 +104,7 @@ def _fixture_label(path):
         return "//tests/" + package + ":" + file
     return "//:" + path
 
-def fixture_test(name, src = None, data = [], sdk = False, project = None):
+def fixture_test(name, src = None, data = [], sdk = False, project = None, artifacts = False):
     """Run a unittest module or managed qualification tool with declared inputs.
 
     Args:
@@ -112,6 +112,7 @@ def fixture_test(name, src = None, data = [], sdk = False, project = None):
         src: Python entry point relative to the workspace.
         data: Additional workspace files or filegroup labels.
         sdk: Supply the declared SDK for .NET subprocesses.
+        artifacts: Supply the managed ArtifactTools commands.
         project: Repository-relative self-test project with a matching sources group.
     """
     files = [_fixture_label(path) for path in ([src] if src else []) + data]
@@ -124,7 +125,10 @@ def fixture_test(name, src = None, data = [], sdk = False, project = None):
         args = ["--assembly", "$(rootpath :%s)/%s.dll" % (tool, project.split("/")[-1].removesuffix(".csproj"))]
     else:
         args = ["--source", src]
-    if sdk or project:
+    if artifacts:
+        inputs.append(":ArtifactTools")
+        args.extend(["--artifacts", "$(rootpath :ArtifactTools)/ArtifactTools.dll"])
+    if sdk or project or artifacts:
         inputs.extend(["@test_dotnet//:files", "@test_dotnet//:dotnet"])
         args.extend(["--dotnet", "$(rootpath @test_dotnet//:dotnet)"])
     py_test(

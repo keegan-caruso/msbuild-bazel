@@ -18,6 +18,7 @@ def layout(root, packs, native_aot, split_frameworks=False, sdk_version="", sdk_
     load_function(rules / 'msbuild/private/sdk_layout_files.bzl', 'sdk_layout_info', namespace)
     load_function(rules / 'msbuild/source_sdk/source_action.bzl', '_sdk_layout', namespace)
     calls = []
+    namespace["controller_action"] = lambda ctx, **kw: capture(calls, **kw)
     def declare(name):
         return File(root / name)
     ctx = SimpleNamespace(label=SimpleNamespace(name='layout'),
@@ -30,11 +31,8 @@ def layout(root, packs, native_aot, split_frameworks=False, sdk_version="", sdk_
                           executable=SimpleNamespace(compressor=declare(compressor) if compressor else None),
                           files=SimpleNamespace(packages=[]),
                           actions=SimpleNamespace(args=Args, declare_file=declare,
-                                                  declare_directory=lambda name: File(root / name, directory=True),
-                                                  run_shell=lambda **kw: capture(calls, **kw)))
+                                                  declare_directory=lambda name: File(root / name, directory=True)))
     groups = namespace['_sdk_layout'](ctx)
-    # Full, split, managed and lean gzip layouts all work without host Python.
-    calls[0]['command'] = 'python3() { return 99; }\n' + calls[0]['command']
     return groups, calls[0]
 
 
@@ -49,4 +47,4 @@ if __name__ == '__main__':
             return [str(Path(item.path).relative_to(root / 'layout')) for item in items]
         print(json.dumps(dict(files=names(groups[0]['files']), managed=names(groups[1]['managed']),
                               core=names(groups[1].get('core_runtime', [])), outputs=len(action['outputs']),
-                              command=action['command'], arguments=action['arguments'], env=action['env'])))
+                              arguments=action['arguments'], env=action['env'])))

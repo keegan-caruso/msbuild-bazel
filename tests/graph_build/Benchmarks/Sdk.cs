@@ -17,15 +17,19 @@ internal sealed partial class Qualification
         File.Copy(archive, staged);
         string sha = Digest(staged);
         Require(sha == mac || sha == VmrArchiveSha256, "Expected the pinned macOS ARM64 release or retained Ubuntu ARM64 VMR archive");
-        string rid = sha == mac ? "osx-arm64" : "linux-arm64";
+        string os = sha == mac ? "osx" : "linux";
+        string rid = os + "-arm64";
         string sdkVersion = sha == mac ? ReleaseSdkVersion : RetainedArchiveSdkVersion;
         string runtimeVersion = RuntimeVersion(sdkVersion);
         Require(!lean || (core && sha == mac), "Lean layout requires the pinned macOS Core SDK");
         Require(!core || managed, "Core SDK requires a split managed layout");
         File.Copy(Combine(Source, "source_action.bzl"), Combine(root, "source_action.bzl"));
         string module = Combine(root, "MODULE.bazel");
-        File.WriteAllText(module, File.ReadAllText(module).Split("dotnet = use_extension")[0] + """
+        File.WriteAllText(module, File.ReadAllText(module).Split("dotnet = use_extension")[0] + $"""
             bazel_dep(name="platforms",version="1.1.0")
+            dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
+            dotnet.sdk(name="controller",version="{ReleaseSdkVersion}",platforms=["{rid}"])
+            use_repo(dotnet,"controller")
             register_toolchains("//:built_registered","//:built_native_runtime_registered","//:built_runtime_registered")
 
             """);
@@ -54,7 +58,8 @@ internal sealed partial class Qualification
         using var build = File.AppendText(Combine(root, "BUILD.bazel"));
         build.WriteLine("""load(":source_action.bzl","sdk_layout")""");
         build.WriteLine("""load("@rules_msbuild//msbuild:sdk.bzl","msbuild_sdk")""");
-        build.WriteLine($"""sdk_layout(name="layout",archive="sdk.tar.gz"{options})""");
+        build.WriteLine($"""msbuild_sdk(name="bootstrap",dotnet="@controller//:dotnet",files=["@controller//:files"],sdk_version="{ReleaseSdkVersion}",runtime_version="{RuntimeVersion(ReleaseSdkVersion)}",runtime_identifier="{rid}")""");
+        build.WriteLine($"""sdk_layout(name="layout",controller=":bootstrap_toolchain",exec_compatible_with=["@platforms//os:{os}","@platforms//cpu:aarch64"],archive="sdk.tar.gz"{options})""");
         build.WriteLine("""filegroup(name="dotnet",srcs=[":layout"],output_group="dotnet")""");
         if (core) build.WriteLine("""filegroup(name="core",srcs=[":layout"],output_group="core")""");
         build.WriteLine($"""msbuild_sdk(name="built",share_native_runtime=True,dotnet=":dotnet",files=["{files}"],{(lean ? "reuse_sdk_assemblies=True," : "")}sdk_version="{sdkVersion}",runtime_version="{runtimeVersion}",runtime_identifier="{rid}")""");
