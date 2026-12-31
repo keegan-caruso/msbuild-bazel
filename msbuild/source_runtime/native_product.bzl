@@ -2,6 +2,7 @@
 
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV")
+load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/source_native:native_action.bzl", "native_graph_driver", "native_runtime")
 
 _TOOLCHAIN = Label("//msbuild:toolchain_type")
@@ -29,8 +30,8 @@ def _prepare(ctx):
     driver = ctx.attr.driver[MSBuildLayoutInfo].directory
     sources = ctx.actions.declare_file(ctx.label.name + ".tar")
     ctx.actions.run_shell(
+        toolchain = SHELL_TOOLCHAIN,
         inputs = [ctx.file.archive],
-        toolchain = _TOOLCHAIN,
         tools = depset([tc.dotnet, driver], transitive = [tc.runtime]),
         env = DOTNET_ISOLATED_ENV,
         execution_requirements = {"block-network": "1"},
@@ -49,7 +50,7 @@ _sources = rule(
         "revision": attr.string(mandatory = True),
         "version": attr.string(mandatory = True),
     },
-    toolchains = [_TOOLCHAIN],
+    toolchains = [_TOOLCHAIN, SHELL_TOOLCHAIN],
 )
 
 _CORECLR = {

@@ -6,6 +6,7 @@ load("//msbuild:sdk.bzl", "msbuild_sdk")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV")
 load("//msbuild/private:graph_artifacts.bzl", "require_output_layout")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_layout_info")
+load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load(":bootstrap.bzl", "bootstrap_product")
 
 _TOOLCHAIN = Label("//msbuild:toolchain_type")
@@ -54,6 +55,7 @@ def _apphost(ctx):
         fail("Expected a standalone apphost file")
     output = ctx.actions.declare_directory(ctx.label.name)
     ctx.actions.run_shell(
+        toolchain = SHELL_TOOLCHAIN,
         inputs = [ctx.file.host],
         outputs = [output],
         arguments = [ctx.file.host.path, output.path],
@@ -64,6 +66,7 @@ def _apphost(ctx):
 
 apphost_pack = rule(
     implementation = _apphost,
+    toolchains = [SHELL_TOOLCHAIN],
     attrs = {"host": attr.label(allow_single_file = True, mandatory = True)},
 )
 
@@ -89,6 +92,7 @@ def _sdk_impl(ctx):
     if ctx.file.aspnet:
         packs.append(ctx.file.aspnet)
     ctx.actions.run_shell(
+        toolchain = SHELL_TOOLCHAIN,
         inputs = depset([ctx.file.muxer] + packs, transitive = inputs),
         outputs = [dotnet] + dirs,
         arguments = [base, dotnet.dirname] + [p.path for p in packs],
@@ -125,6 +129,7 @@ fi
 
 _sdk_layout = rule(
     implementation = _sdk_impl,
+    toolchains = [SHELL_TOOLCHAIN],
     attrs = {
         "base": attr.label(mandatory = True),
         "muxer": attr.label(allow_single_file = True, mandatory = True),

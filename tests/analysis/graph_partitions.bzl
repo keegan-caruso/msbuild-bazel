@@ -27,16 +27,16 @@ def _sandbox_generated_input(env, targets):
     env.expect.that_collection(paths(build.inputs)).contains(prefix + "App/obj")
     env.expect.that_collection(paths(action(targets.restore, "MSBuildGraphRestore").inputs)).not_contains(source)
 
-def _xmldoc_mode(env, targets):
+def _xmldoc_mode(env, targets, expected):
     restore = action(targets.restore, "MSBuildGraphRestore")
-    env.expect.that_str(restore.env.get("NUGET_XMLDOC_MODE", "")).equals("skip")
+    env.expect.that_str(restore.env.get("NUGET_XMLDOC_MODE", "")).equals(expected)
 
-def _processor_budget(env, target):
+def _processor_budget(env, target, expected):
     inputs = paths(action(target, "MSBuildGraph").inputs)
     env.expect.that_collection(inputs).contains("tests/analysis/cpu_graph__app.contract.json")
     env.expect.that_collection(inputs).not_contains("tests/analysis/contract.json")
     settings = action(target, "MSBuildGraph").env
-    env.expect.that_str(settings.get("DOTNET_PROCESSOR_COUNT", "")).equals("1")
+    env.expect.that_str(settings.get("DOTNET_PROCESSOR_COUNT", "")).equals(expected)
     env.expect.that_bool("UNRELATED_ACTION_SETTING" in settings).equals(False)
 
 def _unified_cache_restore_package_free(env, targets):
@@ -313,13 +313,13 @@ def partitions_tests(name, common):
         name = name + "_processor_budget",
         target = ":cpu_graph__app",
         config_settings = {"//command_line_option:action_env": ["DOTNET_PROCESSOR_COUNT=1", "UNRELATED_ACTION_SETTING=ignore"]},
-        impl = _processor_budget,
+        impl = lambda env, target: _processor_budget(env, target, ""),
     )
     analysis_test(
         name = name + "_processor_budget_flag",
         target = ":cpu_graph__app",
         config_settings = {str(Label("//msbuild:dotnet_processor_count")): "1"},
-        impl = _processor_budget,
+        impl = lambda env, target: _processor_budget(env, target, "1"),
     )
     msbuild_graph(
         name = "unified_restore_graph",
@@ -412,7 +412,13 @@ def partitions_tests(name, common):
         name = name + "_nuget_xmldoc_mode_flag",
         targets = {"restore": ":locked_restore"},
         config_settings = {str(Label("//msbuild:nuget_xmldoc_mode")): "skip"},
-        impl = _xmldoc_mode,
+        impl = lambda env, targets: _xmldoc_mode(env, targets, "skip"),
+    )
+    analysis_test(
+        name = name + "_xmldoc_ignores_action_env",
+        targets = {"restore": ":locked_restore"},
+        config_settings = {"//command_line_option:action_env": ["NUGET_XMLDOC_MODE=skip"]},
+        impl = lambda env, targets: _xmldoc_mode(env, targets, ""),
     )
     projects = ["App", "Left", "Right", "Leaf", "Spare"]
     msbuild_graph(

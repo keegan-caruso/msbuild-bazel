@@ -14,17 +14,19 @@ def _native_runtime(ctx):
     if not ctx.attr.products or len(names) != len({name: True for name in names}) or any(["/" in name or name in ["", ".", ".."] for name in names]):
         fail("Native product names must be unique file names")
     outputs = [ctx.actions.declare_file(ctx.label.name + ".generated/" + name) for name in names]
-    inputs = [runtime, ctx.file._worker_pin, ctx.file.source_archive, ctx.file.script]
+    inputs = [ctx.file._worker_pin, ctx.file.source_archive, ctx.file.script]
     arguments = [runtime.path + "/" + assembly + ".dll", "--worker", ctx.file._worker_pin.path, ctx.file.source_archive.path, ctx.file.script.path]
     arguments += [file.path for file in outputs]
     ctx.actions.run(
         executable = tc.dotnet,
         arguments = arguments,
-        inputs = depset(inputs, transitive = [tc.runtime]),
+        inputs = inputs,
+        toolchain = _TOOLCHAIN,
+        tools = depset([runtime], transitive = [tc.runtime]),
         outputs = outputs,
         mnemonic = "RuntimeNative",
         execution_requirements = {"block-network": "1"},
-        env = {"LANG": "C.UTF-8"},
+        env = {"LANG": "C.UTF-8", "TZ": "UTC"},
     )
     groups = {group: depset([outputs[i + 1]]) for i, group in enumerate(ctx.attr.products)}
     return [DefaultInfo(files = depset(outputs)), OutputGroupInfo(**groups)]

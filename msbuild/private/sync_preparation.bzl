@@ -1,10 +1,10 @@
 """Cache synchronization only when the complete source workspace is declared."""
 
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
-load(":defaults.bzl", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node", "single_node_resources")
+load(":defaults.bzl", "ACTION_ENV", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node", "single_node_resources")
 load(":group_metadata.bzl", "group_scopes", "group_selection_errors")
 load(":native_tools.bzl", "target_sdk", "windows_launcher", "windows_tools")
-load(":paths.bzl", "quote", "runfile")
+load(":paths.bzl", "TOOLCHAIN", "quote", "runfile")
 load(":providers.bzl", "MSBuildCompileMembershipInfo")
 load(":shell_launcher.bzl", "runfiles_prelude", "shell_default_info")
 
@@ -143,11 +143,11 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
     flags = _sync_flags(ctx)
     if contract_only:
         flags.append("--contract-only")
-    environment = DOTNET_ISOLATED_ENV | {"DOTNET_MULTILEVEL_LOOKUP": "0"}
+    environment = ACTION_ENV | DOTNET_ISOLATED_ENV | {"DOTNET_MULTILEVEL_LOOKUP": "0"}
     restricted = single_node(ctx)
     if restricted:
         environment[SINGLE_NODE_ENV] = "1"
-    inputs = content + [payload, manifest]
+    inputs = content + [manifest]
     if scope:
         inputs.append(scope.plan)
         flags.extend(["--group-plan", scope.plan])
@@ -156,8 +156,9 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
     if ctx.file.mappings:
         inputs.append(ctx.file.mappings)
     action = dict(
-        inputs = depset(inputs, transitive = [tc.sdk, validations, source_inputs] + ([bound_files] if bound_files != None else [])),
-        tools = [tc.dotnet],
+        inputs = depset(inputs, transitive = [validations, source_inputs] + ([bound_files] if bound_files != None else [])),
+        tools = depset([tc.dotnet, payload], transitive = [tc.sdk]),
+        toolchain = TOOLCHAIN,
         outputs = outputs,
         resource_set = (single_node_resources if restricted else graph_resources) if ctx.attr.resolve_references else None,
         execution_requirements = {"block-network": "1"},

@@ -1,5 +1,6 @@
 """Execution tools shared by bootstrap, graph and artifact actions."""
 
+load(":defaults.bzl", "ACTION_ENV")
 load(":paths.bzl", "RUNTIME_TOOLCHAIN", "TOOLCHAIN", "runfile")
 
 NATIVE_TOOLS_TYPE = Label("//msbuild:native_tools_type")
@@ -26,7 +27,7 @@ def unified_artifact_tools(ctx):
     tools = ctx.toolchains[NATIVE_TOOLS_TYPE]
     return tools.artifact_tools if tools and getattr(tools, "unified", False) else None
 
-def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_tools", extra_tools = [], **kwargs):
+def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_tools", extra_tools = [], env = {}, **kwargs):
     """Run the selected ArtifactTools implementation.
 
     Args:
@@ -37,6 +38,7 @@ def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_to
         mode: Select "artifact_tools", "launcher", or "unified" for commands that
             require unified native tools or the in-tree managed helper. Use "managed" for in-tree changes.
         extra_tools: Additional execution-platform tools invoked by ArtifactTools.
+        env: Additional action-specific environment variables.
         **kwargs: Remaining ctx.actions.run options.
     """
     tools = ctx.toolchains[NATIVE_TOOLS_TYPE]
@@ -59,6 +61,7 @@ def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_to
     ctx.actions.run(
         executable = executable,
         toolchain = toolchain,
+        env = env | ACTION_ENV,
         tools = depset(extra_tools, transitive = [runtime]),
         arguments = arguments,
         inputs = depset(inputs, transitive = transitive),

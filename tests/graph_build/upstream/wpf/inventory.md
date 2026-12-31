@@ -56,7 +56,7 @@ $env:USE_BAZEL_VERSION = (Get-Content .bazelversion -Raw).Trim()
 $env:BAZEL_VC = 'C:\VS\VC'
 Push-Location D:\r\w
 try {
-    & $bazel --ignore_all_rc_files --batch --output_user_root=D:\r\b --output_base=D:\r\o build //:wpf_packs //:graph --distdir=D:\r --jobs=2 --output_groups=+workspace,+diagnostics,+intermediates --action_env=RULES_MSBUILD_GRAPH_SINGLE_NODE=1 --symlink_prefix=/
+    & $bazel --ignore_all_rc_files --batch --output_user_root=D:\r\b --output_base=D:\r\o build //:wpf_packs //:graph --distdir=D:\r --jobs=2 --output_groups=+workspace,+diagnostics,+intermediates --@rules_msbuild//msbuild:single_node=true --symlink_prefix=/
     if ($LASTEXITCODE) { throw 'WPF pack build failed' }
 } finally { Pop-Location }
 $bin = (Get-Item D:\r\o\execroot\_main\bazel-out\*\bin\graph.graph).Parent.FullName

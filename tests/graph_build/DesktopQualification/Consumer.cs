@@ -220,7 +220,7 @@ internal static partial class Desktop
 
     static string[] Flags(string? cache, string? producerWork) =>
         ["--jobs=2", "--remote_cache=", "--disk_cache=" + cache, .. producerWork == null ? Array.Empty<string>() :
-            new[] { "--action_env=RULES_MSBUILD_GRAPH_SINGLE_NODE=1", "--distdir=" + producerWork }];
+            new[] { "--@rules_msbuild//msbuild:single_node=true", "--distdir=" + producerWork }];
 
     static void RunConsumer(string app, string? producerWork, Manifest? snapshot = null, bool combined = false,
         bool buildOnly = false, bool trace = false, string? cache = null)

@@ -11,7 +11,7 @@ def layout(root, packs, native_aot, split_frameworks=False, sdk_version="", sdk_
            sdk_directories=None, managed_only=False, keep_dotnet_tools=False, lean=(), archive="sdk.tar.gz", compressor=None):
     """Run the Starlark implementation's Python-compatible body with action capture."""
     rules = Path(__file__).parents[2]
-    namespace = dict(depset=list, DefaultInfo=lambda **kw: kw, OutputGroupInfo=lambda **kw: kw,
+    namespace = dict(SHELL_TOOLCHAIN="@rules_shell//shell:toolchain_type", depset=list, DefaultInfo=lambda **kw: kw, OutputGroupInfo=lambda **kw: kw,
                      MSBuildSdkLayoutInfo=SimpleNamespace,
                      fail=lambda message: (_ for _ in ()).throw(ValueError(message)))
     load_function(rules / 'msbuild/private/sdk_layout_files.bzl', 'sdk_prefix', namespace)
