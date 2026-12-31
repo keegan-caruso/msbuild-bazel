@@ -18,12 +18,12 @@ internal sealed partial class Scenario
         return info;
     }
 
-    private static string Complete(ProcessStartInfo info, int expected = 0, string? diagnostic = null)
+    private static string Complete(ProcessStartInfo info, int expected = 0, string? diagnostic = null, string? stdin = null)
     {
         using var process = Process.Start(info)!;
         var output = process.StandardOutput.ReadToEndAsync();
         var errors = process.StandardError.ReadToEndAsync();
-        process.StandardInput.Write("stdin payload");
+        if (stdin != null) process.StandardInput.Write(stdin);
         process.StandardInput.Close();
         if (!process.WaitForExit(30000))
         {
@@ -244,7 +244,7 @@ internal sealed partial class Scenario
         var relative = Start(argv);
         relative.Environment["RUNFILES_DIR"] = "runfiles space";
         relative.Environment["TEST_TMPDIR"] = "relative tmp";
-        var observed = JsonNode.Parse(Complete(relative))!;
+        var observed = JsonNode.Parse(Complete(relative, stdin: "stdin payload"))!;
         Check(observed["args"]!.Deserialize<string[]>()!.Skip(1).SequenceEqual(argv), observed.ToString());
         Check((bool)observed["executable"]! && observed["core"] == null && (string?)observed["custom"] == "space ' $value", observed.ToString());
         Check((string?)observed["stdin"] == "stdin payload" && !Directory.Exists(observed["cwd"]!.ToString()), observed.ToString());
