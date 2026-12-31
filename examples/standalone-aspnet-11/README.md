@@ -4,7 +4,9 @@ Builds standalone CoreCLR + ASP.NET Core **11.0.1** (`kind = "aspnetcore-standal
 
 ## Prerequisites
 
-Same [Debian 13 ARM64 prerequisites](../source-runtime-app/README.md#prerequisites) plus loopback HTTP access.
+The example selects ARM64. For x64, add `platforms = ["linux-x64"]` to `dotnet.runtime` and register the [matching execution platform](../../docs/advanced.md#source-built-sdks-and-standalone-runtimes) in [MODULE.bazel](MODULE.bazel).
+
+Use the [Debian 13 worker image](../../docs/support.md#debian-13-worker-images) plus loopback HTTP access.
 
 ## Run
 

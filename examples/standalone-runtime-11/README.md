@@ -4,7 +4,9 @@ Compiles a console app with downloaded SDK **11.0.101** and runs it on source-bu
 
 ## Prerequisites
 
-Same [Debian 13 ARM64 prerequisites](../source-runtime-app/README.md#prerequisites) (4 CPUs, 12 GiB RAM, ≥32 GiB disk).
+The example selects ARM64. For x64, change both RIDs to `linux-x64` and register the [matching execution platform](../../docs/advanced.md#source-built-sdks-and-standalone-runtimes) in [MODULE.bazel](MODULE.bazel).
+
+Use the [Debian 13 worker image](../../docs/support.md#debian-13-worker-images) (4 CPUs, 12 GiB RAM, ≥32 GiB disk).
 
 ## Run
 

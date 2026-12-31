@@ -12,8 +12,8 @@ The `dotnet_toolchains` repository automatically registers compiler and runtime 
 | --- | --- | --- |
 | `name` | `"dotnet"` | SDK repository name |
 | `version` / `global_json` | — | Specify exactly one: exact SDK version or `//:global.json` label (supports `disable`, `patch`, `latestPatch`, `latestFeature`, `allowPrerelease`) |
-| `platforms` | `["auto"]` | Downloaded: `linux-arm64`, `linux-x64`, `osx-arm64`, `osx-x64` (add `win-x64`/`win-arm64` for Windows). Source: `["linux-arm64"]` |
-| `source` | `False` | Build SDK 11.0.101 from signed VMR source on the Debian 13 ARM64 worker |
+| `platforms` | `["auto"]` | Downloaded: `linux-arm64`, `linux-x64`, `osx-arm64`, `osx-x64` (add `win-x64`/`win-arm64` for Windows). Source or standalone: one of `["linux-x64"]` or `["linux-arm64"]` (default) |
+| `source` | `False` | Build SDK 11.0.101 from signed VMR source on a [matching Debian 13 worker](advanced.md#source-built-sdks-and-standalone-runtimes) |
 | `components`, `split_fsharp` | `False` | With `source = True`, split VMR build into separate runtime, compiler, F#, and assembly actions |
 | `runtime` | `"bundled"` | `"bundled"` or `"standalone"` (pairs compiler with source-built CoreCLR 11.0.1 packs) |
 | `metadata_urls` | `[]` | Optional `releases.json` mirrors for downloaded SDKs |
@@ -28,8 +28,8 @@ Registers an execution runtime host independently of the compiler SDK (pass as `
 | --- | --- | --- |
 | `name`, `version` | *(required)* | Repository name and runtime version |
 | `kind` | `""` | `"coreclr"`, `"aspnetcore"`, or (with `source = True`) `"aspnetcore-standalone"` |
-| `source` | `False` | Build runtime from source on the Debian 13 ARM64 worker (`10.0.16` or `11.0.1`) |
-| `platforms` | `["auto"]` | Target RIDs (`["linux-arm64"]` when `source = True`) |
+| `source` | `False` | Build runtime from source on a [matching Debian 13 worker](advanced.md#source-built-sdks-and-standalone-runtimes) (`10.0.16` or `11.0.1`) |
+| `platforms` | `["auto"]` | For source builds choose `["linux-x64"]` or `["linux-arm64"]` (default) |
 | `metadata_urls` | `[]` | Optional mirrors for downloaded runtimes |
 
 ### `nuget.lock` and `native_tools_archive`
@@ -224,7 +224,7 @@ For Traversal, pass `--sdk-archive /absolute/path/to/microsoft.build.traversal.4
 
 | Flag | Type / Default | Purpose |
 | --- | --- | --- |
-| `--@rules_msbuild//msbuild:native_helpers` | `bool` (`true`) | Use released Native AOT helpers; set `false` to fall back to managed tools (e.g. musl / older glibc). |
+| `--@rules_msbuild//msbuild:native_helpers` | `bool` (`true`) | Allow [compatible released Native AOT helpers](advanced.md#custom-toolchains-and-cross-os-execution). Set `false` to force managed fallback for release bindings. |
 | `--@rules_msbuild//msbuild:sandbox_inputs` | `bool` (`false`) | Enable direct local Bazel symlink-sandbox reads for eligible partitioned builds. |
 | `--@rules_msbuild//msbuild:single_node` | `bool` (`false`) | Restrict MSBuild to one in-process node (`-m:1`); also auto-enabled by platform constraint `@rules_msbuild//msbuild:restricted_ipc`. |
 | `--@rules_msbuild//msbuild:env` | repeatable `K=V` | Pass environment variables to graph Build and Restore actions (rejects reserved isolation/determinism keys such as `DOTNET_ROOT`, `TZ`, `LANG`, `Deterministic`). |

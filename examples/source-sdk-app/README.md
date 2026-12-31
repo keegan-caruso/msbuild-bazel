@@ -4,7 +4,9 @@ Builds .NET SDK **11.0.101** + Core/ASP.NET Core **11.0.1** from signed VMR sour
 
 ## Prerequisites
 
-- [Debian 13 ARM64 worker image](../../docs/support.md#debian-13-arm64-worker-images) (`linux-sandbox`, Clang 22.1.8, Bazelisk)
+The example selects ARM64. For x64, change the RID to `linux-x64` and register the [matching execution platform](../../docs/advanced.md#source-built-sdks-and-standalone-runtimes) in [MODULE.bazel](MODULE.bazel).
+
+- [Debian 13 worker image](../../docs/support.md#debian-13-worker-images) (`linux-sandbox`, Clang 22.1.8, Bazelisk)
 - 4 CPUs, 12 GiB RAM, ≥60 GiB free disk, and private disk-backed `/tmp` per action
 
 ## Run
