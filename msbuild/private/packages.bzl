@@ -94,26 +94,6 @@ def _package_union(infos, allow_multiple_versions = False):
             rows[key] = row
     return rows.values(), depset(transitive = [info.files for info in infos])
 
-def _package_dependencies(ctx):
-    package = ctx.attr.package[MSBuildPackageInfo]
-    dependencies = [package] + [dep[MSBuildPackageInfo] for dep in ctx.attr.deps]
-    files = depset(transitive = [dep.files for dep in dependencies])
-    return [DefaultInfo(files = files), MSBuildPackageInfo(
-        id = package.id,
-        version = package.version,
-        directory = package.directory,
-        rows = depset(transitive = [dep.rows for dep in dependencies], order = "preorder"),
-        files = files,
-        archives = depset(transitive = [dep.archives for dep in dependencies]),
-        archive_staging = depset(transitive = [dep.archive_staging for dep in dependencies]),
-        validations = depset(transitive = [dep.validations for dep in dependencies]),
-    )]
-
-msbuild_nuget_dependencies = rule(implementation = _package_dependencies, attrs = {
-    "package": attr.label(providers = [MSBuildPackageInfo], mandatory = True),
-    "deps": attr.label_list(providers = [MSBuildPackageInfo]),
-})
-
 def _package_lock(ctx):
     dependencies = [dep[MSBuildPackageInfo] for dep in ctx.attr.packages]
     rows, files = _package_union(dependencies, allow_multiple_versions = ctx.attr.allow_multiple_versions)

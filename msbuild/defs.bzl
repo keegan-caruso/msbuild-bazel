@@ -1,18 +1,20 @@
 """Public API for declared MSBuild graphs, artifacts and executable tests."""
 
-load("//msbuild:graph.bzl", _msbuild_graph = "msbuild_graph", _msbuild_graph_binary = "msbuild_graph_binary", _msbuild_graph_layout = "msbuild_graph_layout", _msbuild_graph_layouts = "msbuild_graph_layouts", _msbuild_graph_output = "msbuild_graph_output", _msbuild_graph_restore = "msbuild_graph_restore", _msbuild_graph_runner = "msbuild_graph_runner", _msbuild_graph_test = "msbuild_graph_test")
+load("//msbuild:graph.bzl", _MSBuildGraphInfo = "MSBuildGraphInfo", _MSBuildGraphRestoreInfo = "MSBuildGraphRestoreInfo", _msbuild_graph = "msbuild_graph", _msbuild_graph_binary = "msbuild_graph_binary", _msbuild_graph_layout = "msbuild_graph_layout", _msbuild_graph_layouts = "msbuild_graph_layouts", _msbuild_graph_output = "msbuild_graph_output", _msbuild_graph_restore = "msbuild_graph_restore", _msbuild_graph_test = "msbuild_graph_test")
 load("//msbuild:groups.bzl", _msbuild_group_contract = "msbuild_group_contract", _msbuild_project_group = "msbuild_project_group")
-load("//msbuild:sync.bzl", _msbuild_explain = "msbuild_explain", _msbuild_nuget_update = "msbuild_nuget_update", _msbuild_sync = "msbuild_sync", _msbuild_update = "msbuild_update")
+load("//msbuild:sdk.bzl", _msbuild_sdk = "msbuild_sdk")
+load("//msbuild:sync.bzl", _msbuild_explain = "msbuild_explain", _msbuild_init = "msbuild_init", _msbuild_nuget_update = "msbuild_nuget_update", _msbuild_sync = "msbuild_sync", _msbuild_update = "msbuild_update")
 load("//msbuild/private:inputs.bzl", _msbuild_file_binding = "msbuild_file_binding", _msbuild_tool = "msbuild_tool")
-load("//msbuild/private:layouts.bzl", _msbuild_layout = "msbuild_layout", _msbuild_native_tool = "msbuild_native_tool", _msbuild_runtime = "msbuild_runtime")
+load("//msbuild/private:layouts.bzl", _msbuild_layout = "msbuild_layout", _msbuild_runtime = "msbuild_runtime")
 load("//msbuild/private:macro.bzl", "require_static")
-load("//msbuild/private:native_toolchain.bzl", _msbuild_native_toolchain = "msbuild_native_toolchain")
-load("//msbuild/private:packages.bzl", _msbuild_generated_nuget_package = "msbuild_generated_nuget_package", _msbuild_nuget_dependencies = "msbuild_nuget_dependencies", _msbuild_nuget_package = "msbuild_nuget_package", _msbuild_package_lock = "msbuild_package_lock")
+load("//msbuild/private:packages.bzl", _msbuild_generated_nuget_package = "msbuild_generated_nuget_package", _msbuild_nuget_package = "msbuild_nuget_package", _msbuild_package_lock = "msbuild_package_lock")
 load("//msbuild/private:product.bzl", _MSBuildProductInfo = "MSBuildProductInfo")
 load("//msbuild/private:providers.bzl", _MSBuildBindingInfo = "MSBuildBindingInfo", _MSBuildLayoutInfo = "MSBuildLayoutInfo", _MSBuildPackageInfo = "MSBuildPackageInfo", _MSBuildPackageLockInfo = "MSBuildPackageLockInfo", _MSBuildRuntimeInfo = "MSBuildRuntimeInfo", _MSBuildTestToolInfo = "MSBuildTestToolInfo", _MSBuildToolInfo = "MSBuildToolInfo")
 load("//msbuild/private:runtime_layout.bzl", _msbuild_runtime_layout = "msbuild_runtime_layout")
 load("//msbuild/private:test_tools.bzl", _msbuild_test_tool = "msbuild_test_tool")
 
+MSBuildGraphInfo = _MSBuildGraphInfo
+MSBuildGraphRestoreInfo = _MSBuildGraphRestoreInfo
 MSBuildProductInfo = _MSBuildProductInfo
 MSBuildBindingInfo = _MSBuildBindingInfo
 MSBuildLayoutInfo = _MSBuildLayoutInfo
@@ -21,24 +23,26 @@ MSBuildPackageLockInfo = _MSBuildPackageLockInfo
 MSBuildRuntimeInfo = _MSBuildRuntimeInfo
 MSBuildTestToolInfo = _MSBuildTestToolInfo
 MSBuildToolInfo = _MSBuildToolInfo
+msbuild_explain = _msbuild_explain
 msbuild_file_binding = _msbuild_file_binding
 msbuild_generated_nuget_package = _msbuild_generated_nuget_package
+msbuild_init = _msbuild_init
 msbuild_layout = _msbuild_layout
-msbuild_native_tool = _msbuild_native_tool
-msbuild_native_toolchain = _msbuild_native_toolchain
-msbuild_nuget_dependencies = _msbuild_nuget_dependencies
 msbuild_nuget_package = _msbuild_nuget_package
+msbuild_nuget_update = _msbuild_nuget_update
 msbuild_package_lock = _msbuild_package_lock
 msbuild_runtime = _msbuild_runtime
 msbuild_runtime_layout = _msbuild_runtime_layout
+msbuild_sdk = _msbuild_sdk
+msbuild_sync = _msbuild_sync
 msbuild_test_tool = _msbuild_test_tool
 msbuild_tool = _msbuild_tool
+msbuild_update = _msbuild_update
 
 msbuild_group_contract = _msbuild_group_contract
 msbuild_project_group = _msbuild_project_group
 msbuild_graph = _msbuild_graph
 msbuild_graph_restore = _msbuild_graph_restore
-msbuild_graph_runner = _msbuild_graph_runner
 
 msbuild_graph_test = _msbuild_graph_test
 msbuild_graph_binary = _msbuild_graph_binary

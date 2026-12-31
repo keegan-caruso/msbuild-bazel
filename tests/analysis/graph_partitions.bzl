@@ -2,7 +2,8 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
-load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_output", "msbuild_graph_runner", "msbuild_graph_test")
+load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_output", "msbuild_graph_test")
+load("//msbuild:graph.bzl", "msbuild_graph_runner")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "failure_test", "paths", "request")
 

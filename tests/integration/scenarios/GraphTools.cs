@@ -111,10 +111,9 @@ internal sealed partial class Scenario
             })
         });
         GenerateApp($$"""
-            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_layout","msbuild_graph_runner","msbuild_tool","msbuild_file_binding","msbuild_nuget_package")
+            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_layout","msbuild_tool","msbuild_file_binding","msbuild_nuget_package")
             {{NugetArchive("number", "Number", "1.0.0", "Number.1.0.0.nupkg")}}
-            msbuild_graph_runner(name="tool_runner")
-            msbuild_graph(name="tasks",runner=":tool_runner",contract="tool-contract.json",srcs=["global.json","Helper/Helper.csproj","Helper/Code.cs","Tasks/Tasks.csproj","Tasks/Code.cs","delta.txt"],packages=["Number.1.0.0.nupkg"],project_outputs={"Tasks/Tasks.csproj|net11.0":["Tasks/bin/Release/net11.0","Tasks.dll","Library"]})
+            msbuild_graph(name="tasks",contract="tool-contract.json",srcs=["global.json","Helper/Helper.csproj","Helper/Code.cs","Tasks/Tasks.csproj","Tasks/Code.cs","delta.txt"],packages=["Number.1.0.0.nupkg"],project_outputs={"Tasks/Tasks.csproj|net11.0":["Tasks/bin/Release/net11.0","Tasks.dll","Library"]})
             msbuild_graph_layout(name="task_layout",graph=":tasks",project="Tasks/Tasks.csproj")
             msbuild_tool(name="tool",layout=":task_layout",entry_point="Tasks.dll")
             msbuild_file_binding(name="binding",tool=":tool",property_name="TaskLocation")
@@ -170,9 +169,9 @@ internal sealed partial class Scenario
             </Target>
             """));
         GenerateApp($$"""
-            load("@rules_msbuild//msbuild:defs.bzl","msbuild_layout","msbuild_native_tool","msbuild_file_binding")
+            load("@rules_msbuild//msbuild:defs.bzl","msbuild_layout","msbuild_tool","msbuild_file_binding")
             msbuild_layout(name="layout",paths={"{{exe}}":"bin/{{exe}}","{{data}}":"bin/{{data}}"})
-            msbuild_native_tool(name="tool",layout=":layout",entry_point="bin/{{exe}}")
+            msbuild_tool(name="tool",layout=":layout",entry_point="bin/{{exe}}")
             msbuild_file_binding(name="binding",tool=":tool",property_name="GeneratorPath")
             {{ToolSync}}
             """, "Generate", null, "layout");

@@ -1,7 +1,7 @@
 """Shared NuGet closures, lock selection and deferred archive staging."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "MSBuildPackageInfo", "MSBuildPackageLockInfo", "msbuild_graph", "msbuild_nuget_dependencies", "msbuild_nuget_package", "msbuild_package_lock")
+load("//msbuild:defs.bzl", "MSBuildPackageInfo", "MSBuildPackageLockInfo", "msbuild_graph", "msbuild_nuget_package", "msbuild_package_lock")
 load("//msbuild:nuget.bzl", "nuget_inventory")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
@@ -80,12 +80,11 @@ def packages_tests(name):
             deps = [":" + name + "_" + dep for dep in dependencies],
             tags = ["manual"],
         )
-    msbuild_nuget_dependencies(name = name + "_wrapped", package = ":" + name + "_root", deps = [":" + name + "_right"], tags = ["manual"])
-    msbuild_package_lock(name = name + "_diamond", packages = [":" + name + "_wrapped", ":" + name + "_left"], tags = ["manual"])
+    msbuild_package_lock(name = name + "_diamond", packages = [":" + name + "_root", ":" + name + "_left"], tags = ["manual"])
     msbuild_package_lock(name = name + "_multiple", packages = [":" + name + "_core", ":" + name + "_core_v2"], allow_multiple_versions = True, tags = ["manual"])
     msbuild_package_lock(name = name + "_empty", tags = ["manual"])
     analysis_test(name = name + "_closures", targets = {
-        "package": ":" + name + "_wrapped",
+        "package": ":" + name + "_root",
         "lock": ":" + name + "_diamond",
         "multiple": ":" + name + "_multiple",
         "empty": ":" + name + "_empty",

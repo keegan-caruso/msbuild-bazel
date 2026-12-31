@@ -71,9 +71,8 @@ internal sealed partial class Scenario
         }
 
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_runner","msbuild_graph_test")
-            msbuild_graph_runner(name="runner")
-            msbuild_graph(name="app",runner=":runner",contract="contract.json",srcs=glob(["P*/*.cs","P*/*.csproj"])+["Directory.Build.props","global.json"])
+            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_test")
+            msbuild_graph(name="app",contract="contract.json",srcs=glob(["P*/*.cs","P*/*.csproj"])+["Directory.Build.props","global.json"])
             msbuild_graph_test(name="app_test",graph=":app",assembly="P2/bin/Release/net11.0/P2.dll")
             """);
         CheckTest();
