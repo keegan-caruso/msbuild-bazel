@@ -68,21 +68,31 @@ bazel run //:explain                   # compare changed inputs across increment
 
 ### Option B: Build-time contracts (no checked-in generated files)
 
-For clean checkouts without checked-in `graph.generated.*` files, declare `msbuild_contract` and `msbuild_graph` directly in `BUILD.bazel` (see [examples/quickstart](../examples/quickstart/BUILD.bazel)):
+To build without checking in `graph.generated.*` files, declare the entry project and all its inputs once in `BUILD.bazel`. This example builds the app and its library from [quickstart](../examples/quickstart/README.md).
 
 ```starlark
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract", "msbuild_graph", "msbuild_graph_binary")
 
-SOURCES = ["global.json", "App/App.csproj", "App/Program.cs"]
+exports_files(["global.json"])
 
 msbuild_contract(
     name = "contract",
     projects = ["App/App.csproj"],
-    srcs = SOURCES,
+    srcs = [
+        "global.json",
+        "App/App.csproj",
+        "App/Program.cs",
+        "Library/Library.csproj",
+        "Library/Message.cs",
+    ],
 )
+
 msbuild_graph(name = "graph", contract = ":contract")
+
 msbuild_graph_binary(name = "app", graph = ":graph", project = "App/App.csproj")
 ```
+
+Run `bazel run //:app`, replace `Console.WriteLine(Message.Text());` in `App/Program.cs` with `Console.WriteLine("Updated");`, then run again. For this package-free C# contract, Bazel reuses the Sync result and rebuilds the graph with the new source contents. Adding a file to `srcs` or editing a project file reruns Sync. This graph restores inside Build. See [Restore caching](concepts.md#restore-caching-cache_restore) for eligible graphs.
 
 For locked NuGet packages (see [examples/catalog-web](../examples/catalog-web/README.md)), declare `msbuild_nuget_update(name = "update_packages", projects = [...])`, run `bazel run //:update_packages`, add `nuget.lock(name = "nuget", lockfile = "//:nuget.lock.json")` to `MODULE.bazel`, and pass `package_lock = "@nuget//:packages"` to `msbuild_contract`. The graph inherits the source snapshot and lock. Declare `bindings`, `input_paths`, and additional package inventories explicitly.
 

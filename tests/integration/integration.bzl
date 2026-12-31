@@ -56,6 +56,7 @@ _SHARED_FIXTURES = {
 }
 
 GRAPH_ACCEPTANCE_CASES = [
+    "api_examples",
     "graph_executable_smoke",
     "graph_native_tools",
     "graph_protocols",
@@ -137,6 +138,7 @@ def _case(name, fixture = "quickstart", platforms = [], suite = None, data = [],
 
 # The Unix suite includes portable cases and cases requiring Unix features.
 UNIX_CASES = {
+    "api_examples": dict(data = ["//:api_example_docs"]),
     "external_projects": {},
     "generated_package": {},
     "graph_layouts": dict(fixture = "worker"),
