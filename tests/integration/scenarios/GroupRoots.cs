@@ -53,6 +53,7 @@ internal sealed partial class Scenario
         Replace(BuildFile, """group = ":tests", external_projects = [":lib_build"]""",
             """group = ":tests", external_projects = [":app_build"]""");
         Replace(BuildFile, """deps = [":shared"]""", """deps = [":service"]""");
+        Replace(BuildFile, """name = "service",""", """name = "service", testonly = True,""");
         Append("App/Program.cs", "\npublic static class Api { public static string Read() => Message.Text(); }\n");
         Write("Tests/Program.cs", """return Api.Read() == "Hello from MSBuild and Bazel" ? 0 : 1;""");
         Bazel("build", "//:delivery", "--jobs=1");
