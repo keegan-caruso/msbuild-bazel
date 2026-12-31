@@ -4,22 +4,15 @@ Authoritative work queue: update when assigning work, changing scope, finding bl
 
 ## Current status
 
-- Roslyn probe — lead, macOS ARM64, `roslyn-reuse` (Rex unavailable). Public SDK analyzer loader, 211 requests, generator isolation and interrupt/retry verified. Cross-command reuse blocked by denied process inspection. Requires a host with working `ps`.
-
-All initial release qualification gates passed (latest `main` at `9377a27`; evidence in `docs/support.md`, and `.cache/qualified-artifacts/`). Each host retains only its primary checkout (Azure VM deallocated).
-
-**Open / deferred:**
+- Bazel owns graph and Restore cache reuse. See [support and qualification](docs/support.md).
+- Completed PR records (`#440`–`#531`) live in Git history and local `.cache/qualified-artifacts/`. Earlier checkpoints: [`81bfa632`](https://github.com/keegan-caruso/msbuild-bazel/blob/81bfa632/WORK_QUEUE.md), [`44268a02`](https://github.com/keegan-caruso/msbuild-bazel/blob/44268a02/WORK_QUEUE.md).
 
 ## Agreed release scope
 
-- Linux ARM64 in the qualified Ubuntu 26.04 environment, with stable paths and fresh graph actions.
+- Linux ARM64 in the qualified [Debian 13 ARM64 worker](docs/support.md), with fresh graph actions.
 - Native macOS ARM64 with ordinary actions; native Linux x64 is not a launch blocker.
 - MSBuild graph backend, declared toolchains, and explicit inputs only.
 - GitHub CI runs only fast unit tests automatically on PRs to main and pushes to main.
-
-## Developer experience
-
-Initialization supports NuGet, multiple projects and managed tests. See updates and SDK upgrades, build diagnostics, small graph measurements. The [validation record](docs/support.md) covers the host and test scope.
 
 ## Dispatch and completion
 
@@ -35,10 +28,27 @@ Statuses: `queued`, `active`, `blocked`, `review`, `done`. Before marking `done`
 | --- | --- | --- |
 | MacBook Pro | Source edits, portable checks, producer builds, integration review | 18 GiB RAM (~241 GiB free at setup). Primary checkout is the integration point. |
 | Mac mini | Shared cache, native macOS independent consumers, portable checks | 16 GiB RAM (~279 GiB free). Tailscale HTTPS shared cache with zstd: 50 GiB eviction budget, 53 GiB hard cap. |
-| Azure VM | Linux-specific qualification only (Ubuntu 26.04.1 x64; deallocated) | 256 GiB XFS `/build` disk (~251 GiB free). User authorizes re-enabling when needed: prepare bounded jobs first, run one at a time, preserve reports on a Mac, clean owned state, and deallocate immediately. |
 
 Host addresses, service files, and client overrides stay outside Git (ignored `.cache/shared-cache/` on both Macs; user LaunchAgents require login). Linux guests require the optional host UNIX socket relay (direct guest Tailscale routing timed out). Cache retention does not replace active outputs or SDK/package acquisition.
 
 ## Active work
 
-_(None currently queued.)_
+### Public Starlark API simplification
+
+Tier 1 ([#529](https://github.com/keegan-caruso/msbuild-bazel/pull/529), `464aee95`) and Tier 2 ([#531](https://github.com/keegan-caruso/msbuild-bazel/pull/531), `bf9f3fed`) merged.
+
+| Item | Status | Scope | Notes / acceptance |
+| --- | --- | --- | --- |
+| API03 · Phase 3: Sync, Restore, and Graph surface | `active` · lead, sync, graph · MacBook Pro · /private/tmp/msb-api03 · api03/graph · session:01a2ccc5-d58f-723a-859b-87e8bcd3b0a2 · d4757479 on bf9f3fed · Integration built, checks underway | Split `msbuild_sync` (runnable publisher) vs `msbuild_contract` (build-time JSON) and collapse `contract_only`/`package_build`/`resolve_references`/`infer_references`/`compile_membership` + retired cache kwargs into one `qualification` enum (`auto`, `none`, `restore`, `inferred`, `membership`). Collapse `share_restore` into `cache_restore` and make `msbuild_graph_restore` + `MSBuildGraphRestoreInfo` private. Retire manual `entry_projects` on `app_graph`/public `msbuild_graph` (keeping `partitions` and `msbuild_project_group`) and isolate ~22 ProjectSync codegen attrs behind a private `msbuild_graph_generated` helper. | Verify `//tests/suites:repo_checks`, `//tests/analysis:all`, `//tests/suites:fast_unit_tests`, and `//tests/integration:Integration` build; update `docs/support.md`. |
+
+### Blocked follow-ups
+
+| Item | Status | Scope | Blocker / acceptance |
+| --- | --- | --- | --- |
+| NB11 · Execution requirements | `blocked` | Keep the nested `aquery` check in `//tests/integration:execution_requirements`. | Blocked on Bazel exposing `executionInfo` to Starlark analysis tests (omitted in Bazel 9.4.0). Move assertions to analysis tests once available. |
+
+### Open qualification follow-ups
+
+| Item | Status | Scope | Notes / acceptance |
+| --- | --- | --- | --- |
+| QUAL01 · Cross-OS native apphosts | `queued` | Investigate Linux-built native apphosts failing on macOS when running cross-OS launchers (currently only passing with apphosts disabled). | Evidence in `.cache/qualified-artifacts/re-bench-b1888b45/diag.txt`. |

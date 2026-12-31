@@ -21,7 +21,7 @@ For an existing SDK-style project, register the SDK with a reviewed checkout of 
 | Refresh discovered targets and locks | `bazel run //:update` |
 | Check an edit or time a build | `bazel run //:explain` or `bazel build //:app --profile=trace.json` |
 
-`init` writes `BUILD.bazel`, `graph.generated.bzl`, and `graph.generated.json` into your workspace. To keep generated graphs out of Git, declare `contract_only = True` in `BUILD.bazel` using build-time contracts or scoped project groups. For existing workspaces, run the diagnostic command before the build you want to investigate. See [application support](docs/support.md) for the required adaptations and remaining blockers.
+`init` writes `BUILD.bazel`, `graph.generated.bzl`, and `graph.generated.json` into your workspace. To keep generated graphs out of Git, declare `contract_only = True` in `BUILD.bazel` using build-time contracts or scoped project groups. For existing workspaces, run the diagnostic command before the build you want to investigate.
 
 **Experimental 0.1.0** — pin the release or a reviewed checkout. See [validated scope and limits](docs/support.md).
 

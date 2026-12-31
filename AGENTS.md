@@ -19,7 +19,7 @@ SDK toolchains consume verified archives or declared Bazel-produced artifacts; n
 - Run .NET / Bazel: `bazelisk run //tests/suites:dotnet -- <args>` / `bazelisk <args>`
 - Review changes: `git diff --check` and `git diff`
 
-Use explicit tool overrides instead of PATH changes. Keep SDK and Bazelisk versions consistent across the tool manifest, Bazel declarations and CI. Bazel versions come from `.bazelversion` or `USE_BAZEL_VERSION`; do not add repo-managed Bazel checksums. Linux stable-path checks require the qualified Ubuntu ARM64 container (do not imply Linux x86-64 qualification from ARM64). Use fresh disposable fixture directories. Do not manually dispatch CI without an explicit request.
+Use explicit tool overrides instead of PATH changes. Keep SDK and Bazelisk versions consistent across the tool manifest, Bazel declarations and CI. Bazel versions come from `.bazelversion` or `USE_BAZEL_VERSION`; do not add repo-managed Bazel checksums. Linux stable-path checks require the qualified Debian 13 ARM64 container (do not imply Linux x86-64 qualification from ARM64). Use fresh disposable fixture directories. Do not manually dispatch CI without an explicit request.
 
 ## Implementation direction
 
