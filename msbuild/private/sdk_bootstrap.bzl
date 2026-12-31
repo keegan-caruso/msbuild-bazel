@@ -181,11 +181,18 @@ sdk_runtime = rule(
 )
 
 def _runtime_toolchain(ctx):
-    return [platform_common.ToolchainInfo(runtime = ctx.attr.runtime[MSBuildRuntimeInfo])]
+    sdk_host = getattr(ctx.attr, "sdk_host", None)
+    return [platform_common.ToolchainInfo(
+        runtime = ctx.attr.runtime[MSBuildRuntimeInfo],
+        sdk_host = sdk_host[MSBuildRuntimeInfo] if sdk_host else None,
+    )]
 
 sdk_runtime_toolchain = rule(
     implementation = _runtime_toolchain,
-    attrs = {"runtime": attr.label(providers = [MSBuildRuntimeInfo], mandatory = True)},
+    attrs = {
+        "runtime": attr.label(providers = [MSBuildRuntimeInfo], mandatory = True),
+        "sdk_host": attr.label(providers = [MSBuildRuntimeInfo]),
+    },
 )
 
 # The registration constrains both platforms. Its runtime dependency follows

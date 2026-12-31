@@ -1,7 +1,10 @@
 """Execution tools shared by bootstrap, graph and artifact actions."""
 
-load(":paths.bzl", "TOOLCHAIN", "runfile")
+load(":paths.bzl", "RUNTIME_TOOLCHAIN", "TOOLCHAIN", "runfile")
 
+LAUNCH_TOOLCHAINS = [
+    config_common.toolchain_type(RUNTIME_TOOLCHAIN, mandatory = False),
+]
 OPTIONAL_SDK_TOOLCHAIN = config_common.toolchain_type(TOOLCHAIN, mandatory = False)
 ARTIFACT_TOOLCHAINS = [OPTIONAL_SDK_TOOLCHAIN]
 
@@ -53,15 +56,32 @@ def _matches_target(ctx, rid):
                 ctx.target_platform_has_constraint(getattr(ctx.attr, os_attr)[platform_common.ConstraintValueInfo]) and
                 ctx.target_platform_has_constraint(getattr(ctx.attr, cpu_attr)[platform_common.ConstraintValueInfo]))
 
-def require_target_sdk(ctx, tc, purpose):
-    """Reject launchers that would ship execution SDK files for a different OS or CPU.
+def target_sdk(ctx, tc, purpose):
+    """Select the SDK runfiles for a launcher, never the worker's foreign host.
 
     Args:
         ctx: Launcher rule context.
-        tc: Optional execution SDK toolchain.
+        tc: Execution SDK used to build the portable managed tools.
         purpose: Name of the requested command or option.
+
+    Returns:
+        SDK files, version, dotnet and runtime for the target.
     """
     if tc == None:
         fail(purpose + " requires a registered MSBuild SDK toolchain")
-    if not _matches_target(ctx, tc.runtime_identifier):
+    if _matches_target(ctx, tc.runtime_identifier):
+        return tc
+    runtime = ctx.toolchains[RUNTIME_TOOLCHAIN]
+    host = getattr(runtime, "sdk_host", None)
+    if not host or not _matches_target(ctx, host.runtime_identifier):
         fail("%s requires an SDK matching the target OS and CPU (execution SDK runtime_identifier = %r)" % (purpose, tc.runtime_identifier))
+    if host.product.sdk_version != tc.sdk_version:
+        fail("%s requires the same SDK version on the execution and target platforms" % purpose)
+    direct = host.runfiles_host
+    runtime_host = getattr(runtime.runtime, "runfiles_host", None)
+    return struct(
+        dotnet = direct.dotnet,
+        sdk = direct.files,
+        sdk_version = host.product.sdk_version,
+        runtime = runtime_host.files if runtime_host and runtime_host.dotnet == direct.dotnet else direct.files,
+    )

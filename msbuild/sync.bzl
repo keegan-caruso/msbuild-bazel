@@ -3,7 +3,7 @@
 load("//msbuild:groups.bzl", "ProjectGroupInfo")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "SingleNodeSettingInfo", "shell_env_exports")
 load("//msbuild/private:macro.bzl", "require_static")
-load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "require_target_sdk")
+load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "LAUNCH_TOOLCHAINS", "target_sdk")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
@@ -196,7 +196,7 @@ _SYNC_ATTRS = {
 _sync = rule(
     implementation = _sync_impl,
     executable = True,
-    toolchains = [_TOOLCHAIN] + _SHELL_LAUNCHER_TOOLCHAINS + EXECUTION_TOOLCHAINS,
+    toolchains = [_TOOLCHAIN] + LAUNCH_TOOLCHAINS + _SHELL_LAUNCHER_TOOLCHAINS + EXECUTION_TOOLCHAINS,
     attrs = _SYNC_ATTRS | _shell_launcher_attrs(),
 )
 
@@ -305,7 +305,7 @@ def _explain_impl(ctx):
         fail("Use a workspace target such as //:app")
 
     tc = ctx.toolchains[_TOOLCHAIN]
-    require_target_sdk(ctx, tc, "Managed msbuild_explain")
+    sdk = target_sdk(ctx, tc, "Managed msbuild_explain")
 
     runtime_tc = ctx.toolchains[_RUNTIME_TOOLCHAIN]
     if runtime_tc != None and runtime_tc.runtime.launch_mode == "dotnet":
@@ -313,8 +313,8 @@ def _explain_impl(ctx):
         host_inputs = _resolve_host_inputs(host)
         entry_point = host.entry_point
     else:
-        host_inputs = struct(direct = True, input = tc.dotnet, files = tc.runtime)
-        entry_point = tc.dotnet.basename
+        host_inputs = struct(direct = True, input = sdk.dotnet, files = sdk.runtime)
+        entry_point = sdk.dotnet.basename
     launcher = ctx.actions.declare_file(ctx.label.name)
     _write_shell_script(ctx, launcher, """#!/usr/bin/env bash
 set -euo pipefail
@@ -336,7 +336,7 @@ exec "$dotnet" "$runner" explain "$workspace" %s "$@"
 _explain = rule(
     implementation = _explain_impl,
     executable = True,
-    toolchains = ARTIFACT_TOOLCHAINS + [config_common.toolchain_type(_RUNTIME_TOOLCHAIN, mandatory = False)] + _SHELL_LAUNCHER_TOOLCHAINS,
+    toolchains = ARTIFACT_TOOLCHAINS + LAUNCH_TOOLCHAINS + _SHELL_LAUNCHER_TOOLCHAINS,
     attrs = {
         "target": attr.string(mandatory = True),
     } | _shell_launcher_attrs(),

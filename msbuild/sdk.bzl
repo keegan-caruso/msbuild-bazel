@@ -74,7 +74,7 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
     )
     sdk_runtime(name = name + "_runtime", dotnet = dotnet, files = ":" + name + "_files", target_compatible_with = constraints, runtime_identifier = runtime_identifier, version = runtime_version, runtime_only = True, **identity)
     sdk_runtime(name = name + "_host", dotnet = dotnet, files = ":" + name + "_files", target_compatible_with = constraints, runtime_identifier = runtime_identifier, version = runtime_version, sdk_version = sdk_version, **identity)
-    sdk_runtime_toolchain(name = name + "_runtime_toolchain", runtime = application_runtime or ":" + name + "_runtime", **common)
+    sdk_runtime_toolchain(name = name + "_runtime_toolchain", runtime = application_runtime or ":" + name + "_runtime", sdk_host = ":" + name + "_host", **common)
     native.toolchain(name = name + "_registered", toolchain = ":" + name + "_toolchain", toolchain_type = Label("//msbuild:toolchain_type"), exec_compatible_with = constraints, **common)
     native.toolchain(name = name + "_runtime_registered", toolchain = ":" + name + "_runtime_toolchain", toolchain_type = Label("//msbuild:runtime_toolchain_type"), target_compatible_with = constraints, **common)
     if share_native_runtime:

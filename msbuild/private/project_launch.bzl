@@ -1,7 +1,7 @@
 """Create launchers for explicit executable and test projects."""
 
 load(":coverage.bzl", "coverage_source_map")
-load(":artifact_tools.bzl", "require_target_sdk")
+load(":artifact_tools.bzl", "target_sdk")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load(":providers.bzl", "MSBuildRuntimeInfo", "MSBuildTestToolInfo")
 load(":shell_launcher.bzl", "bash_dotnet_host_prelude", "resolve_host_inputs", "runfiles_prelude", "shell_default_info", "write_shell_script")
@@ -219,9 +219,9 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
         runner_files.append(def_tool.files)
         runner = _runfile(ctx, def_tool.directory) + "/" + def_tool.path
     elif ctx.attr.test_sdk_runner:
-        require_target_sdk(ctx, tc, "test_sdk_runner")
-        runner = _runfile(ctx, tc.dotnet).rsplit("/", 1)[0] + "/sdk/" + tc.sdk_version + "/vstest.console.dll"
-        runner_files.append(tc.sdk)
+        sdk = target_sdk(ctx, tc, "test_sdk_runner")
+        runner = _runfile(ctx, sdk.dotnet).rsplit("/", 1)[0] + "/sdk/" + sdk.sdk_version + "/vstest.console.dll"
+        runner_files.append(sdk.sdk)
     host = _runtime_host(ctx)
     host_inputs = resolve_host_inputs(host, allow_direct = True)
     runtime_files = _runtime_files(runtime, split_inputs)
@@ -249,7 +249,7 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
     }
     _write_launch_request(ctx, launch_request, request_data, split_inputs)
     data_files = [row.file for row in runtime_data] + ([ctx.file.test_settings] if ctx.file.test_settings else [])
-    require_target_sdk(ctx, tc, "Managed MTP/VSTest adapter")
+    target_sdk(ctx, tc, "Managed MTP/VSTest adapter")
     adapter_host = _adapter_host(ctx, host)
     adapter_inputs = resolve_host_inputs(adapter_host)
     launcher = ctx.actions.declare_file(ctx.label.name)
