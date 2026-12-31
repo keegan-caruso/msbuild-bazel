@@ -108,6 +108,8 @@ internal sealed partial class Scenario
         Assets(cleanApp, "app", "Library");
         Assets(cleanTests, "tests", "Tests");
         Build([]);
+        Append(BuildFile, "\nmsbuild_graph(name=\"force_split\", contract=\":tests_sync\", split_outputs=True)\n");
+        Contains(Fails("build", "//:force_split", "--jobs=1"), "Project requires a standard reference boundary");
 
         // The ordinary contract supplies both source bytes and the package inventory.
         // Repeating identical declarations remains valid, independent of source order.

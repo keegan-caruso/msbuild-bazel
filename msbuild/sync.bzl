@@ -129,14 +129,8 @@ def _sync_impl(ctx):
             producer_trees[files[0]] = True
     locks = {str(target.label): target for target in ctx.attr.package_locks + ([ctx.attr.package_lock] if ctx.attr.package_lock else [])}
 
-    # Filegroups hide their actual sources from the macro. Keep authored
-    # imports and mixed-language snapshots on full qualification.
-    qualification = ctx.attr.qualification
-    if ctx.attr.infer_membership and all([file.extension in ["cs", "csproj"] or file.path == "global.json" for file in ctx.files.srcs]):
-        qualification = "membership"
-
     # Disposable Restore already expands these archives in a private package root.
-    restore = "--package-build" in QUALIFICATION_FLAGS[qualification]
+    restore = "--package-build" in QUALIFICATION_FLAGS[ctx.attr.qualification]
     inventory = ctx.attr.package_lock[MSBuildPackageLockInfo] if restore and ctx.attr.package_lock and not ctx.attr.package_locks else None
     archives = getattr(inventory, "archive_by_directory", None)
     validations = inventory.validations if archives else depset()
@@ -171,7 +165,7 @@ def _sync_impl(ctx):
     ctx.actions.write(manifest, json.encode({"inputs": bound, "packages": packages, "packageLock": default_lock_label, "bindings": evaluation_bindings, "packageLocks": package_locks}))
     files = depset(input_files + binding_files, transitive = [package_files]) if input_files or binding_files or identities else None
     if ctx.attr.srcs or ctx.attr.group:
-        return prepare_sync(ctx, tc, payload, manifest, files, validations, producer_trees, qualification)
+        return prepare_sync(ctx, tc, payload, manifest, files, validations, producer_trees)
     return sync_launcher(ctx, tc, payload, manifest = manifest, files = files, validations = validations)
 
 _SYNC_ATTRS = {
@@ -277,10 +271,7 @@ def _declare_sync(target, name, projects, srcs, qualification, group = None, pac
                                              kwargs.get("mappings") or kwargs.get("inputs") or
                                              kwargs.get("build_inputs") or kwargs.get("bindings"))
         qualification = "auto" if package_lock or package_locks or srcs or group else "none"
-        if plain and group:
-            qualification = "membership"
-        elif plain and all([project.endswith(".csproj") for project in projects]):
-            infer_membership = True
+        infer_membership = plain and all([project.endswith(".csproj") for project in projects])
     if qualification not in QUALIFICATION_FLAGS:
         fail("qualification must be one of: " + ", ".join(QUALIFICATION_FLAGS.keys()))
     if qualification == "membership":

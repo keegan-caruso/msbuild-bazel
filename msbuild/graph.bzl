@@ -283,7 +283,11 @@ def _restore_outputs_layout(ctx, scope):
 def _split_outputs(ctx, group):
     if not ctx.attr.infer_split:
         return ctx.attr.split_outputs
+
+    # A lock alone cannot establish the standard reference boundary required
+    # by the group selector. Strict inference checks it during Sync.
     return bool(group and ctx.attr.target == "Build" and not group.selection_error and
+                (group.compile_placeholders or (not group.package_lock and group.source_set.plain_cs)) and
                 (not group.group.direct_deps or ctx.attr.external_projects) and
                 not (ctx.attr.input_paths or ctx.attr.bindings or ctx.attr.packages or ctx.attr.retain_intermediates))
 

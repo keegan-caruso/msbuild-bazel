@@ -35,7 +35,7 @@ def _sync_flags(ctx, qualification):
         flags.extend(["--package-input", path])
     return flags
 
-def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_trees, qualification):
+def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_trees):
     """Create cacheable preparation and its runnable publisher.
 
     Args:
@@ -46,13 +46,23 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
         bound_files: Producer, package and task-tool artifacts.
         validations: Package validation receipts required only by the action.
         producer_trees: Directory Files already validated as explicit Sync producers.
-        qualification: Resolved qualification for this snapshot.
 
     Returns:
         Prepared contract, grouped contracts, or the runnable publisher.
     """
     if ctx.label.repo_name:
         fail("Cached sync requires the main workspace root package")
+
+    # Filegroups and group dependencies hide authored imports from the macro.
+    # The resolved source classification is shared by Sync, Restore and Build.
+    group = ctx.attr.group[ProjectGroupInfo] if ctx.attr.group else None
+    files = ctx.files.srcs
+    if group:
+        sources = group.source_set
+    else:
+        _validate_sources(ctx, files)
+        sources = source_sets(files)
+    qualification = "membership" if ctx.attr.infer_membership and sources.plain_cs else ctx.attr.qualification
     if qualification == "inferred" and tc.is_windows:
         fail("Inferred qualification requires direct POSIX Sync preparation")
     stage = None
@@ -82,8 +92,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
         restore_sources_only = not (ctx.attr.inputs or ctx.attr.build_inputs or ctx.attr.bindings or ctx.attr.package_inputs or ctx.attr.package_locks),
         compile_placeholders = qualification in ["membership", "inferred"],
     )
-    if ctx.attr.group:
-        group = ctx.attr.group[ProjectGroupInfo]
+    if group:
         scopes = group_scopes(group)
         contracts = {
             label: _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope, qualification)
@@ -106,10 +115,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
             ),
         ]
     else:
-        files = ctx.files.srcs
-        _validate_sources(ctx, files)
         srcs = depset(files)
-        sources = source_sets(files)
         scope = struct(srcs = srcs, source_set = sources, projects = ctx.attr.projects)
         prepared = _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope, qualification)
         if ctx.attr._publish:
