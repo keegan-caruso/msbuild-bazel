@@ -185,7 +185,10 @@ filegroup(
 filegroup(
     name = "runtime_setup_sources",
     testonly = True,
-    srcs = glob(["scripts/source_runtime/*.cs"], allow_empty = True),
+    srcs = glob(
+        ["scripts/source_runtime/*.cs"],
+        allow_empty = True,
+    ),
     visibility = ["//tests/host_tooling:__pkg__"],
 )
 
