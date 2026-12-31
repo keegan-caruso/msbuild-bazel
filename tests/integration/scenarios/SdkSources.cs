@@ -4,7 +4,7 @@ internal sealed partial class Scenario
     {
         const string arm = "linux-arm64", sdk = "11.0.101", runtime = "11.0.1";
         const string duplicate = "Duplicate SDK/runtime repository name", runtimeDuplicate = "Duplicate runtime repository name";
-        const string standalone = $"requires SDK {sdk} and linux-arm64";
+        const string standalone = $"dotnet.sdk for source builds supports only version {sdk}";
         const string web = ", kind = \"aspnetcore-standalone\"", core = ", kind = \"coreclr\"";
         const string stages = "labels(stages, @dotnet//:product)";
         const string all = "@dotnet//:all";
@@ -12,12 +12,12 @@ internal sealed partial class Scenario
         var prefix = original[..original.IndexOf("dotnet.sdk(", StringComparison.Ordinal)];
         void Declare(string kind, string attrs, string? extra = null)
         {
-            var register = kind == "source_runtime" ? "" : "register_toolchains(\"@dotnet//:all\")\n";
+            var register = kind == "runtime" ? "" : "register_toolchains(\"@dotnet//:all\")\n";
             Write(ModuleFile, $"{prefix}dotnet.{kind}(name = \"dotnet\", {attrs})\n{extra}\nuse_repo(dotnet, \"dotnet\")\n{register}");
         }
         void Source(string kind, string version, string options = "", string? conflict = null) =>
-            Declare("source_" + kind, $"version = \"{version}\", platforms = [\"{arm}\"]{options}",
-                conflict == null ? null : $"dotnet.source_sdk(name = \"{conflict}\", version = \"{sdk}\")");
+            Declare(kind, $"source = True, version = \"{version}\", platforms = [\"{arm}\"]{options}",
+                conflict == null ? null : $"dotnet.sdk(source = True, name = \"{conflict}\", version = \"{sdk}\")");
         void Reject(string message) => Contains(Fails("query", all), message);
         void Targets(params string[] targets)
         {
@@ -58,8 +58,10 @@ internal sealed partial class Scenario
         finally { Environment.SetEnvironmentVariable("RULES_MSBUILD_BAZEL", old); }
 
         Write("global.json", JsonSerializer.Serialize(new { sdk = new { version = sdk, rollForward = "disable" } }));
-        Declare("sdk", "source = True, global_json = \"//:global.json\"");
+        Declare("sdk", "source = True, components = True, global_json = \"//:global.json\"");
         Contains(BazelStdout("query", stages), "//msbuild/source_sdk:compiler.sh");
+        Declare("sdk", "source = True, global_json = \"//:global.json\"");
+        Check(BazelStdout("query", stages) == "", "Source SDK must default to the full VMR");
         foreach (var source in new[] { "True", "False" })
         {
             Declare("sdk", $"source = {source}, version = \"{sdk}\", runtime = \"standalone\"");
@@ -69,6 +71,20 @@ internal sealed partial class Scenario
         Reject(standalone);
         Declare("sdk", $"version = \"{sdk}\", runtime = \"standalone\", platforms = [\"linux-x64\"]");
         Reject(standalone);
+        foreach (var option in new[] { "components", "split_fsharp" })
+        {
+            Declare("sdk", $"version = \"{sdk}\", {option} = True");
+            Reject("require source = True");
+        }
+        Source("sdk", sdk, ", split_fsharp = True");
+        Reject("split_fsharp requires components = True");
+        Declare("runtime", $"version = \"{runtime}\"{web}");
+        Reject("aspnetcore-standalone requires source = True");
+        foreach (var kind in new[] { "sdk", "runtime" })
+        {
+            Source(kind, kind == "sdk" ? sdk : runtime, ", metadata_urls = [\"https://example.invalid/releases.json\"]");
+            Reject("Remove metadata_urls");
+        }
         foreach (var conflict in new[] { "dotnet", "dotnet_controller", "dotnet_inputs" })
         {
             Source("sdk", sdk, conflict: conflict);
@@ -76,7 +92,7 @@ internal sealed partial class Scenario
         }
         Source("sdk", sdk, conflict: "dotnet_native");
         Targets("product");
-        Source("runtime", runtime);
+        Declare("runtime", $"source = True, version = \"{runtime}\"");
         var products = BazelStdout("query", all);
         Contains(products, "//:runtime");
         Contains(products, "//:runtime_package");

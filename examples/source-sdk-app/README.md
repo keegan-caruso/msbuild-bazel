@@ -34,7 +34,7 @@ bash ../../msbuild/source_sdk/progress.sh run //:app
 
 Use `build`, `run` or `test`. Put startup options such as `--output_base=/work/base` before the command. The launcher uses the same Bazel overrides as preflight. It checks once a second, so short steps can disappear before the next check. Cache hits have no live output. For build failures, look for the last repository event and first compiler or restore errors in Bazel’s action output. The worker script removes scratch logs on exit.
 
-To try [separate runtime, compiler and SDK actions](../../docs/api.md#cache-sdk-components-separately), add `components = True,` inside `dotnet.source_sdk(...)` in [MODULE.bazel](MODULE.bazel) before starting. Use the same commands above. To get the sorted lists of completed repositories, run `bazelisk build @dotnet//:layout --output_groups=+profile`.
+To try [separate runtime, compiler and SDK actions](../../docs/api.md#cache-sdk-components-separately), add `components = True,` inside `dotnet.sdk(...)` in [MODULE.bazel](MODULE.bazel) before starting. Use the same commands above. To get the sorted lists of completed repositories, run `bazelisk build @dotnet//:layout --output_groups=+profile`.
 
 Keep the workspace and Bazel output base between edits. App edits leave the SDK inputs unchanged. The compiler and runtime consume the installer tree directly. Run `bazelisk build @dotnet//:archive` only to export a distribution tarball. This target restores the installer modes and relative links from a manifest recorded before Bazel normalizes outputs. See [SDK selection](../../docs/api.md#sdks) and [qualification](../../docs/support.md#net-11-vmr-on-linux-arm64).
 

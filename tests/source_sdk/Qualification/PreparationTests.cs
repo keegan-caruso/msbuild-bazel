@@ -45,7 +45,7 @@ internal sealed partial class Qualification
             Declarations(path, "/rules path \"quoted\"", release["releaseManifest"]!, managed, zstd);
             CheckSyntax(path);
             var module = File.ReadAllText(Combine(path, "MODULE.bazel"));
-            Require(module.Contains("dotnet.source_sdk(name=\"producer\",version=\"11.0.101\",platforms=[\"linux-arm64\"])") &&
+            Require(module.Contains("dotnet.sdk(source=True,name=\"producer\",version=\"11.0.101\",platforms=[\"linux-arm64\"])") &&
                 module.Contains("path=\"/rules path \\\"quoted\\\"\"") &&
                 module.Contains("register_execution_platforms(\"@rules_msbuild//msbuild/source_native:source_build_platform\")") &&
                 module.Contains("\"//:produced_managed_registered\",\"//:produced_managed_native_runtime_registered\",\"//:produced_runtime_registered\""),

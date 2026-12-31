@@ -133,7 +133,7 @@ Distribute `bazel-bin/sdk_zstd.tar.zst`. Its sibling `sdk_zstd.provenance.json` 
 
 ## Compare the full and component SDK builds
 
-Use the [source SDK example](../../examples/source-sdk-app/README.md#what-bazel-builds) on Debian 13 ARM64. In the example directory, run the following commands first with the default `dotnet.source_sdk` declaration and then with [`components = True, split_fsharp = True`](../../docs/api.md#cache-sdk-components-separately). Set `mode=full` for the first run and `mode=components` for the second. Set `rules` to the absolute checkout path and use an absolute, writable `work` directory outside the checkout.
+Use the [source SDK example](../../examples/source-sdk-app/README.md#what-bazel-builds) on Debian 13 ARM64. In the example directory, run the following commands first with the example’s `dotnet.sdk(source = True, ...)` declaration and then with [`components = True, split_fsharp = True`](../../docs/api.md#cache-sdk-components-separately). Set `mode=full` for the first run and `mode=components` for the second. Set `rules` to the absolute checkout path and use an absolute, writable `work` directory outside the checkout.
 
 ```bash
 base="$work/$mode-base"

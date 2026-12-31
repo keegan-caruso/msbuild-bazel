@@ -470,7 +470,7 @@ use_repo(dotnet, "dotnet")
 register_toolchains("@dotnet//:all")
 ```
 
-Bazel records the selected SDK versions, URLs and integrity values in `MODULE.bazel.lock`. Commit this file and set `--lockfile_mode=error` in CI. Strict mode permits reuse of recorded selections and rejects new facts. Resolving an unrecorded version can still contact the metadata server. Only SDKs declared in the root module expose the update command. `global_json` supports `disable`, `patch` (default), `latestPatch`, `latestFeature`, and `allowPrerelease` against published releases. Refresh roll-forward pins with `bazel run @dotnet//:update -- --nuget-update //:update_packages --sync //:sync`. `platforms` defaults to Linux/macOS ARM64/x64; add `"win-x64"` or `"win-arm64"` for Windows. Optional `metadata_urls` sets `releases.json` mirrors. See [qualified SDKs](support.md#qualified-sdks).
+Bazel records the selected SDK versions, URLs and integrity values in `MODULE.bazel.lock`. Commit this file and set `--lockfile_mode=error` in CI. Strict mode permits reuse of recorded selections and rejects new facts. Resolving an unrecorded version can still contact the metadata server. Only downloaded SDKs with a bundled runtime declared in the root module expose the update command. `global_json` supports `disable`, `patch` (default), `latestPatch`, `latestFeature`, and `allowPrerelease` against published releases. Refresh roll-forward pins with `bazel run @dotnet//:update -- --nuget-update //:update_packages --sync //:sync`. `platforms` defaults to Linux/macOS ARM64/x64; add `"win-x64"` or `"win-arm64"` for Windows. Optional `metadata_urls` sets `releases.json` mirrors. See [qualified SDKs](support.md#qualified-sdks).
 
 ### Check the local build environment
 
@@ -499,16 +499,19 @@ With exact SDK `11.0.101`, `dotnet.sdk` can select the following compiler and ru
 | Options on `dotnet.sdk` | Compiler | App runtime & packs |
 | --- | --- | --- |
 | Default | Verified download | Bundled |
-| `source = True` | [Component SDK](#cache-sdk-components-separately) | Bundled |
+| `source = True` | [Full VMR](#build-sdk-110101-from-source) | Bundled |
+| `source = True, components = True` | [Component SDK](#cache-sdk-components-separately) | Bundled |
 | `runtime = "standalone"` | Pinned download | Standalone CoreCLR ([packs](../examples/runtime-packs/README.md)) |
-| `source = True, runtime = "standalone"` | Component SDK | Standalone CoreCLR |
+| `source = True, runtime = "standalone"` | Full VMR or component SDK with `components = True` | Standalone CoreCLR |
 
-Reserves `_standalone` and `_compiler` repo suffixes; `@dotnet//:runtime` exposes the app runtime.
+Standalone selection reserves the `_standalone` suffix and, with a source compiler, `_compiler`. Use `@dotnet//:runtime` for the app runtime.
+
+For source builds, replace the former source-specific tags with `dotnet.sdk` or `dotnet.runtime` and add `source = True`. If you already used `dotnet.sdk(source = True)`, add `components = True` to retain the split build. Source builds and standalone SDK selections default to Linux ARM64 and use exact pins. Omit `metadata_urls` and use the pinned version even with `global_json`.
 
 ### Build SDK 11.0.101 from source
 
 ```starlark
-dotnet.source_sdk(name = "dotnet", version = "11.0.101", platforms = ["linux-arm64"])
+dotnet.sdk(source = True, name = "dotnet", version = "11.0.101", platforms = ["linux-arm64"])
 ```
 
 Use the [Debian 13 ARM64 worker](support.md#debian-13-arm64-worker-image) with an isolated, disk-backed temporary directory at a consistent absolute path for each [VMR action](design.md#source-built-sdk-and-runtime-boundaries). Bazel downloads SDK 10.0.405 for the ArtifactTools controller. The VMR uses bootstrap SDK 11.0.100 to build SDK 11.0.101. Reserves `_controller` and `_inputs` suffixes. Exposes `@dotnet//:layout`, `@dotnet//:dotnet`, and optional `@dotnet//:archive` (see [source-sdk-app](../examples/source-sdk-app/README.md)).
@@ -517,12 +520,12 @@ ArtifactTools writes the optional SDK archive from the layout and `sdk.modes` (p
 
 #### Cache SDK components separately
 
-Set `components = True` on `dotnet.source_sdk` to split the VMR build into `SourceSdkComponentRuntime`, `SourceSdkComponentCompiler`, and `SourceSdkAssemble`. Add `split_fsharp = True` to build `SourceSdkComponentFsharp` in parallel with the other compiler repos. Request `--output_groups=components` to stop before SDK assembly, or `--output_groups=+profile` for all stage reports. Each tar contains a sorted `repositories.txt` of completed repositories. The `evidence` group exports the final report. The build sends timings, repository events and SDK information to stderr.
+Set `components = True` on a source SDK to split the VMR build into `SourceSdkComponentRuntime`, `SourceSdkComponentCompiler`, and `SourceSdkAssemble`. Add `split_fsharp = True` to build `SourceSdkComponentFsharp` in parallel with the other compiler repos. Request `--output_groups=components` to stop before SDK assembly, or `--output_groups=+profile` for all stage reports. Each tar contains a sorted `repositories.txt` of completed repositories. The `evidence` group exports the final report. The build sends timings, repository events and SDK information to stderr.
 
 ### Standalone CoreCLR runtime
 
 ```starlark
-dotnet.source_runtime(name = "app_runtime", version = "10.0.16", kind = "coreclr", platforms = ["linux-arm64"])
+dotnet.runtime(source = True, name = "app_runtime", version = "10.0.16", kind = "coreclr", platforms = ["linux-arm64"])
 use_repo(dotnet, "app_runtime")
 ```
 
@@ -535,7 +538,7 @@ Maintainers review the shared and version-specific mappings alongside the runtim
 #### Standalone ASP.NET Core
 
 ```starlark
-dotnet.source_runtime(name = "dotnet", version = "11.0.1", kind = "aspnetcore-standalone")
+dotnet.runtime(source = True, name = "dotnet", version = "11.0.1", kind = "aspnetcore-standalone")
 use_repo(dotnet, "dotnet")
 register_toolchains("@dotnet//:pack_sdk_registered", "@dotnet//:runtime_registered")
 ```
@@ -544,7 +547,7 @@ Adds source-built `Microsoft.AspNetCore.App` and `:aspnet_targeting_pack` on top
 
 ### Run with a source-built .NET 11 runtime
 
-`dotnet.source_runtime(name = "app_runtime", version = "11.0.1", platforms = ["linux-arm64"])` defaults to `kind = "aspnetcore"` (full VMR build; see [examples/source-runtime-11](../examples/source-runtime-11/README.md)).
+`dotnet.runtime(source = True, name = "app_runtime", version = "11.0.1", platforms = ["linux-arm64"])` defaults to `kind = "aspnetcore"` (full VMR build; see [examples/source-runtime-11](../examples/source-runtime-11/README.md)).
 
 ### Custom SDK toolchains and action inputs
 
@@ -630,7 +633,7 @@ Bazel owns all action caching (sync preparation, Restore, Build, Pack/Publish, a
 | --- | --- |
 | Official SDK archive | `dotnet.sdk(name = "dotnet", version = "11.0.101")` + `register_toolchains("@dotnet//:all")` |
 | Official runtime archive | `dotnet.runtime(name = "app_runtime", version = "11.0.1")` + `runtime_host = "@app_runtime//:runtime"` |
-| Source SDK archive | [`dotnet.source_sdk`](../examples/source-sdk-app/MODULE.bazel) |
-| Source runtime archive | [`dotnet.source_runtime`](../examples/standalone-runtime-11/MODULE.bazel) |
+| Source SDK archive | [`dotnet.sdk(source = True, ...)`](../examples/source-sdk-app/MODULE.bazel) |
+| Source runtime archive | [`dotnet.runtime(source = True, ...)`](../examples/standalone-runtime-11/MODULE.bazel) |
 
 Replace `platform` with `platforms = [...]` and regenerate `MODULE.bazel.lock`.

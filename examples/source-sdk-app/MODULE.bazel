@@ -7,9 +7,10 @@ local_path_override(
 )
 
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
-dotnet.source_sdk(
+dotnet.sdk(
     name = "dotnet",
     platforms = ["linux-arm64"],
+    source = True,
     version = "11.0.101",
 )
 use_repo(dotnet, "dotnet")
