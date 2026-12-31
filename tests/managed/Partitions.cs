@@ -118,6 +118,23 @@ public sealed class Partitions : ToolFixture
     }
 
     [Fact]
+    public void MultiTargetDispatchSharesOneOwnerAndRetainsProducts()
+    {
+        WriteProject("App", "Shared");
+        Write(Entry, Read(Entry).Replace("<TargetFramework>net11.0</TargetFramework>",
+            "<TargetFrameworks>net11.0;net11.0-windows</TargetFrameworks>"));
+        var report = Report();
+        Assert.True((bool)report["eligible"]!);
+        Assert.True(HasGroup(report, Entry));
+        Assert.True(HasGroup(report, Shared));
+        var projects = report["projects"]!.AsArray();
+        Assert.Equal(2, projects.Count);
+        Assert.Equal([Shared], projects.Single(p => (string?)p!["path"] == Entry)!["references"]!.Deserialize<string[]>());
+        Assert.Contains(Entry + "|net11.0\"", Read(Declaration));
+        Assert.Contains(Entry + "|net11.0-windows\"", Read(Declaration));
+    }
+
+    [Fact]
     public void IneligibleGraphHasNoPartialReport()
     {
         settings["projectDefaults"]!["referenceBoundary"] = false;
