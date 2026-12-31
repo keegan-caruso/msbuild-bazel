@@ -241,6 +241,21 @@ internal sealed partial class Scenario
         Write("Left/Extra.cs", "internal sealed class LeftExtra {}");
         CheckGroupActions("//:membership", "+group_contracts", "app", "left");
         Contains(Read(leftContract), "Left/Extra.cs");
+
+        // Both declarations use filegroups. Analysis must inspect the resolved
+        // files before dropping source bodies from the Sync action.
+        Write("Directory.Build.props", "<Project />");
+        Append(BuildFile, """
+            filegroup(name = "plain_files", srcs = glob(["Leaf/*"]))
+            filegroup(name = "import_files", srcs = [":plain_files", "Directory.Build.props"])
+            msbuild_contract(name = "plain", projects = ["Leaf/Leaf.csproj"], srcs = [":plain_files"])
+            msbuild_contract(name = "imports", projects = ["Leaf/Leaf.csproj"], srcs = [":import_files"])
+            """);
+        Bazel("build", "//:plain", "//:imports", "--jobs=1", "--disk_cache=", "--remote_cache=", "--execution_log_json_file=" + trace);
+        var syncs = Actions(trace).Where(action => (string?)action["mnemonic"] == "MSBuildSyncPrepare")
+            .ToDictionary(action => action["targetLabel"]!.ToString().Split(':').Last());
+        bool ReadsBody(string name) => syncs[name]["inputs"]!.AsArray().Any(input => (string?)input!["path"] == "Leaf/Code.cs");
+        Check(!ReadsBody("plain") && ReadsBody("imports"), "Only plain C# contracts should omit source bytes from Sync");
     }
 
     private static string GroupContract(string sync, string group) => $"bazel-bin/{sync}.sync-groups/{group}/graph.generated.json";

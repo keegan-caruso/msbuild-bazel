@@ -129,8 +129,14 @@ def _sync_impl(ctx):
             producer_trees[files[0]] = True
     locks = {str(target.label): target for target in ctx.attr.package_locks + ([ctx.attr.package_lock] if ctx.attr.package_lock else [])}
 
+    # Filegroups hide their actual sources from the macro. Keep authored
+    # imports and mixed-language snapshots on full qualification.
+    qualification = ctx.attr.qualification
+    if ctx.attr.infer_membership and all([file.extension in ["cs", "csproj"] or file.path == "global.json" for file in ctx.files.srcs]):
+        qualification = "membership"
+
     # Disposable Restore already expands these archives in a private package root.
-    restore = "--package-build" in QUALIFICATION_FLAGS[ctx.attr.qualification]
+    restore = "--package-build" in QUALIFICATION_FLAGS[qualification]
     inventory = ctx.attr.package_lock[MSBuildPackageLockInfo] if restore and ctx.attr.package_lock and not ctx.attr.package_locks else None
     archives = getattr(inventory, "archive_by_directory", None)
     validations = inventory.validations if archives else depset()
@@ -165,7 +171,7 @@ def _sync_impl(ctx):
     ctx.actions.write(manifest, json.encode({"inputs": bound, "packages": packages, "packageLock": default_lock_label, "bindings": evaluation_bindings, "packageLocks": package_locks}))
     files = depset(input_files + binding_files, transitive = [package_files]) if input_files or binding_files or identities else None
     if ctx.attr.srcs or ctx.attr.group:
-        return prepare_sync(ctx, tc, payload, manifest, files, validations, producer_trees)
+        return prepare_sync(ctx, tc, payload, manifest, files, validations, producer_trees, qualification)
     return sync_launcher(ctx, tc, payload, manifest = manifest, files = files, validations = validations)
 
 _SYNC_ATTRS = {
@@ -178,6 +184,7 @@ _SYNC_ATTRS = {
     "configuration": attr.string(default = "Release"),
     "framework": attr.string(),
     "qualification": attr.string(default = "none", values = QUALIFICATION_FLAGS.keys()),
+    "infer_membership": attr.bool(),
     "package_inputs": attr.string_list(),
     "bindings": attr.label_list(providers = [MSBuildBindingInfo], cfg = "exec"),
     "inputs": attr.label_keyed_string_dict(allow_files = True),
@@ -260,6 +267,7 @@ def _declare_sync(target, name, projects, srcs, qualification, group = None, pac
     if not (projects or group):
         fail("Sync requires at least one entry project or a project group")
     projects = projects or []
+    infer_membership = False
     if qualification == None:
         require_static(package_locks = package_locks)
 
@@ -268,10 +276,11 @@ def _declare_sync(target, name, projects, srcs, qualification, group = None, pac
         plain = target == _contract and not (package_lock or package_locks or package_inputs or
                                              kwargs.get("mappings") or kwargs.get("inputs") or
                                              kwargs.get("build_inputs") or kwargs.get("bindings"))
-        if plain and all([project.endswith(".csproj") for project in projects]):
+        qualification = "auto" if package_lock or package_locks or srcs or group else "none"
+        if plain and group:
             qualification = "membership"
-        else:
-            qualification = "auto" if package_lock or package_locks or srcs or group else "none"
+        elif plain and all([project.endswith(".csproj") for project in projects]):
+            infer_membership = True
     if qualification not in QUALIFICATION_FLAGS:
         fail("qualification must be one of: " + ", ".join(QUALIFICATION_FLAGS.keys()))
     if qualification == "membership":
@@ -298,6 +307,7 @@ def _declare_sync(target, name, projects, srcs, qualification, group = None, pac
         srcs = srcs or [],
         group = group,
         qualification = qualification,
+        infer_membership = infer_membership,
         package_lock_name = lock_name,
         package_lock = package_lock,
         package_locks = package_locks,
