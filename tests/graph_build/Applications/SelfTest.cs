@@ -13,8 +13,16 @@ internal sealed partial class Qualification
         WorkspaceFixtures.AddLayout(copy);
         Require(!Directory.Exists(Combine(copy, "obj")) && File.ReadAllText(Combine(copy, "MODULE.bazel")).Contains(Literal(temp)) &&
             File.ReadAllText(Combine(copy, "BUILD.bazel")).Contains("original\nmsbuild_layout("), "Quickstart workspace staging");
+        new Qualification().CheckExport(temp, Reject);
         string project = Combine(temp, "descriptor.csproj");
         File.WriteAllText(project, "<Project><Target Name=\"Compile\" /></Project>");
+        CheckDescriptor(project);
+        foreach (string value in new[] { "<Project Sdk=\"Test\"/>", "<Project><Import Project=\"x\"/></Project>",
+            "<Project><UsingTask /></Project>", "<Project><Target><Exec /></Target></Project>" })
+        {
+            File.WriteAllText(project, value);
+            Reject(() => CheckDescriptor(project));
+        }
 
         string output = Combine(temp, "App/bin/Release/net11.0");
         Directory.CreateDirectory(Combine(output, "wwwroot"));

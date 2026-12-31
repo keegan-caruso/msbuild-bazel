@@ -159,6 +159,7 @@ filegroup(
 # The public rules archive omits these dev-only test inputs.
 exports_files(
     [
+        "examples/graph-editor/server.sh",
         "global.json",
         ".bazelversion",
         "scripts/managed.sh",

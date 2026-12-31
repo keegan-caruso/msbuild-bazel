@@ -22,6 +22,9 @@ internal sealed partial class Qualification : BazelRunner
             {
                 case "artifact-tools" when args.Length == 2: suite.ArtifactTools(args[1]); break;
                 case "self-test" when args.Length == 1: SelfTest(); break;
+                case "editor": suite.Editor(options); break;
+                case "editor-export" or "editor-zed": EditorCommand(options, args[0] == "editor-zed"); break;
+                case "editor-receipt": Receipt(options); break;
                 case "blazor" when args.Length == 1: suite.Blazor(); break;
                 case "avalonia" when MacArm: suite.RunApp(options, true); break;
                 case "blazor-wasm": suite.RunApp(options, false); break;

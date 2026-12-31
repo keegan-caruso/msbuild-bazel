@@ -4,6 +4,7 @@ This example exports a C# `DesignTimeBuild` report into a fresh, writable editor
 
 ## Prerequisites
 
+- Matching retained SDK **11.0.101**, Bash, Zed and its [C# extension](https://zed.dev/docs/languages/csharp). Set `RULES_MSBUILD_DOTNET_ROOT` to the SDK root containing `dotnet`.
 - The provided `server.sh` wrapper was tested on macOS ARM64.
 - The server archive pinned in [client-pin.json](client-pin.json): verify its SHA-256 and extract it into a tool directory. Its entry point is `tools/net11.0/any/CSharpLanguageServer.dll`.
 
@@ -11,7 +12,21 @@ This example exports a C# `DesignTimeBuild` report into a fresh, writable editor
 
 After normal sync, declare `app_graph(name = "editor", target = "DesignTimeBuild")` (see DesignTimeBuild configuration) and build `//:editor`. Then, from this repository:
 
-The exporter writes `graph.slnx` with the configured build type and one entry per exported project; Zed opens that solution. Existing snapshots containing `graph.sln` can still be configured.
+```bash
+export RULES_MSBUILD_DOTNET_ROOT=/path/to/matching/sdk
+apps=(bash scripts/managed.sh tests/graph_build/Applications/Applications.csproj)
+"${apps[@]}" editor-export \
+  --report /path/to/editor.graph/report.json \
+  --workspace /path/to/editor.graph/workspace \
+  --sdk "$RULES_MSBUILD_DOTNET_ROOT" --output /tmp/fresh-editor-snapshot
+"${apps[@]}" editor-zed \
+  --sdk "$RULES_MSBUILD_DOTNET_ROOT" \
+  --server /path/to/csharp-ls/tools/net11.0/any/CSharpLanguageServer.dll \
+  --export /tmp/fresh-editor-snapshot
+zed --new /tmp/fresh-editor-snapshot
+```
+
+The exporter writes `graph.slnx` with the configured build type and one entry per project. The Zed command also supports existing `graph.sln` snapshots and refuses to overwrite `.zed/settings.json`. Keep the checkout and SDK available for the [server wrapper](server.sh).
 
 ## Snapshot boundaries
 

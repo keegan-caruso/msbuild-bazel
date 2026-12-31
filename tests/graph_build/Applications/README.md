@@ -8,6 +8,8 @@ apps=(bash scripts/managed.sh tests/graph_build/Applications/Applications.csproj
 "${apps[@]}" avalonia /tmp/new-avalonia
 "${apps[@]}" blazor-wasm /tmp/new-wasm --browser "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 "${apps[@]}" blazor
+"${apps[@]}" editor /tmp/new-editor
+"${apps[@]}" editor /tmp/new-editor --edited
 ```
 
 - Avalonia needs a graphical macOS ARM64 session with an active display. Each
@@ -20,3 +22,13 @@ apps=(bash scripts/managed.sh tests/graph_build/Applications/Applications.csproj
   and a verified NuGet package. Set `RULES_MSBUILD_PROJECTSYNC` and
   `RULES_MSBUILD_GRAPHBUILD` to override the Release DLL paths. It checks SSR
   and a real server circuit without running a browser.
+- The editor commands [export snapshots](../../../examples/graph-editor/README.md)
+  with two sets of preprocessor symbols. MSBuild checks each project's literal
+  compiler arguments with a failing import in the copied props file.
+  Run `editor-zed` on each snapshot with `--rpc-log PATH`, record real
+  C# hover and definition traffic and make an unsaved `editedAnswer` edit in
+  the edited snapshot. Save RPC logs as `zed-cold-rpc.log` and
+  `zed-edited-rpc.log` in the output directory. Verify them with
+  `"${apps[@]}" editor-receipt /tmp/new-editor --package FILE --server-root DIR`
+  using the pinned csharp-ls archive and extracted server. Overrides
+  `--cold-export DIR` and `--edited-export DIR` select relocated snapshots.
