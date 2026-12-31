@@ -20,20 +20,21 @@ def _owners(partitions, references):
         fail("Missing partition ownership: " + ", ".join(missing))
     return owners
 
-def partition_targets(name, partitions, attrs):
+def partition_targets(name, partitions, attrs, target_roots = []):
     """Return the entries and producer labels for each named partition.
 
     Args:
       name: Original graph target.
       partitions: Project paths grouped by owner.
       attrs: Synchronized graph attributes.
+      target_roots: Project paths receiving this target through MSBuild dispatch.
 
     Returns:
       A dictionary keyed by the derived graph target names.
     """
     if attrs.get("entry_projects") or attrs.get("external_projects"):
         fail("partitions cannot be combined with entry_projects or external_projects")
-    if attrs.get("target", "Build") != "Build" or attrs.get("restore") or attrs.get("retain_intermediates"):
+    if (attrs.get("target", "Build") != "Build" and not target_roots) or attrs.get("restore") or attrs.get("retain_intermediates"):
         fail("Partitions require Build with fresh Restore and no intermediate export")
     references = attrs.get("project_references", {})
     owners = _owners(partitions, references)
@@ -56,7 +57,7 @@ def partition_targets(name, partitions, attrs):
     # Bazel checks cycles on the resulting external_projects label edges.
     targets = {}
     for group in sorted(partitions):
-        entries = sorted([project for project in partitions[group] if project not in internal])
+        entries = sorted([project for project in partitions[group] if project in target_roots or project not in internal])
         if not entries:
             fail("No entry project in partition: " + group)
         reachable = {}

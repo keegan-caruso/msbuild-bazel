@@ -236,7 +236,7 @@ internal static class GraphRunner
         }
         if (contract.ExternalProjects is { Count: > 0 } external)
         {
-            if (target != "Build")
+            if (target != "Build" && (inputs.OwnedOnly || external.Values.Any(binding => !binding.Packaging)))
             {
                 throw new InvalidDataException("External projects require an ordinary Build");
             }

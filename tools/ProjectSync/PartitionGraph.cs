@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Build.Graph;
 
 namespace RulesMSBuild.ProjectSync;
 
@@ -22,6 +23,69 @@ internal sealed record PartitionProject(string Path, string[] References, bool L
 
 internal sealed class PartitionGraph
 {
+    // Keep one owner per project path. MSBuild's outer build still dispatches
+    // all configured inner builds inside that owner.
+    internal sealed record Projection(
+        SortedDictionary<string, ProjectGraphNode[]> Owners,
+        SortedDictionary<string, string[]> References,
+        Dictionary<string, string[]> TargetRoots);
+
+    internal static Projection? Project(EvaluatedGraph evaluated, AnalyzedGraph qualified)
+    {
+        var graph = evaluated.Graph;
+        string PathOf(ProjectGraphNode node) => evaluated.Relative(node.ProjectInstance.FullPath);
+        var owners = new SortedDictionary<string, List<ProjectGraphNode>>(StringComparer.Ordinal);
+        var references = new SortedDictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+        var frontier = new Dictionary<ProjectGraphNode, string[]>();
+        foreach (var node in graph.ProjectNodesTopologicallySorted)
+        {
+            var project = node.ProjectInstance;
+            var path = PathOf(node);
+            var children = node.ProjectReferences.SelectMany(child => frontier[child]).Distinct(StringComparer.Ordinal).ToArray();
+            if (GraphProjectKind.IsTraversal(project) || project.GetPropertyValue("IsCrossTargetingBuild") == "true")
+            {
+                frontier[node] = children;
+                continue;
+            }
+            if (!path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) || !GraphProjectKind.HasAssembly(project) ||
+                project.GetPropertyValue("TargetFramework").Length == 0 || !qualified.CanUseReferenceBoundary(node) ||
+                qualified.ImplementationDependencies[node].Length != 0)
+            {
+                return null;
+            }
+            frontier[node] = [path];
+            if (!owners.TryGetValue(path, out var configurations))
+            {
+                owners.Add(path, configurations = []);
+                references.Add(path, new(StringComparer.Ordinal));
+            }
+            configurations.Add(node);
+            references[path].UnionWith(children);
+        }
+        if (owners.Count < 2)
+        {
+            return null;
+        }
+        // Unlike Build, Pack and Publish are not forwarded along every
+        // ProjectReference. Keep the SDK's target-specific entry points.
+        var roots = new Dictionary<string, string[]>();
+        foreach (var target in new[] { "Build", "Pack", "Publish" })
+        {
+            var paths = graph.GetTargetLists([target]).Where(pair => pair.Value.Contains(target, StringComparer.OrdinalIgnoreCase))
+                .Select(pair => PathOf(pair.Key)).Where(owners.ContainsKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            if (paths.Length > 0)
+            {
+                roots.Add(target, paths);
+            }
+        }
+        if (!roots.ContainsKey("Build"))
+        {
+            return null;
+        }
+        return new(new(owners.ToDictionary(p => p.Key, p => p.Value.ToArray()), StringComparer.Ordinal),
+            new(references.ToDictionary(p => p.Key, p => p.Value.ToArray()), StringComparer.Ordinal), roots);
+    }
+
     internal SortedDictionary<string, PartitionProject> Projects { get; } = new(StringComparer.Ordinal);
     internal List<PartitionProject> BottomUp { get; } = [];
     internal string Identity

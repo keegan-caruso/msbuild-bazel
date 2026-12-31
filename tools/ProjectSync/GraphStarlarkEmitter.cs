@@ -251,7 +251,8 @@ internal static class GraphStarlarkEmitter
         SortedDictionary<string, string[]> ProjectReferences,
         bool ResolveDependencies,
         bool ReferenceInputs,
-        Dictionary<string, string[]>? ProjectPackages);
+        Dictionary<string, string[]>? ProjectPackages,
+        Dictionary<string, string[]>? TargetRoots = null);
 
     private static Selection BuildSelection(
         EvaluatedGraph evaluated,
@@ -262,6 +263,17 @@ internal static class GraphStarlarkEmitter
         SyncOptions options)
     {
         var graph = evaluated.Graph;
+        var coordinated = graph.ProjectNodes.Count != runtimeOutputs.Count &&
+            graph.ProjectNodes.Any(node => GraphProjectKind.IsTraversal(node.ProjectInstance) ||
+                node.ProjectInstance.GetPropertyValue("IsCrossTargetingBuild") == "true");
+        if (coordinated && !evaluated.Solution && qualified.Restore is null && !contract.NativeAot &&
+            options.GroupPlan is null && options.ResolvedMappings.EntryProperties.Count == 0 &&
+            options.View is not { Labels.Count: > 0 } and not { GraphBindingLabels.Count: > 0 } &&
+            qualified.DynamicPatterns.Length == 0 && qualified.InputDirectories.Length == 0 &&
+            PartitionGraph.Project(evaluated, qualified) is { } projection)
+        {
+            return SelectCoordinatedPlan(evaluated, qualified, contract, runtimeOutputs, artifacts, options, projection);
+        }
         // Only a single configured SDK project per path can be selected by
         // path alone. Keep the original source expression for ordinary builds.
         var partitionable = (!evaluated.PackageBuild || qualified.PartitionPackages) && !evaluated.Solution && qualified.Restore is null &&
@@ -277,6 +289,39 @@ internal static class GraphStarlarkEmitter
         var partitionGraph = partitionSelection?.PartitionGraph;
         var plan = PartitionPlanner.Plan(partitionGraph, options.ResolvedMappings.Partitioning ?? new());
         return new(partitionSelection, finalContract, partitionGraph, plan, partitionable);
+    }
+
+    private static Selection SelectCoordinatedPlan(
+        EvaluatedGraph evaluated,
+        AnalyzedGraph qualified,
+        GraphContract contract,
+        Dictionary<string, string[]> runtimeOutputs,
+        SortedDictionary<string, string[]> artifacts,
+        SyncOptions options,
+        PartitionGraph.Projection projection)
+    {
+        var inputs = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (var path in projection.Owners.Keys)
+        {
+            inputs.Add(path, contract.Projects[path].Configurations!.SelectMany(config => config.Inputs)
+                .Except(qualified.Shared, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray());
+        }
+        var resolve = projection.Owners.Values.SelectMany(nodes => nodes).Any(node =>
+            node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase));
+        var graph = new PartitionGraph(projection.Owners.Select(pair =>
+        {
+            var (path, nodes) = pair;
+            var keys = nodes.Select(node => path + "|" + node.ProjectInstance.GetPropertyValue("TargetFramework")).ToArray();
+            var sources = inputs[path].Where(evaluated.CompilerSources.ContainsKey).ToArray();
+            var bytes = options.PartitionReport ? sources.Sum(source => new FileInfo(Path.Combine(evaluated.Root, source)).Length) : 0;
+            var references = projection.References[path];
+            return new PartitionProject(path, references, keys.All(key => runtimeOutputs[key][2] == "Library"),
+                keys.Any(key => artifacts[key][0].Length == 0) || resolve && references.Length > 0,
+                sources.Length, bytes, nodes.SelectMany(evaluated.Dependencies).Select(node => node.ProjectInstance.FullPath).Distinct().Count());
+        }));
+        var plan = PartitionPlanner.Plan(graph, options.ResolvedMappings.Partitioning ?? new(), coordinated: true);
+        var selection = new PartitionSelection(contract, graph, inputs, projection.References, resolve, false, null, projection.TargetRoots);
+        return new(selection, contract, graph, plan, true);
     }
 
     private static PartitionSelection SelectPartitionPlan(
@@ -398,8 +443,12 @@ internal static class GraphStarlarkEmitter
             var projectReferences = partitionSelection.ProjectReferences;
             var resolveDependencies = partitionSelection.ResolveDependencies;
             var referenceInputs = partitionSelection.ReferenceInputs;
-            var selected = qualified.CachedPackages ? "cache_restore and partitions != None" : "partitions != None";
-            if (qualified.CachedPackages)
+            var selected = qualified.CachedPackages && partitionSelection.TargetRoots is null ? "cache_restore and partitions != None" : "partitions != None";
+            if (partitionSelection.TargetRoots is not null)
+            {
+                selectionArguments += "        target_roots = " + StarlarkLiteral.Serialize(partitionSelection.TargetRoots) + " if " + selected + " else {},\n";
+            }
+            if (partitionSelection.ProjectPackages is not null)
             {
                 selectionArguments += "        project_packages = " + StarlarkLiteral.Serialize(partitionSelection.ProjectPackages) + " if " + selected + " else {},\n";
             }

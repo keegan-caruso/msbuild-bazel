@@ -106,6 +106,8 @@ def _selection(ctx, entries, reachable, external, outputs):
             reference, symbols = ctx.attr.project_artifacts[key]
             resolve = ctx.attr.resolve_external_dependencies and bool(reachable[project])
             bindings[project] = {"Framework": framework, "Implementation": directory + "/" + assembly, "Reference": reference, "Symbols": symbols, "ResolveDependencies": resolve, "ReferenceOnly": resolve and indirect}
+            if getattr(ctx.attr, "packaging", False):
+                bindings[project]["Packaging"] = True
     return {"Entries": entries, "Projects": sorted(reachable), "ExternalProjects": bindings}
 
 def _external_inputs(binding):
@@ -113,15 +115,18 @@ def _external_inputs(binding):
     inputs = [input_path]
     if binding.get("ReferenceOnly"):
         inputs.append(input_path + ".references.json")
-    elif binding.get("ResolveDependencies"):
-        inputs.append(input_path + ".copies.json")
+    elif binding.get("ResolveDependencies") or binding.get("Packaging"):
+        if binding.get("ResolveDependencies"):
+            inputs.append(input_path + ".copies.json")
         if binding.get("Reference"):
             inputs.append(".graph-refs/" + binding["Reference"])
+        if binding.get("Packaging") and binding.get("Symbols"):
+            inputs.append(".graph-refs/" + binding["Symbols"])
     return inputs
 
-def _select_contract(contract, selection):
+def _select_contract(contract, selection, coordinated = False):
     if (contract.get("Restore") != None or contract.get("EntryProperties") or
-        (contract.get("PackageDigests") and contract.get("PartitionReferences") == None) or
+        (contract.get("PackageDigests") and contract.get("PartitionReferences") == None and not coordinated) or
         contract.get("InputTrees") or contract.get("ToolProperties") or
         contract.get("ExternalProjects") != None):
         fail("Project selection requires a plain SDK graph with fresh Restore")
@@ -131,8 +136,16 @@ def _select_contract(contract, selection):
     projects = {}
     for path in selection["Projects"]:
         project = contract["Projects"].get(path)
-        if not project or not path.lower().endswith(".csproj") or len(project.get("Configurations") or []) != 1 or path not in definitions:
+        if not project or not path.lower().endswith(".csproj") or not project.get("Configurations") or path not in definitions:
             fail("Expected one synchronized C# configuration: " + path)
+        if len(project["Configurations"]) != 1:
+            if not coordinated or path in external_map:
+                fail("Expected one synchronized C# configuration: " + path)
+            projects[path] = project
+            for config in project["Configurations"]:
+                for p in config.get("Inputs") or []:
+                    kept_inputs[p] = True
+            continue
         config = project["Configurations"][0]
         if not config.get("ReferenceBoundary") or config.get("ImplementationDependencies") or config.get("OutputFiles"):
             fail("Project requires a standard reference boundary: " + path)
@@ -141,6 +154,8 @@ def _select_contract(contract, selection):
             cfg_inputs = [p for p in config.get("Inputs") or [] if p in definitions] + _external_inputs(external_map[path])
             new_config = dict(config, Inputs = cfg_inputs)
             new_config.pop("CompileGlobs", None)
+            new_config.pop("PackOutputFiles", None)
+            new_config.pop("PublishDirectory", None)
             new_project = dict(project, Inputs = proj_inputs, Configurations = [new_config])
             new_project.pop("CompileGlobs", None)
         else:
@@ -185,13 +200,13 @@ def _write_contracts(ctx, plans):
     if ctx.attr.contract_json:
         contract = json.decode(ctx.attr.contract_json)
         for file, selection in plans.items():
-            ctx.actions.write(file, json.encode(_select_contract(contract, selection)))
+            ctx.actions.write(file, json.encode(_select_contract(contract, selection, getattr(ctx.attr, "coordinated", False))))
         return
     plan = ctx.actions.declare_file(ctx.label.name + ".selection.json")
     ctx.actions.write(plan, json.encode({file.path: selection for file, selection in plans.items()}))
     _select_contract_action(ctx, ctx.file.contract, plan, plans.keys())
 
-PartitionContractsInfo = provider("Selected contracts and shared edge/output lookups.", fields = ["files", "bindings", "edges", "outputs"])
+PartitionContractsInfo = provider("Selected contracts and shared edge/output lookups.", fields = ["files", "bindings", "edges", "outputs", "coordinated"])
 
 def _contracts(ctx):
     edges = _reference_edges(ctx.attr.project_roots)
@@ -207,6 +222,7 @@ def _contracts(ctx):
         plans[file] = _selection(ctx, entries, reachable, external, outputs)
     _write_contracts(ctx, plans)
     return [PartitionContractsInfo(
+        coordinated = ctx.attr.coordinated,
         files = files,
         bindings = {name: plans[file]["ExternalProjects"] for name, file in files.items()},
         edges = edges,
@@ -220,6 +236,8 @@ partition_contracts = rule(
         "contract_json": attr.string(),
         "entries": attr.string_list_dict(),
         "owners": attr.string_list_dict(),
+        "coordinated": attr.bool(),
+        "packaging": attr.bool(),
         "project_roots": attr.label_list(providers = [ProjectReferencesInfo]),
         "project_outputs": attr.string_list_dict(),
         "project_artifacts": attr.string_list_dict(),
@@ -378,13 +396,14 @@ def select_projects(ctx, graphs, tc, group = None):
         if graphs:
             fail("External projects require entry_projects")
         return None
-    if not ctx.attr.split_outputs or ctx.attr.target != "Build" or ctx.attr.restore or ctx.attr.retain_intermediates:
+    batch = ctx.attr.partition_contracts[PartitionContractsInfo] if ctx.attr.partition_contracts else None
+    coordinated = batch and batch.coordinated
+    if not ctx.attr.split_outputs or (ctx.attr.target != "Build" and not coordinated) or ctx.attr.restore or ctx.attr.retain_intermediates:
         fail("Project selection requires split_outputs on Build with fresh Restore and no intermediate export")
     mapped_sources = ctx.attr.cache_restore and not ctx.attr.package_lock and not tc.is_windows
-    if ctx.attr.bindings or (ctx.attr.input_paths and not mapped_sources) or ctx.attr.packages or (ctx.attr.package_lock and not ctx.attr.cache_restore):
+    if ctx.attr.bindings or (ctx.attr.input_paths and not mapped_sources) or ctx.attr.packages or (ctx.attr.package_lock and not ctx.attr.cache_restore and not coordinated):
         fail("Project selection requires plain synchronized SDK projects")
 
-    batch = ctx.attr.partition_contracts[PartitionContractsInfo] if ctx.attr.partition_contracts else None
     target = (getattr(ctx.attr, "restore_partition", None) or ctx.label.name) if batch else None
     edges = batch.edges if batch else _reference_edges(ctx.attr.project_roots)
     configured = batch.outputs if batch else _output_projects(ctx.attr.project_outputs)
@@ -465,13 +484,19 @@ def select_projects(ctx, graphs, tc, group = None):
                     compiler_inputs[".graph-refs/" + reference] = product.compile.reference
             else:
                 compiler_inputs[staged] = product.compile.reference or product.runtime.implementation
+            if binding.get("Packaging"):
+                compiler_inputs[staged] = product.runtime.implementation
+                if product.compile.reference:
+                    compiler_inputs[".graph-refs/" + reference] = product.compile.reference
+                if product.runtime.symbols:
+                    compiler_inputs[".graph-refs/" + symbols] = product.runtime.symbols
             if prune and project not in direct and product.compile.reference:
                 runtime_inputs[project] = product.compile.reference.path
             runtime_files[implementation] = product.runtime.implementation
             if product.runtime.symbols:
                 runtime_files[symbols] = product.runtime.symbols
 
-    if len(outputs) + len(bindings) != len(reachable):
+    if len({key.split("|")[0]: True for key in outputs}) + len(bindings) != len(reachable):
         fail("Expected a single synchronized configuration per selected project")
     if ctx.attr.srcs_scoped:
         excluded = {}

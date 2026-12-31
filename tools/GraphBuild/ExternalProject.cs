@@ -86,6 +86,10 @@ internal static class ExternalProjects
                 File.Copy(inputs.Files.Resolve(input), path);
             }
             Install("TargetPath", binding.Implementation, binding.InputPath);
+            if (binding.Packaging && binding.Symbols.Length != 0)
+            {
+                File.Copy(inputs.Files.Resolve(".graph-refs/" + binding.Symbols), inputs.Files.Resolve(binding.Symbols));
+            }
             if (binding.Reference.Length != 0)
             {
                 Install("TargetRefPath", binding.Reference, binding.ReferenceInput);

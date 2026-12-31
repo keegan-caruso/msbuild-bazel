@@ -105,10 +105,11 @@ internal sealed record ExternalProject(
     string Reference,
     string Symbols,
     bool ResolveDependencies = false,
-    bool ReferenceOnly = false)
+    bool ReferenceOnly = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Packaging = false)
 {
     internal string InputPath => ".graph-refs/" + Implementation;
-    internal string ReferenceInput => ResolveDependencies && !ReferenceOnly && Reference.Length > 0 ? ".graph-refs/" + Reference : InputPath;
+    internal string ReferenceInput => (ResolveDependencies || Packaging) && !ReferenceOnly && Reference.Length > 0 ? ".graph-refs/" + Reference : InputPath;
     internal string DependenciesPath => InputPath + ".references.json";
     internal string IndexPath => InputPath + ".copies.json";
 
@@ -119,9 +120,16 @@ internal sealed record ExternalProject(
         {
             yield return DependenciesPath;
         }
-        else if (ResolveDependencies)
+        else if (ResolveDependencies || Packaging)
         {
-            yield return IndexPath;
+            if (ResolveDependencies)
+            {
+                yield return IndexPath;
+            }
+            if (Packaging && Symbols.Length > 0)
+            {
+                yield return ".graph-refs/" + Symbols;
+            }
             if (Reference.Length > 0)
             {
                 yield return ReferenceInput;
