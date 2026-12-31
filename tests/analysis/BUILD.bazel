@@ -6,6 +6,7 @@ load("//msbuild/testing:defs.bzl", "sdk_runtime", "sdk_runtime_toolchain")
 load(":contracts.bzl", "contract_tests")
 load(":deferred_commands.bzl", "deferred_command_tests")
 load(":graph.bzl", "graph_tests")
+load(":graph_project_selection.bzl", "graph_project_selection_tests")
 load(":macro_errors.bzl", "macro_error_tests")
 load(":native_launcher.bzl", "native_launcher_tests")
 load(":ordinary_partitions.bzl", "ordinary_partition_tests")
@@ -72,6 +73,8 @@ toolchain(
 )
 
 graph_tests(name = "graph")
+
+graph_project_selection_tests(name = "graph_project_selection")
 
 macro_error_tests(name = "macro_errors")
 

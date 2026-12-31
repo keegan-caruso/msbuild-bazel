@@ -179,7 +179,7 @@ internal sealed partial class Scenario
         var scoped = Json(contract).AsObject();
         Check((bool?)scoped["GroupRestoreEligible"] == (group == "app"), $"{group} portable Restore eligibility");
         scoped.Remove("GroupRestoreEligible");
-        Check(JsonNode.DeepEquals(scoped, Json($"bazel-bin/full_{group}.sync-prepared/graph.generated.json")), $"{group} contract parity");
+        Check(JsonNode.DeepEquals(scoped, OrdinaryGroupControl($"bazel-bin/full_{group}.sync-prepared/graph.generated.json")), $"{group} contract parity");
         Bazel(["build", "//:" + graph, "//:" + control, .. QualificationFlags]);
         string workspace = $"bazel-bin/{graph}.graph/workspace";
         AssertTreeParity(workspace, $"bazel-bin/{control}.graph/workspace", TreeComparison.BuildProducts);

@@ -43,6 +43,11 @@ internal sealed partial class Qualification
     static JsonObject ConfigureRemote(string client, string? tools)
     {
         var hashes = new JsonObject();
+        var build = Combine(client, "BUILD.bazel");
+        // The released Windows remote worker uses native helpers only.
+        if (OperatingSystem.IsWindows())
+            File.WriteAllText(build, File.ReadAllText(build).Replace("project = \"Tests/Tests.csproj\"",
+                "assembly = \"Tests/bin/Release/net11.0/Tests.dll\""));
         if (tools != null || OperatingSystem.IsWindows()) WorkspaceFixtures.AddLayout(client);
         if (tools != null)
             hashes["ArtifactTools"] = Digest(WorkspaceFixtures.AddNativeTools(client, tools, RuntimeInformation.RuntimeIdentifier, "ArtifactTools"));
