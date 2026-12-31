@@ -1,7 +1,8 @@
 """Create launchers for explicit executable and test projects."""
 
 load(":coverage.bzl", "coverage_source_map")
-load(":native_tools.bzl", "target_native_tools", "target_sdk", "windows_launcher", "windows_tools")
+load(":defaults.bzl", "shell_env_exports")
+load(":native_tools.bzl", "managed_launcher_env", "target_native_tools", "target_sdk", "windows_launcher", "windows_tools")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load(":providers.bzl", "MSBuildRuntimeInfo", "MSBuildTestToolInfo")
 load(":shell_launcher.bzl", "bash_dotnet_host_prelude", "resolve_host_inputs", "runfiles_prelude", "shell_default_info", "write_shell_script")
@@ -298,6 +299,7 @@ exec "$artifact_tools" test-protocol "$request" "$@"
         )
         return [RunEnvironmentInfo(environment = ctx.attr.env), info]
     target_sdk(ctx, tc, "Managed MTP/VSTest adapter")
+    launcher_env = managed_launcher_env(ctx, tc)
     adapter_host = _adapter_host(ctx, host)
     adapter_inputs = resolve_host_inputs(adapter_host)
     launcher = ctx.actions.declare_file(ctx.label.name)
@@ -309,6 +311,7 @@ resolve_runfile %s
 runner="$RULES_MSBUILD_NATIVE_RUNFILE"
 resolve_runfile %s
 request="$RULES_MSBUILD_NATIVE_RUNFILE"
+%s
 exec "$dotnet" "$runner" test-protocol "$request" "$@"
 """ % (
         bash_dotnet_host_prelude(
@@ -322,6 +325,7 @@ exec "$dotnet" "$runner" test-protocol "$request" "$@"
         ),
         _quote(_runfile(ctx, tc.runner)),
         _quote(_runfile(ctx, launch_request)),
+        shell_env_exports(launcher_env) if launcher_env else "",
     )
     write_shell_script(ctx, launcher, script)
     host_list = [host_inputs.input] + ([adapter_inputs.input] if adapter_inputs.input != host_inputs.input else [])

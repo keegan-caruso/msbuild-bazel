@@ -35,6 +35,8 @@ def _launchers(env, targets, windows, native_helper):
         if key == "vstest":
             env.expect.that_str(request(target, ".launch.json")["testOptions"]["runner"]).equals("_main/" + console)
         if windows and native_helper:
+            if key == "sync":
+                env.expect.that_str(target[RunEnvironmentInfo].environment["DOTNET_ReadyToRun"]).equals("0")
             install = action(target, "MSBuildNativeLauncher")
             env.expect.that_str(install.argv[0]).contains("tests/analysis/dotnet")
             env.expect.that_str(install.argv[2]).contains("tests/analysis/launcher-template.txt")
