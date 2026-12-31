@@ -1,208 +1,33 @@
-# Desktop source controls
+# .NET 11 desktop source graphs (experimental)
 
-Use the [manual workflow](../../../.github/workflows/desktop.yml) with
-`framework=both`, `winforms` or `wpf`. Each Windows x64 runner builds the
-selected solution with upstream `build.cmd`. The optional `tests` and
-`graph` inputs default to false. Download the public logs, binlogs and
-hashes within seven days. See [results and limits](../../../docs/support.md#building-desktop-libraries-from-source).
+Experimental Windows x64 builds of pinned `dotnet/winforms` and `dotnet/wpf` sources using Bazel, MSBuild, and C++/CLI helper mappings. See [winforms.md](winforms.md) and [wpf.md](wpf.md) for pack, consumer, and suite commands.
 
-| Repository | v11.0.0 commit | Arcade SDK | Entry point |
-| --- | --- | --- | --- |
-| [WinForms](https://github.com/dotnet/winforms/tree/b49a70610a82133a395227d80efce1ed2c296131) | b49a7061 | 11.0.0-beta.26480.113 | Winforms.sln |
-| [WPF](https://github.com/dotnet/wpf/tree/ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f) | ae7ab9b2 | 11.0.0-beta.26461.115 | Microsoft.Dotnet.Wpf.sln |
+## Prerequisites (Windows Server 2025 x64)
 
-Both repositories use SDK `11.0.100-rc.1.26425.128`. Keep the pinned
-NuGet.config files and feeds. Use VS 2026 with MSBuild 18.7 or newer,
-managed desktop, C++, the Windows SDK, ATL and CMake. WPF also needs MFC
-and C++/CLI. Bazel verifies the SDK and WPF prerequisite archives.
+- Visual Studio 2026 Build Tools with MSVC **14.51.36260** (x64), VC145 redistributable **14.52.37025**, Windows 11 SDK + D3D redistributable, and Git Bash (`BAZEL_SH`).
+- SDK **11.0.101** (`DOTNET_ROOT`) and Bazelisk on `PATH`.
 
-## Windows Bazel graphs
-
-On a fresh Windows runner with Git Bash, Bazelisk 1.31.0 on PATH
-and a writable D: drive, run one target per machine.
-The [targets](../../desktop/BUILD.bazel) use short paths under D: and
-require physical runfiles. The example enables both optional checks.
-
-```sh
-export BAZEL_SH='C:/Program Files/Git/usr/bin/bash.exe'
-export DESKTOP_GRAPH=true DESKTOP_TESTS=true MSYS2_ARG_CONV_EXCL='//'
-bazelisk --output_base=D:/desktop run --enable_runfiles //tests/desktop:wpf
-# For WinForms select //tests/desktop:winforms on a fresh runner.
-```
-
-- `graph` runs Init, Build, a warm repeat and Sync `--check` in fresh
-  source archives. Review SHA-256 differences in each products.csv.
-- `tests` runs the upstream unit suites. With both flags the [verifier](../../desktop/Desktop.cs)
-  reruns each suite with only its product DLL replaced, checking the loaded
-  path, hash and test totals. Other dependencies come from the control.
-
-WinForms selects the Forms library and Drawing and Visual Basic facades.
-An empty `NetFrameworkMinimum` excludes System.Drawing.Common's net462
-target, which would use installed reference assemblies. WPF builds
-WindowsBase and PresentationBuildTasks using verified Perl. It also sets
-`RunNetFrameworkApiCompat=false` so offline restore agrees with the lock.
-The managed-only control checks that PresentationCore and PresentationFramework
-stop at DirectWriteForwarder when VC inputs are absent.
-The upstream solutions retain their original settings.
-
-## PresentationFramework with C++/CLI
-
-Use Windows x64, the VS 2026 prerequisites above, Git Bash, Bazelisk,
-SDK 11.0.101 and a short, unused work directory. Keep Windows SDK
-10.0.26100.0 under `%ProgramFiles(x86)%\Windows Kits\10` and .NET Framework
-4.x targets under `%WINDIR%\Microsoft.NET\Framework\v4.0.30319`.
-
-The PresentationFramework and runtime graphs use
-`VC\Tools\MSVC\14.51.36231` under the supplied VS root.
-Include the x64 tools, C++/CLI, ATL, MFC, CRT sources and both Desktop and
-Store CRT libraries. Check the file versions in `bin\Hostx64\x64` even if
-the folder name matches. The 14.51 x64 tools in the
-[VS 2026 18.11.1 release](https://learn.microsoft.com/en-us/visualstudio/releases/2026/release-history)
-include `cl.exe` and `c2.dll` 19.51.36260.0 and `link.exe` 14.51.36260.0.
-The driver rejects other versions before restoring packages.
-The driver sets `VCToolsVersion` and writes the default toolset marker
-only in its private VS copy. Leave the installed VS default unchanged.
-
-From the rules checkout in PowerShell, set `DOTNET_ROOT` to the SDK root and
-`BAZEL_SH` to Git's bash.exe. Adjust the VS installation and Bazelisk paths.
+## WPF PresentationFramework and runtime graph (C++/CLI)
 
 ```powershell
 $bazel = (Get-Command bazelisk.exe).Source
 & $bazel build //tests/desktop:win_WindowsBase
+
+# 27-project PresentationFramework graph:
 & "$env:DOTNET_ROOT/dotnet.exe" run --file tests/graph_build/upstream/wpf/Build.cs -- D:\w C:\VS $bazel bazel-bin/tests/desktop/win_WindowsBase.json
-```
 
-The [driver](wpf/Build.cs) verifies the WPF, RC SDK and Perl archives.
-Before the graph build it publishes net472 PresentationBuildTasks from
-a second extraction, builds the desktop host and resolves NuGet archives.
-These steps need network access. The private host carries its own resolver
-configuration and the RC SDK's Microsoft.Deployment.DotNet.Releases.dll.
-The graph uses these tools through `DesktopGraphHost` and `PbtDir`. The
-[additional mappings](wpf/native.json) pin the VC and WPF imports.
-Inspect the generated `w/BUILD.bazel`, `w/graph.generated.json` and
-`execution.json` under the work directory.
-
-The graph reports hashes for DirectWriteForwarder, PresentationCore and
-PresentationFramework from their own `artifacts/bin/<project>/x64/Release`
-directories. Keep the temporary assemblies under
-`src/Microsoft.DotNet.Wpf/cycle-breakers` out of runtime layouts. Their
-DLL names overlap the real products. Resolve the following projects
-relative to `src/Microsoft.DotNet.Wpf/src`.
-
-| Bootstrap input | Runtime producer | In this build |
-| --- | --- | --- |
-| PresentationFramework cycle projects used by ReachFramework and reference projects | `PresentationFramework/PresentationFramework.csproj` | Yes |
-| ReachFramework API cycle projects | `ReachFramework/ReachFramework.csproj` | Yes |
-| PresentationUI-PresentationFramework-impl-cycle | `PresentationUI/PresentationUI.csproj` | No, requires System.Printing |
-| System.Printing API cycle and `System.Printing/ref/System.Printing-ref.csproj` | `System.Printing/System.Printing.vcxproj` | No |
-
-The private WinForms package supplies compile references including
-Accessibility and System.Private.Windows.Core. Use the source-built
-WinForms runtime for app qualification. The SDK IJW host is a native
-runtime dependency. The net472 markup tasks are build tools.
-
-### Check generated sources and markup
-
-Run [the verifier](wpf/Verify.cs) after the build, using the same work
-directory. The graph retains intermediate files for this check.
-
-```powershell
+# Verify generated C# sources, PDB streams, and markup:
 & "$env:DOTNET_ROOT/dotnet.exe" run --file tests/graph_build/upstream/wpf/Verify.cs -- D:\w
-```
 
-The verifier supports both the 27-project and 91-project (`--runtime`)
-graphs and checks the three generated string accessors and the
-WindowsBase XML table. For each generated file, it reassembles logical
-MSF 7.00 streams from the Windows PDB and looks for the filename and
-SHA-256 separately. Only the portable PDB check associates a checksum
-with a specific document record. It exercises XML lookups and System.Xaml
-namespace declarations, checks embedded strings against the declared RESX
-files and compares the fonts, color profile and cursor resources byte for
-byte.
-
-The 27 projects have no XAML pages. A separate probe passes two versions
-of [MainWindow.xaml](../../fixtures/windows-desktop/WpfApp/MainWindow.xaml)
-through the source-built net472 tasks with the graph's WPF references.
-It checks the loaded task path, generated fields and event hookup, and
-the BAML bytes in `Probe.g.resources`. This exercises markup compilation
-without running a window or measuring Bazel invalidation.
-
-## WPF runtime graph
-
-Use the [PresentationFramework prerequisites](#presentationframework-with-ccli)
-and a fresh work directory. Install the Windows SDK D3D redistributable.
-The runtime graph also requires
-`VC\Redist\MSVC\14.52.37025\x64\Microsoft.VC145.CRT\vcruntime140.dll`
-under the VS root. The runtime graph pins this copy independently of the
-14.51 compiler. Run from the rules checkout with the same SDK,
-Bazelisk and WindowsBase mapping. Set `$products` to the pinned
-[control CSV](wpf/inventory.md).
-
-```powershell
+# 91-project WPF runtime graph:
 & "$env:DOTNET_ROOT/dotnet.exe" run --file tests/graph_build/upstream/wpf/Build.cs -- D:\r C:\VS $bazel bazel-bin/tests/desktop/win_WindowsBase.json --runtime
-$graph = Get-Item D:\r\o\execroot\_main\bazel-out\*\bin\graph.graph
-& "$env:DOTNET_ROOT/dotnet.exe" run --project tests/graph_build/DesktopQualification -c Release -- wpf-inventory $products D:\r\w --workspace "$graph\workspace"
 ```
 
-[Runtime preparation](wpf/Runtime.cs) adds a NoTargets entry for
-34 shipping projects. The graph includes both C++/CLI libraries,
-WpfGfx, PenImc and the three redistributable projects. The new
-Directory.Build.targets under src/Microsoft.DotNet.Wpf imports the
-original targets. It selects helper-only restore for native libraries,
-spells the TabLib project directory as archived and resolves the
-missing bilinearspan project to its package reference before static
-graph evaluation. Upstream normally substitutes the package at target
-time. The driver leaves existing project files unchanged.
+[wpf/Build.cs](wpf/Build.cs) verifies pinned WPF/SDK/Perl archives, publishes net472 `PresentationBuildTasks`, builds `DesktopGraphHost`, resolves NuGet packages, and binds MSVC/Windows SDK/IJW tool layouts via `msbuild_tool`.
 
-Arcade requires a source-control initialization target for native
-version resources. The two C++/CLI projects supply their own. For the
-native projects the driver imports a target that sets SourceRevisionId
-to the commit of the verified archive. There is no Git metadata in
-the archive. The input list includes PenIMC.manifest and both WPF tracing
-binaries for the resource compiler and the 14 linked images used by
-PresentationUI Documents.resx.
+## Managed desktop probes (macOS ARM64 / Windows x64)
 
-WpfGfx normally runs four generators even during restore. Its generated
-Directory.Build.targets imports an override only during native restore
-(`_BazelCppRestore=true`). The fresh Build runs the original targets for
-processed includes, WPP traces and compiled shaders. This preserves the
-empty output directory check between restore and compilation.
-
-The Windows SDK binding supplies FXC, TraceWPP, MIDL and D3DCompiler.
-The VS layout supplies the compiler, libraries and VC runtime. The
-driver compares both redistributable DLLs and `Ijwhost.dll` with their
-declared inputs and PresentationNative with the DncEng transport package. Use the
-[inventory comparison](wpf/inventory.md) to check the managed,
-native and localized outputs. The workspace also contains bootstrap
-and reference assemblies. Select runtime products by their owning project.
-
-## Managed probes on macOS ARM64
-
-From the rules checkout run `bazelisk build //tests/desktop:mappings`.
-Copy the selected JSON from `bazel-bin/tests/desktop` to `mappings.json`
-in a fresh source archive outside Git. Review the [document hashes](../../desktop/mappings.bzl)
-before changing pins.
-
-| Mapping | Project relative to the archive |
-| --- | --- |
-| System.Windows.Forms.json | src/System.Windows.Forms/System.Windows.Forms.csproj |
-| WindowsBase.json | src/Microsoft.DotNet.Wpf/src/WindowsBase/WindowsBase.csproj |
-| PresentationBuildTasks.json | src/Microsoft.DotNet.Wpf/src/PresentationBuildTasks/PresentationBuildTasks.csproj |
-
-Keep the original `System.Xaml/Directory.Build.Props` filename. Sync
-and GraphBuild resolve MSBuild's `Directory.Build.props` probe to the
-authored spelling on case-insensitive volumes.
-
-The WPF mappings use host Perl for generated sources and turn off reference
-API validation. The pinned task expects a netcoreapp2.1 tool path while the
-package contains net9.0. PresentationBuildTasks selects net11.0 and declares
-the XLIFF inputs read by the localization targets.
-
-Copy the [quickstart module](../../../examples/quickstart/MODULE.bazel)
-and point the rules override at this checkout. To use the upstream SDK
-pin, replace the SDK's `global_json` argument with
-`version = "11.0.100-rc.1.26425.128"`. Leave global.json untouched.
-Set PROJECT to the selected path and run from the extracted archive.
+Generate mappings with `bazelisk build //tests/desktop:win_System.Windows.Forms` (or `//tests/desktop:win_WindowsBase`), extract the pinned source archive, then run:
 
 ```sh
 bazel run @rules_msbuild//:init -- --project "$PROJECT" --mappings mappings.json
@@ -210,35 +35,4 @@ bazel build //:app --jobs=2
 bazel run //:sync -- --check
 ```
 
-For a separate stable SDK comparison,
-use a fresh archive. Set the module's SDK version and only `sdk.version`
-in global.json to 11.0.101. Keep the Arcade pins. With ProjectSync built
-in Release, set RULES to the absolute rules checkout and resolve the SDK from there.
-
-```sh
-sdk=$(cd "$RULES" && bazelisk run //tests/suites:dotnet -- --print-sdk-root)
-"$sdk/dotnet" "$RULES/tools/ProjectSync/bin/Release/net11.0/ProjectSync.dll" \
-  "$PWD" "$sdk/sdk/11.0.101" --init --project "$PROJECT" --mappings mappings.json
-bazel build //:app --jobs=2
-bazel build //:app --jobs=2 --execution_log_json_file="$PWD/../warm.json"
-bazel run //:sync -- --check
-```
-
-For a CLI comparison, copy the sources and generated locks without Bazel
-symlinks to a fresh directory outside Git. Use an empty NUGET_PACKAGES and
-a local feed containing only the locked archives. With the same SDK,
-restore the selected project with `--locked-mode --source "$FEED"` and
-build with `--no-restore -m:2`. Pass Release, NuGetAudit=false,
-UseSharedCompilation=false and the same mapping properties to both commands.
-For Build also pass `"-p:PathMap=$PWD=/_/workspace%2C$DOTNET_ROOT=/_/sdk"`
-using physical paths. Compare each DLL under bazel-bin/app.layout with
-the corresponding product under artifacts/bin and include culture directories.
-
-## Source-product consumer probe
-
-Use the [portable source consumer](winforms-live.md) for live products and
-the [direct consumer](winforms-direct.md) for the six-entry graph.
-The [historical CSV selection probe](https://github.com/keegan-caruso/msbuild-bazel/blob/3ddc13ed/tests/graph_build/upstream/desktop11.md#source-product-consumer-probe)
-selected nine source products, seven dependencies and 39 satellites from
-5,375 paths. All nine compiler references used implementation fallback.
-That upstream-product Windows run remains unqualified.
+Detailed historical pin tables and RC1 logs are preserved at [`bf9f3fed`](https://github.com/keegan-caruso/msbuild-bazel/blob/bf9f3fed/tests/graph_build/upstream/desktop11.md).

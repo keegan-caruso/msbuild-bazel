@@ -4,13 +4,13 @@ Authoritative work queue: update when assigning work, changing scope, finding bl
 
 ## Current status
 
-- Bazel owns graph and Restore cache reuse. See [API](docs/api.md), [design](docs/design.md), and [support and qualification](docs/support.md).
+- Bazel owns graph and Restore cache reuse. See [reference](docs/reference.md), [concepts](docs/concepts.md), and [support and limits](docs/support.md).
 - Completed PR records (`#440`–`#531`) live in Git history and local `.cache/qualified-artifacts/`. Earlier checkpoints: [`81bfa632`](https://github.com/keegan-caruso/msbuild-bazel/blob/81bfa632/WORK_QUEUE.md), [`44268a02`](https://github.com/keegan-caruso/msbuild-bazel/blob/44268a02/WORK_QUEUE.md).
 
 ## Agreed release scope
 
 - Use the [Bazel version](.bazelversion) and [downloaded SDK](global.json) pinned in the checkout. Retain earlier pins for historical evidence and version-specific source builds.
-- Linux ARM64 in the qualified [Debian 13 ARM64 worker](docs/support.md#debian-13-arm64-worker-image), with fresh graph actions.
+- Linux ARM64 in the qualified [Debian 13 ARM64 worker](docs/support.md#debian-13-arm64-worker-images), with fresh graph actions.
 - Native macOS ARM64 with ordinary actions; native Linux x64 is not a launch blocker.
 - Downloaded SDKs and source-built SDK/runtime workflows (define exact producer/consumer/Build/test/Pack/Publish/execution boundaries; do not infer full upstream parity or signing).
 - MSBuild graph backend, declared toolchains, and explicit inputs only.
@@ -38,12 +38,7 @@ Host addresses, service files, and client overrides stay outside Git (ignored `.
 
 ### Public Starlark API simplification
 
-Tier 1 ([#529](https://github.com/keegan-caruso/msbuild-bazel/pull/529), `464aee95`) and Tier 2 ([#531](https://github.com/keegan-caruso/msbuild-bazel/pull/531), `bf9f3fed`) merged.
-
-| Item | Status | Scope | Notes / acceptance |
-| --- | --- | --- | --- |
-| API03 · Phase 3: Sync, Restore, and Graph surface | `active` · lead, sync, graph · MacBook Pro · /private/tmp/msb-api03 · api03/graph · session:01a2ccc5-d58f-723a-859b-87e8bcd3b0a2 · d4757479 on bf9f3fed · Integration built, checks underway | Split `msbuild_sync` (runnable publisher) vs `msbuild_contract` (build-time JSON) and collapse `contract_only`/`package_build`/`resolve_references`/`infer_references`/`compile_membership` + retired cache kwargs into one `qualification` enum (`auto`, `none`, `restore`, `inferred`, `membership`). Collapse `share_restore` into `cache_restore` and make `msbuild_graph_restore` + `MSBuildGraphRestoreInfo` private. Retire manual `entry_projects` on `app_graph`/public `msbuild_graph` (keeping `partitions` and `msbuild_project_group`) and isolate ~22 ProjectSync codegen attrs behind a private `msbuild_graph_generated` helper. | Verify `//tests/suites:repo_checks`, `//tests/analysis:all`, `//tests/suites:fast_unit_tests`, and `//tests/integration:Integration` build; update `docs/api.md` and `docs/support.md`. |
-| API04 · Phase 4: Extensions, launchers, pass-through `env`/`args`, and entry points | `active` · lead, extensions, sync · MacBook Pro · /private/tmp/msb-api04 · api04/extensions · session:01a2ccc5-d5ae-7635-a572-91d2e35c1646 · stacked on d4757479 · integration tests only here | Depends on `API03`. Collapse `dotnet` extension's 4 tags (`sdk`, `source_sdk`, `runtime`, `source_runtime`) into 2 (`dotnet.sdk` with `source`/`components`/`split_fsharp`, `dotnet.runtime` with `source`). Drop `test_sdk_runner` (auto-default VSTest to SDK runner when `test_runner` is omitted) and public `automatic_runfiles` on `msbuild_graph_test`/`msbuild_graph_binary`. Remove fragile typed flags `dotnet_processor_count` and `nuget_xmldoc_mode` (keep only Bazel-structural bools `native_helpers`, `sandbox_inputs`, `single_node`) and add generic repeatable CLI pass-through flags (`//msbuild:env`, `//msbuild:args`) plus target-level `env`/`args` attrs on `msbuild_graph` (compatible with `select()`, rejecting reserved isolation/determinism env keys, forwarding `args` through `GraphBuild`/`ArtifactTools`). Standardize consumer loads to `//msbuild:defs.bzl` and `//msbuild:extensions.bzl`. | Verify `//tests/suites:repo_checks`, `//tests/analysis:all`, `//tests/suites:fast_unit_tests`, and `//tests/integration:Integration` build (plus targeted nested integration tests after Phase 4 lands); update `docs/api.md` and `docs/support.md`. |
+All four phases merged: Tier 1 ([#529](https://github.com/keegan-caruso/msbuild-bazel/pull/529)), Tier 2 ([#531](https://github.com/keegan-caruso/msbuild-bazel/pull/531)), Phase 3 (`API03`, [#533](https://github.com/keegan-caruso/msbuild-bazel/pull/533)), and Phase 4 (`API04`, [#534](https://github.com/keegan-caruso/msbuild-bazel/pull/534)).
 
 ### Worker image minimization
 
@@ -51,7 +46,7 @@ Queued per-workload reductions for the Debian 13 ARM64 worker and dev images usi
 
 | Item | Status | Scope | Notes / acceptance |
 | --- | --- | --- | --- |
-| WI01 · Managed Linux test worker tier | `queued` | Add a minimal `managed_test_worker` tier above `managed_graph_worker` with only the POSIX utilities Bazel's `test-setup.sh` needs (`coreutils`, etc.) so Linux remote tests no longer require `native_runtime_worker` (611 MiB). | Wire worker platform/docs (`docs/api.md`, `docs/support.md`) and verify `worker_layers` analysis and `cross_os_execution` remote test runs. |
+| WI01 · Managed Linux test worker tier | `queued` | Add a minimal `managed_test_worker` tier above `managed_graph_worker` with only the POSIX utilities Bazel's `test-setup.sh` needs (`coreutils`, etc.) so Linux remote tests no longer require `native_runtime_worker` (611 MiB). | Wire worker platform/docs (`docs/advanced.md`, `docs/support.md`) and verify `worker_layers` analysis and `cross_os_execution` remote test runs. |
 | WI02 · Trim `managed_graph_worker` | `queued` | Remove the redundant `ca-certificates` package from `_MANAGED` in `containers/dependencies.bzl` (keeping `rules_distroless` `:certificates` and `libssl3t64`) to drop `openssl`, `openssl-provider-legacy`, and `debconf`; audit moving `bash` (+ `mawk`/`debianutils`/`libtinfo6`) to shell/test tiers. | Verify TLS/HTTPS, `worker_layers`, direct `dotnet exec` graph execution, and managed RBE actions on the trimmed image. |
 | WI03 · Move LLDB out of `source_build_worker` | `queued` | Move `liblldb-22-dev`, `lldb-22`, `python3-lldb-22`, `liblldb-22`, and `libpython3.13` out of `source_build_worker` into an optional SOS / `apple_container_dev` layer. | Verify full/split VMR SDK builds without LLDB and keep SOS plugin loading qualified on the LLDB-enabled image. |
 | WI04 · Lighter dev guest image variants | `queued` | Add lighter Apple Container dev image target(s) built on `managed_test_worker` / `native_runtime_worker` (adding `libarchive-tools` + Bazelisk) alongside the full `source_build_worker`-based `apple_container_dev`. | Verify reproducible `oci_archive` output and quickstart/native guest runs without pulling VMR dependencies. |

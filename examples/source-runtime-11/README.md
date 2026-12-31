@@ -1,13 +1,18 @@
-# Run an app with a source-built .NET 11 runtime
+# App on a full source-built .NET 11 runtime
 
-Use the [source SDK prerequisites](../source-sdk-app/README.md#prerequisites) on Debian 13 ARM64. From a development checkout run
+Compiles with downloaded SDK **11.0.101** and runs on `@dotnet//:runtime` built from the full .NET 11 VMR (`dotnet.runtime(..., version = "11.0.1", source = True)`).
+
+## Prerequisites
+
+Same [Debian 13 ARM64 prerequisites](../source-sdk-app/README.md#prerequisites).
+
+## Run
 
 ```sh
 cd examples/source-runtime-11
 bazel run //:app
 bazel test //:smoke
+bazel build @dotnet//:runtime_package
 ```
 
-Expect `Hello from source-built .NET 11.0.1`. [MODULE.bazel](MODULE.bazel) registers a downloaded 11.0.101 compiler. [BUILD.bazel](BUILD.bazel) selects `@dotnet//:runtime` only for execution. The app checks that CoreLib and ASP.NET Core's HttpContext loaded from the host's shared frameworks and there is no SDK directory beside the host.
-
-To inspect the runtime separately, run `bazel build @dotnet//:runtime`. The output tree contains the host, Core and ASP.NET Core shared frameworks, and notices. The producer still builds the full signed-source .NET distribution before copying these files from its installer tree. To export just the runtime tree, build `@dotnet//:runtime_package` to produce `runtime.tar.gz`. For the standalone .NET 10 developer runtime, use [source-runtime-app](../source-runtime-app/README.md).
+For standalone CoreCLR without a full VMR build, see [standalone-runtime-11](../standalone-runtime-11/README.md).

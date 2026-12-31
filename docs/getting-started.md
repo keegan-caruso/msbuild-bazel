@@ -1,0 +1,88 @@
+# Getting started
+
+This guide walks through setting up `rules_msbuild` in a new or existing `.csproj` workspace.
+
+## Prerequisites
+
+- [Bazelisk](https://github.com/bazelbuild/bazelisk) (reads `.bazelversion`; baseline is Bazel **9.4.0**)
+- OS prerequisites for the [.NET 11 SDK](https://learn.microsoft.com/dotnet/core/install/)
+
+## 1. Add `rules_msbuild` and a .NET SDK to `MODULE.bazel`
+
+Pin a reviewed commit (or release `0.1.0` with Bazel 9.3.3) and register a downloaded SDK:
+
+```starlark
+bazel_dep(name = "rules_msbuild", version = "0.0.0")
+git_override(
+    module_name = "rules_msbuild",
+    remote = "https://github.com/keegan-caruso/msbuild-bazel.git",
+    commit = "REPLACE_WITH_REVIEWED_COMMIT",
+)
+
+dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
+dotnet.sdk(name = "dotnet", version = "11.0.101")  # or global_json = "//:global.json"
+use_repo(dotnet, "dotnet")
+register_toolchains("@dotnet//:all")
+```
+
+Commit `MODULE.bazel` and `MODULE.bazel.lock` together, and pass `--lockfile_mode=error` in CI. Check your local environment anytime with:
+
+```sh
+bazel run @dotnet//:doctor -- --storage
+```
+
+## 2. Choose a workflow
+
+### Option A: Initialize an existing repository (`msbuild_workspace`)
+
+In a workspace with no root `BUILD.bazel`, run:
+
+```sh
+bazel run @rules_msbuild//:init
+# Or select multiple projects / a solution:
+bazel run @rules_msbuild//:init -- --workspace
+bazel run @rules_msbuild//:init -- --solution Example.slnx
+```
+
+`init` discovers local C#, F#, and VB projects, resolves NuGet packages online (when `PackageReference` is used with a root `NuGet.Config`), writes native lockfiles + `nuget.lock.json`, and generates `BUILD.bazel`, `graph.generated.json`, and `graph.generated.bzl` using `msbuild_workspace`.
+
+```sh
+bazel run //:app
+bazel test //:tests
+bazel run //:sync -- --check
+```
+
+Keep generated locks and graphs fresh with:
+
+```sh
+bazel run //:update                    # refresh NuGet locks + sync in a disposable copy
+bazel run //:upgrade -- --sdk 11.0.101 # upgrade an exact global.json SDK pin
+bazel run //:explain                   # compare changed inputs across incremental builds
+```
+
+### Option B: Build-time contracts (no checked-in generated files)
+
+For clean checkouts without checked-in `graph.generated.*` files, declare `msbuild_contract` and `msbuild_graph` directly in `BUILD.bazel` (see [examples/quickstart](../examples/quickstart/BUILD.bazel)):
+
+```starlark
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract", "msbuild_graph", "msbuild_graph_binary")
+
+SOURCES = ["global.json", "App/App.csproj", "App/Program.cs"]
+
+msbuild_contract(
+    name = "contract",
+    projects = ["App/App.csproj"],
+    srcs = SOURCES,
+    qualification = "membership",
+)
+msbuild_graph(name = "graph", contract = ":contract", srcs = SOURCES)
+msbuild_graph_binary(name = "app", graph = ":graph", assembly = "App/bin/Release/net11.0/App.dll")
+```
+
+For locked NuGet packages (see [examples/catalog-web](../examples/catalog-web/README.md)), declare `msbuild_nuget_update(name = "update_packages", projects = [...])`, run `bazel run //:update_packages`, add `nuget.lock(name = "nuget", lockfile = "//:nuget.lock.json")` to `MODULE.bazel`, and pass `package_lock = "@nuget//:packages"` to both `msbuild_contract` and `msbuild_graph`.
+
+## Next steps
+
+- Read [Concepts](concepts.md) to understand incremental groups, partitions, and Restore caching.
+- Browse the [API reference](reference.md) for all rules, attributes, and build flags.
+- See [Advanced workflows](advanced.md) for source-built SDKs, standalone runtimes, custom mappings, and remote execution.
