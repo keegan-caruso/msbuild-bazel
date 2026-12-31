@@ -28,6 +28,23 @@ public sealed class WorkspaceInspection : ToolFixture
     }
 
     [Fact]
+    public void ReportsWhenConditionalItemsRequireFullSync()
+    {
+        Write("Lib/Lib.csproj", Library);
+        Write("App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup Condition="'$(Configuration)' == 'Release'">
+                <ProjectReference Include="../Lib/Lib.csproj" />
+              </ItemGroup>
+            </Project>
+            """);
+        var projects = Inspect()["directories"]!;
+        Assert.False(projects["Lib"]![0]!["requiresFullSync"]!.GetValue<bool>());
+        Assert.True(projects["App"]![0]!["requiresFullSync"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void ReportsEvaluatedInputsAndFailuresWithoutPublishingOrRunningTargets()
     {
         Write("Directory.Build.props", "<Project><PropertyGroup><OutputType>WinExe</OutputType></PropertyGroup></Project>");

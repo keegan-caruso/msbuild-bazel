@@ -198,7 +198,7 @@ internal static class GraphEvaluation
         {
             throw new InvalidDataException("Reference inference requires reviewed SDK projects without custom build logic: " + relativePath);
         }
-        if (options.CompileMembership && !SupportsCompileMembership(project, relativePath, documents))
+        if (options.CompileMembership && (documents.Length != 1 || !SupportsCompileMembership(project, relativePath)))
         {
             throw new InvalidDataException("Compile membership requires plain C# SDK projects with literal properties and items and no authored imports or targets. Set full_sync = True on msbuild_contract: " + relativePath);
         }
@@ -428,9 +428,9 @@ internal static class GraphEvaluation
     private sealed record InputContext(SyncOptions Options, string SdkRoot, Func<string, string> Relative,
         Func<string, bool> IsSdk, Func<string, bool> IsRestored, Func<string, bool> IsBoundReference, EvaluationInventory Inventory);
 
-    private static bool SupportsCompileMembership(Project project, string relativePath, ProjectRootElement[] documents)
+    internal static bool SupportsCompileMembership(Project project, string relativePath)
     {
-        if (documents.Length != 1 || project.Xml.Sdk is not ("Microsoft.NET.Sdk" or "Microsoft.NET.Sdk.Web") ||
+        if (project.Xml.Sdk is not ("Microsoft.NET.Sdk" or "Microsoft.NET.Sdk.Web") ||
             !relativePath.EndsWith(".csproj", StringComparison.Ordinal))
         {
             return false;

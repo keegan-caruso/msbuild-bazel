@@ -245,7 +245,7 @@ bazel run @rules_msbuild//tools/ProjectSync:inspect -- --output inspection.json 
 
 A generator can invoke the same executable with `<workspace> --output <file>` using its Bazel runfiles. Relative output paths use the workspace root. Repeat `--exclude` for workspace-relative paths or MSBuild globs. The default configuration is `Release`.
 
-The JSON `directories` map groups projects by workspace-relative directory (`""` for the root). Entries include evaluated direct `projectReferences`, `ownedSources`, `sharedSources`, output metadata and locked test adapter labels. Check `diagnostics` before generating rules. Individual project errors leave other entries available. Evaluation covers the outer build of multi-targeted projects.
+The JSON `directories` map groups projects by workspace-relative directory (`""` for the root). Entries include evaluated direct `projectReferences`, `ownedSources`, `sharedSources`, output metadata and locked test adapter labels. If any selected project reports `requiresFullSync`, set `full_sync = True` on its contract. Check `diagnostics` before generating rules. Individual project errors leave other entries available. Evaluation covers the outer build of multi-targeted projects.
 
 The source lists include files found by supported `Exists` and `GetPathOfFileAbove` probes in projects and imported files. An `unsupported-probe` diagnostic identifies a probe that cannot be represented as a group input, including a missing or excluded marker file.
 
