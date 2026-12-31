@@ -1,31 +1,41 @@
 load("@msbuild_worker_pins//:lock.bzl", "LOCK_SHA256")
+load("@platforms_contrib//os/linux/libc/glibc:glibc.bzl", "glibc_version_constraints")
 
 package(default_visibility = ["//visibility:public"])
 
 exports_files(["debian-trixie.sha256"])
 
-platform(
-    name = "linux_arm64",
-    constraint_values = [
-        "@platforms//os:linux",
-        "@platforms//cpu:aarch64",
-    ],
-)
+_ARCHES = {
+    "arm64": "aarch64",
+    "amd64": "x86_64",
+}
+
+[
+    platform(
+        name = "linux_" + arch,
+        constraint_values = [
+            "@platforms//os:linux",
+            "@platforms//cpu:" + cpu,
+        ] + glibc_version_constraints("2.41"),
+    )
+    for arch, cpu in _ARCHES.items()
+]
 
 # Managed test workers also satisfy managed graph requests.
 [
     platform(
-        name = tier + "_platform",
+        name = tier + ("_x64" if arch == "amd64" else "") + "_platform",
         constraint_values = [
             "@platforms//os:linux",
-            "@platforms//cpu:aarch64",
-        ] + capabilities,
+            "@platforms//cpu:" + cpu,
+        ] + glibc_version_constraints("2.41") + capabilities,
         exec_properties = {
-            "rules-msbuild-arch": "arm64",
+            "rules-msbuild-arch": arch,
             "rules-msbuild-lock": LOCK_SHA256,
             "rules-msbuild-worker": tier + "_worker",
         },
     )
+    for arch, cpu in _ARCHES.items()
     for tier, capabilities in {
         "managed_graph": ["//msbuild:debian13_managed_graph"],
         "managed_test": [
