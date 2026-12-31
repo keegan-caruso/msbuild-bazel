@@ -16,9 +16,8 @@ internal static partial class Desktop
         "UIAutomationProvider", "UIAutomationTypes", "System.Windows.Input.Manipulations"];
     static readonly string[] Support = ["System.IO.Packaging", "System.Configuration.ConfigurationManager", "System.Security.Permissions",
         "System.Windows.Extensions", "System.Diagnostics.EventLog", "System.Security.Cryptography.Xml", "System.Drawing.Common", "System.Formats.Nrbf"];
-    static string Module(string name) => $"module(name=\"{name}\")\n" + Override("rules_msbuild", Root);
-    static string Override(string module, string path) =>
-        $"bazel_dep(name=\"{module}\",version=\"0.0.0\")\nlocal_path_override(module_name=\"{module}\",path={Encode(Slash(path))})\n";
+    static string Module(string name) => WorkspaceFixtures.Module(name, Encode(Slash(Root)));
+    static string Override(string module, string path) => WorkspaceFixtures.Override(module, Encode(Slash(path)));
     static void Pin(string dir, string version)
     {
         Write(Combine(dir, "global.json"), new { sdk = new { version, rollForward = "disable" } });
@@ -34,12 +33,8 @@ internal static partial class Desktop
         string prefix = layout ? "assets" : "source";
         FormsProject(work, prefix, manifest.Assemblies.Keys.Order(StringComparer.Ordinal).ToArray(),
             contract.Runtime.Keys.Where(k => k != "source.assets.json"), Sdk(Root), false);
-        File.WriteAllText(Combine(work, "MODULE.bazel"), Module("winforms_source_consumer") + $"""
-            dotnet=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet")
-            dotnet.sdk(name="dotnet",global_json="//:global.json",platforms=["{(mac ? "osx-arm64" : "win-x64")}"])
-            use_repo(dotnet,"dotnet")
-            register_toolchains("@dotnet//:all")
-            """ + "\n");
+        File.WriteAllText(Combine(work, "MODULE.bazel"), WorkspaceFixtures.SdkModule("winforms_source_consumer", Encode(Slash(Root)),
+            $"""dotnet.sdk(name="dotnet",global_json="//:global.json",platforms=["{(mac ? "osx-arm64" : "win-x64")}"])"""));
         string build = Combine(work, "BUILD.bazel");
         if (!layout)
         {

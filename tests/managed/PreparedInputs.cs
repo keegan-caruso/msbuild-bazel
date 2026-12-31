@@ -1,17 +1,14 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using RulesMSBuild;
 
-public sealed class PreparedInputs : InputFixture
+public sealed class PreparedInputs : ContractFixture
 {
     [Fact]
     public void PrivateQualificationReproducesDeclarations()
     {
-        Sync(flags: Resolve);
-        var expected = Snapshot(Outputs);
-        foreach (var name in Outputs)
-            File.Delete(PathOf(name));
-        Sync(flags: Resolve);
+        Sync(flags: Qualify);
+        var expected = TakeOutputs();
+        Sync(flags: Qualify);
         Assert.Equal(expected, Snapshot(Outputs));
     }
 
@@ -24,8 +21,8 @@ public sealed class PreparedInputs : InputFixture
         foreach (var (name, content) in expected)
             File.WriteAllBytes(prepared.At(name), content);
 
-        (int Code, string Stdout, string Stderr) Publish(params string[] flags) =>
-            Run(Dotnet, [Runner, "publish", prepared.Root, Root, .. flags]);
+        ToolResult Publish(params string[] flags) =>
+            DotnetRun([Runner, "publish", prepared.Root, Root, .. flags]);
 
         Assert.Equal(0, Publish("--check").Code);
         foreach (string name in Outputs)
@@ -33,41 +30,27 @@ public sealed class PreparedInputs : InputFixture
         Assert.NotEqual(0, Publish("--check").Code);
         Assert.Equal(0, Publish().Code);
         Assert.Equal(expected, Snapshot(Outputs));
-        Write(Declaration, "# authored file\n");
+        Write(Bzl, "# authored file\n");
         var result = Publish();
-        Assert.NotEqual(0, result.Code);
-        Assert.Contains("Refusing to overwrite", result.Stderr);
-        Assert.Equal(expected[Contract], File.ReadAllBytes(PathOf(Contract)));
-        File.Delete(PathOf(Declaration));
-        File.CreateSymbolicLink(PathOf(Declaration), prepared.At(Declaration));
+        result.Reject("Refusing to overwrite");
+        Assert.Equal(expected[Contract], Bytes(Contract));
+        File.Delete(PathOf(Bzl));
+        File.CreateSymbolicLink(PathOf(Bzl), prepared.At(Bzl));
         Assert.Contains("Refusing to replace a linked", Publish().Stderr);
-        File.Delete(PathOf(Declaration));
+        File.Delete(PathOf(Bzl));
         Assert.Equal(0, Publish().Code);
         Assert.Contains("accepts only --check", Publish("--framework", "net8.0").Stderr);
-        File.WriteAllText(prepared.At(Declaration), "# invalid preparation\n");
+        File.WriteAllText(prepared.At(Bzl), "# invalid preparation\n");
         Assert.Contains("Invalid prepared sync outputs", Publish().Stderr);
         Assert.Equal(expected, Snapshot(Outputs));
-    }
-
-    private (int Code, string Stdout, string Stderr) Prepare(string[] sources, string output, string mappings = "-", string stage = "-", string? bindings = null, params string[] flags)
-    {
-        string directory = Path.GetDirectoryName(output)!;
-        string paths = Path.Combine(directory, "paths.params");
-        string inputs = Path.Combine(directory, "inputs.json");
-        File.WriteAllText(paths, string.Concat(sources.Select(path => path + "\n")));
-        File.WriteAllText(inputs, bindings ?? """{"inputs":[],"packages":[],"packageLock":null}""");
-        return Run(Dotnet, [Runner, "prepare", paths, output, stage, inputs, mappings, SelectedSdk, App, "--configuration", "Release", .. flags], Root);
     }
 
     [Fact]
     public void PreparedSourcesPreserveGlobsAndIgnoreUndeclaredFiles()
     {
-        const string directory = "LongDirectoryPrefix/Sources";
-        Directory.CreateDirectory(PathOf(directory));
-        for (int i = 0; i < 40; i++)
-            Write($"{directory}/Source{i:00}.cs", $"public class Source{i:00} {{}}");
-        Write($"{directory}/With space.cs", "public class WithSpace {}");
-        string[] sources = [App, "Program.cs", .. Directory.GetFiles(PathOf(directory)).Select(path => Path.GetRelativePath(Root, path).Replace('\\', '/'))];
+        SourceGroup();
+        Write($"{Sources}/With space.cs", "public class WithSpace {}");
+        string[] sources = [App, "Program.cs", .. Directory.GetFiles(PathOf(Sources)).Select(path => Path.GetRelativePath(Root, path).Replace('\\', '/'))];
         var original = Snapshot(sources);
         foreach (var defaults in new[] { "{}", """{"preparedRestore":true,"compileGlobs":["LongDirectoryPrefix/Sources/*.cs"]}""" })
         {
@@ -76,12 +59,9 @@ public sealed class PreparedInputs : InputFixture
             string mappings = scratch.At("mappings.json");
             File.WriteAllText(mappings, "{\"projectDefaults\":" + defaults + "}");
             Sync(flags: ["--mappings", mappings]);
-            var expected = Snapshot(Outputs);
-            foreach (string name in Outputs)
-                File.Delete(PathOf(name));
+            var expected = TakeOutputs();
             Write("Undeclared.cs", "#error Not a sync input");
-            var result = Prepare(sources, output, mappings);
-            Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+            Prepare(sources, output, mappings).Check();
             Assert.Equal(expected, Directory.GetFileSystemEntries(output).ToDictionary(path => Path.GetFileName(path), File.ReadAllBytes));
             Assert.All(Outputs, name => Assert.False(Path.Exists(PathOf(name))));
             Assert.Equal(original, Snapshot(sources));
@@ -94,41 +74,35 @@ public sealed class PreparedInputs : InputFixture
     [InlineData(true)]
     public void ContractOnlyPreparationMatchesFullGeneration(bool preparedRestore)
     {
-        Write("Library/Library.csproj", """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>""");
-        Write("Library/Code.cs", "public class Library {}");
-        Write(App, Read(App).Replace("</Project>", """<ItemGroup><Compile Remove="Library/**/*.cs" /><ProjectReference Include="Library/Library.csproj" /></ItemGroup></Project>"""));
+        AddLibrary("Library/**/*.cs");
         using var scratch = new TemporaryFolder();
         string mappings = scratch.At("mappings.json");
         File.WriteAllText(mappings, preparedRestore ? """{"projectDefaults":{"preparedRestore":true}}""" : "{}");
         string[] sources = [App, "Program.cs", "Library/Library.csproj", "Library/Code.cs"];
         string full = scratch.At("full");
         string contractOnly = scratch.At("contract-only");
-        var result = Prepare(sources, full, mappings);
-        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
-        result = Prepare(sources, contractOnly, mappings, flags: ["--contract-only"]);
-        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        ToolResult PrepareOnly(string? output = null) => Prepare(sources, output ?? contractOnly, mappings, flags: ["--contract-only"]);
+        Prepare(sources, full, mappings).Check();
+        PrepareOnly().Check();
         Assert.Equal(File.ReadAllBytes(Path.Combine(full, Contract)), File.ReadAllBytes(Path.Combine(contractOnly, Contract)));
         Assert.Equal([Contract], Directory.GetFileSystemEntries(contractOnly).Select(Path.GetFileName).ToArray());
-        Assert.True(File.Exists(Path.Combine(full, Declaration)));
+        Assert.True(File.Exists(Path.Combine(full, Bzl)));
 
         // JSON-only preparation leaves an unrelated authored sidecar alone.
-        string sidecar = Path.Combine(contractOnly, Declaration);
+        string sidecar = Path.Combine(contractOnly, Bzl);
         File.WriteAllText(sidecar, "# authored\n");
-        Assert.Equal(0, Prepare(sources, contractOnly, mappings, flags: ["--contract-only"]).Code);
+        PrepareOnly().Check();
         Assert.Equal("# authored\n", File.ReadAllText(sidecar));
         File.WriteAllText(Path.Combine(contractOnly, Contract), "{}");
-        result = Prepare(sources, contractOnly, mappings, flags: ["--contract-only"]);
-        Assert.Contains("Refusing to overwrite an authored", result.Stderr);
+        PrepareOnly().Reject("Refusing to overwrite an authored");
         Assert.Equal("{}", File.ReadAllText(Path.Combine(contractOnly, Contract)));
         File.Delete(Path.Combine(contractOnly, Contract));
         File.CreateSymbolicLink(Path.Combine(contractOnly, Contract), Path.Combine(full, Contract));
-        result = Prepare(sources, contractOnly, mappings, flags: ["--contract-only"]);
-        Assert.Contains("Refusing to replace a linked", result.Stderr);
+        PrepareOnly().Reject("Refusing to replace a linked");
 
         // Planner validation is required even when its Starlark is not rendered.
         File.WriteAllText(mappings, """{"partitioning":{"maxPartitions":0}}""");
-        result = Prepare(sources, scratch.At("invalid"), mappings, flags: ["--contract-only"]);
-        Assert.Contains("Invalid partitioning limits", result.Stderr);
+        PrepareOnly(scratch.At("invalid")).Reject("Invalid partitioning limits");
         Assert.False(File.Exists(scratch.At("invalid/" + Contract)));
     }
 
@@ -136,8 +110,8 @@ public sealed class PreparedInputs : InputFixture
     public void PreparedSourcesRejectInvalidLists()
     {
         string output = PathOf("prepared");
-        Write(Declaration, "authored");
-        foreach (string[] sources in new string[][] { [], ["../outside"], [App, App], [Declaration], ["missing.cs"] })
+        Write(Bzl, "authored");
+        foreach (string[] sources in new string[][] { [], ["../outside"], [App, App], [Bzl], ["missing.cs"] })
         {
             Assert.NotEqual(0, Prepare(sources, output).Code);
             Assert.False(Path.Exists(output));
@@ -150,11 +124,10 @@ public sealed class PreparedInputs : InputFixture
         foreach (string[] paths in new string[][] { ["../outside"], ["same", "same"], ["parent", "parent/child"] })
         {
             var runfiles = paths.Select(path => new { path, file = PathOf("Program.cs") });
-            Write("stage.json", JsonSerializer.Serialize(runfiles));
+            Json("stage.json", runfiles);
             using var temp = new TemporaryFolder();
-            var result = Prepare([App, "Program.cs"], temp.At("prepared"), stage: PathOf("stage.json"));
-            Assert.NotEqual(0, result.Code);
-            Assert.Contains(paths.Length == 1 ? "safe relative input path" : "Overlapping sync staging paths", result.Stderr);
+            Prepare([App, "Program.cs"], temp.At("prepared"), stage: PathOf("stage.json"))
+                .Reject(paths.Length == 1 ? "safe relative input path" : "Overlapping sync staging paths");
         }
     }
 
@@ -174,11 +147,11 @@ public sealed class PreparedInputs : InputFixture
             File.CreateSymbolicLink(Path.Combine(projected, name), file);
         }
         Write("single.txt", "public class FromFile {}");
-        Write("tree-stage.json", JsonSerializer.Serialize(new[]
+        Json("tree-stage.json", new[]
         {
             new { path = "producer", file = relative, tree = true },
             new { path = "single", file = "single.txt", tree = false }
-        }));
+        });
         const string inputs = """
             {"inputs":[{"path":"inputs","label":"@producer//:tree","runfile":"producer","directory":true},
                        {"path":"Extra.cs","label":"@producer//:single","runfile":"single"}],"packages":[]}
@@ -191,12 +164,11 @@ public sealed class PreparedInputs : InputFixture
             var result = Prepare([App, "Program.cs"], output, stage: PathOf("tree-stage.json"), bindings: inputs);
             if (failure != null)
             {
-                Assert.NotEqual(0, result.Code);
-                Assert.Contains(failure, result.Stderr);
+                result.Reject(failure);
                 return;
             }
-            Assert.True(result.Code == 0, result.Stdout + result.Stderr);
-            var graph = JsonNode.Parse(File.ReadAllText(Path.Combine(output, Contract)))!;
+            result.Check();
+            var graph = ReadJson(Path.Combine(output, Contract));
             Assert.Equal(["inputs/Code.cs", "inputs/nested/metadata.txt"], Strings(graph["InputTrees"]!["inputs"]!["Files"]));
             Assert.Contains("Extra.cs", Strings(Configuration(graph)["Inputs"]));
         }
@@ -235,11 +207,11 @@ public sealed class PreparedInputs : InputFixture
         Write("workspace/Nested/Code.cs", "public class Nested {}");
         Write("workspace/Nested/.editorconfig", "[*.cs]\ndotnet_diagnostic.CA1822.severity = warning\n");
 
-        (int Code, string Stdout, string Stderr) Discover(params string[] flags) =>
-            Run(Dotnet, [Runner, PathOf("workspace"), SelectedSdk, App, .. flags]);
+        ToolResult Discover(params string[] flags) =>
+            DotnetRun([Runner, PathOf("workspace"), SelectedSdk, App, .. flags]);
         var result = Discover();
-        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
-        string[] inputs = Strings(Configuration(JsonNode.Parse(Read("workspace/" + Contract))!)["Inputs"]);
+        result.Check();
+        string[] inputs = Strings(Configuration(ReadJson("workspace/" + Contract))["Inputs"]);
         foreach (var file in new[] { ".editorconfig", ".globalconfig", "Nested/.editorconfig" })
             Assert.Contains(file, inputs);
         Assert.DoesNotContain(inputs, path => path.StartsWith("../", StringComparison.Ordinal));
@@ -248,6 +220,6 @@ public sealed class PreparedInputs : InputFixture
             """<ItemGroup><EditorConfigFiles Include="../.editorconfig" /></ItemGroup></Project>"""));
         result = Discover();
         Assert.NotEqual(0, result.Code);
-        Assert.Contains("outside workspace", result.Stdout + result.Stderr);
+        Assert.Contains("outside workspace", result.Output);
     }
 }

@@ -1,6 +1,6 @@
 internal sealed partial class Scenario
 {
-    void CompilerInputs()
+    public void CompilerInputs()
     {
         WorkerReferences(resolved: false);
         RestoreFixture();

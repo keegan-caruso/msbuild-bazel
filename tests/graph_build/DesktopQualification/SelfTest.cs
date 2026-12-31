@@ -37,28 +37,24 @@ internal static partial class Desktop
 
     static void SelfTest()
     {
-        var temp = Directory.CreateTempSubdirectory("desktop-");
+        using var temp = new TemporaryDirectory("desktop-");
         string root = temp.FullName;
-        try
-        {
-            Put(Combine(root, "NuGet.Config"), ClearNuget);
-            TestHarness(root);
-            string selector = CheckToolBuild(root);
-            string graph = Fresh(Combine(root, "graph"));
-            var request = CreateSelection(graph, root);
-            TestSelection(root, request, selector);
-            TestForms(root, request, selector);
-            Console.WriteLine("PASS WinForms source, live selection, layout and pack controls");
-            TestWpf(root);
-            TestInventory(root);
-            TestSuites(root);
-            TestEdits(root);
-            Console.WriteLine("PASS desktop receipts, bindings, pack ownership, suites and edits");
-            CheckGuards(root);
-            CheckWpfPack(root);
-            Console.WriteLine("PASS managed startup guards, WPF drivers and PE controls");
-        }
-        finally { temp.Delete(true); }
+        Put(Combine(root, "NuGet.Config"), ClearNuget);
+        TestHarness(root);
+        string selector = CheckToolBuild(root);
+        string graph = Fresh(Combine(root, "graph"));
+        var request = CreateSelection(graph, root);
+        TestSelection(root, request, selector);
+        TestForms(root, request, selector);
+        Console.WriteLine("PASS WinForms source, live selection, layout and pack controls");
+        TestWpf(root);
+        TestInventory(root);
+        TestSuites(root);
+        TestEdits(root);
+        Console.WriteLine("PASS desktop receipts, bindings, pack ownership, suites and edits");
+        CheckGuards(root);
+        CheckWpfPack(root);
+        Console.WriteLine("PASS managed startup guards, WPF drivers and PE controls");
     }
 
     static void TestHarness(string root)
@@ -84,6 +80,23 @@ internal static partial class Desktop
         Require(Read<Step[]>(Combine(root, "receipts.json")) is [{ ExitCode: 0 }, { ExitCode: not 0 }], "Missing receipt");
     }
 
+    static XElement PackEntry(string path, string kind, string? culture)
+    {
+        var item = new XElement("File", new XAttribute("Type", kind), new XAttribute("Path", path));
+        if (kind != "Native") item.SetAttributeValue("AssemblyName", GetFileNameWithoutExtension(path));
+        if (culture != null) item.SetAttributeValue("Culture", culture);
+        return item;
+    }
+
+    static string CompilePackTool(string dir, string project, string helper, bool checkImports = false)
+    {
+        foreach (string file in new[] { project + ".csproj", project + ".cs.txt", helper })
+            Copy(Combine(Packs, file), Combine(dir, file));
+        if (checkImports) Compile(dir, project, "unexpected consumer import");
+        Copy(Combine(Packs, "Directory.Build.props"), Combine(dir, "Directory.Build.props"));
+        return Compile(dir, project);
+    }
+
     static string CheckToolBuild(string root)
     {
         string consumer = Fresh(Combine(root, "consumer"));
@@ -91,18 +104,8 @@ internal static partial class Desktop
             <Project><Target Name="ConsumerOnly" BeforeTargets="CoreCompile"><Error Text="unexpected consumer import" /></Target></Project>
             """);
         string dir = Fresh(Combine(consumer, "external/rules/tests/desktop/packs"));
-        void StageFiles(params string[] files)
-        {
-            foreach (string file in files) Copy(Combine(Packs, file), Combine(dir, file));
-        }
-        StageFiles("WinFormsPacks.csproj", "WinFormsPacks.cs.txt", "PackMetadata.cs.txt");
-        Compile(dir, "WinFormsPacks", "unexpected consumer import");
-        StageFiles("Directory.Build.props");
-        Compile(dir, "WinFormsPacks");
-        string selector = Fresh(Combine(consumer, "selector"));
-        foreach (string file in new[] { "Directory.Build.props", "WinFormsProducts.csproj", "WinFormsProducts.cs.txt", "Select.cs.txt" })
-            Copy(Combine(Packs, file), Combine(selector, file));
-        return Compile(selector, "WinFormsProducts");
+        CompilePackTool(dir, "WinFormsPacks", "PackMetadata.cs.txt", checkImports: true);
+        return CompilePackTool(Fresh(Combine(consumer, "selector")), "WinFormsProducts", "Select.cs.txt");
     }
 
     static Selection CreateSelection(string graph, string root)

@@ -11,11 +11,8 @@ internal sealed partial class Scenario
 
         """;
 
-    private static void MatchTree(string actual, string control, string root = "bazel-bin")
-    {
-        var files = FileHashes(Path.Combine(root, actual)).ToArray();
-        Check(files.Length > 0 && files.SequenceEqual(FileHashes(Path.Combine(root, control))), actual + " disagrees with " + control);
-    }
+    private static void MatchTree(string actual, string control, string root = "bazel-bin") =>
+        AssertTreeParity(Path.Combine(root, actual), Path.Combine(root, control));
 
     private static void VerifyDelivery(int expected, string root = "bazel-bin")
     {
@@ -63,8 +60,7 @@ internal sealed partial class Scenario
         void Build(string row, params string[] groups)
         {
             Run(HostDotnet, SyncArguments(AppProject, other, sibling, "--inputs", Scratch + "/inputs.json", "--runfiles", Scratch));
-            string trace = Scratch + "/" + row + ".json";
-            Bazel("build", "//:parts", "//:whole", "//:auto", "//:data_app", "//:copy", "//:smoke", "--output_groups=+diagnostics,+workspace", "--execution_log_json_file=" + trace);
+            var trace = Trace(Scratch + "/" + row + ".json", "build", "//:parts", "//:whole", "//:auto", "//:data_app", "//:copy", "//:smoke", "--output_groups=+diagnostics,+workspace");
             var nested = Json("bazel-bin/parts__other.graph/report.json");
             Check(nested["sandboxInputCount"] == null, nested.ToString());
             MatchTree("parts.graph/workspace", "whole.graph/workspace");
@@ -73,10 +69,9 @@ internal sealed partial class Scenario
                 Check(new FileInfo($"bazel-bin/{layout}/Leaf.dll").LinkTarget != null, layout);
                 MatchTree(layout, "copy.runtime");
             }
-            var actions = Actions(trace).Where(a => (bool?)a["cacheHit"] != true);
             foreach (var (mnemonic, suffix) in new[] { ("MSBuildGraphRestore", "__restore"), ("MSBuildGraph", "") })
             {
-                var executed = actions.Where(a => (string?)a["mnemonic"] == mnemonic).Select(a => a["targetLabel"]!.ToString().Split(':').Last()).ToHashSet();
+                var executed = trace.ExecutedTargets(mnemonic).ToHashSet();
                 var expected = groups.Select(g => "parts__" + g + suffix).ToHashSet();
                 if (suffix == "") expected.Add("whole");
                 Check(executed.SetEquals(expected), $"{row} {mnemonic} {string.Join(',', executed)}");
@@ -85,13 +80,10 @@ internal sealed partial class Scenario
         Build("seed", "app", "other");
         var launcher = Path.GetFullPath("bazel-bin/data_app");
         var tree = launcher + ".runfiles";
-        var directory = Launch(launcher, "probe");
-        directory.Environment["RUNFILES_DIR"] = tree;
-        Contains(Complete(directory), "RUNFILES_DATA_OK");
-        var manifest = Launch(launcher, "probe");
-        manifest.Environment["RUNFILES_MANIFEST_ONLY"] = "1";
-        manifest.Environment["RUNFILES_MANIFEST_FILE"] = tree + "_manifest";
-        Contains(Complete(manifest), "RUNFILES_DATA_OK");
+        void Probe(params (string, string)[] settings) =>
+            Contains(Complete(WithEnvironment(Launch(launcher, "probe"), settings)), "RUNFILES_DATA_OK");
+        Probe(("RUNFILES_DIR", tree));
+        Probe(("RUNFILES_MANIFEST_ONLY", "1"), ("RUNFILES_MANIFEST_FILE", tree + "_manifest"));
         WorkerNode(other, "<!-- edit -->");
         Build("definition", "other");
         Bazel("build", "//:parts", "--@rules_msbuild//msbuild:sandbox_inputs=true", "--output_groups=+diagnostics,+workspace");
@@ -123,9 +115,9 @@ internal sealed partial class Scenario
             File.Move("Inner/Left.csproj", "Inner/Inner.csproj");
             Replace(inner, "class Left", "class Inner");
             Append(inner, "\npublic class InnerPayload {}\n");
-            Write("Outer/Outer.csproj", SdkProject(items: """<ItemGroup><ProjectReference Include="../Inner/Inner.csproj"/></ItemGroup>"""));
+            WriteProject("Outer/Outer.csproj", items: """<ItemGroup><ProjectReference Include="../Inner/Inner.csproj"/></ItemGroup>""");
             Write(outer, "public static class Outer { public static int Value() => Inner.Value(); }");
-            Write(AppProject, SdkProject(Exe, """<ItemGroup><ProjectReference Include="../Outer/Outer.csproj"/></ItemGroup>"""));
+            WriteProject(AppProject, Exe, """<ItemGroup><ProjectReference Include="../Outer/Outer.csproj"/></ItemGroup>""");
             Write("App/Code.cs", "System.Console.WriteLine(Outer.Value());");
         }
         if (references)
@@ -159,26 +151,18 @@ internal sealed partial class Scenario
         }
         void Build(string row, int expected, params string[] changed)
         {
-            string trace = Scratch + "/" + row + ".json";
-            Bazel("build", "//:grouped", "//:whole", "//:delivery", "//:control", "//:api", "--output_groups=+diagnostics,+workspace",
-                "--execution_log_json_file=" + trace);
+            var trace = Trace(Scratch + "/" + row + ".json", "build", "//:grouped", "//:whole", "//:delivery", "//:control", "//:api", "--output_groups=+diagnostics,+workspace");
             VerifyDelivery(expected);
             MatchTree("grouped.graph/workspace", "whole.graph/workspace");
             var actual = new List<string>();
-            int restores = 0;
-            foreach (var record in Actions(trace).Where(r => (bool?)r["cacheHit"] != true))
+            static IEnumerable<string> Inputs(JsonNode row) =>
+                row["inputs"]?.AsArray().Select(i => i!["path"]!.ToString()) ?? [];
+            Check(!trace.Executed("MSBuildSdkDigest").Any(), "Unexpected SDK digest");
+            var restores = trace.Executed("MSBuildGraphRestore").ToArray();
+            Check(!restores.SelectMany(Inputs).Any(i => i.EndsWith(".cs", StringComparison.Ordinal)), "Compiler input reached Restore");
+            foreach (var record in trace.Executed("MSBuildGraph"))
             {
-                var inputs = record["inputs"]?.AsArray().Select(i => i!["path"]!.ToString()).ToArray() ?? [];
-                switch ((string?)record["mnemonic"])
-                {
-                    case "MSBuildGraphRestore":
-                        restores++;
-                        Check(!inputs.Any(i => i.EndsWith(".cs", StringComparison.Ordinal)), "Compiler input reached Restore");
-                        continue;
-                    case "MSBuildSdkDigest": throw new InvalidDataException("Unexpected SDK digest");
-                    case "MSBuildGraph": break;
-                    default: continue;
-                }
+                var inputs = Inputs(record);
                 string target = record["listedOutputs"]![0]!.ToString().Split(".graph/")[0].Split('/').Last();
                 if (target == "whole") continue;
                 Check(target.StartsWith("grouped__", StringComparison.Ordinal), target);
@@ -205,7 +189,7 @@ internal sealed partial class Scenario
                 if (!shared && row == "seed" && group == "middle" && !Windows)
                     Check(tasks == 2 && report["externalProjects"]!.AsArray().Count == 1, report.ToString());
             }
-            Check(restores == (shared && row is "seed" or "definition" ? 1 : 0), $"{row}: {restores} restores");
+            Check(restores.Length == (shared && row is "seed" or "definition" ? 1 : 0), $"{row}: {restores.Length} restores");
             Check(actual.Order().SequenceEqual(changed.Order()), $"{row}: expected {string.Join(',', changed)}, got {string.Join(',', actual)}");
         }
         Declare(groups);

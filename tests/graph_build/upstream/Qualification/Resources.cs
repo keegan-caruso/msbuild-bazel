@@ -9,10 +9,6 @@ internal static partial class Program
             .Sum(line => long.Parse(line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[0]) * 1024);
     }
 
-    static DriveInfo Drive(string path) => DriveInfo.GetDrives()
-        .Where(d => path.StartsWith(d.Name, StringComparison.Ordinal) && (d.Name == "/" || Within(d.Name, path)))
-        .MaxBy(d => d.Name.Length) ?? throw new IOException("No filesystem for " + path);
-
     sealed record MemorySample(double seconds, long totalKiB, long availableKiB, long summedProcessRssBytes);
 
     sealed class GuestSampler : IDisposable

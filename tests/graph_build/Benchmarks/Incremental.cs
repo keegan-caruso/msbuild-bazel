@@ -119,7 +119,7 @@ internal sealed partial class Qualification
             foreach (string name in new[] { "seed", "noop", "recovery", "body", "membership" })
             {
                 bool seed = name == "seed", recovery = name == "recovery", noop = name == "noop", readOnly = recovery || noop;
-                if (name == "body") Edit(source, "=> 1;", "=> 42;");
+                if (name == "body") EditFile(source, "=> 1;", "=> 42;");
                 if (name == "membership")
                 {
                     File.WriteAllBytes(source, original);
@@ -141,7 +141,7 @@ internal sealed partial class Qualification
                 Write(Combine(folder, name + ".command.json"), new { cwd = root, executable = Bazel, args });
                 var memory = Measure(root, measurement, args, log);
                 var cache = Phase(server, readOnly);
-                var actions = RecoveryTools.ExecutionLog(trace, [], ["mnemonic", "cacheHit", "targetLabel", "listedOutputs"]).ToArray();
+                var actions = ExecutionLogs.ExecutionLog(trace, [], ["mnemonic", "cacheHit", "targetLabel", "listedOutputs"]).ToArray();
                 var actionCounts = actions.GroupBy(a => (string)a["mnemonic"]!).ToDictionary(g => g.Key,
                     g => new { executed = g.Count(a => (bool?)a["cacheHit"] != true), hits = g.Count(a => (bool?)a["cacheHit"] == true) });
                 var executed = actions.Where(a => (bool?)a["cacheHit"] != true).ToArray();
@@ -237,7 +237,7 @@ internal sealed partial class Qualification
             File.WriteAllText(log, result.Log);
             Require(result.Status == 0, $"Bazel exited {result.Status} during {name}. See {log}");
             Require(File.Exists(trace), "Missing execution log for " + name);
-            Require(!RecoveryTools.ExecutionLog(trace, [], []).Any(), "Unexpected spawns in " + name);
+            Require(!ExecutionLogs.ExecutionLog(trace, [], []).Any(), "Unexpected spawns in " + name);
             Require(JsonNode.DeepEquals(control, IncrementalOutputs(output)), "Outputs differ in " + name);
             return elapsed;
         }

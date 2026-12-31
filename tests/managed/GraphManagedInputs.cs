@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using RulesMSBuild;
 
@@ -34,7 +33,7 @@ public sealed class GraphManagedInputs : RawGraphFixture
         var review = new { sha256 = FileDigests.Sha256Lower(PathOf("P0/Generate.targets")), targets = new[] { "Generate" }, tasks = Array.Empty<string>(), inputs = new[] { "P0/meta.txt" } };
         var documents = new Dictionary<string, object> { ["P0/Generate.targets"] = review };
         using var scratch = new TemporaryFolder();
-        File.WriteAllText(scratch.At("mapping.json"), JsonSerializer.Serialize(new { projectDefaults = new { referenceBoundary = true, documents } }));
+        Json(scratch.At("mapping.json"), new { projectDefaults = new { referenceBoundary = true, documents } });
         string[] entries = ["App/App.csproj", "Unrelated/Unrelated.csproj"];
         void Generate() => Command(Runner, Root, SelectedSdk, entries[0], entries[1], "--mappings", scratch.At("mapping.json"));
         Generate();
@@ -96,9 +95,7 @@ public sealed class GraphManagedInputs : RawGraphFixture
             Update(original.Replace(before, after));
             if (label == "imported-property")
             {
-                var rejected = Run(Dotnet, action);
-                Assert.NotEqual(0, rejected.Code);
-                Assert.Contains("Graph definition changed; rerun sync: P0/Options.props", rejected.Stderr);
+                DotnetRun(action).Reject("Graph definition changed; rerun sync: P0/Options.props");
                 Generate();
             }
             var changed = Build(label, compilers, value.Replace(before, after));

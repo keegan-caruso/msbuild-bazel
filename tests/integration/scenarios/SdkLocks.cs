@@ -17,14 +17,12 @@ internal sealed partial class Scenario
         foreach (var rid in new[] { "linux-arm64", "linux-x64" })
         {
             if (kind == "runtime")
-                files.Add(new JsonObject { ["rid"] = rid, ["name"] = $"dotnet-apphost-pack-{rid}.tar.gz", ["url"] = "file:///missing-apphost", ["hash"] = "bad" });
+                files.Add(ReleaseFile(rid, $"dotnet-apphost-pack-{rid}.tar.gz", "file:///missing-apphost", "bad"));
             var prefix = kind == "aspnetcore-runtime" ? kind : "dotnet-" + kind;
-            files.Add(new JsonObject { ["rid"] = rid, ["name"] = $"{prefix}-{rid}.tar.gz", ["url"] = SdkUri(archive), ["hash"] = sha });
+            files.Add(ReleaseFile(rid, $"{prefix}-{rid}.tar.gz", SdkUri(archive), sha));
             if (kind == "aspnetcore-runtime") break;
         }
-        var product = new JsonObject { ["version"] = version, ["files"] = files };
-        if (runtime != null) product["runtime-version"] = runtime;
-        return new JsonObject { [kind] = product };
+        return SyntheticRelease(kind, version, files, runtime);
     }
 
     private void ExpandSdkPlatforms() => Replace(ModuleFile, $"platforms=[\"{Rid}\"]", "platforms=[\"linux-arm64\",\"linux-x64\"]");
@@ -35,13 +33,13 @@ internal sealed partial class Scenario
         string kind = sdk ? "sdk" : "runtime", version = sdk ? "42.0.123" : "42.0.7";
         string archive = kind + ".tar.gz", key = kind + "-v1";
         var files = new[] { ModuleFile, BuildFile, "global.json" }.ToDictionary(p => p, p => Read(p));
-        var metadata = new JsonObject { ["releases"] = new JsonArray(SdkRelease(kind, version, archive, sdk ? "42.0.7" : null)) };
+        var metadata = ReleaseMetadata(SdkRelease(kind, version, archive, sdk ? "42.0.7" : null));
         Save("releases.json", metadata);
         Write("global.json", """{"sdk":{"version":"42.0.123","rollForward":"disable"}}""");
         Write(BuildFile, sdk ? "exports_files([\"global.json\"])\n" : "\n");
         string pin = sdk ? "global_json=\"//:global.json\"" : "version=\"42.0.7\"";
-        string Declaration(string name) => $"dotnet.{kind}(name=\"{name}\",{pin},platforms=[\"{Rid}\"],metadata_urls=[\"{SdkUri("releases.json")}\"])\nuse_repo(dotnet,\"{name}\")\n";
-        Write(ModuleFile, $"module(name=\"{kind}_lock_fixture\")\n" + SdkExtension + Declaration("supplied"));
+        string Declaration(string name) => ModuleBuilder.Register(kind, name, pin, "releases.json", Rid);
+        Write(ModuleFile, $"module(name=\"{kind}_lock_fixture\")\n" + SdkExtensionModule + Declaration("supplied"));
         string[] request = sdk ? ["build", "@supplied//:files"] : ["query", "deps(@supplied//:runtime)"];
         Bazel(request);
         JsonNode Selection() => SdkFacts(key)[key]!.AsObject().First().Value!;
@@ -100,7 +98,7 @@ internal sealed partial class Scenario
         foreach (var (path, value) in files) Write(path, value);
     }
 
-    private void SdkLock()
+    public void SdkLock()
     {
         SyntheticLock(true);
         Copy(Env("SDK_QUALIFICATION_METADATA"), "sdk-metadata.json");

@@ -87,8 +87,8 @@ internal sealed partial class Qualification
 
     private static void Receipt(Options options)
     {
-        string package = options.Value("package") ?? throw new ArgumentException("Missing --package");
-        string server = options.Value("server-root") ?? throw new ArgumentException("Missing --server-root");
+        string package = options.Required("package");
+        string server = options.Required("server-root");
         string? cold = options.Value("cold-export"), edited = options.Value("edited-export");
         string root = Resolved(options.Paths(1).Single());
         var pin = Read(Combine(Rules, "examples/graph-editor/client-pin.json"));

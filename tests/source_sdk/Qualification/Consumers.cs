@@ -56,7 +56,7 @@ internal sealed partial class Qualification
         {
             Check("package", ["//scenarios:package_test"], "SOURCE_SDK_PACKAGE=42");
             var app = Combine(scenarios, "PackageApp.cs");
-            File.WriteAllText(app, File.ReadAllText(app).Replace("PackageValue.Get() + 0", "PackageValue.Get() + 1"));
+            EditFile(app, "PackageValue.Get() + 0", "PackageValue.Get() + 1", all: true);
             Check("package-edit", ["//scenarios:package_test"], "SOURCE_SDK_PACKAGE=43");
             Check("razor", ["//scenarios:razor_test"], "<p>source SDK razor</p>");
             Check("publish", ["//scenarios:pack", "//scenarios:publish", "//scenarios:publish_host"]);
@@ -112,16 +112,10 @@ internal sealed partial class Qualification
             module = module.Replace(declaration, declaration + "\n    components = True,\n    split_fsharp = True,");
         }
         var workspace = Combine(root, vb ? "fixture" : "workspace");
-        CopyTree(vb ? Combine(Rules, "tests/integration/fixtures/visual_basic") : Combine(Here, "fsharp"), workspace);
+        CopyWorkspace(vb ? Combine(Rules, "tests/integration/fixtures/visual_basic") : Combine(Here, "fsharp"), workspace);
         File.WriteAllText(Combine(workspace, "MODULE.bazel"),
             module.Replace("\"../..\"", JsonSerializer.Serialize(vb ? "../msbuild-bazel" : Rules)));
-        void Edit(string name, string before, string after)
-        {
-            var path = Combine(workspace, name);
-            var text = File.ReadAllText(path);
-            Require(text.Contains(before), $"Missing {before} in {name}");
-            File.WriteAllText(path, text.Replace(before, after));
-        }
+        void Edit(string name, string before, string after) => EditFile(Combine(workspace, name), before, after, all: true);
 
         var sync = Combine(root, "sync.execution.json");
         if (vb)

@@ -2,10 +2,9 @@
 
 load("@rules_shell//shell/toolchains:sh_toolchain.bzl", "sh_toolchain")
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("@rules_testing//lib:truth.bzl", "matching")
 load("//msbuild:defs.bzl", "msbuild_native_tools", "msbuild_sdk")
 load("//msbuild/testing:defs.bzl", "SHELL_TOOLCHAIN")
-load(":helpers.bzl", "action", "paths", "request")
+load(":helpers.bzl", "action", "failure_test", "platform_config", "request", "runfile_paths")
 
 def _target_files_impl(ctx):
     for file in ctx.outputs.outs:
@@ -22,7 +21,7 @@ def _launchers(env, targets, windows, native_helper):
     console = root + "sdk/11.0.101/vstest.console.dll"
     for key in ["sync", "explain", "mtp", "vstest"]:
         target = getattr(targets, key)
-        runfiles = paths(target[DefaultInfo].default_runfiles.files)
+        runfiles = runfile_paths(target)
         env.expect.that_collection(runfiles).not_contains("tests/analysis/dotnet")
         env.expect.that_collection(runfiles).not_contains("tests/analysis/sdk.txt")
         if key != "explain" or not native_helper:
@@ -84,28 +83,13 @@ def cross_launcher_tests(name):
         native.platform(name = prefix + "_platform", constraint_values = ["@platforms//os:" + os, "@platforms//cpu:" + cpu])
         windows = os == "windows"
         host = "target-sdk/dotnet.exe" if windows else "target-sdk/dotnet"
-        msbuild_sdk(
-            name = prefix,
-            dotnet = host,
-            files = [host, "target-sdk/sdk/11.0.101/vstest.console.dll"],
-            runtime_identifier = rid,
-            sdk_version = "11.0.101",
-            runtime_version = "11.0.1",
-        )
-        toolchains = [
-            str(Label(":" + prefix + "_runtime_registered")),
-            str(Label(":" + name + "_unified_linux_arm64")),
-            str(Label(":" + name + "_maker_toolchain")),
-        ]
+        sdk = dict(dotnet = host, runtime_identifier = rid)
+        msbuild_sdk(name = prefix, files = [host, "target-sdk/sdk/11.0.101/vstest.console.dll"], sdk_version = "11.0.101", runtime_version = "11.0.1", **sdk)
+        toolchains = [":" + prefix + "_runtime_registered", ":" + name + "_unified_linux_arm64", ":" + name + "_maker_toolchain"]
         if native_helper:
             msbuild_native_tools(name = prefix + "_helper", runtime_identifier = rid, artifact_tools = ":launcher-template.txt")
-            toolchains.append(str(Label(":" + prefix + "_helper_target")))
-        settings = {
-            "//command_line_option:platforms": str(Label(":" + prefix + "_platform")),
-            "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_unix_arm64"))],
-            "//command_line_option:extra_toolchains": toolchains + [str(Label(":" + name + "_toolchain"))],
-            str(Label("//msbuild:native_helpers")): False,
-        }
+            toolchains.append(":" + prefix + "_helper_target")
+        settings = platform_config(":" + prefix + "_platform", ":" + name + "_unix_arm64", toolchains + [":" + name + "_toolchain"], False)
         analysis_test(
             name = prefix + "_test",
             targets = targets,
@@ -114,29 +98,12 @@ def cross_launcher_tests(name):
         )
         tests.append(prefix + "_test")
         if rid == "osx-x64":
-            msbuild_sdk(
-                name = prefix + "_old",
-                dotnet = host,
-                files = [host],
-                runtime_identifier = rid,
-                sdk_version = "10.0.400",
-                runtime_version = "10.0.11",
-            )
-            analysis_test(
-                name = prefix + "_mismatch_test",
-                target = targets["sync"],
-                config_settings = settings | {"//command_line_option:extra_toolchains": [str(Label(":" + prefix + "_old_runtime_registered"))]},
-                expect_failure = True,
-                impl = lambda env, target: env.expect.that_target(target).failures().contains_predicate(matching.contains("requires the same SDK version")),
-            )
+            msbuild_sdk(name = prefix + "_old", files = [host], sdk_version = "10.0.400", runtime_version = "10.0.11", **sdk)
+            mismatch = settings | platform_config(toolchains = [":" + prefix + "_old_runtime_registered"])
+            failure_test(prefix + "_mismatch_test", targets["sync"], "requires the same SDK version", mismatch)
             tests.append(prefix + "_mismatch_test")
         if windows and not native_helper:
-            analysis_test(
-                name = prefix + "_no_bash_test",
-                target = targets["explain"],
-                config_settings = settings | {"//command_line_option:extra_toolchains": toolchains + [str(Label(":" + name + "_posix_toolchain"))]},
-                expect_failure = True,
-                impl = lambda env, target: env.expect.that_target(target).failures().contains_predicate(matching.contains("set BAZEL_SH to bash.exe")),
-            )
+            no_bash = settings | platform_config(toolchains = toolchains + [":" + name + "_posix_toolchain"])
+            failure_test(prefix + "_no_bash_test", targets["explain"], "set BAZEL_SH to bash.exe", no_bash)
             tests.append(prefix + "_no_bash_test")
     return tests

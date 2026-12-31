@@ -2,7 +2,7 @@ using System.IO.Compression;
 
 internal sealed partial class Scenario
 {
-    private void ArcadeSdk()
+    public void ArcadeSdk()
     {
         const string props = "Directory.Build.props", version = "1.2.4-dev", official = "1.2.4-dev.26503.1";
         const string packages = "artifacts/packages/Release/Shipping/Library.";

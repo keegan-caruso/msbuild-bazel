@@ -2,7 +2,7 @@ using static RuntimePins;
 
 internal static partial class Program
 {
-    static void FullSource(Options options)
+    static void FullSource(ParsedOptions options)
     {
         var args = options.Arguments(3);
         var root = Absolute(args[1]);

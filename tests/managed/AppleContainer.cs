@@ -56,8 +56,7 @@ public sealed class AppleContainer : ToolFixture
             ["RULES_MSBUILD_CONTAINER_ARCH"] = null, ["RULES_MSBUILD_CONTAINER_TAG"] = tag,
             ["RULES_MSBUILD_CONTAINER_VARIANT"] = variant, ["TARGET"] = target, ["BUILT"] = repository + ":arm64"
         };
-        var result = Run("bash", [PathOf("repo", script)], Root, env);
-        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        Run("bash", [PathOf("repo", script)], Root, env).Check();
         var directory = variant is null or "full" ? "arm64" : "arm64/" + variant;
         var reference = $"repo/.cache/apple-container/{directory}/image.ref";
         if (tag != null) repository = tag.Split(':')[0];
@@ -97,7 +96,7 @@ public sealed class AppleContainer : ToolFixture
         string[] Capture(params string[] command)
         {
             var result = Run("bash", [PathOf("repo", script), .. command], Root, env);
-            Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+            result.Check();
             return File.ReadAllLines(PathOf("args"));
         }
         string Reject()
@@ -188,8 +187,7 @@ public sealed class AppleContainer : ToolFixture
         env["HOME"] = Root;
         void Configure()
         {
-            var configured = Run("bash", ["-eu", "-c", configuration], Root, env);
-            Assert.True(configured.Code == 0, configured.Stderr);
+            Run("bash", ["-eu", "-c", configuration], Root, env).Check();
         }
         Configure();
         var rc = Read(".bazelrc");

@@ -7,7 +7,7 @@ internal static partial class Measurement
         var graph = Products.Capture(Combine(root, "bazel-bin/graph.graph/workspace"), contract);
         var raw = Combine(previous, "raw-workspace");
         var products = Products.Capture(raw, contract);
-        Check(graph.Count != 0 && graph.Count == products.Count &&
+        Require(graph.Count != 0 && graph.Count == products.Count &&
             graph.All(p => (string?)p.Value!["sha256"] == (string?)products[p.Key]?["sha256"]), "Compiled products differ");
         Fresh(results);
         var suite = Read(Combine(root, "suite.json"));
@@ -34,12 +34,12 @@ internal static partial class Measurement
             var control = Cases(Combine(evidence, "trx/results.trx"));
             var logs = Combine(root, "bazel-testlogs", label);
             var cases = Cases(Combine(logs, "test.xml"));
-            Check(cases.Length > 0 && Signature(cases) == Signature(control) && !cases.Any(c => c.Outcome == "failed"), label);
+            Require(cases.Length > 0 && Signature(cases) == Signature(control) && !cases.Any(c => c.Outcome == "failed"), label);
             var proofs = Proofs(Combine(logs, "test.outputs"));
             static JsonNode Entries(JsonObject[] observations) => Node(observations.CountBy(p => (string)p["entry"]!).ToDictionary());
             var entries = Entries(proofs);
             var direct = Proofs(Combine(evidence, "proof"));
-            Check(entries["testhost"] != null && JsonNode.DeepEquals(Entries(direct), entries), label);
+            Require(entries["testhost"] != null && JsonNode.DeepEquals(Entries(direct), entries), label);
             var observed = Observe(proofs.Concat(direct), expected, true);
             if (wrong == null)
             {
@@ -47,7 +47,7 @@ internal static partial class Measurement
                 command.Environment["QUALIFICATION_CORELIB_SHA256"] = new string('0', 64);
                 var log = Combine(evidence, "wrong-corelib.log");
                 wrong = Run(command, log, 60, false);
-                Check(wrong != 0 && File.ReadAllText(log).Contains("Qualification loaded wrong binary"), log);
+                Require(wrong != 0 && File.ReadAllText(log).Contains("Qualification loaded wrong binary"), log);
             }
             var row = Node(new
             {
@@ -67,19 +67,19 @@ internal static partial class Measurement
     static JsonNode Compare(JsonObject raw, JsonObject graph)
     {
         var kind = (string)raw["case"]!;
-        Check((string?)graph["case"] == (kind == "unchanged" ? "whole-recovery" : kind), "Cases differ");
+        Require((string?)graph["case"] == (kind == "unchanged" ? "whole-recovery" : kind), "Cases differ");
         foreach (var key in new[] { "contractSha256", "editToken", "sourceEdits", "signatures", "outcomes" })
-            Check(raw.ContainsKey(key) && graph.ContainsKey(key) && JsonNode.DeepEquals(raw[key], graph[key]), key);
+            Require(raw.ContainsKey(key) && graph.ContainsKey(key) && JsonNode.DeepEquals(raw[key], graph[key]), key);
         var files = raw["files"]!.AsObject();
         var compiled = graph["files"]!.AsObject().Where(p => GetExtension(p.Key) is ".dll" or ".pdb" or ".resources" &&
             !(p.Key.StartsWith("artifacts/obj/") && p.Key.Contains("/PreTrim/"))).ToDictionary();
-        Check(files.Count == compiled.Count, "Compiled file counts differ");
+        Require(files.Count == compiled.Count, "Compiled file counts differ");
         foreach (var (path, record) in files)
         {
-            Check(compiled.TryGetValue(path, out var other) && (string)record!["sha256"]! == (string)other!["sha256"]!, path);
-            Check((int)record!["mode"]! is 420 or 484 && (int)other!["mode"]! == 365, "Unexpected managed mode: " + path);
+            Require(compiled.TryGetValue(path, out var other) && (string)record!["sha256"]! == (string)other!["sha256"]!, path);
+            Require((int)record!["mode"]! is 420 or 484 && (int)other!["mode"]! == 365, "Unexpected managed mode: " + path);
         }
-        Check((int)raw["executedTests"]! == 9 && (int)graph["executedTests"]! + (int)graph["remoteTestHits"]! == 9 &&
+        Require((int)raw["executedTests"]! == 9 && (int)graph["executedTests"]! + (int)graph["remoteTestHits"]! == 9 &&
             (int)graph["localTestHits"]! == 0, "Unequal test work or local cache hit");
         return Node(new
         {

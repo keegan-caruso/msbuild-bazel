@@ -27,11 +27,6 @@ exports_files(
     ],
 )
 
-exports_files(
-    ["Qualification/QualificationHost.cs"],
-    visibility = ["//tests/graph_build:__pkg__"],
-)
-
 filegroup(
     name = "scenarios",
     testonly = True,
@@ -49,4 +44,5 @@ filegroup(
 qualification_sources(
     name = "source_sdk_qualification",
     directory = "Qualification",
+    shared = ["//tests/support:harness_sources"],
 )

@@ -10,16 +10,14 @@ public sealed class RestoreContracts : ContractFixture
         var payload = scratch.At(Contract);
         var workspace = scratch.At("workspace");
         var prepared = scratch.At("prepared");
-        File.WriteAllText(payload, contract.ToJsonString());
+        Json(payload, contract);
         foreach (var input in Strings(contract["Restore"]!["Inputs"]))
         {
             var target = Path.Combine(workspace, input);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(PathOf(input), target);
         }
-        var result = Run(Dotnet, [GraphRunner, "prepare", workspace, payload, scratch.At("report.json"), prepared]);
-        var output = result.Stdout + result.Stderr;
-        Assert.True((result.Code == 0) == success, output);
+        var output = DotnetRun([GraphRunner, "prepare", workspace, payload, scratch.At("report.json"), prepared]).Check(success);
         Assert.Equal(success, Directory.Exists(prepared));
         return output;
     }

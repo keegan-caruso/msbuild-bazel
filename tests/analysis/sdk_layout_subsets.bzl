@@ -7,18 +7,10 @@ load("//msbuild/source_runtime:native_product.bzl", "runtime_native_sources")
 load("//msbuild/source_runtime:packs.bzl", "runtime_pack_sdk")
 load("//msbuild/source_sdk:producer.bzl", "source_runtime_layout")
 load("//msbuild/testing:defs.bzl", "MSBuildSdkLayoutInfo", "sdk_files", "sdk_layout_info")
-load(":helpers.bzl", "action", "paths")
-
-_SDK_SUBSET_PLATFORM = {
-    "//command_line_option:platforms": str(Label(":sdk_subset_linux")),
-    "//command_line_option:extra_execution_platforms": [str(Label(":sdk_subset_linux"))],
-}
+load(":helpers.bzl", "action", "expose_output_groups", "fixture_files", "paths", "platform_config")
 
 def _fixture(ctx):
-    root = ctx.label.name + "/"
-    dotnet = ctx.actions.declare_file(root + "dotnet")
-    ctx.actions.write(dotnet, "", is_executable = True)
-    names = ["host", "shared", "sdk", "packs", "templates"] if ctx.attr.trees else [
+    names = [] if ctx.attr.trees else [
         "host/fxr/core.so",
         "shared/Microsoft.NETCore.App/core.dll",
         "shared/Microsoft.AspNetCore.App/web.dll",
@@ -27,18 +19,10 @@ def _fixture(ctx):
         "packs/Microsoft.NETCore.App.Ref/ref.dll",
         "templates/template.nupkg",
     ]
-    files = [dotnet]
-    for path in names:
-        file = ctx.actions.declare_directory(root + path) if ctx.attr.trees else ctx.actions.declare_file(root + path)
-        if ctx.attr.trees:
-            ctx.actions.run_shell(outputs = [file], arguments = [file.path], command = 'mkdir -p "$1"')
-        else:
-            ctx.actions.write(file, "")
-        files.append(file)
-    for name in ["LICENSE.txt", "ThirdPartyNotices.txt"]:
-        file = ctx.actions.declare_file(root + name)
-        ctx.actions.write(file, "")
-        files.append(file)
+    trees = ["host", "shared", "sdk", "packs", "templates"] if ctx.attr.trees else []
+    outputs = fixture_files(ctx, ["dotnet"] + names + ["LICENSE.txt", "ThirdPartyNotices.txt"], trees)
+    files = outputs.values()
+    dotnet = outputs["dotnet"]
     info = sdk_layout_info(dotnet, files)
     unrelated = ctx.actions.declare_file(ctx.label.name + ".unrelated")
     ctx.actions.write(unrelated, "")
@@ -53,10 +37,8 @@ def _fixture(ctx):
 _fixture_rule = rule(implementation = _fixture, attrs = {"trees": attr.bool()})
 
 def _packs(ctx):
-    files = [ctx.actions.declare_directory(ctx.label.name + "/" + name) for name in ["ref", "runtime", "apphost", "aspnet"]]
-    for file in files:
-        ctx.actions.run_shell(outputs = [file], arguments = [file.path], command = 'mkdir -p "$1"')
-    return [DefaultInfo(files = depset(files)), OutputGroupInfo(**{name: depset([file]) for name, file in zip(["ref", "runtime", "apphost", "aspnet"], files)})]
+    files = fixture_files(ctx, trees = ["ref", "runtime", "apphost", "aspnet"])
+    return [DefaultInfo(files = depset(files.values())), OutputGroupInfo(**{name: depset([file]) for name, file in files.items()})]
 
 _packs_rule = rule(implementation = _packs)
 
@@ -134,16 +116,14 @@ def sdk_subset_tests(name):
         name: Test name prefix.
     """
     native.platform(name = "sdk_subset_linux", constraint_values = ["@platforms//os:linux", "@platforms//cpu:aarch64"])
-    settings = _SDK_SUBSET_PLATFORM
+    settings = platform_config(":sdk_subset_linux", ":sdk_subset_linux")
     native.alias(name = "sdk_toolchain", actual = ":fake_sdk", tags = ["manual"])
     _packs_rule(name = "sdk_subset_packs", tags = ["manual"])
-    for group in ["ref", "runtime", "apphost", "aspnet"]:
-        native.filegroup(name = "sdk_subset_" + group, srcs = [":sdk_subset_packs"], output_group = group, tags = ["manual"])
+    expose_output_groups("sdk_subset_packs", ["ref", "runtime", "apphost", "aspnet"], prefix = "sdk_subset")
     for kind in ["downloaded", "source"]:
         fixture = "sdk_subset_" + kind + "_input"
         _fixture_rule(name = fixture, trees = kind == "source", tags = ["manual"])
-        for group in ["dotnet", "pack_compiler", "aspnet_ref", "runtime"]:
-            native.filegroup(name = fixture + "_" + group, srcs = [":" + fixture], output_group = group, tags = ["manual"])
+        expose_output_groups(fixture, ["dotnet", "pack_compiler", "aspnet_ref", "runtime"])
         typed = "sdk_subset_" + kind
         sdk_files(
             name = typed,

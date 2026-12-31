@@ -27,7 +27,7 @@ internal static partial class Desktop
     {
         int spawns = 0, hits = 0;
         var graphs = new Map();
-        foreach (var action in RecoveryTools.ExecutionLog(trace, [], ["mnemonic", "targetLabel", "cacheHit"]))
+        foreach (var action in ExecutionLogs.ExecutionLog(trace, [], ["mnemonic", "targetLabel", "cacheHit"]))
         {
             spawns++;
             bool hit = (bool?)action["cacheHit"] == true;

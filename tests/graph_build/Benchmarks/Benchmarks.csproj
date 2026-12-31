@@ -13,7 +13,6 @@
     <Compile Include="../Cache/CacheServer.cs" />
     <Compile Include="*.cs" />
     <Compile Include="../../managed/GraphChain.cs" />
-    <Compile Include="../../source_sdk/Qualification/QualificationHost.cs" />
-    <Compile Include="../../runtime/Measurement/RecoveryTools.cs" />
+    <Compile Include="../../support/*.cs" />
   </ItemGroup>
 </Project>

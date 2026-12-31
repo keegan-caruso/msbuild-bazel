@@ -1,9 +1,5 @@
 internal sealed partial class Scenario
 {
-    private string[] PackageOptions() => Env("SDK_WEB_CACHE_URL") is { Length: > 0 } url
-        ? ["--disk_cache=", "--remote_cache=" + url, "--remote_cache_async=false", "--remote_download_outputs=all"]
-        : ["--disk_cache=", "--remote_cache="];
-
     // Prime the same archive cache the relocated, offline build will read.
     private void PreparePackageCache()
     {
@@ -24,14 +20,14 @@ internal sealed partial class Scenario
             string output = Run(Env("BIT_BAZEL_BINARY"), ["--batch", "--ignore_all_rc_files", "--output_base=" + Scratch + "/recovered",
                 ..command, "--lockfile_mode=error", "--repository_disable_download", "--repository_cache=" + cache, "--execution_log_json_file=" + log]);
             verify(output);
-            if (Env("SDK_WEB_CACHE_URL") != "") RemoteHits(log, hits);
+            if (Env("SDK_WEB_CACHE_URL") != "") new ExecutionTrace(log).RemoteHits(hits);
         });
     }
 
     private static HashSet<string> PackageVersions(JsonNode manifest) =>
         manifest["packages"]!.AsArray().Select(p => p!["id"] + "/" + p["version"]).ToHashSet();
 
-    private void NugetGraph()
+    public void NugetGraph()
     {
         PreparePackageCache();
         File.Move("BUILD.template", "BUILD.bazel");
@@ -53,7 +49,7 @@ internal sealed partial class Scenario
         DeclarePackageSync("""projects=["App/App.csproj","Library/Library.csproj"], package_inputs=[".editorconfig"], mappings="mappings.json" """);
         PackageSync(false);
         DeclarePackageTest("build", "App/App.csproj");
-        var options = PackageOptions();
+        var options = CacheFlags(Env("SDK_WEB_CACHE_URL"));
         string[] test = ["test", "//:test", ..options, "--test_output=all"];
         const string pass = "PASS: central versions, transitive Options";
         Contains(Bazel(test), pass);
@@ -75,7 +71,7 @@ internal sealed partial class Scenario
         RecoverPackages(["App", "Library", "Directory.Packages.props", ".editorconfig"], test, output => Contains(output, pass), ("MSBuildGraph", 1));
     }
 
-    private void NugetSdks()
+    public void NugetSdks()
     {
         PreparePackageCache();
         const string props = "Directory.Build.props", global = "global.json";
@@ -106,7 +102,7 @@ internal sealed partial class Scenario
             msbuild_graph_output(name="proof", graph=":graph", path="Utility/out/proof.txt")
 
             """);
-        string[] build = ["build", "//:proof", "--strategy=MSBuildGraph=linux-sandbox", ..PackageOptions()];
+        string[] build = ["build", "//:proof", "--strategy=MSBuildGraph=linux-sandbox", ..CacheFlags(Env("SDK_WEB_CACHE_URL"))];
         Bazel(build);
         const string proof = GraphWorkspace + "/Utility/out/proof.txt";
         Check(File.ReadLines(proof).First() == "42" && Hash(proof) == Hash(GraphWorkspace + "/Consumer/bin/Release/net10.0/proof.txt"), proof);
@@ -133,10 +129,10 @@ internal sealed partial class Scenario
         Check((int)Json("bazel-bin/graph.graph/report.json")["evaluatedProjects"]! >= 3, "Traversal graph");
         var products = FileHashes(GraphWorkspace).ToArray();
         RecoverPackages(["Library", "Consumer", "Utility", "Empty", "dirs.proj", props, "packages.lock.json"], build,
-            _ => Check(products.SequenceEqual(FileHashes(GraphWorkspace)), "Recovered products"), ("MSBuildGraph", 1), ("MSBuildGraphRestore", 1));
+            _ => AssertTreeParity(GraphWorkspace, products, "Recovered products"), ("MSBuildGraph", 1), ("MSBuildGraphRestore", 1));
     }
 
-    private void NugetUpdate()
+    public void NugetUpdate()
     {
         const string web = "Web/packages.lock.json", props = "Directory.Build.props";
         var manifest = UpdatePackages();
@@ -152,22 +148,17 @@ internal sealed partial class Scenario
         Append(BuildFile, """
             msbuild_sync(name="sync", projects=["Web/Web.csproj","Tests/Tests.csproj"], mappings="mappings.json", package_lock="@nuget//:packages")
             """);
-        string sync = Temp + "/sync-actions.json", graph = Temp + "/graph-actions.json";
-        Bazel("run", "//:sync", "--remote_cache=", "--disk_cache=", "--execution_log_json_file=" + sync);
+        var sync = Trace(Temp + "/sync-actions.json", ["run", "//:sync", .. CacheFlags()]);
         Bazel("run", "//:sync", "--", "--check");
         Bazel("build", "@json_assets//:package/lib/net6.0/Newtonsoft.Json.dll", "--repository_disable_download");
         var contract = Json(Contract);
         foreach (var path in locks.Select(n => n!.ToString()))
             Check(contract["DefinitionDigests"]![path] != null && contract["SharedInputs"]!.AsArray().Any(n => (string?)n == path), path);
-        Bazel("test", "//:tests", "//:web_test", "//:published_test", "--remote_cache=", "--disk_cache=", "--test_output=errors", "--execution_log_json_file=" + graph);
+        var graph = Trace(Temp + "/graph-actions.json", ["test", "//:tests", "//:web_test", "//:published_test", .. CacheFlags(), "--test_output=errors"]);
         Bazel("build", "//:contract");
         Check(Hash(Contract) == Hash("bazel-bin/contract.sync-prepared/" + Contract), "Build contract differs from explicit sync");
         Check(!File.Exists("bazel-bin/contract.sync-prepared/graph.generated.bzl"), "Locked contract emitted a Starlark sidecar");
-        foreach (var file in new[] { sync, graph })
-        {
-            var actions = Actions(file).Select(a => (string?)a["mnemonic"]).ToArray();
-            Check(!actions.Contains("MSBuildNugetValidate") && !actions.Contains("MSBuildNugetExtract"), file);
-        }
+        foreach (var trace in new[] { sync, graph }) trace.Expect(("MSBuildNugetValidate", 0), ("MSBuildNugetExtract", 0));
         var before = Read(props);
         Replace(props, "</Project>", """<ItemGroup><PackageReference Include="RulesMSBuild.NonexistentQualificationPackage" Version="999.0.0"/></ItemGroup></Project>""");
         RejectUpdate("existing locks were left unchanged", web);

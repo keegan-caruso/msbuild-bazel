@@ -8,53 +8,39 @@ load(":graph_layouts.bzl", "layouts_tests")
 load(":graph_partitions.bzl", "partitions_tests")
 load(":graph_publication.bzl", "publication_tests")
 load(":graph_sdk.bzl", "sdk_tests")
-load(":helpers.bzl", "action", "failure_test", "paths", "request")
+load(":helpers.bzl", "action", "assert_env", "assert_inputs", "failure_cases", "failure_test", "paths", "platform_config", "request")
 
 def _inputs(env, targets):
     for step in [action(targets.package, "MSBuildNugetExtract"), action(targets.layout, "MSBuildLayout")]:
-        env.expect.that_str(step.env["LANG"]).equals("C.UTF-8")
-        env.expect.that_str(step.env["TZ"]).equals("UTC")
-    build = action(targets.graph, "MSBuildGraph")
-    env.expect.that_collection(paths(targets.graph[OutputGroupInfo].runner)).contains_exactly(["tests/analysis/Runner.dll"])
-    env.expect.that_collection(paths(build.inputs)).contains_at_least(["tests/analysis/App.csproj", "tests/analysis/Source.cs", "tests/analysis/contract.json", "tests/analysis/sdk.txt"])
-    env.expect.that_collection(build.argv).contains("0")
+        assert_env(env, step, {"LANG": "C.UTF-8", "TZ": "UTC"})
 
-    # Archives are staged by Restore; the validation action must remain required
-    # without exposing its expanded package tree as a graph input.
-    env.expect.that_collection(paths(build.inputs)).contains_at_least(["tests/analysis/fixture.nupkg", "tests/analysis/package.validated.json"])
-    env.expect.that_collection(paths(build.inputs)).not_contains("tests/analysis/package.package")
-    env.expect.that_collection(paths(build.inputs)).contains("tests/analysis/tree/bin")
+    # Keep the archive and validation action without staging the expanded package.
+    required = ["App.csproj", "Source.cs", "contract.json", "sdk.txt", "fixture.nupkg", "package.validated.json", "tree/bin"]
+    build = assert_inputs(env, targets.graph, ["tests/analysis/" + path for path in required], ["tests/analysis/package.package"])
+    env.expect.that_collection(paths(targets.graph[OutputGroupInfo].runner)).contains_exactly(["tests/analysis/Runner.dll"])
+    env.expect.that_collection(build.argv).contains("0")
     env.expect.that_str(targets.tool[MSBuildBindingInfo].tool.entry_point).equals("Tasks.dll")
     env.expect.that_str(targets.tool[MSBuildBindingInfo].tool.directory.short_path).equals(targets.layout[MSBuildLayoutInfo].directory.short_path)
     env.expect.that_str(targets.tool[MSBuildBindingInfo].property_name).equals("TaskLocation")
 
 def _generated_restore(env, targets):
-    restore = action(targets.restore, "MSBuildGraphRestore")
-    build = action(targets.build, "MSBuildGraph")
-    debug = action(targets.debug, "MSBuildGraph")
-    env.expect.that_collection(paths(restore.inputs)).contains("tests/analysis/App.csproj")
-    env.expect.that_collection(paths(restore.inputs)).not_contains("tests/analysis/Source.cs")
-    env.expect.that_collection(paths(build.inputs)).contains("tests/analysis/generated_restore.restore")
-    env.expect.that_collection(paths(debug.inputs)).not_contains("tests/analysis/debug_restore.restore")
+    assert_inputs(env, targets.restore, ["tests/analysis/App.csproj"], ["tests/analysis/Source.cs"], "MSBuildGraphRestore")
+    assert_inputs(env, targets.build, ["tests/analysis/generated_restore.restore"])
+    assert_inputs(env, targets.debug, exclude = ["tests/analysis/debug_restore.restore"])
 
 def _options(env, targets):
     for target, mnemonic in [(targets.public, "MSBuildGraph"), (targets.build, "MSBuildGraph"), (targets.restore, "MSBuildGraphRestore")]:
         step = action(target, mnemonic)
-        env.expect.that_str(step.env["TARGET"]).equals("value")
-        env.expect.that_str(step.env["OVERRIDE"]).equals("last=one,two")
-        env.expect.that_str(step.env["BLANK"]).equals("")
+        assert_env(env, step, {"TARGET": "value", "OVERRIDE": "last=one,two", "BLANK": ""})
         args = request(target, ".graph-request.json")["args"] if step.argv[-1].endswith(".graph-request.json") else json.decode(step.env["RULES_MSBUILD_GRAPH_ARGS"])
         env.expect.that_str(json.encode(args)).equals(json.encode(["-p:TargetArg=a b", "-p:Flag=one", "-p:Flag=two"]))
 
 def _node_policy(env, targets, restricted):
-    build = action(targets.prepared, "MSBuildGraph")
+    build = assert_inputs(env, targets.prepared, ["tests/analysis/safe_restore.restore"])
     restore = action(targets.restore, "MSBuildGraphRestore")
-    env.expect.that_collection(paths(build.inputs)).contains("tests/analysis/safe_restore.restore")
     for step in [restore, build]:
-        env.expect.that_str(step.env["RULES_MSBUILD_GRAPH_TRUSTED_SDK"]).equals("1")
-        env.expect.that_bool("RULES_MSBUILD_PARTITION_RESTORE" in step.env).equals(False)
-    for target, mnemonic in [(targets.graph, "MSBuildGraph"), (targets.restore, "MSBuildGraphRestore"), (targets.prepared, "MSBuildGraph")]:
-        step = action(target, mnemonic)
+        assert_env(env, step, {"RULES_MSBUILD_GRAPH_TRUSTED_SDK": "1"}, absent = ["RULES_MSBUILD_PARTITION_RESTORE"])
+    for target, step in [(targets.graph, action(targets.graph)), (targets.restore, restore), (targets.prepared, build)]:
         if step.argv[-1].endswith(".graph-request.json"):
             env.expect.that_bool(request(target, ".graph-request.json")["singleNode"]).equals(restricted)
         else:
@@ -84,12 +70,10 @@ def graph_tests(name):
     publication_tests(name)
     coverage_tests(name)
 
-    for case, attrs, message in [
+    failure_cases(name, msbuild_graph, common, [
         ("source_root", {"source_root": "other"}, "Graph source is outside source_root"),
         ("input_escape", {"input_paths": {"payload.txt": "../outside"}}, "Graph input_paths requires safe"),
-    ]:
-        msbuild_graph(name = case, **dict(common, **attrs))
-        failure_test(name + "_" + case, ":" + case, message)
+    ])
     graph_restore_rule(name = "safe_restore", **common)
     prepared = struct(sources = ["App.csproj"], input_paths = {})
     msbuild_graph_generated(name = "generated", prepared_restore = prepared, **common)
@@ -121,34 +105,17 @@ def graph_tests(name):
         failure_test(name + "_" + case, ":" + case, "Reserved graph environment name: " + key)
     native.platform(name = "restricted_exec", parents = ["@platforms//host"], constraint_values = ["//msbuild:restricted_ipc"])
     node_targets = {"graph": ":graph", "restore": ":safe_restore", "prepared": ":prepared"}
-    analysis_test(
-        name = name + "_restricted_exec",
-        targets = node_targets,
-        config_settings = {"//command_line_option:extra_execution_platforms": [str(Label(":restricted_exec"))]},
-        impl = lambda env, targets: _node_policy(env, targets, True),
-    )
-    analysis_test(
-        name = name + "_restricted_target",
-        targets = node_targets,
-        config_settings = {
-            "//command_line_option:platforms": str(Label(":restricted_exec")),
-            "//command_line_option:extra_execution_platforms": ["@platforms//host"],
-            "//command_line_option:action_env": [],
-        },
-        impl = lambda env, targets: _node_policy(env, targets, False),
-    )
-    analysis_test(
-        name = name + "_single_node_ignores_action_env",
-        targets = node_targets,
-        config_settings = {"//command_line_option:action_env": ["RULES_MSBUILD_GRAPH_SINGLE_NODE=1"]},
-        impl = lambda env, targets: _node_policy(env, targets, False),
-    )
-    analysis_test(
-        name = name + "_single_node_flag",
-        targets = node_targets,
-        config_settings = {str(Label("//msbuild:single_node")): True},
-        impl = lambda env, targets: _node_policy(env, targets, True),
-    )
+    restricted_target = platform_config(":restricted_exec") | {
+        "//command_line_option:extra_execution_platforms": ["@platforms//host"],
+        "//command_line_option:action_env": [],
+    }
+    for case, settings, single in [
+        ("restricted_exec", platform_config(execution = ":restricted_exec"), True),
+        ("restricted_target", restricted_target, False),
+        ("single_node_ignores_action_env", {"//command_line_option:action_env": ["RULES_MSBUILD_GRAPH_SINGLE_NODE=1"]}, False),
+        ("single_node_flag", {str(Label("//msbuild:single_node")): True}, True),
+    ]:
+        analysis_test(name = name + "_" + case, targets = node_targets, config_settings = settings, impl = lambda env, targets, value = single: _node_policy(env, targets, value))
     msbuild_graph_output(name = "restore_tree", graph = ":safe_restore", path = "obj", directory = True, tags = ["manual"])
     msbuild_tool(name = "unsafe_tool", layout = ":tool_layout", entry_point = "../Tasks.dll", property_name = "TaskLocation", tags = ["manual"])
     failure_test(name + "_tool_escape", ":unsafe_tool", "Tool entry_point must be a safe")

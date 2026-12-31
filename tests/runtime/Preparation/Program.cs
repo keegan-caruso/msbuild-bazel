@@ -1,35 +1,17 @@
+global using static TarFixtures;
+global using static SafePaths;
+global using static Harness;
 global using static RuntimePins;
 using System.Runtime.InteropServices;
 using System.Text.Encodings.Web;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using static System.IO.Path;
 
 internal static partial class Preparation
 {
-    static readonly string Root = Environment.GetEnvironmentVariable("RULES_MSBUILD_TEST_ROOT") ?? Directory.GetCurrentDirectory();
+    static readonly string Root = TestRoot;
     static readonly string Upstream = Combine(Root, "tests/graph_build/upstream");
     static readonly JsonSerializerOptions Pretty = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    static void Require(bool valid, string message)
-    {
-        if (!valid)
-            throw new InvalidDataException(message);
-    }
-
-    static JsonObject Read(string path) => JsonNode.Parse(File.ReadAllBytes(path))!.AsObject();
     static void Write(string path, object value) => File.WriteAllText(path, JsonSerializer.Serialize(value, Pretty) + "\n");
-
-    static string? Option(List<string> args, string name)
-    {
-        int index = args.FindIndex(arg => arg == name || arg.StartsWith(name + "=", StringComparison.Ordinal));
-        if (index < 0)
-            return null;
-        bool separate = args[index] == name;
-        string value = separate ? args[index + 1] : args[index][(name.Length + 1)..];
-        args.RemoveRange(index, separate ? 2 : 1);
-        return value;
-    }
 
     static int Main(string[] args)
     {
@@ -47,11 +29,7 @@ internal static partial class Preparation
                     break;
                 case ["linux-exec", var folder, var action, .. var app]:
                     var command = LinuxCommand(folder, Read(Combine(folder, "setup.json")), action, app);
-                    using (var process = System.Diagnostics.Process.Start(command)!)
-                    {
-                        process.WaitForExit();
-                        return process.ExitCode;
-                    }
+                    return System.Diagnostics.Process.Run(command).ExitCode;
                 case ["self-test"]:
                     TestLinuxSetup();
                     SelfTest();

@@ -77,7 +77,7 @@ public sealed class GraphPrivateAssets : ToolFixture
             """);
         string app = PathOf("consumer/App.csproj");
         Command("restore", app, "--configfile", PathOf("consumer/NuGet.Config"), "--packages", PathOf("consumer/nuget"), "-p:NuGetAudit=false");
-        var assets = JsonNode.Parse(Read("consumer/obj/project.assets.json"))!;
+        var assets = ReadJson("consumer/obj/project.assets.json");
         Assert.Equal(["Library/1.0.0", "PublicDependency/1.0.0", "SelectiveDependency/1.0.0"], assets["libraries"]!.AsObject().Select(p => p.Key).Order());
         var target = Assert.Single(assets["targets"]!.AsObject()).Value!;
         Assert.NotNull(target["PublicDependency/1.0.0"]!["compile"]!["lib/net11.0/PublicDependency.dll"]);
@@ -92,7 +92,7 @@ public sealed class GraphPrivateAssets : ToolFixture
         foreach (string name in new[] { "PrivateDependency", "SelectiveDependency" })
         {
             Write("consumer/Program.cs", $"System.Console.WriteLine({name}.Value);");
-            var failure = Run(Dotnet, build);
+            var failure = DotnetRun(build);
             Assert.NotEqual(0, failure.Code);
             Assert.Contains("CS0103", failure.Stdout);
             Assert.Contains(name, failure.Stdout);

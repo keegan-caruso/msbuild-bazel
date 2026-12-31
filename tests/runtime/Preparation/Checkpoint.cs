@@ -1,9 +1,6 @@
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Runtime.Versioning;
-using System.Text.Json;
-using System.Text.RegularExpressions;
-using static System.IO.Path;
 
 [UnsupportedOSPlatform("windows")]
 internal static partial class Preparation
@@ -147,10 +144,7 @@ internal static partial class Preparation
         }
         Require(WorkspaceInputs(root).SetEquals(actual), "Unexpected files in the input checkpoint");
         var module = Combine(root, "MODULE.bazel");
-        var text = File.ReadAllText(module);
-        var pattern = new Regex("local_path_override\\(module_name=\"rules_msbuild\",path=\"[^\"]+\"\\)");
-        Require(pattern.Count(text) == 1, "Expected a single local_path_override");
-        File.WriteAllText(module, pattern.Replace(text, _ => $"local_path_override(module_name=\"rules_msbuild\",path={JsonSerializer.Serialize(Root)})"));
+        File.WriteAllText(module, WorkspaceFixtures.RewriteRulesOverride(File.ReadAllText(module), JsonSerializer.Serialize(Root)));
         return root;
     }
 }

@@ -2,19 +2,14 @@ using System.IO.Compression;
 
 internal sealed partial class Scenario
 {
-    private void PackageSdks()
+    public void PackageSdks()
     {
         WindowsSdk();
         const string archive = "microsoft.dotnet.arcade.sdk.1.0.0.nupkg";
-        using (var package = ZipFile.Open(archive, ZipArchiveMode.Create))
-            foreach (var (path, text) in new[] {
-                ("Microsoft.DotNet.Arcade.Sdk.nuspec", "<package><metadata><id>Microsoft.DotNet.Arcade.Sdk</id><version>1.0.0</version><authors>fixture</authors><description>fixture</description><packageTypes><packageType name=\"MSBuildSdk\" /></packageTypes></metadata></package>"),
-                ("sdk/Sdk.props", "<Project><PropertyGroup><DefineConstants>$(DefineConstants);PACKAGE_SDK</DefineConstants></PropertyGroup><ItemGroup><GlobalAnalyzerConfigFiles Include=\"$(MSBuildProjectDirectory)/../../missing.globalconfig\" /></ItemGroup></Project>"),
-                ("sdk/Sdk.targets", "<Project />") })
-            {
-                using var writer = new StreamWriter(package.CreateEntry(path).Open());
-                writer.Write(text);
-            }
+        WriteZip(archive, ZipArchiveMode.Create,
+            ("Microsoft.DotNet.Arcade.Sdk.nuspec", "<package><metadata><id>Microsoft.DotNet.Arcade.Sdk</id><version>1.0.0</version><authors>fixture</authors><description>fixture</description><packageTypes><packageType name=\"MSBuildSdk\" /></packageTypes></metadata></package>"),
+            ("sdk/Sdk.props", "<Project><PropertyGroup><DefineConstants>$(DefineConstants);PACKAGE_SDK</DefineConstants></PropertyGroup><ItemGroup><GlobalAnalyzerConfigFiles Include=\"$(MSBuildProjectDirectory)/../../missing.globalconfig\" /></ItemGroup></Project>"),
+            ("sdk/Sdk.targets", "<Project />"));
         var global = Json("global.json");
         global["msbuild-sdks"] = new JsonObject { ["Microsoft.DotNet.Arcade.Sdk"] = "1.0.0", ["Unused.Sdk"] = "9.9.9" };
         Save("global.json", global);
@@ -27,7 +22,7 @@ internal sealed partial class Scenario
         Write("mapping.json", """{"projectDefaults":{"referenceBoundary":true,"preparedRestore":false}}""");
         string authored = $$"""
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_package","msbuild_package_lock","msbuild_graph_binary", "msbuild_sync")
-            msbuild_nuget_package(name="sdk",package_id="Microsoft.DotNet.Arcade.Sdk",version="1.0.0",archive="{{archive}}",archive_sha256="{{Hash(archive)}}",content_hash="{{Convert.ToBase64String(SHA512.HashData(File.ReadAllBytes(archive)))}}")
+            {{NugetArchive("sdk", "Microsoft.DotNet.Arcade.Sdk", "1.0.0", archive)}}
             msbuild_package_lock(name="packages",packages=[":sdk"])
             msbuild_sync(name="sync",qualification="auto",package_lock=":packages",mappings="mapping.json",projects=["App/App.csproj"])
 

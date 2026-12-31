@@ -8,8 +8,7 @@ internal sealed partial class Qualification
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? sdkDigests,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonNode? metrics)
     {
-        public bool IsTest() => mnemonic == "TestRunner" && commandArgs is [var first, ..]
-            && first.EndsWith("/test-setup.sh", StringComparison.Ordinal);
+        public bool IsTest() => ExecutionLogs.IsTest(mnemonic, commandArgs?.FirstOrDefault());
     }
 
     private sealed record Input(string path, long logicalBytes, string? sha256);
@@ -18,10 +17,9 @@ internal sealed partial class Qualification
     private static List<ActionRow> Actions(string log, Dictionary<string, Input>? files = null)
     {
         List<ActionRow> rows = [];
-        var reader = new Utf8JsonReader(File.ReadAllBytes(log), new JsonReaderOptions { AllowMultipleValues = true });
-        while (reader.Read())
+        string[] fields = ["mnemonic", "actualOutputs", "cacheHit", "targetLabel", "commandArgs", "metrics"];
+        foreach (var row in ExecutionLogs.ExecutionLog(log, [], files == null ? fields : [.. fields, "inputs"]))
         {
-            var row = JsonNode.Parse(ref reader)!;
             string name = row["mnemonic"]?.ToString() ?? "";
             string[]? digests = name != "SourceSdkArchive" ? null : (row["actualOutputs"]?.AsArray() ?? [])
                 .Where(x => x!["path"]!.ToString().EndsWith("/archive.generated/sdk.tar.gz", StringComparison.Ordinal))

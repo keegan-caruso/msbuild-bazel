@@ -1,17 +1,10 @@
 using System.Formats.Tar;
-using System.Text.Json.Nodes;
-using static System.IO.Path;
 
 internal sealed partial class RuntimeSetup
 {
     RuntimeSetup(string root, string output) : this(["source", output], mac: false) => Root = root;
 
-    static void Reject(Action action, string message)
-    {
-        try { action(); }
-        catch (InvalidDataException error) when (error.Message.Contains(message, StringComparison.OrdinalIgnoreCase)) { return; }
-        throw new InvalidDataException("Expected rejection: " + message);
-    }
+    static void Reject(Action action, string message) => Harness.Reject(action, message, StringComparison.OrdinalIgnoreCase);
 
     internal static void StateChecks(string temporaryDirectory)
     {
@@ -84,7 +77,7 @@ internal sealed partial class RuntimeSetup
     {
         string source = Combine(Output, "file"), archive = Combine(Output, "rules.tar");
         File.WriteAllText(source, "complete");
-        using (var writer = new TarWriter(File.Create(archive)))
+        using (var writer = TarFixtures.Uncompressed(archive, TarEntryFormat.Pax))
         {
             writer.WriteEntry(source, "old");
             writer.WriteEntry(source, "../invalid");
@@ -92,7 +85,7 @@ internal sealed partial class RuntimeSetup
         Reject(() => FreezeRules(), "Invalid member");
         Require(!Directory.EnumerateDirectories(Output, "rules*").Any() && !Path.Exists(Combine(Output, "invalid")),
             "Published a partial snapshot or wrote outside staging");
-        using (var writer = new TarWriter(File.Create(archive))) writer.WriteEntry(source, "new");
+        using (var writer = TarFixtures.Uncompressed(archive, TarEntryFormat.Pax)) writer.WriteEntry(source, "new");
         string frozen = FreezeRules();
         Require(!Path.Exists(Combine(frozen, "old")) && File.ReadAllText(Combine(frozen, "new")) == "complete", "Stale rules after retry");
     }

@@ -15,7 +15,7 @@ internal static partial class Program
 
     // Derive the compiler inputs and copy destinations selected by a pinned raw Build.
     // Consumers still review these bindings before passing them back to ProjectSync.
-    static void ReferenceBindings(Options options)
+    static void ReferenceBindings(ParsedOptions options)
     {
         var args = options.Arguments(3);
         var contract = Read(args[0]);

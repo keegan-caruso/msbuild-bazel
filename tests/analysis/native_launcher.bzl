@@ -2,14 +2,12 @@
 
 load("@rules_shell//shell/toolchains:sh_toolchain.bzl", "sh_toolchain")
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("@rules_testing//lib:truth.bzl", "matching")
-load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_explain", "msbuild_graph_binary", "msbuild_graph_test", "msbuild_native_tools")
 load("//msbuild/testing:defs.bzl", "SHELL_LAUNCHER_TOOLCHAINS", "SHELL_TOOLCHAIN", "shell_launcher", "shell_launcher_attrs")
 load("//msbuild/testing:launchers.bzl", "launcher_fixtures")
 load(":cross_launchers.bzl", "cross_launcher_tests")
 load(":graph_launch_manifests.bzl", "deferred_launcher_tests")
-load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "paths", "request")
+load(":helpers.bzl", "FAKE_SDK_PLATFORM", "UNIFIED_TOOLS", "action", "action_names", "assert_inputs", "assert_runfiles", "failure_test", "paths", "platform_config", "request")
 
 ScriptInfo = provider("The original script wrapped by the launcher probe.", fields = ["file"])
 
@@ -39,9 +37,8 @@ probe = rule(
 )
 
 def _windows(env, target):
-    generated = action(target, "MSBuildShellLauncher")
+    generated = assert_inputs(env, target, exclude = ["tests/analysis/dotnet"], mnemonic = "MSBuildShellLauncher")
     env.expect.that_str(generated.argv[0]).contains("_synthetic_launcher_maker.sh")
-    env.expect.that_collection(paths(generated.inputs)).not_contains("tests/analysis/dotnet")
     script = target[ScriptInfo].file
     executable = target[DefaultInfo].files_to_run.executable
     env.expect.that_str(executable.extension).equals("exe")
@@ -63,33 +60,26 @@ def _fixture_launchers(env, target):
 
 def _unix(env, target):
     env.expect.that_str(target[DefaultInfo].files_to_run.executable.path).equals(target[ScriptInfo].file.path)
-    env.expect.that_collection([item.mnemonic for item in target[TestingAspectInfo].actions]).not_contains("MSBuildShellLauncher")
+    env.expect.that_collection(action_names(target)).not_contains("MSBuildShellLauncher")
 
 def _unused_inputs_uses_managed_helper(env, target):
-    build = action(target, "MSBuildGraph")
+    build = assert_inputs(env, target, ["tests/analysis/deep__app.graph-request.json"])
     env.expect.that_str(build.argv[0]).contains("dotnet")
     env.expect.that_str(build.argv[2]).equals("graph")
     env.expect.that_collection(build.argv).not_contains("C:/Program Files/Git/bin/bash.exe")
-    env.expect.that_collection(paths(build.inputs)).contains("tests/analysis/deep__app.graph-request.json")
 
 def _layout_uses_native_artifact_tools(env, target):
-    layout = action(target, "MSBuildLayout")
+    layout = assert_inputs(env, target, exclude = ["tests/analysis/dotnet"], mnemonic = "MSBuildLayout")
     env.expect.that_str(layout.argv[0]).contains("ArtifactTools")
-    env.expect.that_collection(paths(layout.inputs)).not_contains("tests/analysis/dotnet")
 
 def _test_protocol_uses_target_runtime(env, targets):
-    runfiles = paths(targets.test[DefaultInfo].default_runfiles.files)
     host = targets.host[MSBuildRuntimeInfo]
     direct = getattr(host, "runfiles_host", None)
-    if direct:
-        env.expect.that_collection(runfiles).contains_at_least(paths(direct.files))
-        env.expect.that_collection(runfiles).not_contains(host.directory.short_path)
-    else:
-        env.expect.that_collection(runfiles).contains(host.directory.short_path)
-    env.expect.that_collection(runfiles).not_contains("tests/analysis/sdk.txt")
+    directory = [host.directory.short_path]
+    assert_runfiles(env, targets.test, paths(direct.files) if direct else directory, ["tests/analysis/sdk.txt"] + (directory if direct else []))
 
 def _unified_native_prepared_graph(env, target):
-    build = action(target, "MSBuildGraph")
+    build = assert_inputs(env, target, ["tests/analysis/safe_restore.restore"])
     env.expect.that_str(build.argv[0]).contains("dotnet")
     env.expect.that_str(build.argv[1]).equals("graph")
     env.expect.that_int(len(build.argv)).equals(3)
@@ -97,31 +87,19 @@ def _unified_native_prepared_graph(env, target):
     env.expect.that_str(data["prepared"]).contains("safe_restore.restore")
     env.expect.that_bool(data["prepare"]).equals(False)
     env.expect.that_collection([item["destination"] for item in data["inputs"]]).contains("tests/analysis/App.csproj")
-    env.expect.that_collection(paths(build.inputs)).contains("tests/analysis/safe_restore.restore")
 
-def _diagnostic_unified_native(env, target):
-    env.expect.that_collection([a.mnemonic for a in target[TestingAspectInfo].actions]).not_contains("MSBuildSyncBootstrap")
-    runfiles = paths(target[DefaultInfo].default_runfiles.files)
-    env.expect.that_collection(runfiles).contains("tests/analysis/dotnet")
-    env.expect.that_collection(runfiles).not_contains("tests/analysis/sdk.txt")
-    env.expect.that_collection(runfiles).not_contains("tests/analysis/Runner.dll")
+def _launcher_files(native, diagnostic = False):
+    def check(env, target):
+        required = ["tests/analysis/dotnet" if native else "tests/analysis/Runner.dll"]
+        excluded = ["tests/analysis/Runner.dll"] if native else []
+        if diagnostic:
+            env.expect.that_collection(action_names(target)).not_contains("MSBuildSyncBootstrap")
+            excluded.append("tests/analysis/sdk.txt")
+        assert_runfiles(env, target, required, excluded)
 
-def _diagnostic_managed_no_sdk(env, target):
-    env.expect.that_collection([a.mnemonic for a in target[TestingAspectInfo].actions]).not_contains("MSBuildSyncBootstrap")
-    runfiles = paths(target[DefaultInfo].default_runfiles.files)
-    env.expect.that_collection(runfiles).contains("tests/analysis/Runner.dll")
-    env.expect.that_collection(runfiles).not_contains("tests/analysis/sdk.txt")
+    return check
 
-def _mtp_posix_unified_native(env, target):
-    runfiles = paths(target[DefaultInfo].default_runfiles.files)
-    env.expect.that_collection(runfiles).contains("tests/analysis/dotnet")
-    env.expect.that_collection(runfiles).not_contains("tests/analysis/Runner.dll")
-
-def _mtp_posix_cross_managed_fallback(env, target):
-    runfiles = paths(target[DefaultInfo].default_runfiles.files)
-    env.expect.that_collection(runfiles).contains("tests/analysis/Runner.dll")
-
-def _windows_pe(env, target):
+def _windows_executable(env, target, unified):
     default = target[DefaultInfo]
     executable = default.files_to_run.executable
     install = action(target, "MSBuildNativeLauncher")
@@ -129,26 +107,18 @@ def _windows_pe(env, target):
     env.expect.that_collection(install.outputs.to_list()).contains_exactly([executable])
     env.expect.that_str(executable.basename).equals(target.label.name + ".exe")
     env.expect.that_collection(default.default_runfiles.files.to_list()).contains(executable)
-    return install
-
-def _windows_unified_executable(env, target):
-    _windows_pe(env, target)
-    mnemonics = [a.mnemonic for a in target[TestingAspectInfo].actions]
-    env.expect.that_collection(mnemonics).contains("MSBuildNativeLauncher")
-    env.expect.that_collection(mnemonics).not_contains("MSBuildGraphRuntime")
+    mnemonics = env.expect.that_collection(action_names(target))
+    mnemonics.contains("MSBuildNativeLauncher")
     launch = request(target, ".launch.json")
-    env.expect.that_bool(len(launch.get("runtimeLayout", [])) > 0).equals(True)
-    env.expect.that_str(launch["runtimeHost"]["entryFile"]).contains("dotnet")
-    env.expect.that_str(launch["runtimeHost"]["directory"]).equals("")
-
-def _windows_legacy_executable(env, target):
-    install = _windows_pe(env, target)
+    if unified:
+        mnemonics.not_contains("MSBuildGraphRuntime")
+        env.expect.that_bool(len(launch.get("runtimeLayout", [])) > 0).equals(True)
+        env.expect.that_str(launch["runtimeHost"]["entryFile"]).contains("dotnet")
+        env.expect.that_str(launch["runtimeHost"]["directory"]).equals("")
+        return
+    mnemonics.contains("MSBuildGraphRuntime")
     env.expect.that_str(install.argv[0]).contains("launcher-template.txt")
     env.expect.that_str(install.argv[2]).contains("tests/analysis/dotnet")
-    mnemonics = [a.mnemonic for a in target[TestingAspectInfo].actions]
-    env.expect.that_collection(mnemonics).contains("MSBuildNativeLauncher")
-    env.expect.that_collection(mnemonics).contains("MSBuildGraphRuntime")
-    launch = request(target, ".launch.json")
     env.expect.that_bool("runtimeLayout" in launch).equals(False)
     env.expect.that_bool("entryFile" in launch["runtimeHost"]).equals(False)
     directories = [file.short_path for file in target[DefaultInfo].default_runfiles.files.to_list() if file.is_directory]
@@ -160,9 +130,8 @@ def native_launcher_tests(name):
     Args:
         name: Prefix for the generated test targets.
     """
-    native.platform(name = name + "_windows", constraint_values = ["@platforms//os:windows", "@platforms//cpu:x86_64"])
-    native.platform(name = name + "_unix", constraint_values = ["@platforms//os:linux", "@platforms//cpu:x86_64"])
-    native.platform(name = name + "_unix_arm64", constraint_values = ["@platforms//os:linux", "@platforms//cpu:aarch64"])
+    for suffix, os, cpu in [("windows", "windows", "x86_64"), ("unix", "linux", "x86_64"), ("unix_arm64", "linux", "aarch64")]:
+        native.platform(name = name + "_" + suffix, constraint_values = ["@platforms//os:" + os, "@platforms//cpu:" + cpu])
     synthetic_launcher_maker(name = name + "_synthetic_launcher_maker", tags = ["manual"])
     native.toolchain(
         name = name + "_maker_toolchain",
@@ -170,215 +139,70 @@ def native_launcher_tests(name):
         toolchain_type = _LAUNCHER_MAKER_TOOLCHAIN,
         target_compatible_with = ["@platforms//os:windows"],
     )
-    maker_toolchains = [str(Label(":" + name + "_maker_toolchain"))]
-    sh_toolchain(name = name + "_shell", path = "C:/Program Files/Git/bin/bash.exe", launcher = ":launcher-template.txt", tags = ["manual"])
-    native.toolchain(name = name + "_toolchain", toolchain = ":" + name + "_shell", toolchain_type = SHELL_TOOLCHAIN)
-    sh_toolchain(name = name + "_missing_shell", path = "C:/bash.exe", tags = ["manual"])
-    native.toolchain(name = name + "_missing_toolchain", toolchain = ":" + name + "_missing_shell", toolchain_type = SHELL_TOOLCHAIN)
+    prefix = ":" + name + "_"
+    maker = prefix + "maker_toolchain"
+    shell = prefix + "toolchain"
+    for suffix, path, launcher in [("", "C:/Program Files/Git/bin/bash.exe", ":launcher-template.txt"), ("missing_", "C:/bash.exe", None)]:
+        sh_toolchain(name = name + "_" + suffix + "shell", path = path, launcher = launcher, tags = ["manual"])
+        native.toolchain(name = name + "_" + suffix + "toolchain", toolchain = prefix + suffix + "shell", toolchain_type = SHELL_TOOLCHAIN)
     probe(name = name + "_generated", tags = ["manual"])
 
     # An inert external file exercises repository-relative lookup; no launcher executes.
     probe(name = name + "_external", script = "@platforms//:LICENSE", tags = ["manual"])
-    settings = {"//command_line_option:platforms": str(Label(":" + name + "_windows")), "//command_line_option:extra_toolchains": maker_toolchains + [str(Label(":" + name + "_toolchain"))], "//command_line_option:enable_runfiles": "no"}
     launcher_fixtures(name = name + "_fixtures", testonly = True, tags = ["manual"])
-    analysis_test(name = name + "_fixtures_test", target = ":" + name + "_fixtures", config_settings = settings, impl = _fixture_launchers)
-    for suffix in ["generated", "external"]:
-        analysis_test(name = name + "_" + suffix + "_test", target = ":" + name + "_" + suffix, config_settings = settings, impl = _windows)
-
-    # The launcher policy stays manifest-first even when a symlink tree exists.
-    symlinks = dict(settings)
-    symlinks["//command_line_option:enable_runfiles"] = "yes"
-    analysis_test(name = name + "_symlinks_test", target = ":" + name + "_generated", config_settings = symlinks, impl = _windows)
-    analysis_test(name = name + "_unix_test", target = ":" + name + "_generated", config_settings = {"//command_line_option:platforms": str(Label(":" + name + "_unix"))}, impl = _unix)
-    missing = dict(settings)
-    missing["//command_line_option:extra_toolchains"] = maker_toolchains + [str(Label(":" + name + "_missing_toolchain"))]
-    analysis_test(name = name + "_missing_test", target = ":" + name + "_generated", config_settings = missing, expect_failure = True, impl = lambda env, subject: env.expect.that_target(subject).failures().contains_predicate(matching.contains("require a shell toolchain")))
-    msbuild_graph_test(name = name + "_mtp_target_runtime", graph = ":graph", project = "App.csproj", test_protocol = "mtp", tags = ["manual"])
-    analysis_test(
-        name = name + "_mtp_target_runtime_test",
-        targets = {"test": ":" + name + "_mtp_target_runtime", "host": ":fake_runtime"},
-        config_settings = FAKE_SDK_PLATFORM,
-        impl = _test_protocol_uses_target_runtime,
-    )
-    analysis_test(
-        name = name + "_layout_native_tools_test",
-        target = ":tool_layout",
-        config_settings = {str(Label("//msbuild:native_helpers")): True},
-        impl = _layout_uses_native_artifact_tools,
-    )
-    analysis_test(
-        name = name + "_unused_inputs_managed_test",
-        target = ":deep__app",
-        config_settings = {
-            "//command_line_option:platforms": str(Label(":" + name + "_windows")),
-            "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_unix_arm64"))],
-            "//command_line_option:extra_toolchains": [str(Label(":" + name + "_toolchain"))],
-            str(Label("//msbuild:native_helpers")): False,
-        },
-        impl = _unused_inputs_uses_managed_helper,
-    )
-    msbuild_native_tools(
-        name = name + "_unified_osx",
-        runtime_identifier = "osx-arm64",
-        artifact_tools = ":dotnet",
-    )
-    msbuild_native_tools(
-        name = name + "_unified_linux_arm64",
-        runtime_identifier = "linux-arm64",
-        artifact_tools = ":dotnet",
-    )
-    msbuild_native_tools(
-        name = name + "_unified_linux_x64",
-        runtime_identifier = "linux-x64",
-        artifact_tools = ":dotnet",
-    )
-    msbuild_native_tools(
-        name = name + "_unified_win_x64",
-        runtime_identifier = "win-x64",
-        artifact_tools = ":dotnet",
-    )
-    msbuild_native_tools(
-        name = name + "_legacy_win_x64",
-        runtime_identifier = "win-x64",
-        artifact_tools = ":dotnet",
-        build_launcher = ":launcher-template.txt",
-        unified = False,
-    )
-    unified_toolchains = [
-        str(Label(":" + name + "_unified_osx")),
-        str(Label(":" + name + "_unified_linux_arm64")),
-        str(Label(":" + name + "_unified_linux_x64")),
-    ]
+    for suffix, rid in [("osx", "osx-arm64"), ("linux_arm64", "linux-arm64"), ("linux_x64", "linux-x64"), ("win_x64", "win-x64")]:
+        msbuild_native_tools(name = name + "_unified_" + suffix, runtime_identifier = rid, artifact_tools = ":dotnet")
+    msbuild_native_tools(name = name + "_legacy_win_x64", runtime_identifier = "win-x64", artifact_tools = ":dotnet", build_launcher = ":launcher-template.txt", unified = False)
     msbuild_graph_binary(name = name + "_split_app", graph = ":selected", project = "App.csproj", tags = ["manual"])
-    analysis_test(
-        name = name + "_mtp_posix_unified_native_test",
-        target = ":" + name + "_mtp_target_runtime",
-        config_settings = {
-            "//command_line_option:platforms": str(Label(":" + name + "_unix")),
-            "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_unix"))],
-            "//command_line_option:extra_toolchains": [str(Label(":" + name + "_unified_linux_x64"))],
-            str(Label("//msbuild:native_helpers")): False,
-        },
-        impl = _mtp_posix_unified_native,
-    )
-    cross_settings = {
-        "//command_line_option:platforms": str(Label(":" + name + "_unix_arm64")),
-        "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_unix"))],
-        "//command_line_option:extra_toolchains": [str(Label(":" + name + "_unified_linux_x64"))],
-        str(Label("//msbuild:native_helpers")): False,
-    }
-    analysis_test(
-        name = name + "_mtp_posix_cross_managed_test",
-        target = ":" + name + "_mtp_target_runtime",
-        config_settings = cross_settings,
-        impl = _mtp_posix_cross_managed_fallback,
-    )
-    analysis_test(
-        name = name + "_windows_unified_executable_test",
-        target = ":" + name + "_split_app",
-        config_settings = {
-            "//command_line_option:platforms": str(Label(":" + name + "_windows")),
-            "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_windows"))],
-            "//command_line_option:extra_toolchains": maker_toolchains + [str(Label(":" + name + "_unified_win_x64")), str(Label(":" + name + "_toolchain"))],
-            str(Label("//msbuild:native_helpers")): False,
-        },
-        impl = _windows_unified_executable,
-    )
-    analysis_test(
-        name = name + "_windows_legacy_executable_test",
-        target = ":" + name + "_split_app",
-        config_settings = {
-            "//command_line_option:platforms": str(Label(":" + name + "_windows")),
-            "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_windows"))],
-            "//command_line_option:extra_toolchains": maker_toolchains + [str(Label(":" + name + "_legacy_win_x64")), str(Label(":" + name + "_toolchain"))],
-            str(Label("//msbuild:native_helpers")): False,
-        },
-        impl = _windows_legacy_executable,
-    )
     msbuild_explain(name = name + "_explain", target = "//:graph", tags = ["manual"])
-    analysis_test(
-        name = name + "_unified_prepared_graph_test",
-        target = ":prepared",
-        config_settings = {
-            "//command_line_option:extra_toolchains": unified_toolchains,
-            str(Label("//msbuild:native_helpers")): False,
-        },
-        impl = _unified_native_prepared_graph,
-    )
-    analysis_test(
-        name = name + "_explain_unified_native_test",
-        target = ":" + name + "_explain",
-        config_settings = {
-            "//command_line_option:extra_toolchains": unified_toolchains,
-            str(Label("//msbuild:native_helpers")): False,
-        },
-        impl = _diagnostic_unified_native,
-    )
-    analysis_test(
-        name = name + "_explain_cross_managed_test",
-        target = ":" + name + "_explain",
-        config_settings = cross_settings,
-        impl = _diagnostic_managed_no_sdk,
-    )
-    analysis_test(
-        name = name + "_explain_managed_test",
-        target = ":" + name + "_explain",
-        config_settings = FAKE_SDK_PLATFORM | {str(Label("//msbuild:native_helpers")): False},
-        impl = _diagnostic_managed_no_sdk,
-    )
-    msbuild_graph_test(name = name + "_sdk_runner", graph = ":graph", project = "App.csproj", test_protocol = "vstest", tags = ["manual"])
-    for suffix, target, purpose in [
-        ("sdk_runner", ":" + name + "_sdk_runner", "VSTest SDK runner"),
-        ("managed_adapter", ":" + name + "_mtp_target_runtime", "Managed MTP/VSTest adapter"),
-        ("sync", "//:init", "ProjectSync launcher"),
-        ("diagnostic", ":" + name + "_explain", "Managed msbuild_explain"),
+    for case, protocol in [("mtp_target_runtime", "mtp"), ("sdk_runner", "vstest")]:
+        msbuild_graph_test(name = name + "_" + case, graph = ":graph", project = "App.csproj", test_protocol = protocol, tags = ["manual"])
+
+    win, unix, arm = [prefix + platform for platform in ["windows", "unix", "unix_arm64"]]
+    settings = platform_config(win, toolchains = [maker, shell]) | {"//command_line_option:enable_runfiles": "no"}
+    symlinks = settings | {"//command_line_option:enable_runfiles": "yes"}
+    missing = settings | platform_config(toolchains = [maker, prefix + "missing_toolchain"])
+    unified = platform_config(toolchains = UNIFIED_TOOLS, native_helpers = False)
+    posix = platform_config(unix, unix, [prefix + "unified_linux_x64"], False)
+    cross = posix | platform_config(arm)
+    windows = platform_config(win, win, [maker, prefix + "unified_win_x64", shell], False)
+    legacy = platform_config(win, win, [maker, prefix + "legacy_win_x64", shell], False)
+    mtp = prefix + "mtp_target_runtime"
+    explain = prefix + "explain"
+    generated = prefix + "generated"
+    tests = []
+    for suffix, target, config, check in [
+        ("fixtures", prefix + "fixtures", settings, _fixture_launchers),
+        ("generated", generated, settings, _windows),
+        ("external", prefix + "external", settings, _windows),
+        ("symlinks", generated, symlinks, _windows),
+        ("unix", generated, platform_config(unix), _unix),
+        ("layout_native_tools", ":tool_layout", platform_config(native_helpers = True), _layout_uses_native_artifact_tools),
+        ("unused_inputs_managed", ":deep__app", platform_config(win, arm, [shell], False), _unused_inputs_uses_managed_helper),
+        ("mtp_posix_unified_native", mtp, posix, _launcher_files(True)),
+        ("mtp_posix_cross_managed", mtp, cross, _launcher_files(False)),
+        ("windows_unified_executable", prefix + "split_app", windows, lambda env, target: _windows_executable(env, target, True)),
+        ("windows_legacy_executable", prefix + "split_app", legacy, lambda env, target: _windows_executable(env, target, False)),
+        ("unified_prepared_graph", ":prepared", unified, _unified_native_prepared_graph),
+        ("explain_unified_native", explain, unified, _launcher_files(True, diagnostic = True)),
+        ("explain_cross_managed", explain, cross, _launcher_files(False, diagnostic = True)),
+        ("explain_managed", explain, FAKE_SDK_PLATFORM | platform_config(native_helpers = False), _launcher_files(False, diagnostic = True)),
     ]:
-        analysis_test(
-            name = name + "_" + suffix + "_mismatch_test",
-            target = target,
-            config_settings = {
-                "//command_line_option:platforms": str(Label(":" + name + "_unix")),
-                "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_unix_arm64"))],
-                str(Label("//msbuild:native_helpers")): False,
-            },
-            expect_failure = True,
-            impl = lambda env, subject, purpose = purpose: env.expect.that_target(subject).failures().contains_predicate(matching.contains(purpose + " requires an SDK matching the target OS and CPU")),
-        )
-    deferred_launcher_tests(
-        name = name + "_deferred",
-        windows = {
-            "//command_line_option:platforms": str(Label(":" + name + "_windows")),
-            "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_windows"))],
-            "//command_line_option:extra_toolchains": maker_toolchains + [str(Label(":" + name + "_unified_win_x64")), str(Label(":" + name + "_toolchain"))],
-            str(Label("//msbuild:native_helpers")): False,
-        },
-        posix = {
-            "//command_line_option:platforms": str(Label(":" + name + "_unix")),
-            "//command_line_option:extra_execution_platforms": [str(Label(":" + name + "_unix"))],
-            "//command_line_option:extra_toolchains": [str(Label(":" + name + "_unified_linux_x64"))],
-            str(Label("//msbuild:native_helpers")): False,
-        },
-        cross = cross_settings,
-    )
-    native.test_suite(name = name, tests = [name + "_" + suffix + "_test" for suffix in [
-        "generated",
-        "external",
-        "symlinks",
-        "unix",
-        "missing",
-        "mtp_target_runtime",
-        "layout_native_tools",
-        "unused_inputs_managed",
-        "unified_prepared_graph",
-        "explain_unified_native",
-        "explain_cross_managed",
-        "explain_managed",
-        "sdk_runner_mismatch",
-        "managed_adapter_mismatch",
-        "sync_mismatch",
-        "diagnostic_mismatch",
-        "mtp_posix_unified_native",
-        "mtp_posix_cross_managed",
-        "windows_unified_executable",
-        "windows_legacy_executable",
-    ]] + [name + "_deferred"] + cross_launcher_tests(name))
+        test = name + "_" + suffix + "_test"
+        analysis_test(name = test, target = target, config_settings = config, impl = check)
+        tests.append(test)
+    analysis_test(name = name + "_mtp_target_runtime_test", targets = {"test": mtp, "host": ":fake_runtime"}, config_settings = FAKE_SDK_PLATFORM, impl = _test_protocol_uses_target_runtime)
+    tests.append(name + "_mtp_target_runtime_test")
+    failure_test(name + "_missing_test", generated, "require a shell toolchain", missing)
+    tests.append(name + "_missing_test")
+    for suffix, target, purpose in [
+        ("sdk_runner", prefix + "sdk_runner", "VSTest SDK runner"),
+        ("managed_adapter", mtp, "Managed MTP/VSTest adapter"),
+        ("sync", "//:init", "ProjectSync launcher"),
+        ("diagnostic", explain, "Managed msbuild_explain"),
+    ]:
+        test = name + "_" + suffix + "_mismatch_test"
+        failure_test(test, target, purpose + " requires an SDK matching the target OS and CPU", platform_config(unix, arm, native_helpers = False))
+        tests.append(test)
+    deferred_launcher_tests(name = name + "_deferred", windows = windows, posix = posix, cross = cross)
+    native.test_suite(name = name, tests = tests + [name + "_deferred"] + cross_launcher_tests(name))
