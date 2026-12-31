@@ -223,7 +223,7 @@ def msbuild_sync(name, projects = None, *, srcs = None, **kwargs):
         fail("msbuild_sync selects qualification automatically. Remove qualification.")
     _declare_sync(_sync, name, projects, srcs, None, **kwargs)
 
-def msbuild_contract(name, projects = None, *, srcs = None, group = None, **kwargs):
+def msbuild_contract(name, projects = None, *, srcs = None, group = None, full_sync = False, **kwargs):
     """Build a JSON contract for msbuild_graph without publishing workspace files.
 
     Args:
@@ -231,11 +231,14 @@ def msbuild_contract(name, projects = None, *, srcs = None, group = None, **kwar
         projects: Workspace-relative project paths or a single .sln/.slnx. Omit with group.
         srcs: Complete authored workspace snapshot. Exclude generated declarations and outputs.
         group: Root msbuild_project_group supplying projects and sources instead.
+        full_sync: Read all source contents during Sync, even for a plain C# snapshot.
         **kwargs: Same optional bindings, configuration and Bazel attributes as msbuild_sync.
     """
     if "qualification" in kwargs:
         fail("msbuild_contract selects qualification automatically. Remove qualification.")
-    _declare_sync(_contract, name, projects, srcs, None, group = group, **kwargs)
+    if type(full_sync) != "bool":
+        fail("full_sync must be a boolean")
+    _declare_sync(_contract, name, projects, srcs, "auto" if full_sync else None, group = group, **kwargs)
 
 def sync_for_testing(name, projects = None, *, srcs = None, qualification = None, **kwargs):
     """Exercise a specific Sync mode in repository tests."""
