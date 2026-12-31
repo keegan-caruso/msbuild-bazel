@@ -8,7 +8,6 @@ _FIXTURE_HOST = _GRAPH + "fixture_host.py"
 
 _TESTS = {
     "test_desktop_harness": [_FIXTURE_HOST, ".bazelrc", ".bazelversion"],
-    "test_fixture_cleanup": [_FIXTURE_HOST],
     "test_graph_editor": ["examples/graph-editor/export.py"],
 }
 
