@@ -382,6 +382,9 @@ internal sealed partial class Scenario
     private static string Describe(string[] args) => string.Join(' ', args.Select(arg =>
         arg.StartsWith("--remote_cache=", StringComparison.Ordinal) ? "--remote_cache=<redacted>" : arg));
 
+    // Split graphs publish the compatibility tree only when explicitly requested.
+    private void BuildGraphWorkspace() => Bazel("build", "//:graph", "--output_groups=workspace,diagnostics");
+
     private string Bazel(params string[] args) => Nested(args);
     private string BazelStdout(params string[] args) => Nested(args, stdoutOnly: true);
     private string Fails(params string[] args) => Nested(args, failure: true);
