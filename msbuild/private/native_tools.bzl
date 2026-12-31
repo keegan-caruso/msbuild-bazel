@@ -165,6 +165,11 @@ def target_native_tools(ctx):
     tools = ctx.toolchains[_TARGET_TOOLS_TYPE]
     if not tools:
         tools = ctx.toolchains[NATIVE_TOOLS_TYPE]
+
+        # Matching OS and CPU do not imply matching libc. Never bypass a
+        # failed target ABI check by reusing the worker's release binary.
+        if tools and getattr(tools, "requires_target_registration", False):
+            return None
     return tools if tools and _matches_target(ctx, tools.rid) else None
 
 def windows_tools(ctx):

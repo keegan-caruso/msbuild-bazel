@@ -5,7 +5,7 @@ load("//msbuild/private:external_projects.bzl", _PartitionContractsInfo = "Parti
 load("//msbuild/private:global_json.bzl", _global_json_sdk = "global_json_sdk")
 load("//msbuild/private:graph_artifacts.bzl", _workspace_selection_args = "workspace_selection_args")
 load("//msbuild/private:graph_execution.bzl", _run_staged_graph = "run_staged_graph")
-load("//msbuild/private:native_tools.bzl", _NATIVE_TOOLS = "NATIVE_TOOLS")
+load("//msbuild/private:native_tools.bzl", _NATIVE_TOOLS = "NATIVE_TOOLS", _target_native_tools = "target_native_tools")
 load("//msbuild/private:providers.bzl", _MSBuildGraphRestoreInfo = "MSBuildGraphRestoreInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", _bootstrap_project = "bootstrap_project", _sdk_runner = "sdk_runner", _sdk_runtime = "sdk_runtime", _sdk_runtime_toolchain = "sdk_runtime_toolchain")
 load("//msbuild/private:sdk_components.bzl", _sdk_components = "sdk_components", _sdk_components_for_target = "sdk_components_for_target", _sdk_components_target = "sdk_components_target")
@@ -41,4 +41,5 @@ select_sdk_version = _select_sdk_version
 standalone_source = _standalone_source
 shell_launcher = _shell_launcher
 shell_launcher_attrs = _shell_launcher_attrs
+target_native_tools = _target_native_tools
 workspace_selection_args = _workspace_selection_args
