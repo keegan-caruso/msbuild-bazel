@@ -1,38 +1,35 @@
 """SDK source producer shared by the public toolchain and qualification workspaces."""
 
-load("@rules_msbuild//msbuild:defs.bzl", "MSBuildRuntimeInfo")
 load("@rules_msbuild//msbuild/private:native_tools.bzl", "controller_action", "controller_attrs")
 load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "NATIVE_TOOLS", "bootstrap_project", "build_launcher")
 load("@rules_msbuild//msbuild/private:sdk_layout_files.bzl", "sdk_layout_info")
-load("@rules_msbuild//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("@rules_msbuild//msbuild/source_native:worker.bzl", "SOURCE_WORKER")
 
-NativeDriverInfo = provider("Compiled qualification driver and its execution SDK.", fields = ["runtime", "directory"])
+NativeDriverInfo = provider("Compiled qualification driver and its execution SDK.", fields = ["sdk", "directory"])
 
 def _native_driver(ctx):
-    bootstrap = ctx.attr.driver_sdk[MSBuildRuntimeInfo]
-    direct = getattr(bootstrap, "runfiles_host", None)
-    if not direct:
-        fail("driver_sdk must expose runfiles_host for in-place driver bootstrap")
+    # Resolving the controller's sdk_host would select the SDK we are building.
+    bootstrap = ctx.attr.driver_sdk[platform_common.ToolchainInfo]
     driver = ctx.actions.declare_directory(ctx.label.name + ".driver")
     bootstrap_project(
         ctx,
-        direct.dotnet,
+        bootstrap.dotnet,
         ctx.file.driver_project,
         depset([ctx.file.driver_project, ctx.file.driver_source]),
         [driver],
         "SourceSdkDriver",
         path_map = True,
         launcher = build_launcher(ctx),
-        sdk_files = direct.files,
+        sdk_version = bootstrap.sdk_version,
+        sdk_files = bootstrap.sdk,
     )
-    return [DefaultInfo(files = depset([driver])), NativeDriverInfo(runtime = bootstrap, directory = driver)]
+    return [DefaultInfo(files = depset([driver])), NativeDriverInfo(sdk = bootstrap, directory = driver)]
 
 native_driver = rule(
     implementation = _native_driver,
-    toolchains = [NATIVE_TOOLS, SHELL_TOOLCHAIN],
+    toolchains = [NATIVE_TOOLS],
     attrs = {
-        "driver_sdk": attr.label(providers = [MSBuildRuntimeInfo], mandatory = True, cfg = "exec"),
+        "driver_sdk": attr.label(providers = [platform_common.ToolchainInfo], mandatory = True, cfg = "exec"),
         "driver_project": attr.label(allow_single_file = True, mandatory = True),
         "driver_source": attr.label(allow_single_file = True, mandatory = True),
     },
@@ -52,12 +49,11 @@ def _vmr_action(ctx, bootstrap, driver, report, outputs, mnemonic, message, stag
         args.add("--sdk-stage", stage)
         args.add_all(previous, before_each = "--sdk-input", expand_directories = False)
     args.add("--sdk-product")
-    direct = bootstrap.runfiles_host
     ctx.actions.run(
-        executable = direct.dotnet,
+        executable = bootstrap.dotnet,
         arguments = [args],
         inputs = inputs,
-        tools = depset(tools, transitive = [direct.files]),
+        tools = depset(tools, transitive = [bootstrap.runtime]),
         outputs = outputs + [report],
         mnemonic = mnemonic,
         progress_message = message,
@@ -67,7 +63,7 @@ def _vmr_action(ctx, bootstrap, driver, report, outputs, mnemonic, message, stag
 
 def _source_sdk(ctx):
     driver_info = ctx.attr.driver[NativeDriverInfo]
-    bootstrap = driver_info.runtime
+    bootstrap = driver_info.sdk
     driver = driver_info.directory
     root = ctx.label.name + "/"
     products = [ctx.actions.declare_file(root + file) for file in ["dotnet", "dnx", "LICENSE.txt", "ThirdPartyNotices.txt"]]

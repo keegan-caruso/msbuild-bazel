@@ -1,7 +1,7 @@
 """Source SDK actions run with a separate controller to avoid toolchain cycles."""
 
 load("@rules_msbuild//msbuild/source_native:worker.bzl", "SOURCE_WORKER")
-load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo", "msbuild_runtime")
+load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_runtime")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "controller_action", "controller_attrs", "controller_labels", "unified_artifact_tools")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo")
@@ -23,12 +23,9 @@ def _prepare(ctx):
         source_arg = "$4"
         dispatch = 'tool="$3"; shift 3\n"$tool" prepare-sdk "$@"'
     else:
-        controller = ctx.attr.host[MSBuildRuntimeInfo]
-        direct = getattr(controller, "runfiles_host", None)
-        host_dotnet = direct.dotnet if direct else controller.directory.path + "/dotnet"
-        host_files = direct.files if direct else controller.files
-        tools = depset([ctx.file.entry], transitive = [host_files, ctx.attr.runner[DefaultInfo].files])
-        arguments.add_all([host_dotnet, ctx.file.entry], expand_directories = False)
+        controller = ctx.attr.controller[platform_common.ToolchainInfo]
+        tools = depset([controller.dotnet, controller.runner], transitive = [controller.runtime, controller.runner_support])
+        arguments.add_all([controller.dotnet, controller.runner], expand_directories = False)
         source_arg = "$5"
         dispatch = 'host="$3"; tool="$4"; shift 4\n"$host" "$tool" prepare-sdk "$@"'
     arguments.add_all([ctx.file.source, ctx.file.sdk, ctx.file.raw, ctx.file._script, ctx.file._pin, sources, bootstrap], expand_directories = False)
@@ -57,16 +54,13 @@ _prepare_sdk = rule(
     implementation = _prepare,
     exec_compatible_with = SOURCE_WORKER,
     toolchains = [NATIVE_TOOLS, SHELL_TOOLCHAIN],
-    attrs = {
+    attrs = controller_attrs() | {
         "source": attr.label(allow_single_file = True, mandatory = True),
         "signature": attr.label(allow_single_file = True, mandatory = True),
         "key": attr.label(allow_single_file = True, mandatory = True),
         "sdk": attr.label(allow_single_file = True, mandatory = True),
         "raw": attr.label(allow_single_file = True, mandatory = True),
         "packages": attr.label(mandatory = True),
-        "host": attr.label(providers = [MSBuildRuntimeInfo], mandatory = True, cfg = "exec"),
-        "entry": attr.label(allow_single_file = True, mandatory = True, cfg = "exec"),
-        "runner": attr.label(mandatory = True, cfg = "exec"),
         "_pin": attr.label(default = Label(":pin-linux-arm64-11.json"), allow_single_file = True),
         "_script": attr.label(default = Label(":build-native.sh"), allow_single_file = True),
     },
@@ -165,16 +159,14 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
         raw = inputs + "raw.tar.gz",
         sdk = inputs + "rc.tar.gz",
         packages = inputs + "packages",
-        host = controller + "sdk_host",
-        entry = controller + "sdk_runner",
-        runner = controller + "sdk_runner_payload",
         exec_compatible_with = platforms,
+        **controller_labels(controller),
     )
     for group in ["bootstrap", "sources"]:
         native.filegroup(name = group, srcs = [":prepare"], output_group = group)
     native_driver(
         name = "driver",
-        driver_sdk = controller + "sdk_host",
+        driver_sdk = controller + "sdk_toolchain",
         driver_project = "Driver.csproj",
         driver_source = "Driver.cs",
         exec_compatible_with = platforms,

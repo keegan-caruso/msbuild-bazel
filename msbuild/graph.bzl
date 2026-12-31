@@ -27,7 +27,6 @@ load("//msbuild/private:paths.bzl", "safe_relative_path", _TOOLCHAIN = "TOOLCHAI
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildCompileMembershipInfo", "MSBuildPackageLockInfo", _MSBuildGraphInfo = "MSBuildGraphInfo", _MSBuildGraphRestoreInfo = "MSBuildGraphRestoreInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
 load("//msbuild/private:sdk_identity.bzl", "same_sdk", _RunnerSdkInfo = "RunnerSdkInfo")
-load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 
 MSBuildGraphInfo = _MSBuildGraphInfo
 MSBuildGraphRestoreInfo = _MSBuildGraphRestoreInfo
@@ -58,6 +57,7 @@ def _runner(ctx):
         "MSBuildGraphBootstrap",
         path_map = True,
         launcher = build_launcher(ctx),
+        sdk_version = tc.sdk_version,
         sdk_files = tc.managed,
         reuse_sdk_assemblies = tc.reuse_sdk_assemblies,
     )
@@ -70,7 +70,7 @@ msbuild_graph_runner = rule(
         "_sources": attr.label(default = Label("//tools/GraphBuild:sources")),
         "_project": attr.label(default = Label("//tools/GraphBuild:GraphBuild.csproj"), allow_single_file = True),
     },
-    toolchains = [NATIVE_TOOLS, _TOOLCHAIN, SHELL_TOOLCHAIN],
+    toolchains = [NATIVE_TOOLS, _TOOLCHAIN],
 )
 
 def _restore_outputs(ctx):

@@ -61,14 +61,8 @@ def contributor_tests(name = "contributor_tests"):
     sh_test(
         name = "sdk_contracts_sdk_bootstrap",
         srcs = ["//tests/analysis:sdk_bootstrap.sh"],
-        args = ["$(rootpath //tests/analysis:sdk_commands)"],
-        data = [
-            "//tests/analysis:sdk_commands",
-            "//msbuild/private:defaults.bzl",
-            "//msbuild/private:graph_execution.bzl",
-            "//msbuild/private:sdk_bootstrap.bzl",
-            "//msbuild/private:sync_preparation.bzl",
-        ],
+        args = ["$(rootpath //tests/analysis:sdk_commands)", "$(rootpath @test_dotnet//:dotnet)"],
+        data = ["//tests/analysis:sdk_commands", "@test_dotnet//:dotnet", "@test_dotnet//:files"],
     )
     fixture_test(
         name = "source_sdk_sdk_benchmark",
