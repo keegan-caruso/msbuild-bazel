@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Source SDK qualification supplies a fresh fixture.
+if [[ ${SCENARIO:-} == visual_basic && -n ${SOURCE_SDK_VB_ROOT:-} ]]; then
+    export BIT_WORKSPACE_DIR="$SOURCE_SDK_VB_ROOT/fixture"
+fi
 if [[ ${OS:-} == Windows_NT ]]; then
     if [[ -n ${BIT_WORKSPACE_DIR:-} ]]; then
         export BIT_WORKSPACE_DIR="$(cygpath -am "$BIT_WORKSPACE_DIR")"
