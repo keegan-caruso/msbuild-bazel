@@ -73,8 +73,16 @@ sh_test(
     name = "shell_syntax",
     size = "small",
     srcs = ["check_shell.sh"],
-    args = ["$(rootpaths //:shell_scripts)"],
-    data = ["//:shell_scripts"],
+    args = [
+        "$(rootpaths //:shell_scripts)",
+        "$(rootpath //tests/graph_build:acceptance.sh)",
+        "$(rootpath run_managed.sh)",
+    ],
+    data = [
+        "run_managed.sh",
+        "//:shell_scripts",
+        "//tests/graph_build:acceptance.sh",
+    ],
 )
 
 sh_binary(

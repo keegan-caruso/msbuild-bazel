@@ -17,7 +17,7 @@ internal sealed partial class Scenario
             Copy(file, Path.Combine(recovery, file));
         In(recovery, () =>
         {
-            string output = Run(Env("BIT_BAZEL_BINARY"), ["--batch", "--ignore_all_rc_files", "--output_base=" + Scratch + "/recovered",
+            string output = Run(Env("BIT_BAZEL_BINARY"), ["--batch", "--output_base=" + Scratch + "/recovered",
                 ..command, "--lockfile_mode=error", "--repository_disable_download", "--repository_cache=" + cache, "--execution_log_json_file=" + log]);
             verify(output);
             if (Env("SDK_WEB_CACHE_URL") != "") new ExecutionTrace(log).RemoteHits(hits);

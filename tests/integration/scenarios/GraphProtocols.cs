@@ -138,9 +138,11 @@ internal sealed partial class Scenario
         Test(false, null, Filter(protocol, "Absent"));
         Test(true, 4);
         const string reference = GraphWorkspace + "/Dependency/obj/Release/net11.0/ref/Dependency.dll";
+        BuildGraphWorkspace();
         string original = Hash(reference);
         Replace("Dependency/Code.cs", "=> 1;", "=> 2;");
         Check(Test(false, 4).Descendants("failure").Count() == 1, "Dependency edit did not invalidate tests");
+        BuildGraphWorkspace();
         Check((int)Json(GraphReport)["evaluatedProjects"]! > 0 && original == Hash(reference), "Dependency reference changed");
         Replace("Dependency/Code.cs", "=> 2;", "=> 1;");
         Test(true, 4);

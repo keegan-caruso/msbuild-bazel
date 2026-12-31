@@ -1,12 +1,11 @@
 using RulesMSBuild.GraphBuild;
 
-public sealed class GraphOutputOwnership : GraphFixture
+public sealed class GraphOutputOwnership() : GraphFixture(0)
 {
-    public GraphOutputOwnership() : base(4) { }
-
     [Fact]
     public void DiamondSeedBodyAndApiMatchRawCompilerOutputs()
     {
+        GraphChain.WriteProjects(Root, 4);
         Write("P2/P2.csproj", Read("P2/P2.csproj").Replace("../P1/P1.csproj", "../P0/P0.csproj"));
         Write("P2/Code.cs", Read("P2/Code.cs").Replace("P1.Value()", "P0.Value()"));
         Write("P3/P3.csproj", Read("P3/P3.csproj").Replace("</Project>", """<ItemGroup><ProjectReference Include="../P1/P1.csproj" /></ItemGroup></Project>"""));

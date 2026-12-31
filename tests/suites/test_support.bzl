@@ -1,5 +1,6 @@
 """Build the repository test tools without registering the SDK for analysis tests."""
 
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//msbuild/testing:internal.bzl", "bootstrap_project", "sdk_components")
 
 def _sdk_version(dotnet, files):
@@ -103,29 +104,32 @@ def _fixture_label(path):
         return "//tests/" + package + ":" + file
     return "//:" + path
 
-def fixture_test(name, src = None, data = [], project = None, artifacts = False):
-    """Run a unittest module or managed qualification tool with declared inputs.
+def fixture_test(name, project, data, artifacts = False):
+    """Run a managed self-test in a writable copy of its declared inputs.
 
     Args:
         name: Bazel test name.
-        src: Python entry point relative to the workspace.
-        data: Additional workspace files or filegroup labels.
+        project: Repository-relative project with a matching sources group.
+        data: Workspace files or filegroup labels.
         artifacts: Supply the managed ArtifactTools commands.
-        project: Repository-relative self-test project with a matching sources group.
     """
-    files = [_fixture_label(path) for path in ([src] if src else []) + data]
-    inputs = list(files)
-    if project:
-        tool = name + "_tool"
-        label = _fixture_label(project)
-        test_adapter(name = tool, project = label, srcs = label.split(":")[0] + ":" + name + "_sources")
-        inputs.append(":" + tool)
-        args = ["--assembly", "$(rootpath :%s)/%s.dll" % (tool, project.split("/")[-1].removesuffix(".csproj"))]
-    else:
-        args = ["--source", src]
+    tool = name + "_tool"
+    label = _fixture_label(project)
+    test_adapter(name = tool, project = label, srcs = label.split(":")[0] + ":" + name + "_sources")
+    files = [_fixture_label(path) for path in data]
+    inputs = [":" + tool, "@test_dotnet//:files", "@test_dotnet//:dotnet"]
+    args = [
+        "$(rootpath @test_dotnet//:dotnet)",
+        "$(rootpath :%s)/%s.dll" % (tool, project.split("/")[-1].removesuffix(".csproj")),
+        "self-test",
+    ]
     if artifacts:
         inputs.append(":ArtifactTools")
-        args.extend(["--artifacts", "$(rootpath :ArtifactTools)/ArtifactTools.dll"])
-    if project or artifacts:
-        inputs.extend(["@test_dotnet//:files", "@test_dotnet//:dotnet"])
-        args.extend(["--dotnet", "$(rootpath @test_dotnet//:dotnet)"])
+        args.append("RULES_MSBUILD_ARTIFACTTOOLS=$(rootpath :ArtifactTools)/ArtifactTools.dll")
+    sh_test(
+        name = name,
+        srcs = ["run_managed.sh"],
+        args = args + ["--"] + ["$(rootpaths %s)" % label for label in files],
+        data = inputs + files,
+        size = "medium",
+    )

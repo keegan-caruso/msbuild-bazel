@@ -24,6 +24,8 @@ bazelisk test //tests/suites:acceptance --jobs=2 --local_test_jobs=2 --test_outp
 
 Use `--local_test_jobs=1` on memory-constrained hosts. The smoke suite uses the pinned SDK in the current checkout. Run `//tests/integration:source_globs` when changing consumer setup or incremental build behavior.
 
+Graph acceptance shares two disposable Bazel workspaces across its nested scenarios. To reproduce a single scenario in a fresh workspace, run its label directly, for example `bazelisk test //tests/integration:graph_protocols`.
+
 ### Targeted suites
 
 | Command | Covers |
@@ -34,6 +36,8 @@ Use `--local_test_jobs=1` on memory-constrained hosts. The smoke suite uses the 
 | `bazelisk test //tests/integration:source_globs` | Sync invalidation, source edits, workspace tests and Publish in a temporary consumer |
 | `bazelisk run //tests/suites:buildifier -- <args>` | Format Starlark files |
 | `bazelisk run //tests/suites:dotnet -- --version` | Bazel-managed .NET CLI (`--print-sdk-root` prints the SDK path) |
+
+For standalone Windows acceptance, set `RULES_MSBUILD_DOTNET_ROOT`, build Release outputs of the managed tools, run `bash scripts/test-managed.sh -class Observations`, and run `bash tests/graph_build/acceptance.sh NEW_DIR`.
 
 ## Pull requests and releases
 

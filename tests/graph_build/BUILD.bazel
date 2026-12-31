@@ -11,7 +11,10 @@ filegroup(
 )
 
 exports_files(
-    ["upstream/wpf/native.json"] + glob([
+    [
+        "acceptance.sh",
+        "upstream/wpf/native.json",
+    ] + glob([
         "*.cs.txt",
         "upstream/*.json",
         "upstream/RuntimeRawGraph.*.txt",

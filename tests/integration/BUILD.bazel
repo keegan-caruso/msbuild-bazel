@@ -1,8 +1,8 @@
-load("@bazel_binaries//:defs.bzl", "bazel_binaries")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("//msbuild/testing:launchers.bzl", "launcher_fixtures")
 load("//tests/suites:test_support.bzl", "test_adapter")
-load(":integration.bzl", "CASES", "FIXTURE_EXCLUDES", "GRAPH_ACCEPTANCE_CASES", "UNIX_CASES", "integration", "runfiles_library")
+load(":integration.bzl", "CASES", "FIXTURE_EXCLUDES", "UNIX_CASES", "graph_acceptance", "integration", "runfiles_library")
 
 filegroup(
     name = "starlark_sources",
@@ -80,10 +80,10 @@ pkg_tar(
     strip_prefix = "/",
 )
 
-filegroup(
-    name = "sdk_lock_bazel_9",
+sh_binary(
+    name = "managed_runner",
     testonly = True,
-    srcs = [bazel_binaries.label(bazel_binaries.versions.current)],
+    srcs = ["managed.sh"],
 )
 
 [integration(name = name) for name in CASES]
@@ -103,12 +103,7 @@ test_suite(
     tests = [":" + name for name in sorted(UNIX_CASES)] + ["//tests/suites:design_time"],
 )
 
-test_suite(
-    name = "graph_acceptance",
-    tags = ["manual"],
-    tests = [":" + name for name in GRAPH_ACCEPTANCE_CASES],
-    visibility = ["//tests/suites:__pkg__"],
-)
+graph_acceptance(name = "graph_acceptance")
 
 runfiles_library(
     name = "runfiles_library",
