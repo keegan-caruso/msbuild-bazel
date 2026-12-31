@@ -185,7 +185,6 @@ internal static class GraphEvaluation
         var documents = project.Imports.Select(import => import.ImportedProject).Append(project.Xml)
             .Where(document => !isSdk(document.FullPath) && !isRestored(document.FullPath))
             .DistinctBy(document => document.FullPath).ToArray();
-        options.GroupPlan?.ValidateProject(project, relativePath, documents, relative);
         if (options.GroupPlan is not null && documents.Any(document => !IsGroupRestoreDocument(document)))
         {
             state.DisableGroupRestore();
@@ -503,6 +502,7 @@ internal static class GraphEvaluation
             inventory.CustomRestoreDocuments.TryAdd(relative(document.FullPath), 0);
         }
         var declared = new HashSet<string>(documents.Select(document => relative(document.FullPath)), StringComparer.Ordinal);
+        options.GroupPlan?.ValidateProject(project, relative(project.FullPath), documents, relative, declared);
         foreach (var document in declared)
         {
             inventory.Definitions.TryAdd(document, 0);

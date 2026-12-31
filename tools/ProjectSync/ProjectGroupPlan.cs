@@ -8,7 +8,7 @@ namespace RulesMSBuild.ProjectSync;
 internal sealed class ProjectGroupPlan
 {
     private sealed record Plan(string Root, Dictionary<string, Group> Groups);
-    private sealed record Product(string Framework, string Assembly, string Kind);
+    private sealed record Product(string Framework, string Assembly, string Kind, string? Output = null);
     private sealed record Group(Dictionary<string, Product> Projects, string[] Sources, string[] Deps)
     {
         internal HashSet<string> SourcePaths { get; } = Sources.ToHashSet(StringComparer.Ordinal);
@@ -46,19 +46,14 @@ internal sealed class ProjectGroupPlan
         return new(plan, entries, prepared.Sources);
     }
 
-    internal void ValidateProject(Project project, string path, ProjectRootElement[] documents, Func<string, string> relative)
+    internal void ValidateProject(Project project, string path, ProjectRootElement[] documents, Func<string, string> relative, HashSet<string> definitions)
     {
         var owner = Owner(path);
         var group = plan.Groups[owner];
         foreach (var document in documents)
         {
-            // A lookup for an undeclared file could otherwise disappear in the
-            // scoped view and conceal an import or project dependency. Strip XML
-            // comments so prose does not trip the probe guards.
-            var activeXml = Regex.Replace(document.RawXml, "<!--.*?-->", "", RegexOptions.Singleline);
-            if (Regex.IsMatch(activeXml, @"\bExists\s*\(", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) ||
-                activeXml.Contains("$([", StringComparison.Ordinal) ||
-                document.Imports.Any(import => HasWildcard(project.ExpandString(import.Project))) ||
+            ValidateProbes(project, document, group, relative, definitions);
+            if (document.Imports.Any(import => HasWildcard(project.ExpandString(import.Project))) ||
                 document.Items.Any(item => item.ItemType.Equals("ProjectReference", StringComparison.OrdinalIgnoreCase) &&
                     HasWildcard(project.ExpandString(item.Include))))
             {
@@ -78,6 +73,114 @@ internal sealed class ProjectGroupPlan
                 throw new InvalidDataException($"Undeclared project group edge: {path} ({owner}) -> {referencedPath}; add its owning group to deps");
             }
         }
+    }
+
+    // Keep every successful probe in the evaluation inputs, even if it only
+    // affects a condition. Ignore comments and reject any calls outside the
+    // supported MSBuild elements, including calls in inactive branches.
+    private static void ValidateProbes(Project project, ProjectRootElement document, Group group,
+        Func<string, string> relative, HashSet<string> definitions)
+    {
+        const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        const string probe = @"\bExists\s*\(|\$\(\s*\[";
+        const string argument = @"(?:[^()$]|\$\([\w.-]+\))+";
+        const string above = @"\$\(\[MSBuild\]::GetPathOfFileAbove\((" + argument + @")\)\)";
+        const string exists = @"\bExists\s*\((" + argument + @")\)";
+        var xml = Regex.Replace(document.RawXml, "<!--.*?-->", "", RegexOptions.Singleline);
+        var remaining = Regex.Count(System.Net.WebUtility.HtmlDecode(xml), probe, options);
+        if (remaining == 0)
+        {
+            return;
+        }
+        var preceding = new HashSet<ProjectPropertyElement>();
+        foreach (var element in document.AllChildren)
+        {
+            Check(element, element.Condition);
+            if (element is ProjectImportElement import)
+            {
+                Check(element, import.Project);
+            }
+            else if (element is ProjectPropertyElement property)
+            {
+                Check(element, property.Value);
+                preceding.Add(property);
+            }
+            else if (element is ProjectItemElement item)
+            {
+                Check(element, item.Include);
+            }
+        }
+        if (remaining != 0)
+        {
+            throw Unsupported();
+        }
+
+        void Check(ProjectElement element, string? value)
+        {
+            if (string.IsNullOrEmpty(value) || !Regex.IsMatch(value, probe, options))
+            {
+                return;
+            }
+            var text = Regex.Replace(value, above, match =>
+            {
+                remaining--;
+                var args = match.Groups[1].Value;
+                if (!args.Contains(','))
+                {
+                    args += ", '$(MSBuildThisFileDirectory)'";
+                }
+                return RequireSource(Expand("$([MSBuild]::GetPathOfFileAbove(" + args + "))"));
+            }, options);
+            if (text.Contains("$([", StringComparison.Ordinal))
+            {
+                throw Unsupported();
+            }
+            foreach (Match match in Regex.Matches(text, exists, options))
+            {
+                remaining--;
+                var file = Expand(match.Groups[1].Value.Trim().Trim('\'', '"'));
+                // Import conditions are relative to the importing file. Other
+                // conditions use the project directory, even in imported files.
+                var directory = element is ProjectImportElement or ProjectImportGroupElement ? document.DirectoryPath : project.DirectoryPath;
+                if (file.Length == 0 || HasWildcard(file))
+                {
+                    throw Unsupported();
+                }
+                RequireSource(Path.GetFullPath(file.Replace('\\', '/'), directory));
+            }
+        }
+
+        string Expand(string expression)
+        {
+            expression = expression.Replace("$(MSBuildThisFileDirectory)", document.DirectoryPath + Path.DirectorySeparatorChar,
+                StringComparison.OrdinalIgnoreCase);
+            // ExpandString sees the final value. A reassigned property, or one
+            // defined after the probe, cannot establish its evaluation-time path.
+            foreach (Match match in Regex.Matches(expression, @"\$\(([\w.-]+)\)"))
+            {
+                var property = project.GetProperty(match.Groups[1].Value);
+                if (property is null || !property.IsReservedProperty && !property.IsGlobalProperty &&
+                    (property.Predecessor is not null || !preceding.Contains(property.Xml)))
+                {
+                    throw Unsupported();
+                }
+            }
+            return project.ExpandString(expression);
+        }
+
+        string RequireSource(string file)
+        {
+            var source = file.Length != 0 ? relative(file) : "";
+            if (!group.SourcePaths.Contains(source) || !File.Exists(file))
+            {
+                throw Unsupported();
+            }
+            definitions.Add(source);
+            return file;
+        }
+
+        InvalidDataException Unsupported() => new("Scoped project groups require paths without filesystem probes " +
+            "unless Exists or GetPathOfFileAbove resolves to a file in srcs or shared_srcs: " + relative(document.FullPath));
     }
 
     internal void ValidateGraph(EvaluatedGraph evaluated, SyncOptions options)
@@ -117,13 +220,14 @@ internal sealed class ProjectGroupPlan
                 throw new InvalidDataException("Project groups require one standard SDK C# configuration per project: " + path);
             }
 
-            var output = path[..(path.LastIndexOf('/') + 1)] + $"bin/{options.Configuration}/{product.Framework}/{product.Assembly}";
+            var directory = product.Output ?? path[..(path.LastIndexOf('/') + 1)] + $"bin/{options.Configuration}/{product.Framework}";
+            var output = $"{directory}/{product.Assembly}";
             if (!GraphProjectKind.HasAssembly(project) ||
                 project.GetPropertyValue("TargetFramework") != product.Framework ||
                 project.GetPropertyValue("OutputType") != product.Kind ||
                 evaluated.Relative(project.GetPropertyValue("TargetPath")) != output)
             {
-                throw new InvalidDataException($"Project group output metadata differs from MSBuild for {path}; expected {product.Kind} at {output}");
+                throw new InvalidDataException($"Project group output metadata differs from MSBuild for {path}; expected {product.Kind} at {output}. Declare custom output directories in output_paths.");
             }
 
             foreach (var input in evaluated.Inputs[evaluated.Key(node)])

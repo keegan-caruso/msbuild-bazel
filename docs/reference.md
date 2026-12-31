@@ -81,9 +81,13 @@ When migrating to dictionaries, give the aggregate build a separate name, move `
 | --- | --- |
 | `msbuild_contract` | Build-time JSON contract (`projects` + `srcs`, `group`, or `groups`). Non-executable. |
 | `msbuild_sync` | Runnable workspace publisher (`bazel run //:sync`) emitting `graph.generated.json` and `graph.generated.bzl`. |
-| `msbuild_project_group` | Declares owned C# `projects`, single `framework`, `srcs`, `shared_srcs`, direct `deps`, optional `assembly_names`, and `executable_projects`. |
+| `msbuild_project_group` | Declares owned C# `projects`, single `framework`, `srcs`, `shared_srcs`, direct `deps`, optional `assembly_names`, `output_paths`, `executable_projects`, and `winexe_projects`. |
 | `msbuild_nuget_update` | Runnable online NuGet lock updater (`bazel run //:update_packages`), writing native `packages.lock.json` and `nuget.lock.json`. |
 | `msbuild_init` / `msbuild_update` / `msbuild_explain` | Workspace initialization, disposable refresh, and incremental input diffing. |
+
+For custom `OutputPath` or `BaseOutputPath`, set `output_paths = {"App/App.csproj": "artifacts/App/Release/net11.0"}` on the group. Use the final workspace-relative directory containing the assembly. Sync checks it against MSBuild’s evaluated `TargetPath`. Each split project needs a distinct directory.
+
+Declare files tested by `Exists(...)` or found by `$([MSBuild]::GetPathOfFileAbove(...))` in the probing group’s `srcs` or `shared_srcs`. Missing files, wildcard paths, and other filesystem functions are unsupported. Use `full_sync = True` for conditions or expressions in otherwise plain C# snapshots.
 
 ### Automatic qualification
 
