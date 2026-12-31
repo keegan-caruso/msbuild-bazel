@@ -280,7 +280,7 @@ internal static class WorkspaceInit
         List<string> tests, string? mappingPath, Dictionary<string, Dictionary<string, string>> options, bool hasPackages)
     {
         var build = """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_app")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_workspace")
             load(":graph.generated.bzl", "app_graph")
 
             """ + "\n";
@@ -290,7 +290,6 @@ internal static class WorkspaceInit
         }
         if (workspace)
         {
-            build = build.Replace("msbuild_app", "msbuild_workspace", StringComparison.Ordinal);
             build += "msbuild_workspace(\n    name = \"workspace\",\n    graph = app_graph,\n";
             var used = new HashSet<string>(["workspace", "sync", "graph", "graph_runner", "tests", "explain", "update", "update_packages", "upgrade", "publish_graph", "publish_graph_runner"]);
             foreach (var (kind, paths) in new[] { ("apps", applications), ("libraries", libraries), ("tests", tests) })
@@ -314,7 +313,7 @@ internal static class WorkspaceInit
         }
         else
         {
-            build += "msbuild_app(\n    name = \"app\",\n    graph = app_graph,\n";
+            build += "msbuild_workspace(\n    name = \"app\",\n    graph = app_graph,\n";
             if (applications.Count == 0)
             {
                 build += "    library = True,\n";

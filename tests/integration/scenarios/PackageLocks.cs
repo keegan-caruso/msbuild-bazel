@@ -24,10 +24,10 @@ internal sealed partial class Scenario
         Write("producer/Value.cs", "public static class SourceValue { public static int Get() => 7; }");
         Project("producer", "Producer.csproj", "Value.cs", "bin/packages");
         Write("producer/BUILD.bazel", """
-            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_output","msbuild_generated_nuget_package")
+            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_output","msbuild_nuget_package")
             msbuild_graph(name="build",contract="contract.json",source_root="producer",srcs=["Producer.csproj","Value.cs"])
             msbuild_graph_output(name="pack",graph=":build",path="bin/packages/Source.Package.1.0.0.nupkg")
-            msbuild_generated_nuget_package(name="package",package_id="Source.Package",version="1.0.0",archive=":pack",visibility=["//visibility:public"])
+            msbuild_nuget_package(name="package",package_id="Source.Package",version="1.0.0",archive=":pack",visibility=["//visibility:public"])
             """);
         Write("App/App.csproj", """
             <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType></PropertyGroup>

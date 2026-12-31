@@ -56,13 +56,13 @@ Emits `msbuild_workspace(name, graph, apps, libraries, tests, ...)` sharing one 
 
 ### Application shortcut
 
-Use `msbuild_app` once in the root `BUILD.bazel` of a single-framework workspace (omit `load(":graph.generated.bzl", ...)` and `graph = app_graph` on the first `bazel run //:sync`):
+Use `msbuild_workspace` once in the root `BUILD.bazel` of a single-framework workspace (omit `load(":graph.generated.bzl", ...)` and `graph = app_graph` on the first `bazel run //:sync`):
 
 ```starlark
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_app")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_workspace")
 load(":graph.generated.bzl", "app_graph")
 
-msbuild_app(
+msbuild_workspace(
     name = "app",
     graph = app_graph,
     project = "App/App.csproj",
@@ -70,7 +70,7 @@ msbuild_app(
 )
 ```
 
-Exposes `//:app`, `//:tests`, `//:publish` (`bazel-bin/publish.layout`), `//:sync`, `//:update`, `//:upgrade`, `//:explain`, and (with `package_lock = "@nuget//:packages"`) `//:update_packages`. Set `library = True` for a library layout, `mappings = "mappings.json"` for reviewed contracts/`compileGlobs`, and `test_options = {"Tests/Tests.csproj": {...}}` for per-test protocol/shard settings. Use explicit rules for multi-targeting, multiple locks, or custom graph options.
+Exposes `//:app`, `//:tests`, `//:publish` (`bazel-bin/publish.layout`), `//:sync`, `//:update`, `//:upgrade`, `//:explain`, and (with `package_lock = "@nuget//:packages"`) `//:update_packages`. Set `library = True` for a library layout, `mappings = "mappings.json"` for reviewed contracts/`compileGlobs`, and `test_options = {"Tests/Tests.csproj": {...}}` for per-test protocol/shard settings. For multiple projects, pass `apps`, `libraries`, and/or `tests` dicts instead of `project`. Use explicit rules for multi-targeting, multiple locks, or custom graph options.
 
 ### Refresh a workspace
 
@@ -119,7 +119,7 @@ For a reviewed package-free C# graph, `compile_membership = True` makes Sync dep
 For a standard SDK-style C# graph, declare group ownership and direct dependencies in the root BUILD file. A group can own several projects on one target framework. Each group has a cacheable Sync action over its authored sources and declared dependency closure.
 
 ```starlark
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_group_contract", "msbuild_project_group", "msbuild_sync")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_project_group", "msbuild_sync")
 
 COMMON = ["global.json", "Directory.Build.props"]
 
@@ -143,12 +143,10 @@ msbuild_project_group(
 
 msbuild_sync(name = "contract", group = ":application", contract_only = True,
              package_build = False)
-msbuild_group_contract(name = "library_contract", sync = ":contract", group = ":library")
-msbuild_group_contract(name = "app_contract", sync = ":contract", group = ":application")
-msbuild_graph(name = "graph", contract = ":app_contract", cache_restore = True)
+msbuild_graph(name = "graph", contract = ":contract", cache_restore = True)
 ```
 
-Build `//:contract` for the application contract, or build `//:library_contract` to request the library's contract from the same Sync target. Add `--output_groups=+group_contracts` to a build of `//:contract` to request every reachable group's contract. The actions share the Sync configuration, SDK and mappings. With [Compile membership mode](#build-time-contracts), a C# body edit leaves the contracts reusable.
+Build `//:contract` for the application contract, or pass `--output_groups=group_contract_library` to request the library's contract from the same Sync target. Add `--output_groups=+group_contracts` to a build of `//:contract` to request every reachable group's contract. On `msbuild_graph`, omit `group` to build the Sync root group or set `group = ":library"` to select another reachable group directly. The actions share the Sync configuration, SDK and mappings. With [Compile membership mode](#build-time-contracts), a C# body edit leaves the contracts reusable.
 
 Declare every project's authored inputs, including imports and shared configuration, in its group's `srcs` or `shared_srcs`. List each direct cross-group reference in `deps`. A dependency can be inactive for a given MSBuild configuration. Bazel rejects dependency cycles, and Sync rejects undeclared evaluated edges, inputs and conflicting project configurations. Sync uses the same global properties for every group in a closure, including properties from the selected mappings.
 
@@ -177,7 +175,7 @@ Select each group's contract and pass the matching direct group builds through `
 ```starlark
 load("@rules_msbuild//msbuild:defs.bzl",
      "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout",
-     "msbuild_group_contract", "msbuild_project_group", "msbuild_sync")
+     "msbuild_project_group", "msbuild_sync")
 
 msbuild_project_group(
     name = "core",
@@ -203,21 +201,18 @@ msbuild_project_group(
 
 msbuild_sync(name = "sync", group = ":application", contract_only = True,
              package_build = False, compile_membership = True)
-msbuild_group_contract(name = "core_contract", sync = ":sync", group = ":core")
-msbuild_group_contract(name = "library_contract", sync = ":sync", group = ":library")
-msbuild_group_contract(name = "app_contract", sync = ":sync", group = ":application")
 
-msbuild_graph(name = "core_build", contract = ":core_contract", split_outputs = True)
-msbuild_graph(name = "library_build", contract = ":library_contract", split_outputs = True,
+msbuild_graph(name = "core_build", contract = ":sync", group = ":core", split_outputs = True)
+msbuild_graph(name = "library_build", contract = ":sync", group = ":library", split_outputs = True,
               external_projects = [":core_build"])
-msbuild_graph(name = "app_build", contract = ":app_contract", split_outputs = True,
+msbuild_graph(name = "app_build", contract = ":sync", group = ":application", split_outputs = True,
               external_projects = [":library_build"])
 
 msbuild_graph_binary(name = "app", graph = ":app_build", project = "App/App.csproj")
 msbuild_graph_layout(name = "layout", graph = ":app_build", project = "App/App.csproj")
 ```
 
-With matching ProjectReference items from App to Library and Library to Core, run `bazel run //:app`. `bazel build //:layout` stages the runtime files under `bazel-bin/layout.layout`. The application's logical assembly path is `App/bin/Release/net11.0/App.dll`. To add a project to an existing group, list its project path and sources there. To add a new group, declare its selector and Build target, add the group to the consuming group's `deps`, and add its Build target to the consumer's `external_projects`.
+With matching ProjectReference items from App to Library and Library to Core, run `bazel run //:app`. `bazel build //:layout` stages the runtime files under `bazel-bin/layout.layout`. The application's logical assembly path is `App/bin/Release/net11.0/App.dll`. To add a project to an existing group, list its project path and sources there. To add a new group, declare its Build target referencing `contract = ":sync", group = ":<name>"`, add the group to the consuming group's `deps`, and add its Build target to the consumer's `external_projects`.
 
 A group declaration validates its own projects and authored paths. Build its Sync target to check ownership across all reachable groups. Building a standalone declaration writes a plan without performing the cross-group check.
 
@@ -315,7 +310,7 @@ use_repo(nuget, "nuget", "iced_assets")
 
 The updater validates each archive’s nuspec identity, normalized version and entry paths before writing a version 2 inventory. Bazel verifies the pinned SHA-512 when fetching the corresponding HTTP files. Sync and Build can then use those archives directly. Generate this file with the updater and review it alongside the project locks. Version 1 inventories retain build-time validation until refreshed. Local and generated packages still validate during extraction.
 
-Requirements: unambiguous root config, public HTTPS V3 feeds, no source symlinks; authenticated feeds, custom lock paths, and workloads are unqualified. Traversal, NoTargets, IL, and Arcade SDKs resolve from `global.json` `msbuild-sdks` or inline versions. `.editorconfig`/`.globalconfig` files up to workspace root are tracked automatically. For custom tasks/analyzers, bind complete layouts via `msbuild_graph_layout` → `msbuild_tool` → `msbuild_file_binding` and pass `bindings = [...]` to sync and graph.
+Requirements: unambiguous root config, public HTTPS V3 feeds, no source symlinks; authenticated feeds, custom lock paths, and workloads are unqualified. Traversal, NoTargets, IL, and Arcade SDKs resolve from `global.json` `msbuild-sdks` or inline versions. `.editorconfig`/`.globalconfig` files up to workspace root are tracked automatically. For custom tasks/analyzers, bind complete layouts via `msbuild_graph_layout` → `msbuild_tool(..., property_name = ...)` and pass `bindings = [...]` to sync and graph.
 
 For custom Starlark consumers, `MSBuildPackageInfo.rows` is a depset of records with `id`, `version`, `directory` and `archive` fields. The last two hold Bazel `File` values. Lock and inventory targets check for conflicting packages when selecting the closure. `MSBuildPackageLockInfo.rows` remains a list of dictionaries with the directory path and the paired `file` and `archive` artifacts. Multiple versions are valid across independent roots only when the lock allows them.
 
@@ -353,12 +348,11 @@ For a single-entry Windows x64 graph without temporary directories, bind `Deskto
 | --- | --- |
 | `msbuild_graph` | Graph actions (`Build`, `Pack`, `Publish`, `DesignTimeBuild`) |
 | `msbuild_graph_binary`, `msbuild_graph_test` | Run or test a `project` (add `framework` if multi-targeted) |
-| `msbuild_graph_layout`, `msbuild_graph_layouts`, `msbuild_graph_output` | Export one layout, merge configured layouts in one action, or export an owned file/tree |
+| `msbuild_graph_layout`, `msbuild_graph_output` | Export one layout (`project`), merge configured layouts (`projects`), or export an owned file/tree |
 | `msbuild_runtime_layout`, `msbuild_layout`, `msbuild_runtime` | Compose shared frameworks/provenance and declare execution hosts |
 | `msbuild_graph_restore` | Prepared offline Restore for a matching graph contract, runner and SDK |
-| `msbuild_tool`, `msbuild_file_binding` | Bind complete task/native-tool layouts |
-| `msbuild_nuget_package`, `msbuild_generated_nuget_package`, `msbuild_package_lock` | Validate/extract acquired or Pack-produced packages and inventories |
-| `msbuild_test_tool` | Select test runners/collectors |
+| `msbuild_tool` | Bind complete task/native-tool layouts to MSBuild properties |
+| `msbuild_nuget_package`, `msbuild_package_lock` | Validate/extract acquired or Pack-produced packages and inventories |
 
 Default `Build`/`Pack`/`Publish` outputs live under `bazel-bin/NAME.graph/workspace` (`MSBuildGraphInfo.directory`). Output groups: `+diagnostics` (`report.json` and, with `debug_binlog = True`, `report.binlog`), `+intermediates` (with `retain_intermediates = True`, exportable via `msbuild_graph_output(..., intermediate = True)`), `+runner` (exec-configured runner), and `+workspace` (on split graphs).
 
@@ -375,7 +369,7 @@ Custom consumers of `MSBuildGraphInfo.coverage_sources` receive a preorder depse
 **Batch layouts and source runtimes:**
 
 ```starlark
-msbuild_graph_layouts(
+msbuild_graph_layout(
     name = "application_layout",
     graph = ":build",
     projects = {"App/App.csproj|net10.0": ".", "Tools/Tool.csproj|net10.0": "tools"},
@@ -596,14 +590,16 @@ Register `<name>` for actions and `<name>_target` for launchers. Register both w
 - **Read-only runfiles** are automatic for split POSIX binaries and executable tests when Sync identifies a fixed set of outputs, `UseAppHost=false` and the dotnet host has no custom environment. Set `native_runfiles = False` for writable files or dynamic copies, or `True` to require read-only execution. A custom test working directory, output directories or a nonzero expected exit code selects writable staging by default. Each `data_paths` destination must be a distinct relative file and avoid collisions with runtime files, including case-only differences.
 - **MTP and VSTest** consume eligible split outputs directly through a launch manifest, skipping the intermediate runtime tree. Each invocation still needs private writable files for test outputs, VSTest adapter discovery beside the assembly and coverage instrumentation. Keep `native_runfiles` unset for these protocols.
 - **Sharding (`shard_count`):** Supported for MTP (≥2.3, JSON discovery + UID filters) and VSTest (case-insensitive FQN partitioning; runtime-only filter fallback runs shard 0). Executable tests remain unsharded.
-- **Coverlet coverage (`bazel coverage //:tests --combined_report=lcov`):** Set `test_coverage = "coverlet"` (qualified: `coverlet.MTP` **10.1.1**, `coverlet.collector` **6.0.4**). VSTest targets pass a separate `msbuild_test_tool` in `test_coverage_collector`. Only coverage builds include the collector in test runfiles and generate the source map. Emits LCOV to `bazel-out/_coverage/_coverage_report.dat` for declared C# `srcs`/`input_paths` (use graph labels with `--instrumentation_filter`). F# and directory sources are unqualified.
+- **Coverlet coverage (`bazel coverage //:tests --combined_report=lcov`):** Set `test_coverage = "coverlet"` (qualified: `coverlet.MTP` **10.1.1**, `coverlet.collector` **6.0.4**). VSTest targets pass a `{package: path}` dict in `test_coverage_collector` (and similarly in `test_runner` and `test_adapters`). Only coverage builds include the collector in test runfiles and generate the source map. Emits LCOV to `bazel-out/_coverage/_coverage_report.dat` for declared C# `srcs`/`input_paths` (use graph labels with `--instrumentation_filter`). F# and directory sources are unqualified.
 
 ```starlark
-msbuild_test_tool(name = "coverage_collector", package = "//packages:coverlet.collector", path = "build/netstandard2.0")
 msbuild_graph_test(
     name = "tests", graph = ":graph", project = "Tests/Tests.csproj",
-    test_protocol = "vstest", test_runner = ":runner", test_adapters = [":adapter"],
-    test_coverage = "coverlet", test_coverage_collector = ":coverage_collector",
+    test_protocol = "vstest",
+    test_runner = {"//packages:microsoft.testplatform.cli": "contentFiles/any/net10.0/vstest.console.dll"},
+    test_adapters = {"//packages:xunit.runner.visualstudio": "build/net8.0"},
+    test_coverage = "coverlet",
+    test_coverage_collector = {"//packages:coverlet.collector": "build/netstandard2.0"},
 )
 ```
 

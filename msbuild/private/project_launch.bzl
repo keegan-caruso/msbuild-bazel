@@ -4,7 +4,7 @@ load(":coverage.bzl", "coverage_source_map")
 load(":defaults.bzl", "shell_env_exports")
 load(":native_tools.bzl", "managed_launcher_env", "target_native_tools", "target_sdk", "windows_launcher", "windows_tools")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _runfile = "runfile")
-load(":providers.bzl", "MSBuildRuntimeInfo", "MSBuildTestToolInfo")
+load(":providers.bzl", "MSBuildPackageInfo", "MSBuildRuntimeInfo")
 load(":shell_launcher.bzl", "bash_dotnet_host_prelude", "resolve_host_inputs", "runfiles_prelude", "shell_default_info", "write_shell_script")
 
 def _runtime_entry(context, file, destination, index):
@@ -227,17 +227,20 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
     if ctx.attr.test_protocol not in ["mtp", "vstest"]:
         fail("Managed test adapter requires the mtp or vstest protocol")
     coverage = ctx.attr.test_coverage if ctx.configuration.coverage_enabled else ""
-    collector = ctx.attr.test_coverage_collector[MSBuildTestToolInfo] if coverage and ctx.attr.test_coverage_collector else None
+    collector_item = ctx.attr.test_coverage_collector.items()[0] if coverage and ctx.attr.test_coverage_collector else None
+    collector = (collector_item[0][MSBuildPackageInfo], collector_item[1]) if collector_item else None
     runner = None
-    runner_files = [tool[MSBuildTestToolInfo].files for tool in ctx.attr.test_adapters]
+    adapters = [(target[MSBuildPackageInfo], path) for target, path in ctx.attr.test_adapters.items()]
+    runner_files = [package.files for package, _path in adapters]
     if collector:
         # Bazel 9.4 restricts coverage_support_files to private callers.
         # The adapter resolves this directory through the coverage test's runfiles.
-        runner_files.append(collector.files)
+        runner_files.append(collector[0].files)
     if ctx.attr.test_runner:
-        def_tool = ctx.attr.test_runner[MSBuildTestToolInfo]
+        def_target, def_path = ctx.attr.test_runner.items()[0]
+        def_tool = def_target[MSBuildPackageInfo]
         runner_files.append(def_tool.files)
-        runner = _runfile(ctx, def_tool.directory) + "/" + def_tool.path
+        runner = _runfile(ctx, def_tool.directory) + "/" + def_path
     elif ctx.attr.test_sdk_runner:
         sdk = target_sdk(ctx, tc, "test_sdk_runner")
         runner = _runfile(ctx, sdk.dotnet).rsplit("/", 1)[0] + "/sdk/" + sdk.sdk_version + "/vstest.console.dll"
@@ -255,7 +258,7 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
             "protocol": ctx.attr.test_protocol,
             "coverage": coverage,
             "coverageSources": coverage_source_map(coverage_sources) if coverage else {},
-            "coverageCollector": _runfile(ctx, collector.directory) + "/" + collector.path if collector else None,
+            "coverageCollector": _runfile(ctx, collector[0].directory) + "/" + collector[1] if collector else None,
             "settings": _runfile(ctx, ctx.file.test_settings) if ctx.file.test_settings else None,
             "settingsOutput": ctx.attr.test_settings_output or None,
             "filterArgument": ctx.attr.test_filter_argument,
@@ -264,7 +267,7 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
             "outputDirectories": ctx.attr.test_output_dirs,
             "workingDirectory": ctx.attr.test_working_directory or None,
             "runner": runner,
-            "adapters": [_runfile(ctx, tool[MSBuildTestToolInfo].directory) + "/" + tool[MSBuildTestToolInfo].path for tool in ctx.attr.test_adapters],
+            "adapters": [_runfile(ctx, package.directory) + "/" + path for package, path in adapters],
         },
         "data": [{"source": _runfile(ctx, row.file), "path": row.destination} for row in runtime_data],
     }

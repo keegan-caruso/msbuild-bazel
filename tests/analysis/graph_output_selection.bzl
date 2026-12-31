@@ -1,7 +1,7 @@
 """Selective output layout declarations and downstream consumer contracts."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_layouts", "msbuild_graph_output", "msbuild_graph_test", "msbuild_runtime_layout")
+load("//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_output", "msbuild_graph_test", "msbuild_runtime_layout")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
 _APP = "App/App.csproj"
@@ -94,7 +94,7 @@ def graph_output_selection_tests(name, graphs):
     msbuild_graph_layout(name = label, graph = graphs["app"], project = _LIBRARY, tags = ["manual"])
     failure_test(label + "_test", ":" + label, "Output layout omitted for " + _LIBRARY)
     label = name + "_omitted_batch"
-    msbuild_graph_layouts(name = label, graph = graphs["app"], projects = {_APP + "|net11.0": "app", _LIBRARY + "|net11.0": "library"}, tags = ["manual"])
+    msbuild_graph_layout(name = label, graph = graphs["app"], projects = {_APP + "|net11.0": "app", _LIBRARY + "|net11.0": "library"}, tags = ["manual"])
     failure_test(label + "_test", ":" + label, "Output layout omitted for " + _LIBRARY)
 
     for case, attrs in [

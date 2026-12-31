@@ -18,7 +18,7 @@ internal sealed partial class Scenario
         Write("mappings.json", """{"projectDefaults":{"properties":{"Flavor":"full"}}}""");
 
         const string declarations = """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_group_contract", "msbuild_project_group")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_project_group")
             load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
 
             LEFT_DEPS = [":leaf"]
@@ -67,8 +67,6 @@ internal sealed partial class Scenario
                 package_build = False,
             )
 
-            msbuild_group_contract(name = "left_contract", sync = ":scoped", group = ":left")
-
             msbuild_sync(
                 name = "control",
                 projects = ["App/App.csproj"],
@@ -99,11 +97,11 @@ internal sealed partial class Scenario
             var scoped = Json(scopedContract).AsObject();
             Check(scoped.Remove("GroupRestoreEligible") && JsonNode.DeepEquals(scoped, Json(controlContract)), message);
         }
-        CheckGroupActions("//:left_contract", allGroups: false, "left");
+        CheckGroupActions("//:scoped", "group_contract_left", "left");
         Check(Json(GroupContract("scoped", "left"))["Projects"]!.AsObject().Select(project => project.Key)
             .Order(StringComparer.Ordinal).SequenceEqual(["Leaf/Leaf.csproj", "Left/Left.csproj"]),
             "Selected contract does not match its own closure");
-        CheckGroupActions("//:scoped", allGroups: true, "app", "leaf", "right");
+        CheckGroupActions("//:scoped", "+group_contracts", "app", "leaf", "right");
         Bazel("build", "//:control", "--jobs=1");
         Check(!File.Exists("bazel-bin/control.sync-prepared/graph.generated.bzl"), "Whole contract emitted a Starlark sidecar");
         CheckControlParity("Scoped contract differs from whole Sync");
@@ -111,10 +109,10 @@ internal sealed partial class Scenario
 
         string import = Read("GroupRefs.props");
         Replace("GroupRefs.props", "== 'full'", "== 'partial'");
-        CheckGroupActions("//:scoped", allGroups: true, "app");
+        CheckGroupActions("//:scoped", "+group_contracts", "app");
         Check(Json(scopedContract)["Projects"]!["Right/Right.csproj"] is null, "Inactive mapped edge was loaded");
         Write("GroupRefs.props", import);
-        CheckGroupActions("//:scoped", allGroups: true, "app");
+        CheckGroupActions("//:scoped", "+group_contracts", "app");
 
         // A new disconnected declaration has no effect on the requested group contracts.
         Write("Independent/Independent.csproj", Read("Leaf/Leaf.csproj"));
@@ -128,27 +126,27 @@ internal sealed partial class Scenario
                 framework = "net11.0",
             )
 
-            msbuild_group_contract(name = "unrelated_contract", sync = ":scoped", group = ":independent")
+            msbuild_graph(name = "unrelated_build", contract = ":scoped", group = ":independent")
 
             """);
-        CheckGroupActions("//:scoped", allGroups: true);
-        Contains(Fails("build", "//:unrelated_contract", "--jobs=1"), "outside the declared groups for Sync");
+        CheckGroupActions("//:scoped", "+group_contracts");
+        Contains(Fails("build", "//:unrelated_build", "--jobs=1"), "outside the declared groups for Sync");
         Write("App/Extra.cs", "internal sealed class Extra {}");
-        CheckGroupActions("//:scoped", allGroups: true, "app");
+        CheckGroupActions("//:scoped", "+group_contracts", "app");
         Contains(Read(scopedContract), "App/Extra.cs");
 
         const string left = "Left/Left.csproj";
         string leftProject = Read(left);
         Replace(left, "</ItemGroup>", """<ProjectReference Include="../Independent/Independent.csproj" /></ItemGroup>""");
         Replace(BuildFile, """LEFT_DEPS = [":leaf"]""", """LEFT_DEPS = [":leaf", ":independent"]""");
-        CheckGroupActions("//:scoped", allGroups: true, "app", "independent", "left");
+        CheckGroupActions("//:scoped", "+group_contracts", "app", "independent", "left");
         Check(Json(scopedContract)["Projects"]!["Independent/Independent.csproj"] is not null, "Missing reachable group addition");
         Check(Json(GroupContract("scoped", "right"))["Projects"]!["Independent/Independent.csproj"] is null, "Unrelated sibling acquired the new project");
         Write(left, leftProject);
         Write(BuildFile, declarations);
 
         Write("Directory.Build.props", "<Project><PropertyGroup><SharedSetting>updated</SharedSetting></PropertyGroup></Project>");
-        CheckGroupActions("//:scoped", allGroups: true, "app", "leaf", "left", "right");
+        CheckGroupActions("//:scoped", "+group_contracts", "app", "leaf", "left", "right");
         Bazel("build", "//:control", "--jobs=1");
         CheckControlParity("Shared import edit differs from whole Sync");
 
@@ -201,7 +199,7 @@ internal sealed partial class Scenario
         Delete("Directory.Build.props", "GroupRefs.props");
         Diamond();
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_group_contract", "msbuild_project_group")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_project_group")
             load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
 
             msbuild_project_group(name = "leaf", projects = ["Leaf/Leaf.csproj"], framework = "net11.0",
@@ -215,13 +213,12 @@ internal sealed partial class Scenario
 
             msbuild_sync(name = "membership", group = ":app", contract_only = True,
                 package_build = False, compile_membership = True)
-            msbuild_group_contract(name = "member_left", sync = ":membership", group = ":left")
-            msbuild_graph(name = "member_build", contract = ":member_left", cache_restore = True)
-            msbuild_graph(name = "invalid_pack", contract = ":member_left", target = "Pack",
+            msbuild_graph(name = "member_build", contract = ":membership", group = ":left", cache_restore = True)
+            msbuild_graph(name = "invalid_pack", contract = ":membership", group = ":left", target = "Pack",
                 srcs = glob(["Left/*", "Leaf/*"]))
 
             """);
-        CheckGroupActions("//:membership", allGroups: true, "app", "leaf", "left", "right");
+        CheckGroupActions("//:membership", "+group_contracts", "app", "leaf", "left", "right");
         Contains(Fails("build", "//:invalid_pack", "--jobs=1"), "compile_membership contracts require an ordinary Build target");
 
         string leftContract = GroupContract("membership", "left");
@@ -240,19 +237,19 @@ internal sealed partial class Scenario
             !actions.Any(mnemonic => mnemonic is "MSBuildSyncPrepare" or "MSBuildGraphRestore"),
             "A C# body edit must keep the group contract and Restore cached while rebuilding the assembly");
         Check(Hash(assembly) != originalAssembly, "Build did not use the edited source bytes");
-        CheckGroupActions("//:membership", allGroups: true);
+        CheckGroupActions("//:membership", "+group_contracts");
         Check(Hash(leftContract) == digest, "A C# body edit changed the membership contract");
         Write("Left/Extra.cs", "internal sealed class LeftExtra {}");
-        CheckGroupActions("//:membership", allGroups: true, "app", "left");
+        CheckGroupActions("//:membership", "+group_contracts", "app", "left");
         Contains(Read(leftContract), "Left/Extra.cs");
     }
 
     private static string GroupContract(string sync, string group) => $"bazel-bin/{sync}.sync-groups/{group}/graph.generated.json";
 
-    private void CheckGroupActions(string target, bool allGroups, params string[] expected)
+    private void CheckGroupActions(string target, string? outputGroup, params string[] expected)
     {
         string trace = Path.Combine(Temp, "group-scope.json");
-        string[] groupArgs = allGroups ? ["--output_groups=+group_contracts"] : [];
+        string[] groupArgs = outputGroup != null ? ["--output_groups=" + outputGroup] : [];
         Bazel(["build", target, "--jobs=1", "--execution_log_json_file=" + trace, .. groupArgs]);
         var preparations = Actions(trace).Where(action => (string?)action["mnemonic"] == "MSBuildSyncPrepare").ToArray();
         Check(preparations.All(action => action["listedOutputs"]!.AsArray().Count == 1 &&

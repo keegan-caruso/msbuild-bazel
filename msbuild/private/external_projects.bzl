@@ -1,6 +1,5 @@
 """Select a project's build closure and bind already-built project references."""
 
-load("//msbuild:groups.bzl", "ProjectGroupContractInfo")
 load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load("//msbuild/private:sdk_identity.bzl", "same_sdk")
 load(":closure.bzl", "closure_node", "visit_closure")
@@ -171,11 +170,11 @@ def _select_contract(contract, selection):
 def _source_json(file):
     return json.encode(file.path)
 
-def _select_contract_action(ctx, plan, outputs, grouped = False):
+def _select_contract_action(ctx, contract_file, plan, outputs, grouped = False):
     artifact_action(
         ctx,
-        arguments = ["select", ctx.file.contract.path, plan.path],
-        inputs = [ctx.file.contract, plan],
+        arguments = ["select", contract_file.path, plan.path],
+        inputs = [contract_file, plan],
         outputs = outputs,
         # Released native-v0.1.1 helpers predate contract selection.
         mode = "managed" if grouped else "unified",
@@ -190,7 +189,7 @@ def _write_contracts(ctx, plans):
         return
     plan = ctx.actions.declare_file(ctx.label.name + ".selection.json")
     ctx.actions.write(plan, json.encode({file.path: selection for file, selection in plans.items()}))
-    _select_contract_action(ctx, plan, plans.keys())
+    _select_contract_action(ctx, ctx.file.contract, plan, plans.keys())
 
 PartitionContractsInfo = provider("Selected contracts and shared edge/output lookups.", fields = ["files", "bindings", "edges", "outputs"])
 
@@ -338,7 +337,7 @@ def _select_group(ctx, info, graphs, tc):
     content.add_joined(group.source_set.build_files, map_each = _source_json, join_with = ",", expand_directories = False, omit_if_empty = False)
     content.add("]}}")
     ctx.actions.write(plan, content)
-    _select_contract_action(ctx, plan, [contract], grouped = True)
+    _select_contract_action(ctx, info.contract_file, plan, [contract], grouped = True)
     return struct(
         contract = contract,
         group = info,
@@ -360,19 +359,20 @@ def _select_group(ctx, info, graphs, tc):
         runtime_inputs_files = external.runtime_inputs_files,
     )
 
-def select_projects(ctx, graphs, tc):
+def select_projects(ctx, graphs, tc, group = None):
     """Bind reachable producer products and project the synchronized contract.
 
     Args:
       ctx: Graph action context.
       graphs: External MSBuildGraphInfo providers.
       tc: Execution toolchain.
+      group: Optional resolved group contract metadata.
 
     Returns:
       The selected Build inputs, outputs and external product bindings.
     """
-    if ProjectGroupContractInfo in ctx.attr.contract and (ctx.attr.split_outputs or graphs):
-        return _select_group(ctx, ctx.attr.contract[ProjectGroupContractInfo], graphs, tc)
+    if group and (ctx.attr.split_outputs or graphs):
+        return _select_group(ctx, group, graphs, tc)
     entries = ctx.attr.entry_projects
     if not entries:
         if graphs:
@@ -497,19 +497,21 @@ def select_projects(ctx, graphs, tc):
         product_nodes = [] if omitted[0] else nodes,
     )
 
-def project_boundary(ctx, selection, artifacts):
+def project_boundary(ctx, selection, artifacts, contract_file = None):
     """Return all accessible producers, including transitive project references.
 
     Args:
       ctx: Graph action context.
       selection: Result of select_projects.
       artifacts: Local split graph artifacts.
+      contract_file: Authoritative contract file for this graph.
 
     Returns:
       A binding for downstream project selections, or None.
     """
     if not selection:
         return None
+    base_contract = contract_file or ctx.file.contract
     grouped = getattr(selection, "group", None)
     products = {}
     compiler_files = []
@@ -529,7 +531,7 @@ def project_boundary(ctx, selection, artifacts):
     local = products | selection.external if selection.external and not selection.product_nodes else products
     node = closure_node(products.values()[0].runtime.implementation if products else selection.contract, local, selection.product_nodes)
     if not grouped:
-        return struct(contract = ctx.file.contract, products = products, product_rows = rows, product_node = node, group = None)
+        return struct(contract = base_contract, products = products, product_rows = rows, product_node = node, group = None)
     for product in products.values():
         if not product.compile.reference or not product.runtime.symbols:
             fail("Expected matching external library reference and symbols for " + product.key)
@@ -548,7 +550,7 @@ def project_boundary(ctx, selection, artifacts):
                 compiler_files.append(product.compile.dependencies)
                 compiler_staging.append((product.compile.dependencies, destination + ".references.json"))
     return struct(
-        contract = ctx.file.contract,
+        contract = base_contract,
         products = products,
         group = grouped,
         producers = depset(

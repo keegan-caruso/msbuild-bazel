@@ -1,10 +1,10 @@
 """Shared test protocol attributes and analysis checks."""
 
 load(":paths.bzl", "safe_relative_path")
-load(":providers.bzl", "MSBuildRuntimeInfo", "MSBuildTestToolInfo")
+load(":providers.bzl", "MSBuildPackageInfo", "MSBuildRuntimeInfo")
 
 TEST_OPTIONS_ATTRS = {
-    "test_coverage_collector": attr.label(providers = [MSBuildTestToolInfo], doc = "Declared VSTest coverage data-collector directory; searched in place without copying framework dependencies."),
+    "test_coverage_collector": attr.label_keyed_string_dict(providers = [MSBuildPackageInfo], doc = "Single locked package mapped to the VSTest coverage data-collector directory; searched in place without copying framework dependencies."),
     "test_coverage": attr.string(values = ["", "coverlet"], doc = "Coverage collector registered by the declared MTP extension or VSTest adapter; enabled only by bazel coverage."),
     "test_protocol": attr.string(default = "executable", values = ["executable", "mtp", "vstest"]),
     "expected_exit_code": attr.int(default = 0, doc = "Success status for executable tests (0 through 255)."),
@@ -17,9 +17,16 @@ TEST_OPTIONS_ATTRS = {
     "test_output_dirs": attr.string_list(),
     "test_working_directory": attr.string(),
     "test_sdk_runner": attr.bool(doc = "Launch VSTest from the registered SDK."),
-    "test_runner": attr.label(providers = [MSBuildTestToolInfo]),
-    "test_adapters": attr.label_list(providers = [MSBuildTestToolInfo]),
+    "test_runner": attr.label_keyed_string_dict(providers = [MSBuildPackageInfo], doc = "Single locked package mapped to the VSTest console DLL path."),
+    "test_adapters": attr.label_keyed_string_dict(providers = [MSBuildPackageInfo], doc = "Locked test adapter packages mapped to their adapter directory paths."),
 }
+
+def _validate_tool_paths(name, mapping, single = False):
+    if single and len(mapping) > 1:
+        fail(name + " accepts at most one package entry")
+    for path in mapping.values():
+        if not safe_relative_path(path):
+            fail(name + " path must be a safe relative path: " + path)
 
 def validate_test(ctx):
     """Reject unsupported or inconsistent test protocol declarations.
@@ -27,6 +34,9 @@ def validate_test(ctx):
     Args:
         ctx: Test rule context.
     """
+    _validate_tool_paths("test_runner", ctx.attr.test_runner, single = True)
+    _validate_tool_paths("test_coverage_collector", ctx.attr.test_coverage_collector, single = True)
+    _validate_tool_paths("test_adapters", ctx.attr.test_adapters)
     if ctx.attr.test_coverage_collector and (ctx.attr.test_protocol != "vstest" or ctx.attr.test_coverage != "coverlet"):
         fail("test_coverage_collector requires VSTest Coverlet coverage")
     if ctx.attr.test_protocol == "vstest" and ctx.attr.test_coverage == "coverlet" and not ctx.attr.test_coverage_collector:

@@ -1,5 +1,4 @@
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_generated_nuget_package", "msbuild_package_lock")
-load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_sync")
 
 # SDK 11.0.101 pins this separately in Microsoft.FSharp.Core.NetSdk.props.
 _FSHARP_VERSION = "11.0.102"
@@ -16,7 +15,7 @@ genrule(
     cmd = 'cp "$$(dirname "$(location @dotnet//:dotnet)")/sdk/11.0.101/FSharp/library-packs/%s" "$@"' % _FSHARP_PACKAGE,
 )
 
-msbuild_generated_nuget_package(
+msbuild_nuget_package(
     name = "core",
     archive = _FSHARP_PACKAGE,
     package_id = "FSharp.Core",

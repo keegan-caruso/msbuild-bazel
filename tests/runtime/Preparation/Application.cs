@@ -105,8 +105,8 @@ internal static partial class Preparation
 
         File.AppendAllText(Combine(root, "BUILD.bazel"), $$"""
 
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layouts", "msbuild_graph_binary", "msbuild_graph_test", "msbuild_layout", "msbuild_package_lock", "msbuild_runtime")
-            msbuild_graph_layouts(name="app_managed",graph=":graph",projects={{Serialize(projects)}})
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_graph_binary", "msbuild_graph_test", "msbuild_layout", "msbuild_package_lock", "msbuild_runtime")
+            msbuild_graph_layout(name="app_managed",graph=":graph",projects={{Serialize(projects)}})
             msbuild_layout(name="app_source_runtime", paths={{Serialize(paths)}})
             msbuild_runtime(name="app_host", layout=":app_source_runtime", entry_point="dotnet", runtime_identifier="linux-arm64", version="{{RuntimeVersion}}", env={"RUNTIME_PROVIDER":"source"})
             msbuild_package_lock(name="app_reference_packs", packages={{Serialize(labels)}})

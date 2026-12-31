@@ -6,13 +6,13 @@ internal sealed partial class Scenario
         WorkerSync();
         Append(BuildFile, """
             load(":graph.generated.bzl", "app_graph")
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_layout", "msbuild_graph_layouts", "msbuild_layout")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_layout", "msbuild_layout")
             app_graph(name="graph")
             msbuild_graph_layout(name="p0",graph=":graph",project="P0/P0.csproj",framework="net10.0")
             msbuild_graph_layout(name="p1",graph=":graph",project="P1/P1.csproj",framework="net10.0")
             msbuild_graph_layout(name="p2",graph=":graph",project="P2/P2.csproj",framework="net10.0")
             msbuild_layout(name="legacy",paths={":p0":"lib",":p1":"lib",":p2":"app"})
-            msbuild_graph_layouts(name="batch",graph=":graph",projects={
+            msbuild_graph_layout(name="batch",graph=":graph",projects={
                 "P0/P0.csproj|net10.0":"lib",
                 "P1/P1.csproj|net10.0":"lib",
                 "P2/P2.csproj|net10.0":"app",

@@ -102,7 +102,7 @@ internal sealed partial class Scenario
         Write("mapping.json", """{"projectDefaults":{"referenceBoundary":true}}""");
         Write(BuildFile, $"""
             load("@rules_msbuild//msbuild:sync.bzl","msbuild_sync")
-            load("@rules_msbuild//msbuild:defs.bzl","msbuild_package_lock","msbuild_graph_test","msbuild_test_tool")
+            load("@rules_msbuild//msbuild:defs.bzl","msbuild_package_lock","msbuild_graph_test")
             msbuild_package_lock(name="packages",packages={JsonSerializer.Serialize(packages.Keys.Select(k => "//packages:" + k.ToLowerInvariant()))})
             msbuild_sync(name="sync",package_build=True,mappings="mapping.json",package_lock=":packages",projects=["{project}"])
 
@@ -114,14 +114,13 @@ internal sealed partial class Scenario
         string tests = mtp ? """
             msbuild_graph_test(name="tests",graph=":graph",project="Mtp/Mtp.csproj",test_protocol="mtp",test_output_dirs=["logs"],test_filter_argument="--filter-query")
             """ : """
-            msbuild_test_tool(name="runner",package="//packages:microsoft.testplatform.cli",path="contentFiles/any/net10.0/vstest.console.dll")
-            msbuild_test_tool(name="adapter",package="//packages:xunit.runner.visualstudio",path="build/net8.0")
-            msbuild_graph_test(name="tests",graph=":graph",project="Vstest/Xunit/Xunit.csproj",test_protocol="vstest",test_runner=":runner",test_adapters=[":adapter"],test_settings="Vstest/Xunit/settings.runsettings",test_working_directory="tests",data_paths={"Vstest/Xunit/input.txt":"tests/input.txt"},test_output_dirs=["tests/logs"])
+            msbuild_graph_test(name="tests",graph=":graph",project="Vstest/Xunit/Xunit.csproj",test_protocol="vstest",test_runner={"//packages:microsoft.testplatform.cli":"contentFiles/any/net10.0/vstest.console.dll"},test_adapters={"//packages:xunit.runner.visualstudio":"build/net8.0"},test_settings="Vstest/Xunit/settings.runsettings",test_working_directory="tests",data_paths={"Vstest/Xunit/input.txt":"tests/input.txt"},test_output_dirs=["tests/logs"])
             """;
         if (!coverage) return tests;
         tests = tests.Replace("name=\"tests\",", "name=\"tests\",test_coverage=\"coverlet\",");
-        return mtp ? tests : "msbuild_test_tool(name=\"collector\",package=\"//packages:coverlet.collector\",path=\"build/netstandard2.0\")\n" +
-            tests.Replace("test_adapters=[\":adapter\"]", "test_adapters=[\":adapter\"],test_coverage_collector=\":collector\"");
+        return mtp ? tests : tests.Replace(
+            "test_adapters={\"//packages:xunit.runner.visualstudio\":\"build/net8.0\"}",
+            "test_adapters={\"//packages:xunit.runner.visualstudio\":\"build/net8.0\"},test_coverage_collector={\"//packages:coverlet.collector\":\"build/netstandard2.0\"}");
     }
 
     private const string TestLogs = "bazel-testlogs/tests";

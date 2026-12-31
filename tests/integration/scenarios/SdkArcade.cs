@@ -109,9 +109,9 @@ internal sealed partial class Scenario
             """);
         Append(BuildFile, """
 
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_output", "msbuild_generated_nuget_package", "msbuild_package_lock")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_output", "msbuild_nuget_package", "msbuild_package_lock")
             msbuild_graph_output(name="library_package", graph=":graph", path="artifacts/packages/Release/Shipping/Library.1.2.4-dev.nupkg")
-            msbuild_generated_nuget_package(name="built_library", package_id="Library", version="1.2.4-dev", archive=":library_package")
+            msbuild_nuget_package(name="built_library", package_id="Library", version="1.2.4-dev", archive=":library_package")
             msbuild_package_lock(name="built_lock", packages=[":built_library"])
             msbuild_sync(name="package_sync", projects=["Consumer/Consumer.csproj"], package_lock=":built_lock", package_build=True, mappings="consumer-mappings.json")
 

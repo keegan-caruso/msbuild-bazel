@@ -99,7 +99,7 @@ def coverage_tests(name):
         test_protocol = "vstest",
         test_sdk_runner = True,
         test_coverage = "coverlet",
-        test_coverage_collector = ":executable_test_tool",
+        test_coverage_collector = {":package": "Runner.dll"},
         tags = ["manual"],
     )
     for enabled in [False, True]:

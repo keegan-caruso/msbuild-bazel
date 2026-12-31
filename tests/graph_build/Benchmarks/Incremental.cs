@@ -73,8 +73,7 @@ internal sealed partial class Qualification
         string[] branches = [.. Enumerable.Range(0, sizes.Length).Select(i => $"branch{i}")];
         using var build = File.CreateText(Combine(root, "BUILD.bazel"));
         build.WriteLine("""
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_group_contract", "msbuild_project_group")
-            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_project_group", "msbuild_sync")
             """);
         // The original payloads are EmbeddedResources. Package-free Sync must
         // use content inputs for these projects and retain the original mappings.
@@ -98,8 +97,7 @@ internal sealed partial class Qualification
                 msbuild_project_group(name="{{name}}", projects={{Literal(owned)}}, framework="net11.0",
                     srcs=glob({{Literal(sources)}}, allow_empty=True), shared_srcs=["global.json"],
                     deps={{Literal(dependencies.Select(d => ":" + d))}}, executable_projects={{Literal(name == "entry" ? new[] { projectPrefix + Entry } : [])}})
-                msbuild_group_contract(name="{{name}}_contract", sync=":contract", group=":{{name}}")
-                msbuild_graph(name="{{name}}_build", contract=":{{name}}_contract", external_projects={{Literal(dependencies.Select(d => ":" + d + "_build"))}},
+                msbuild_graph(name="{{name}}_build", contract=":contract", group=":{{name}}", external_projects={{Literal(dependencies.Select(d => ":" + d + "_build"))}},
                     managed_sdk=True, split_outputs=True, cache_restore=True{{(entryLayoutOnly ? ", output_layouts=" + Literal(name == "entry" ? new[] { projectPrefix + Entry } : []) : "")}})
                 """);
         }

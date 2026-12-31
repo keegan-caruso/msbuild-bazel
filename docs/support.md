@@ -136,7 +136,7 @@ The Unix discovery test verifies that a child holding inherited pipes is termina
 
 Verified on macOS ARM64 (`//tests/integration:{init,init_tests,quickstart,source_sdk}`, `//tests/suites:managed_SyncContracts`, `//tests/suites:managed_NuGetUpdate`):
 
-- **`msbuild_app` / `msbuild_workspace`:** Single- and multi-app discovery, `.slnx` selection, Publish/library layouts, reviewed `compileGlobs`, and `--check` drift diagnostics.
+- **`msbuild_workspace`:** Single- and multi-app discovery, `.slnx` selection, Publish/library layouts, reviewed `compileGlobs`, and `--check` drift diagnostics.
 - **Initialization & updates (`init`, `update`, `upgrade`):** Auto-detects C#/F#/VB projects, VSTest (xUnit 2, NUnit 4, MSTest 3) and MTP (`xunit.v3.mtp-v2`), centrally versioned NuGet packages (with root `NuGet.Config`, preserving case-insensitive spelling), `--mappings` attestation, and `//:upgrade -- --sdk 11.0.101`.
 - **Diagnostics** — `//:explain` compares JSON execution logs across edits. On macOS ARM64, `bazelisk test //tests/integration:init` verified an `MSBuildGraph` span in the Bazel trace and a nonempty compact execution log.
 - **Limits:** Package initialization has only been qualified on macOS ARM64 with public HTTPS V3 feeds; `upgrade` covers downloaded SDKs with `rollForward: disable`.
