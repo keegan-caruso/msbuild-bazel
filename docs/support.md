@@ -82,6 +82,8 @@ On Apple silicon, `bash scripts/build-apple-container-image.sh` staged the verif
 
 A fresh Ubuntu guest with only Bazelisk staged resolved the SDK through `//tests/suites:dotnet` and passed `//tests/suites:host_tooling_source_runtime`. The prebuilt guest passed that target and four tooling tests covering runtime demo setup and lifecycle, JIT handoff and desktop launcher selection. These checks cover preparation and launcher selection. Full source builds, Windows and Linux x64 were outside this run.
 
+With Bazel 9.4.0 and SDK 11.0.101 on macOS ARM64, `bazelisk test //tests/analysis:all //tests/suites:starlark_lint //tests/integration:{execution_requirements,nuget_hierarchy,project_groups,source_sdk} --jobs=2 --local_test_jobs=1` passed. Analysis checked that graph settings ignore the former `--action_env` overrides and artifact actions use `C.UTF-8` and UTC. The nested tests covered NuGet XML suppression and grouped preparation locally.
+
 ### Regression coverage on macOS ARM64
 
 Bazel 9.3.3 and SDK 11.0.100 passed 233 repository, analysis and direct graph targets on macOS ARM64. The final run executed 46 targets and reused 187 cached results. The direct fixtures run without Python. Portable tooling and contributor suites still use Bazel-managed Python.

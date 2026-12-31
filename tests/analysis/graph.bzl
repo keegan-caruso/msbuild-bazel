@@ -10,6 +10,9 @@ load(":graph_sdk.bzl", "sdk_tests")
 load(":helpers.bzl", "action", "failure_test", "paths")
 
 def _inputs(env, targets):
+    for step in [action(targets.package, "MSBuildNugetExtract"), action(targets.layout, "MSBuildLayout")]:
+        env.expect.that_str(step.env["LANG"]).equals("C.UTF-8")
+        env.expect.that_str(step.env["TZ"]).equals("UTC")
     build = action(targets.graph, "MSBuildGraph")
     env.expect.that_collection(paths(targets.graph[OutputGroupInfo].runner)).contains_exactly(["tests/analysis/Runner.dll"])
     env.expect.that_collection(paths(build.inputs)).contains_at_least(["tests/analysis/App.csproj", "tests/analysis/Source.cs", "tests/analysis/contract.json", "tests/analysis/sdk.txt"])
@@ -52,7 +55,7 @@ def graph_tests(name):
     msbuild_graph_output(name = "tree", graph = ":prepared", path = "bin", directory = True, tags = ["manual"])
     msbuild_graph(name = "graph", input_paths = {":tree": "prepared"}, package_lock = ":package_lock", bindings = [":binding"], project_outputs = {"App.csproj|net10.0": ["bin/Release/net10.0", "App.dll", "Exe"]}, **common)
     msbuild_graph(name = "prepared", restore = ":safe_restore", **common)
-    analysis_test(name = name + "_inputs", targets = {"graph": ":graph", "tool": ":task_tool", "layout": ":tool_layout"}, impl = _inputs)
+    analysis_test(name = name + "_inputs", targets = {"graph": ":graph", "tool": ":task_tool", "layout": ":tool_layout", "package": ":package"}, impl = _inputs)
 
     layouts_tests(name, common)
     partitions_tests(name, common)
@@ -85,10 +88,10 @@ def graph_tests(name):
         impl = lambda env, targets: _node_policy(env, targets, False),
     )
     analysis_test(
-        name = name + "_single_node_override",
+        name = name + "_single_node_ignores_action_env",
         targets = node_targets,
         config_settings = {"//command_line_option:action_env": ["RULES_MSBUILD_GRAPH_SINGLE_NODE=1"]},
-        impl = lambda env, targets: _node_policy(env, targets, True),
+        impl = lambda env, targets: _node_policy(env, targets, False),
     )
     analysis_test(
         name = name + "_single_node_flag",

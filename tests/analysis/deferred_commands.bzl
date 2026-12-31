@@ -3,7 +3,7 @@
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
 load("//msbuild/source_sdk:source_action.bzl", "NativeDriverInfo", "sdk_layout", "sdk_zstd", "source_sdk")
-load("//msbuild/testing:defs.bzl", "NATIVE_TOOLS", "run_staged_graph")
+load("//msbuild/testing:defs.bzl", "NATIVE_TOOLS", "SHELL_TOOLCHAIN", "run_staged_graph")
 load(":helpers.bzl", "action", "request")
 
 _CommandInfo = provider("Files used by the graph command fixture.", fields = ["source", "tree", "output"])
@@ -54,7 +54,7 @@ _graph_command_rule = rule(
         "partition_contracts": attr.label(),
         "_staged_graph_template": attr.label(default = ":launcher-template.txt", allow_single_file = True),
     },
-    toolchains = [NATIVE_TOOLS, "//msbuild:toolchain_type"],
+    toolchains = [NATIVE_TOOLS, SHELL_TOOLCHAIN, "//msbuild:toolchain_type"],
 )
 
 def _graph_args(env, target, direct, deferred, native, placeholder = False):

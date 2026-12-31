@@ -3,6 +3,7 @@
 load("@rules_msbuild//msbuild:defs.bzl", "MSBuildRuntimeInfo")
 load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "NATIVE_TOOLS", "bootstrap_project", "build_launcher")
 load("@rules_msbuild//msbuild/private:sdk_layout_files.bzl", "sdk_layout_info")
+load("@rules_msbuild//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 
 NativeDriverInfo = provider("Compiled qualification driver and its execution SDK.", fields = ["runtime", "directory"])
 
@@ -27,7 +28,7 @@ def _native_driver(ctx):
 
 native_driver = rule(
     implementation = _native_driver,
-    toolchains = [NATIVE_TOOLS],
+    toolchains = [NATIVE_TOOLS, SHELL_TOOLCHAIN],
     attrs = {
         "driver_sdk": attr.label(providers = [MSBuildRuntimeInfo], mandatory = True, cfg = "exec"),
         "driver_project": attr.label(allow_single_file = True, mandatory = True),
@@ -49,17 +50,17 @@ def _vmr_action(ctx, bootstrap, driver, report, outputs, mnemonic, message, stag
         args.add("--sdk-stage", stage)
         args.add_all(previous, before_each = "--sdk-input", expand_directories = False)
     args.add("--sdk-product")
-    direct = getattr(bootstrap, "runfiles_host", None)
+    direct = bootstrap.runfiles_host
     ctx.actions.run(
-        executable = direct.dotnet if direct else bootstrap.directory.path + "/dotnet",
+        executable = direct.dotnet,
         arguments = [args],
         inputs = inputs,
-        tools = depset(tools, transitive = [direct.files if direct else bootstrap.files]),
+        tools = depset(tools, transitive = [direct.files]),
         outputs = outputs + [report],
         mnemonic = mnemonic,
         progress_message = message,
         execution_requirements = {"block-network": "1"},
-        env = {"LANG": "C.UTF-8"},
+        env = {"LANG": "C.UTF-8", "TZ": "UTC"},
     )
 
 def _source_sdk(ctx):
@@ -242,6 +243,7 @@ def _sdk_layout(ctx):
         layout_tools.append(ctx.executable.compressor)
         env["SDK_ZSTD"] = ctx.executable.compressor.path
     ctx.actions.run_shell(
+        toolchain = SHELL_TOOLCHAIN,
         inputs = [ctx.file.archive] + packages,
         tools = layout_tools,
         outputs = files + directories,
@@ -312,6 +314,7 @@ fi
 
 sdk_layout = rule(
     implementation = _sdk_layout,
+    toolchains = [SHELL_TOOLCHAIN],
     attrs = {
         "archive": attr.label(allow_single_file = [".tar.gz", ".tar.zst"], mandatory = True, cfg = "exec"),
         "compressor": attr.label(executable = True, cfg = "exec"),

@@ -437,7 +437,7 @@ Partitions stage inputs by default so Bazel can schedule them remotely. On a loc
 
 Direct execution requires a local symlink sandbox, disjoint project folders (including siblings such as `src/App` and `src/Lib`) and standard `bin`/`obj` directories. Custom targets, remote execution and Windows remain outside its scope. With `share_restore = True`, `input_paths` can map a generated `.cs` file to a synchronized compiler input that is neither shared nor used as a definition. The runner creates verified links at mapped paths and groups boundary files when the SDK needs adjacent assemblies. Partitions still exclude directory mappings, authored file remaps and remapped project definitions.
 
-The runner verifies input links and post-build digests. It uses one MSBuild node (1 CPU / 1 GiB estimate) and honors `--@rules_msbuild//msbuild:dotnet_processor_count=1` or legacy `--action_env=DOTNET_PROCESSOR_COUNT=1`. See [benchmarks](performance.md#direct-reads-in-the-bazel-sandbox).
+The runner verifies input links and post-build digests. It uses one MSBuild node (1 CPU / 1 GiB estimate) and honors `--@rules_msbuild//msbuild:dotnet_processor_count=1`. See [benchmarks](performance.md#direct-reads-in-the-bazel-sandbox).
 
 ### Automatic and planned partitions
 
@@ -454,7 +454,7 @@ When upgrading, remove the old `linux_stable_paths` argument from BUILD files an
 
 ### Cache locked package Restore
 
-For plain POSIX single-config C# graphs with a package lock, set `app_graph(name = "app", cache_restore = True)` to run offline Restore once in `//:app_restore`. Restore sees empty `.cs` placeholders—only opt in if Restore/package targets never read Compile file contents (declare exceptions in `package_inputs`). Plain managed libraries project only selected `lib`/`ref` payloads and symlink read-only files into Build (pass `--@rules_msbuild//msbuild:nuget_xmldoc_mode=skip` or legacy `--action_env=NUGET_XMLDOC_MODE=skip` on locked partitions to omit package XML docs; set `GeneratePathProperty="true"` if a project needs the full package tree). See [benchmarks](performance.md#cached-package-restore).
+For plain POSIX single-config C# graphs with a package lock, set `app_graph(name = "app", cache_restore = True)` to run offline Restore once in `//:app_restore`. Restore sees empty `.cs` placeholders—only opt in if Restore/package targets never read Compile file contents (declare exceptions in `package_inputs`). Plain managed libraries project only selected `lib`/`ref` payloads and symlink read-only files into Build (pass `--@rules_msbuild//msbuild:nuget_xmldoc_mode=skip` on locked partitions to omit package XML docs; set `GeneratePathProperty="true"` if a project needs the full package tree). See [benchmarks](performance.md#cached-package-restore).
 
 For partitioned Restore with per-project package lists, give each project a separate `obj` tree. Trees cannot nest or overlap the reserved `.nuget` and `managed-libraries` paths. Bazel checks these paths case-insensitively during analysis.
 
@@ -594,7 +594,7 @@ msbuild_graph_test(
 
 ## Restricted execution platforms
 
-If an executor blocks local MSBuild worker pipes, declare `@rules_msbuild//msbuild:restricted_ipc` on the execution platform (selects `-m:1` per Restore/qualification/Build while preserving Bazel action parallelism), or pass `--@rules_msbuild//msbuild:single_node=true` (or legacy `--action_env=RULES_MSBUILD_GRAPH_SINGLE_NODE=1`):
+If an executor blocks local MSBuild worker pipes, declare `@rules_msbuild//msbuild:restricted_ipc` on the execution platform (selects `-m:1` per Restore/qualification/Build while preserving Bazel action parallelism), or pass `--@rules_msbuild//msbuild:single_node=true`:
 
 ```starlark
 platform(name = "restricted", parents = ["@platforms//host"], constraint_values = ["@rules_msbuild//msbuild:restricted_ipc"])

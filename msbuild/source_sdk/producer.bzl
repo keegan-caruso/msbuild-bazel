@@ -2,8 +2,9 @@
 
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo", "msbuild_runtime")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "NATIVE_TOOLS_TYPE", "unified_artifact_tools")
+load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "unified_artifact_tools")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo")
+load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/source_runtime:package.bzl", "runtime_package")
 load(":source_action.bzl", "native_driver", "source_sdk")
 
@@ -32,8 +33,8 @@ def _prepare(ctx):
     arguments.add_all([ctx.file.source, ctx.file.sdk, ctx.file.raw, ctx.file._script, ctx.file._pin, sources, bootstrap], expand_directories = False)
     arguments.add_all(packages, expand_directories = False)
     ctx.actions.run_shell(
+        toolchain = SHELL_TOOLCHAIN,
         inputs = depset(common_inputs, transitive = [packages]),
-        toolchain = NATIVE_TOOLS_TYPE if native_tool else None,
         tools = tools,
         outputs = [sources, bootstrap],
         arguments = [arguments],
@@ -53,7 +54,7 @@ grep -F '[GNUPG:] VALIDSIG A30E1CAFB4BBD279FEC7E47CFDBF53C24DB4872E ' "$HOME/sig
 
 _prepare_sdk = rule(
     implementation = _prepare,
-    toolchains = [NATIVE_TOOLS],
+    toolchains = [NATIVE_TOOLS, SHELL_TOOLCHAIN],
     attrs = {
         "source": attr.label(allow_single_file = True, mandatory = True),
         "signature": attr.label(allow_single_file = True, mandatory = True),
@@ -98,6 +99,7 @@ def _archive(ctx):
     modes = mode_files[0]
     archive = ctx.actions.declare_file(ctx.label.name + ".generated/sdk.tar.gz")
     ctx.actions.run_shell(
+        toolchain = SHELL_TOOLCHAIN,
         inputs = depset([modes], transitive = [ctx.attr.layout[DefaultInfo].files]),
         outputs = [archive],
         arguments = [root, modes.path, archive.path],
@@ -127,6 +129,7 @@ LC_ALL=C tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -I 'gzip
 
 _sdk_archive = rule(
     implementation = _archive,
+    toolchains = [SHELL_TOOLCHAIN],
     attrs = {"layout": attr.label(mandatory = True)},
 )
 
@@ -142,6 +145,7 @@ def _runtime_layout(ctx):
     args.add_all([root, ctx.attr.revision], expand_directories = False)
     args.add_all(layout.runtime, expand_directories = False)
     ctx.actions.run_shell(
+        toolchain = SHELL_TOOLCHAIN,
         inputs = layout.runtime,
         outputs = [root],
         arguments = [args],
@@ -165,6 +169,7 @@ done
 
 _source_runtime_layout = rule(
     implementation = _runtime_layout,
+    toolchains = [SHELL_TOOLCHAIN],
     attrs = {
         "sdk": attr.label(providers = [MSBuildSdkLayoutInfo], mandatory = True),
         "revision": attr.string(mandatory = True),

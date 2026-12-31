@@ -1,6 +1,7 @@
 """SDK-only bootstrap actions; deliberately independent of MSBuild toolchains."""
 
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS_TYPE", "unified_native_tools", _NATIVE_TOOLS = "NATIVE_TOOLS", _build_launcher = "build_launcher")
+load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
 load(":product.bzl", "product", "product_attrs")
 load(":providers.bzl", "MSBuildRuntimeInfo")
@@ -18,7 +19,7 @@ _RUNNER_FILES = [
     "System.CommandLine.dll",
 ]
 
-def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_home = True, path_map = False, reuse_sdk_assemblies = False, packages = None, launcher = None, sdk_toolchain = None, sdk_files = depset()):
+def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_home = True, path_map = False, reuse_sdk_assemblies = False, packages = None, launcher = None, sdk_files = depset()):
     """Build a managed tool against a local restore source.
 
     Args:
@@ -32,7 +33,6 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_h
         private_home: Set HOME to the action's scratch directory.
         path_map: Preserve portable debug symbols with mapped source paths.
         launcher: Optional native BuildLauncher.
-        sdk_toolchain: Toolchain supplying dotnet, or None for an explicit SDK attribute.
         packages: Optional declared directory of pinned packages for a locked test project.
         reuse_sdk_assemblies: Build a DLL-only adapter that resolves MSBuild from the SDK.
     """
@@ -91,7 +91,7 @@ cd "$scratch"
     if reuse_sdk_assemblies:
         properties += " -p:UseAppHost=false -p:RulesMSBuildCopyEngine=false"
     ctx.actions.run_shell(
-        toolchain = sdk_toolchain,
+        toolchain = SHELL_TOOLCHAIN,
         inputs = inputs,
         tools = tools,
         execution_requirements = {"block-network": "1"},
@@ -128,7 +128,7 @@ def _runner(ctx):
 
 sdk_runner = rule(
     implementation = _runner,
-    toolchains = [NATIVE_TOOLS],
+    toolchains = [NATIVE_TOOLS, SHELL_TOOLCHAIN],
     attrs = {
         "dotnet": attr.label(executable = True, cfg = "exec", allow_single_file = True, mandatory = True),
         "sdk": attr.label(mandatory = True, cfg = "exec"),
@@ -169,7 +169,7 @@ def _runtime(ctx):
         ctx.actions.run(executable = launcher, toolchain = NATIVE_TOOLS_TYPE, inputs = files, outputs = [output], arguments = ["runtime", args], mnemonic = "DotnetSdkRuntime")
     else:
         ctx.actions.run_shell(
-            toolchain = None,
+            toolchain = SHELL_TOOLCHAIN,
             inputs = files,
             outputs = [output],
             arguments = [args],
@@ -208,7 +208,7 @@ done
 
 sdk_runtime = rule(
     implementation = _runtime,
-    toolchains = [NATIVE_TOOLS],
+    toolchains = [NATIVE_TOOLS, SHELL_TOOLCHAIN],
     attrs = product_attrs() | {
         "sdk_version": attr.string(),
         "dotnet": attr.label(allow_single_file = True, executable = True, cfg = "target", mandatory = True),
