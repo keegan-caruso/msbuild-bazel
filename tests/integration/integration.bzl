@@ -129,6 +129,7 @@ UNIX_CASES = {
     "group_qualification": dict(platforms = UNIX),
     "group_recovery": dict(platforms = UNIX),
     "group_restore": dict(platforms = UNIX),
+    "group_roots": {},
     "group_sdk_change": dict(platforms = UNIX, metadata = {"GROUP_SDK_METADATA": "sdk-10.0.302"}),
     "init": {},
     "init_tests": {},

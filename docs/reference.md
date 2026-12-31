@@ -79,7 +79,7 @@ When migrating to dictionaries, give the aggregate build a separate name, move `
 
 | Rule | Purpose |
 | --- | --- |
-| `msbuild_contract` | Build-time JSON contract (`projects` + `srcs`, or `group`). Non-executable. |
+| `msbuild_contract` | Build-time JSON contract (`projects` + `srcs`, `group`, or `groups`). Non-executable. |
 | `msbuild_sync` | Runnable workspace publisher (`bazel run //:sync`) emitting `graph.generated.json` and `graph.generated.bzl`. |
 | `msbuild_project_group` | Declares owned C# `projects`, single `framework`, `srcs`, `shared_srcs`, direct `deps`, optional `assembly_names`, and `executable_projects`. |
 | `msbuild_nuget_update` | Runnable online NuGet lock updater (`bazel run //:update_packages`), writing native `packages.lock.json` and `nuget.lock.json`. |
@@ -95,7 +95,7 @@ Other contracts and Sync targets with a source snapshot or package inventory run
 
 Common sync/contract attributes: `configuration` (default `"Release"`), `framework`, `package_lock`, `package_locks`, `package_inputs`, `mappings`, `inputs`, `build_inputs`, `bindings`.
 
-With `msbuild_contract(name = "contract", group = ":app")`, build `//:contract` for the root group, `--output_groups=group_contract_<name>` for one group, or `--output_groups=+group_contracts` for all reachable groups.
+Use `msbuild_contract(name = "contract", groups = [":app", ":tests"])` to share a dependency such as `:lib` across roots. Building `//:contract` prepares both roots. Use `--output_groups=group_contract_<name>` for one group or `--output_groups=+group_contracts` for all reachable groups. Each group has its own JSON file and sees only its declared dependencies. Set `group` on each `msbuild_graph` when the contract has multiple roots. For a single root, `group = ":app"` on the contract remains shorthand for `groups = [":app"]`.
 
 ## Graph builds, launchers, tests, and outputs
 
@@ -111,7 +111,7 @@ Set an option to `False` to disable it. Explicit `True` requires compatible inpu
 
 For a synchronized Traversal graph, use `app_graph(name = "pack", target = "Pack", partitions = "auto", split_outputs = True)`. The same options work with `Build` and `Publish`. Eligible C# projects own their outputs. Nested `dirs.proj` files and multi-target outer builds add no separate output partitions. When a reference changes global properties or a dependency needs multiple configurations across partitions, the planner keeps the graph together. Request `--output_groups=workspace` to materialize the combined tree.
 
-For a split Build, select each group from the same contract and list its direct dependency builds in `external_projects`. The groups supply their sources.
+For a split Build, select each group from the same contract and list its direct dependency builds in `external_projects`. The groups supply their sources. Use `executable_projects` for `Exe` and `winexe_projects` for `WinExe`. Tests can reference an executable group that produces a reference assembly and standard symbols.
 
 ```starlark
 msbuild_graph(

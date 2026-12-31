@@ -68,6 +68,10 @@ internal static class GraphProjectKind
     internal static bool HasAssembly(ProjectInstance project) =>
         !IsTraversal(project) && !IsNoTargets(project) && project.GetPropertyValue("TargetPath").Length != 0;
 
+    internal static bool IsReferenceExecutable(ProjectInstance project) =>
+        project.GetPropertyValue("OutputType") is "Exe" or "WinExe" &&
+        project.GetPropertyValue("ProduceReferenceAssembly").Equals("true", StringComparison.OrdinalIgnoreCase);
+
     internal static string? ReferenceAssemblyPath(ProjectInstance project)
     {
         var directory = Path.GetDirectoryName(project.FullPath)!;

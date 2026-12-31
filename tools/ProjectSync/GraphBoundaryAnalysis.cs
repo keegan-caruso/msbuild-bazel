@@ -572,7 +572,8 @@ internal static class GraphBoundaryAnalysis
                         item.GetMetadataValue("Targets").Length == 0 &&
                         item.GetMetadataValue("ReferenceOutputAssembly") is "" or "true" &&
                         item.GetMetadataValue("Private") is "" or "true") &&
-                    (current == node || current.ProjectInstance.GetPropertyValue("OutputType").Equals("Library", StringComparison.OrdinalIgnoreCase)) &&
+                    (current == node || current.ProjectInstance.GetPropertyValue("OutputType").Equals("Library", StringComparison.OrdinalIgnoreCase) ||
+                        evaluated.Grouped && GraphProjectKind.IsReferenceExecutable(current.ProjectInstance)) &&
                     current.ProjectInstance.GetItems("PackageReference").Count == 0 &&
                     (!GraphProjectKind.HasAssembly(current.ProjectInstance) || HasStandardSymbols(current)) &&
                     current.ProjectInstance.GetItems("EmbeddedResource").Count == 0 &&

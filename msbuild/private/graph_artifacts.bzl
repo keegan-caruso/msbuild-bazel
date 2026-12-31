@@ -73,7 +73,7 @@ def declare_artifacts(ctx, prefix, selection):
             trees[directory] = ctx.actions.declare_directory(prefix + "extras/" + directory)
         else:
             omitted_directories[directory] = project
-        if selection and reference_inputs and kind == "Library" and selection.references[key.split("|")[0]]:
+        if selection and reference_inputs and (grouped or kind == "Library") and selection.references[project]:
             references[implementation] = ctx.actions.declare_file(prefix + "references/" + implementation + ".json")
             if not grouped:
                 project, framework = key.split("|")

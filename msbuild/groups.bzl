@@ -25,7 +25,8 @@ ProjectGroupContractsInfo = provider(
     doc = "The independently prepared evaluation contracts of a grouped Sync target.",
     fields = {
         "label": "Canonical Sync target label.",
-        "group": "Root ProjectGroupInfo.",
+        "group": "Sole root ProjectGroupInfo, or None when a selection is required.",
+        "groups": "All declared root ProjectGroupInfo providers.",
         "contracts": "Contract files keyed by canonical group label.",
         "plans": "Scoped declaration plans keyed once by the Sync target.",
         "selection_errors": "Closure-specific Build diagnostics indexed once by Sync.",
@@ -70,7 +71,12 @@ def _project_group_impl(ctx):
     framework = ctx.attr.framework
     if not safe_relative_path(framework) or "/" in framework or "|" in framework:
         fail("Expected one target framework for project group: " + label)
-    for project in ctx.attr.assembly_names.keys() + ctx.attr.executable_projects:
+    kinds = {path: "Exe" for path in ctx.attr.executable_projects}
+    for path in ctx.attr.winexe_projects:
+        if path in kinds:
+            fail("Conflicting executable kinds for project: " + path)
+        kinds[path] = "WinExe"
+    for project in ctx.attr.assembly_names.keys() + kinds.keys():
         if project not in project_paths:
             fail("Group output metadata must name an owned project: " + project)
     projects = {}
@@ -81,7 +87,7 @@ def _project_group_impl(ctx):
         projects[path] = struct(
             framework = framework,
             assembly = assembly + ".dll",
-            kind = "Exe" if path in ctx.attr.executable_projects else "Library",
+            kind = kinds.get(path, "Library"),
         )
     group = ProjectGroupInfo(**_declare_group(ctx, projects, srcs, shared, src_paths, shared_paths, dependencies))
     return [
@@ -99,6 +105,7 @@ msbuild_project_group = rule(
         "shared_srcs": attr.label_list(allow_files = True, doc = "Shared authored files, including props and targets imported by this group."),
         "deps": attr.label_list(providers = [ProjectGroupInfo], doc = "Direct dependencies on other groups."),
         "assembly_names": attr.string_dict(doc = "Optional assembly basename overrides keyed by project path."),
-        "executable_projects": attr.string_list(doc = "Owned projects with OutputType Exe. Other projects must be libraries."),
+        "executable_projects": attr.string_list(doc = "Owned projects with OutputType Exe."),
+        "winexe_projects": attr.string_list(doc = "Owned projects with OutputType WinExe."),
     },
 )
