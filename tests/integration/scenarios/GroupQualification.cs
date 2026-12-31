@@ -182,7 +182,7 @@ internal sealed partial class Scenario
         var scoped = Json(contract).AsObject();
         Check((bool?)scoped["GroupRestoreEligible"] == (group == "app"), $"{group} portable Restore eligibility");
         scoped.Remove("GroupRestoreEligible");
-        var ordinary = Json($"bazel-bin/full_{group}.sync-prepared/graph.generated.json").AsObject();
+        var ordinary = OrdinaryGroupControl($"bazel-bin/full_{group}.sync-prepared/graph.generated.json");
         if (ordinary.Remove("GroupRestoreEligible", out var eligible))
             Check(!(bool)eligible!, "Only ordinary Restore fallback needs an eligibility marker");
         Check(JsonNode.DeepEquals(scoped, ordinary), $"{group} contract parity");
