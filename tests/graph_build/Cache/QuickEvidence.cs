@@ -26,9 +26,21 @@ internal sealed partial class Qualification
     static JsonObject CheckLocal(JsonObject report, List<JsonObject> entries, string root, string step)
     {
         var sync = entries.Where(r => Kind(r) == "MSBuildSyncPrepare").ToArray();
-        Require(sync.Length == 1 && Hit(sync[0]) == (step == "consumer"), step + " unexpected contract cache status");
+        Require(sync.Length == 1 && Hit(sync[0]) == (step != "seed"), step + " unexpected contract cache status");
         var phase = new JsonObject { ["contractHit"] = Hit(sync[0]) };
         var graphs = CheckActions(phase, entries, step == "consumer");
+        Require(graphs.Length == 1 && (int?)Read(Combine(root, "report.json"))["evaluatedProjects"] == 3,
+            "Expected one three-project graph");
+        var bootstrap = entries.Where(r => Kind(r) == "MSBuildGraphBootstrap").ToArray();
+        Require(bootstrap.Length == 1 && Hit(bootstrap[0]) == (step == "consumer"), step + " unexpected runner cache status");
+        phase["runnerHit"] = Hit(bootstrap[0]);
+        var runner = graphs[0]["inputs"]!.AsArray().Single(input =>
+            ((string)input!["path"]!).EndsWith(".runner/GraphBuild.dll", StringComparison.Ordinal));
+        var hash = (string?)runner!["digest"]?["hash"] ?? "";
+        Require(Regex.IsMatch(hash, @"^[0-9a-f]{64}\z") &&
+            (step == "seed" || hash == (string?)report["phases"]!["seed"]!["runnerSha256"]),
+            step + " missing or changed GraphBuild.dll digest");
+        phase["runnerSha256"] = hash;
         var outputs = graphs.SelectMany(r => r["listedOutputs"]!.AsArray()).Select(p => GetFileName((string)p!)).ToHashSet();
         Require(outputs.SetEquals(["workspace", "report.json"]) && Directory.Exists(Combine(root, "workspace")) &&
             File.Exists(Combine(root, "report.json")), "Unexpected or missing quickstart graph outputs");
