@@ -4,31 +4,24 @@ internal sealed partial class Scenario
 {
     private void Protocols(bool sharding)
     {
+        void RunMode(string protocol, bool coverage)
+        {
+            ProtocolFixture(protocol == "mtp", coverage);
+            PackageSync();
+            Append(BuildFile, """
+                load(":graph.generated.bzl","app_graph")
+                app_graph(name="graph")
+
+                """ + ProtocolTargets(protocol == "mtp", coverage));
+            if (sharding) ShardTests(protocol, coverage);
+            else ProtocolTests(protocol);
+        }
+
         foreach (string protocol in new[] { "mtp", "vstest" })
         {
-            string folder = Directory.CreateDirectory(Scratch + "/" + protocol).FullName;
-            foreach (string path in new[] { ModuleFile, "global.json" }) Copy(path, Path.Combine(folder, path));
-            In(folder, () =>
-            {
-                void RunMode(bool coverage)
-                {
-                    ProtocolFixture(protocol == "mtp", coverage);
-                    PackageSync();
-                    Append(BuildFile, """
-                        load(":graph.generated.bzl","app_graph")
-                        app_graph(name="graph")
-
-                        """ + ProtocolTargets(protocol == "mtp", coverage));
-                    if (sharding) ShardTests(protocol, coverage);
-                    else ProtocolTests(protocol);
-                }
-                try
-                {
-                    RunMode(coverage: false);
-                    if (sharding) RunMode(coverage: true);
-                }
-                finally { Reset(); }
-            });
+            if (protocol == "vstest") ClearFixture(keepModule: true);
+            RunMode(protocol, coverage: false);
+            if (sharding) RunMode(protocol, coverage: true);
         }
     }
 

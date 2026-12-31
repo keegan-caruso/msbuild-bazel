@@ -402,13 +402,19 @@ internal sealed partial class Scenario
     // Keep the Bazel server, output base and downloaded repositories alive.
     private void RestoreFixture()
     {
+        ClearFixture();
+        CopyFixture();
+    }
+
+    private void ClearFixture(bool keepModule = false)
+    {
         foreach (string item in Directory.GetFileSystemEntries(Consumer))
         {
             var name = Path.GetFileName(item);
+            if (keepModule && name is ModuleFile or "global.json") continue;
             if (name != ModuleLock && !name.StartsWith("bazel-", StringComparison.Ordinal))
                 Delete(item);
         }
-        CopyFixture();
     }
 
     private void CopyFixture()

@@ -9,9 +9,7 @@ internal sealed partial class Scenario
 
     private void GraphProbe(string probe)
     {
-        // Reuse the quickstart module and pin, but author the entire consumer under test.
-        foreach (var item in Directory.GetFileSystemEntries(Consumer))
-            if (Path.GetFileName(item) is not (ModuleFile or "global.json")) Delete(item);
+        ClearFixture(keepModule: true);
         WindowsSdk();
         Environment.SetEnvironmentVariable("DOTNET_ROOT", HostSdk);
         Environment.SetEnvironmentVariable("DOTNET_HOST_PATH", HostDotnet);
