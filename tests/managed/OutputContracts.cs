@@ -12,6 +12,18 @@ public sealed class OutputContracts : ContractFixture
         Assert.Contains("managed_sdk requires C# projects without NativeAOT", declaration);
         Assert.Contains("split_outputs = False", declaration);
         Assert.Contains("split_outputs requires supported managed projects", declaration);
+        var graph = Graph();
+        Assert.True(graph["NativeAot"]!.GetValue<bool>());
+        Assert.Null(graph["Properties"]!["PublishAot"]);
+
+        // A locked Restore finishes before Build's graph evaluation. Reject
+        // the SDK mismatch before opening any offline package archives.
+        graph["PackageDigests"] = new JsonArray(new string('0', 64));
+        Write(Contract, graph.ToJsonString());
+        var result = Run(Dotnet, [GraphRunner, "partition-restore", Root, PathOf(Contract), PathOf("report.json"), PathOf("portable")],
+            env: new Dictionary<string, string?> { ["RULES_MSBUILD_GRAPH_MANAGED_SDK"] = "1" });
+        Assert.NotEqual(0, result.Code);
+        Assert.Contains("managed_sdk requires C# projects without NativeAOT", result.Stderr);
     }
 
     [Fact]

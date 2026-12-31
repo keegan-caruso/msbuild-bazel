@@ -29,6 +29,14 @@ internal sealed record GraphContract(
 {
     public const int MaxVersion = 13;
 
+    // Authored properties are known at Sync, before an offline Restore action
+    // can evaluate the project with its reduced SDK.
+    [JsonPropertyOrder(25), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NativeAot
+    {
+        get; init;
+    }
+
     [JsonIgnore]
     internal bool OwnedOnly
     {

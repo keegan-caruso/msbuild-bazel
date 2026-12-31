@@ -363,6 +363,13 @@ def _source_tests(name):
             impl = lambda env, targets, direct = direct: _restore_sources(env, targets, direct),
         )
 
+def _managed_sdk_inputs(env, targets, managed):
+    for step in [action(targets.graph, "MSBuildGraph"), action(targets.restore, "MSBuildGraphRestore")]:
+        inputs = paths(step.inputs)
+        env.expect.that_collection(inputs).contains("tests/analysis/sdk.txt")
+        env.expect.that_bool("tests/analysis/templates/optional.txt" in inputs).equals(not managed)
+        env.expect.that_bool("RULES_MSBUILD_GRAPH_MANAGED_SDK" in step.env).equals(managed)
+
 def publication_tests(name):
     """Register default, selection and invalid producer contract controls.
 
@@ -373,6 +380,15 @@ def publication_tests(name):
     _product_tests(name)
     _metadata_tests(name)
     _source_tests(name)
+    for case, override in [("default", None), ("full", False), ("managed", True)]:
+        target = "sdk_selection_" + case
+        msbuild_graph(name = target, contract = ":product_leaf_contract", runner = ":osx_runner", managed_sdk = override, tags = ["manual"])
+        analysis_test(
+            name = name + "_" + target,
+            targets = {"graph": ":" + target, "restore": ":" + target + "_restore"},
+            config_settings = {"//command_line_option:extra_toolchains": [str(Label(":osx_toolchain"))]},
+            impl = lambda env, targets, managed = override != False: _managed_sdk_inputs(env, targets, managed),
+        )
     _group_contract(name = "publication_locked_contract", package_lock = ":package_lock", tags = ["manual"])
     common = {"contract": ":publication_contract", "runner": ":runner_payload", "split_outputs": True, "tags": ["manual"]}
     graph_output_selection_tests(name, graphs = {"none": ":publication_none", "app": ":publication_application", "library": ":publication_library"})
