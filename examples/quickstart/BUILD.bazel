@@ -20,24 +20,21 @@ msbuild_contract(
         "App/App.csproj",
         "Tests/Tests.csproj",
     ],
-    qualification = "membership",
 )
 
 msbuild_graph(
     name = "graph",
-    srcs = SOURCES,
     contract = ":contract",
-    managed_sdk = True,
 )
 
 msbuild_graph_binary(
     name = "app",
-    assembly = "App/bin/Release/net11.0/App.dll",
     graph = ":graph",
+    project = "App/App.csproj",
 )
 
 msbuild_graph_test(
     name = "tests",
-    assembly = "Tests/bin/Release/net11.0/Tests.dll",
     graph = ":graph",
+    project = "Tests/Tests.csproj",
 )

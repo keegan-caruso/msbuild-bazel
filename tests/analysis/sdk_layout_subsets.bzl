@@ -6,7 +6,7 @@ load("//msbuild/source_runtime:bootstrap.bzl", "bootstrap_product")
 load("//msbuild/source_runtime:native_product.bzl", "runtime_native_sources")
 load("//msbuild/source_runtime:packs.bzl", "runtime_pack_sdk")
 load("//msbuild/source_sdk:producer.bzl", "source_runtime_layout")
-load("//msbuild/testing:defs.bzl", "MSBuildSdkLayoutInfo", "sdk_files", "sdk_layout_info")
+load("//msbuild/testing:internal.bzl", "MSBuildSdkLayoutInfo", "sdk_files", "sdk_layout_info")
 load(":helpers.bzl", "action", "paths")
 
 _SDK_SUBSET_PLATFORM = {

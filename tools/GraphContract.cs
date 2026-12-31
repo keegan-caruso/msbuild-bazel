@@ -25,7 +25,10 @@ internal sealed record GraphContract(
     [property: JsonPropertyOrder(12), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, CppCliHelperContract>? CppCliHelpers = null,
     [property: JsonPropertyOrder(0), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GeneratedBy = null,
     [property: JsonPropertyOrder(21), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? GroupRestoreEligible = null,
-    [property: JsonPropertyOrder(22), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool GroupReferenceOnly = false)
+    [property: JsonPropertyOrder(22), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool GroupReferenceOnly = false,
+    // Same project|framework keys and [directory, assembly, output type] tuples as the generated macro.
+    [property: JsonPropertyOrder(23), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string[]>? ProjectOutputs = null,
+    [property: JsonPropertyOrder(24), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string[]>? PublishOutputs = null)
 {
     public const int MaxVersion = 13;
 

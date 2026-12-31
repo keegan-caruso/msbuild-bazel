@@ -165,7 +165,6 @@ internal sealed partial class Scenario
         foreach (var (macro, option, defaultValue) in new[]
         {
             ("msbuild_graph", "cache_restore", "False"),
-            ("msbuild_sync", "qualification", "\"auto\""),
             ("msbuild_workspace", "tests", "{}"),
         })
         {
@@ -201,6 +200,20 @@ internal sealed partial class Scenario
                 msbuild_workspace(name = "probe", {{args}})
                 """);
             Contains(Fails("query", "@retired//:probe", "--inject_repository=retired=" + retired, "--lockfile_mode=off"), error);
+        }
+        foreach (var (macro, args, message) in new[]
+        {
+            ("msbuild_sync", "qualification = None", "selects qualification automatically"),
+            ("msbuild_contract", "qualification = None", "selects qualification automatically"),
+            ("msbuild_graph", "contract = 'contract.json', runner = None", "selects the graph runner automatically"),
+            ("msbuild_graph", "contract = 'contract.json', sandbox_inputs = False", "sandbox_inputs build flag"),
+        })
+        {
+            Write(Path.Combine(retired, "BUILD.bazel"), $$"""
+                load("@rules_msbuild//msbuild:defs.bzl", "{{macro}}")
+                {{macro}}(name = "probe", {{args}})
+                """);
+            Contains(Fails("query", "@retired//:probe", "--inject_repository=retired=" + retired, "--lockfile_mode=off"), message);
         }
         foreach (var option in new[] { "entry_projects", "project_inputs", "restore" })
         {

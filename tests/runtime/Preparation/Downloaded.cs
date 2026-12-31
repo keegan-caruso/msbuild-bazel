@@ -81,7 +81,7 @@ internal static partial class Preparation
             msbuild_nuget_update(name="update_packages",projects=entries,framework="net10.0",mappings="mappings.json")
 
             """;
-        string sync = $"msbuild_sync(name=\"sync\",projects=entries,framework=\"net10.0\",mappings=\"mappings.json\",package_lock=\"@nuget//:packages\",qualification=\"auto\",{SyncSources})\n";
+        string sync = $"msbuild_sync(name=\"sync\",projects=entries,framework=\"net10.0\",mappings=\"mappings.json\",package_lock=\"@nuget//:packages\",{SyncSources})\n";
         string modulePath = Combine(source, "MODULE.bazel"), build = Combine(source, "BUILD.bazel");
         if (resume)
         {
@@ -131,7 +131,7 @@ internal static partial class Preparation
                 string buildMapping = Combine(source, "sync-mappings.json");
                 File.Copy(mappingPath, buildMapping, true);
                 (entries, overrides) = Inventory(source, GetFullPath(dist!), SdkRoot, Combine(output, "runtime-product.json"), buildMapping, output, architecture);
-                sync = $"msbuild_sync(name=\"sync\",projects={Serialize(entries)},mappings=\"sync-mappings.json\",package_lock=\"@nuget//:packages\",qualification=\"auto\",{SyncSources})\n";
+                sync = $"msbuild_sync(name=\"sync\",projects={Serialize(entries)},mappings=\"sync-mappings.json\",package_lock=\"@nuget//:packages\",{SyncSources})\n";
                 File.WriteAllText(build, update + sync);
             }
             Execute("sync", "//:sync");

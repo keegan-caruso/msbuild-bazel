@@ -3,7 +3,7 @@ internal sealed partial class Scenario
     private const string GroupBuildDeclarations = """
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout",
                  "msbuild_project_group")
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract")
+            load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")
 
             msbuild_project_group(name = "leaf", projects = ["Leaf/Leaf.csproj"], framework = "net11.0",
                 srcs = glob(["Leaf/*"]))
@@ -282,8 +282,8 @@ internal sealed partial class Scenario
 
             var manifest = Convert.ToBase64String(SHA512.HashData(File.ReadAllBytes(archive)));
             string declarations = GroupBuildDeclarations
-                .Replace("""load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract")""", $$"""
-                    load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract")
+                .Replace("""load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")""", $$"""
+                    load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")
                     load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_package", "msbuild_package_lock")
                     msbuild_nuget_package(name = "number", package_id = "{{package}}", version = "{{version}}",
                         archive = "{{archive}}", archive_sha256 = "{{Hash(archive)}}", content_hash = "{{manifest}}")

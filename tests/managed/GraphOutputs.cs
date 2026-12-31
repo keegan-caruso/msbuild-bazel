@@ -6,6 +6,46 @@ public sealed class GraphOutputs : ArtifactFixture
     private const string GraphOutput = "graph-output";
 
     [Fact]
+    public void ProjectSelectionUsesConfiguredOutputsAndRequiresOneFramework()
+    {
+        Write("workspace/bin/Custom App.dll", "build");
+        Write("workspace/publish/Custom App.dll", "publish");
+        Write("workspace/lib/Lib.dll", "library");
+        Write("contract.json", """
+            {
+              "Projects":{
+                "App.csproj":{"Configurations":[{"OutputDirectories":["bin"],"PublishDirectory":"publish"}]},
+                "Lib.csproj":{"OutputDirectories":["lib"]}
+              },
+              "ProjectOutputs":{
+                "App.csproj|net10.0":["other","Old.dll","Exe"],
+                "App.csproj|net11.0":["bin","Custom App.dll","WinExe"],
+                "Lib.csproj|net11.0":["lib","Lib.dll","Library"]
+              },
+              "PublishOutputs":{"App.csproj|net11.0":["publish","Custom App.dll","Exe"]}
+            }
+            """);
+        var select = new { project = "App.csproj", framework = "", entry = PathOf("entry") };
+        var request = new { contract = PathOf("contract.json"), workspace = PathOf("workspace"), path = "", output = PathOf("out"), selection = select, target = "Build" };
+        Assert.Contains("Select one Build project/framework", Reject(GraphOutput, request));
+        Assert.Contains("Select one Build project/framework", Reject(GraphOutput, request with { selection = select with { framework = "net9.0" } }));
+        Invoke(GraphOutput, request with { selection = select with { framework = "net11.0" } });
+        ExpectBytes("build", "out/Custom App.dll");
+        ExpectBytes("Custom App.dll", "entry");
+        Invoke(GraphOutput, request with { output = PathOf("published"), target = "Publish" });
+        ExpectBytes("publish", "published/Custom App.dll");
+        var library = select with { project = "Lib.csproj" };
+        Assert.Contains("require an executable project", Reject(GraphOutput, request with { selection = library }));
+        var launch = new { testOptions = new { protocol = "vstest" }, entry = "_main/tests.runtime" };
+        Invoke(GraphOutput, new { request.contract, request.workspace, request.path, output = PathOf("tests"),
+            selection = new { library.project, library.framework, library.entry, launch } });
+        ExpectBytes("library", "tests/Lib.dll");
+        var resolved = JsonNode.Parse(Read("entry"))!;
+        Assert.Equal("Lib", (string?)resolved["assembly"]);
+        Assert.Equal(launch.entry, (string?)resolved["entry"]);
+    }
+
+    [Fact]
     public void GraphOutputRequiresDeclaredOwnership()
     {
         Write("workspace/source.txt", "source");

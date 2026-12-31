@@ -77,15 +77,11 @@ The macro also declares `update`, `upgrade`, `explain` and, with a package lock,
 | `msbuild_nuget_update` | Runnable online NuGet lock updater (`bazel run //:update_packages`), writing native `packages.lock.json` and `nuget.lock.json`. |
 | `msbuild_init` / `msbuild_update` / `msbuild_explain` | Workspace initialization, disposable refresh, and incremental input diffing. |
 
-### `qualification` modes (`msbuild_contract` and `msbuild_sync`)
+### Automatic qualification
 
-| Value | Behavior |
-| --- | --- |
-| `"auto"` | Offline Restore + reference qualification (auto-infers on eligible POSIX groups) when `package_lock`, `srcs`, or `group` is set; evaluation-only otherwise. Default for `msbuild_contract`. |
-| `"none"` | Evaluation only (no offline Restore or qualification Build). |
-| `"restore"` | Offline Restore without qualification Build. |
-| `"inferred"` | Strict reference inference keyed on `.cs` membership (requires declared sources and locked SDK projects). |
-| `"membership"` | Package-free `.cs` path-membership contract (`msbuild_contract` only; body edits skip Sync). |
+A plain package-free C# contract tracks `.cs` paths during Sync. Build, Pack and Publish consume the source contents. ProjectSync checks authored XML and rejects unsupported custom logic. Supply explicit `mappings` to qualify projects with custom logic.
+
+Other contracts and Sync targets with a source snapshot or package inventory run offline Restore and qualify references. Without either input, `msbuild_sync` evaluates the projects only.
 
 Common sync/contract attributes: `configuration` (default `"Release"`), `framework`, `package_lock`, `package_locks`, `package_inputs`, `mappings`, `inputs`, `build_inputs`, `bindings`.
 
@@ -94,6 +90,14 @@ With `msbuild_contract(name = "contract", group = ":app")`, build `//:contract` 
 ## Graph builds, launchers, tests, and outputs
 
 ### `msbuild_graph`
+
+| Option | Default behavior |
+| --- | --- |
+| `managed_sdk` | Use managed SDK components for C# contracts. Raw JSON uses the full SDK. NativeAOT requires the full SDK. |
+| `cache_restore` | Cache offline Restore for eligible locked graphs, groups and partitions on POSIX. |
+| `split_outputs` | Publish individual outputs on eligible grouped and generated builds. Ordinary contracts publish one workspace. |
+
+Set an option to `False` to disable it. Explicit `True` requires compatible inputs. Supply `srcs` for raw JSON only. A build-time contract already supplies its source files and default package lock.
 
 For a split Build, select each group from the same contract and list its direct dependency builds in `external_projects`. The groups supply their sources.
 
@@ -146,7 +150,9 @@ Output groups: `+diagnostics` (`report.json`, plus `report.binlog` when `debug_b
 
 ### `msbuild_graph_binary` and `msbuild_graph_test`
 
-Run or test a `project` (+ optional `framework`) or explicit `assembly` path from a `graph`:
+Select a `project` from a `Build` or `Publish` graph. Set `framework` when the project targets multiple frameworks. For an ordinary `msbuild_contract`, binaries, tests and single-project layouts read the evaluated assembly name and directory from the contract at execution time.
+
+Generated and split group graphs validate configured projects during analysis. Use split Build outputs for `native_runfiles` and `msbuild_graph_output(project = ...)`. For graphs without project metadata, binaries and tests also accept an explicit workspace-relative `assembly` path instead of `project`.
 
 ```starlark
 msbuild_graph_binary(name = "app", graph = ":graph", project = "App/App.csproj")

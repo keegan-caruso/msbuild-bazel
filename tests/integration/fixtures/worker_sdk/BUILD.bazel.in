@@ -1,2 +1,2 @@
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
-msbuild_sync(name = "sync", projects = ["App/App.csproj"], package_lock = "@packages//:lock", qualification = "auto", mappings = "mappings.json")
+msbuild_sync(name = "sync", projects = ["App/App.csproj"], package_lock = "@packages//:lock", mappings = "mappings.json")

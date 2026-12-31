@@ -39,7 +39,8 @@ internal sealed partial class Scenario
         UpdatePackages(roots);
         DeclarePackageSync(roots);
         Append(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract", "msbuild_graph", "msbuild_project_group")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_project_group")
+            load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")
 
             COMMON = ["global.json", "NuGet.Config"]
             LIBRARY = glob(["Library/*"])
@@ -69,7 +70,7 @@ internal sealed partial class Scenario
             msbuild_contract(name="full_use", projects=["Use/Use.csproj"], srcs=USE+GENERATOR+LIBRARY+COMMON,
                 mappings="mappings.json", package_lock=LOCK)
 
-            [msbuild_graph(name=name, contract=contract, srcs=srcs, package_lock=LOCK)
+            [msbuild_graph(name=name, contract=contract, srcs=srcs, package_lock=LOCK, cache_restore=False)
                 for name, contract, srcs in [
                     ("app_graph", ":qualified", APP+LIBRARY+COMMON), ("app_control", ":full_app", APP+LIBRARY+COMMON),
                     ("use_graph", ":with_analyzer", USE+GENERATOR+LIBRARY+COMMON), ("use_control", ":full_use", USE+GENERATOR+LIBRARY+COMMON),
@@ -181,7 +182,10 @@ internal sealed partial class Scenario
         var scoped = Json(contract).AsObject();
         Check((bool?)scoped["GroupRestoreEligible"] == (group == "app"), $"{group} portable Restore eligibility");
         scoped.Remove("GroupRestoreEligible");
-        Check(JsonNode.DeepEquals(scoped, Json($"bazel-bin/full_{group}.sync-prepared/graph.generated.json")), $"{group} contract parity");
+        var ordinary = Json($"bazel-bin/full_{group}.sync-prepared/graph.generated.json").AsObject();
+        if (ordinary.Remove("GroupRestoreEligible", out var eligible))
+            Check(!(bool)eligible!, "Only ordinary Restore fallback needs an eligibility marker");
+        Check(JsonNode.DeepEquals(scoped, ordinary), $"{group} contract parity");
         Bazel(["build", "//:" + graph, "//:" + control, .. QualificationFlags]);
         string workspace = $"bazel-bin/{graph}.graph/workspace";
         Check(JsonNode.DeepEquals(InventoryFiles(workspace), InventoryFiles($"bazel-bin/{control}.graph/workspace")), $"{group} output parity");

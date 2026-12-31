@@ -2,13 +2,14 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
-load("//msbuild:defs.bzl", "MSBuildGraphInfo", "MSBuildPackageLockInfo", "msbuild_graph")
+load("//msbuild:defs.bzl", "MSBuildGraphInfo", "MSBuildPackageLockInfo")
 load("//msbuild:graph.bzl", "msbuild_graph_generated")
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 
 # Exercise the production metadata factory and the Sync boundary directly.
 # buildifier: disable=bzl-visibility
 load("//msbuild/private:group_metadata.bzl", "declare_group", "group_scopes", "group_selection_errors")
+load("//msbuild/testing:defs.bzl", "msbuild_graph")
 load(":graph_output_selection.bzl", "graph_output_selection_tests")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
@@ -322,6 +323,7 @@ def _restore_sources(env, targets, direct):
     build = action(targets.build, "MSBuildGraph")
     env.expect.that_collection(paths(build.inputs)).contains_at_least(_source_paths(_SOURCE_BUILD))
     env.expect.that_collection(paths(build.inputs)).not_contains("tests/analysis/Library.cs")
+    env.expect.that_str(build.env.get("RULES_MSBUILD_GRAPH_MANAGED_SDK", "")).equals("1")
     env.expect.that_bool("sandbox-action" in build.argv).equals(direct)
     if direct:
         env.expect.that_collection(build.argv).not_contains("tests/analysis/Group shared's file.cs")
@@ -350,7 +352,7 @@ def _source_tests(name):
         )
     for direct in [False, True]:
         target = "source_" + ("direct" if direct else "cached")
-        msbuild_graph(name = target, contract = ":source_root_contract", runner = ":osx_runner", external_projects = [":source_leaf"], cache_restore = not direct, sandbox_inputs = direct, **common)
+        msbuild_graph(name = target, contract = ":source_root_contract", runner = ":osx_runner", external_projects = [":source_leaf"], cache_restore = False if direct else None, sandbox_inputs = direct, **common)
         analysis_test(
             name = name + "_sources_restore_" + ("direct" if direct else "staged"),
             targets = {"build": ":" + target, "restore": ":source_cached_restore"},
@@ -375,7 +377,7 @@ def publication_tests(name):
     common = {"contract": ":publication_contract", "runner": ":runner_payload", "split_outputs": True, "tags": ["manual"]}
     graph_output_selection_tests(name, graphs = {"none": ":publication_none", "app": ":publication_application", "library": ":publication_library"})
     for case, attrs, directories in [
-        ("default", {}, _DIRECTORIES),
+        ("default", {"split_outputs": None}, _DIRECTORIES),
         ("none", {"output_layouts": []}, []),
         ("application", {"output_layouts": [_PROJECTS[0]]}, [_DIRECTORIES[0]]),
         ("library", {"output_layouts": [_PROJECTS[1]]}, [_DIRECTORIES[1]]),

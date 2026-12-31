@@ -70,7 +70,15 @@ internal sealed partial class Qualification
         string text = File.ReadAllText(module).Replace("\"../msbuild-bazel\"", Literal(Rules));
         File.WriteAllText(module, text[..text.IndexOf("dotnet.sdk(", StringComparison.Ordinal)] + Declaration +
             text[text.IndexOf("use_repo(", StringComparison.Ordinal)..]);
-        File.WriteAllText(build, "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_layout\")\n" + File.ReadAllText(build) +
+        // The legacy native-only probe cannot use the managed project selector.
+        var declarations = File.ReadAllText(build);
+        if (launcher == "BuildLauncher")
+        {
+            foreach (var project in new[] { "App", "Tests" })
+                declarations = declarations.Replace($"project = \"{project}/{project}.csproj\"",
+                    $"assembly = \"{project}/bin/Release/net11.0/{project}.dll\"");
+        }
+        File.WriteAllText(build, "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_layout\", \"msbuild_sync\")\n" + declarations +
             "\nmsbuild_layout(name=\"layout\", paths={\"global.json\": \"sdk.json\"})\n" +
             "msbuild_sync(name=\"sync\", projects=[\"App/App.csproj\", \"Tests/Tests.csproj\"])\n");
         bool managed = true;

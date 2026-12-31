@@ -4,3 +4,13 @@ filegroup(
     srcs = ["BUILD.bazel"] + glob(["*.bzl"]),
     visibility = ["//:__pkg__"],
 )
+
+filegroup(
+    name = "fixture_sources",
+    testonly = True,
+    srcs = [
+        "BUILD.bazel",
+        "defs.bzl",
+    ],
+    visibility = ["//tests/integration:__pkg__"],
+)
