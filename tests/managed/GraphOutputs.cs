@@ -38,7 +38,7 @@ public sealed class GraphOutputs : ArtifactFixture
         Assert.Contains("require an executable project", Reject(GraphOutput, request with { selection = library }));
         var launch = new { testOptions = new { protocol = "vstest" }, entry = "_main/tests.runtime" };
         Invoke(GraphOutput, new { request.contract, request.workspace, request.path, output = PathOf("tests"),
-            selection = new { library.project, library.framework, library.entry, launch } });
+            selection = new { library.project, library.entry, launch } });
         ExpectBytes("library", "tests/Lib.dll");
         var resolved = JsonNode.Parse(Read("entry"))!;
         Assert.Equal("Lib", (string?)resolved["assembly"]);

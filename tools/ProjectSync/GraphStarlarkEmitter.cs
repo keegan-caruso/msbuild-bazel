@@ -24,7 +24,7 @@ internal static class GraphStarlarkEmitter
         // Contract enrichment and planner validation are shared by both output
         // modes. Only Starlark-specific discovery and rendering can be skipped.
         var selection = BuildSelection(evaluated, qualified, contract, runtimeOutputs, artifacts, options);
-        var publishOutputs = CollectPublishOutputs(evaluated);
+        var publishOutputs = options.GroupPlan is null || !options.ContractOnly ? CollectPublishOutputs(evaluated) : [];
         // Only whole-workspace consumers need execution-time lookup. Keep the
         // embedded partition contracts and scoped group contracts unchanged.
         var workspaceContract = options.GroupPlan is null ? selection.Contract with
