@@ -91,6 +91,18 @@ On macOS ARM64 and Linux ARM64, `bazelisk test //tests/suites:direct_graphs //te
 
 ## Core workflows and validation
 
+### Graph and toolchain APIs on macOS ARM64
+
+With Bazel 9.4.0 and SDK 11.0.101, all 15 nested checks below passed in disposable consumer workspaces with a primed repository cache. They cover Sync and build-time contracts, partitioned and grouped Restore, CLI overrides with native helpers enabled and disabled, and both SDK and package VSTest runners. The source SDK and Windows archive checks exercise repository declarations and layouts only. Native Windows execution and full source builds need separate qualification.
+
+```sh
+bazelisk test //tests/integration:{execution_requirements,sdk_repository,source_sdk,quickstart} \
+    //tests/integration:{graph_consumer,graph_partitions,graph_generated_restore,graph_shared_restore} \
+    //tests/integration:{external_projects,project_groups,group_builds,graph_protocols,init_tests} \
+    --jobs=2 --local_test_jobs=1 --test_output=errors --keep_going \
+    --test_env=RULES_MSBUILD_TEST_REPOSITORY_CACHE
+```
+
 ### Application shortcut and sync diagnostics
 
 **[Build-time contracts](api.md#build-time-contracts).** On macOS ARM64 with Bazel 9.3.3, `bazelisk test //:all` passed in clean copies of quickstart and catalog-web. A second quickstart workspace with a fresh output base reused both `MSBuildSyncPrepare` and `MSBuildGraph` from a shared local disk cache and reran the test. The JSON contracts matched the files at `fc120180` byte for byte, including source-sdk-app tested with a downloaded SDK. This check did not build the SDK from source or test remote cache recovery.
