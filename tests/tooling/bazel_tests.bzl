@@ -17,32 +17,14 @@ def tooling_tests(name = "portable_tooling"):
         data = [_GRAPH + "fixture_host.py", ".bazelrc", ".bazelversion"],
     )
 
-    fixture_test(
-        name = "desktop_qualification",
-        project = _GRAPH + "DesktopQualification/DesktopQualification.csproj",
-        data = [
-            ".bazelversion",
-            "global.json",
-            _GRAPH + "WinFormsConsumer.cs.txt",
-            _GRAPH + "WinFormsStubs.cs.txt",
-            _GRAPH + "WpfConsumer.cs.txt",
-            _GRAPH + "WpfStubs.cs.txt",
-            _UPSTREAM + "winforms-live-products.json",
-            _UPSTREAM + "wpf/Build.cs",
-            _UPSTREAM + "wpf/Runtime.cs",
-            _UPSTREAM + "wpf/Verify.cs",
-            "//tests/desktop/packs:Directory.Build.props",
-            "//tests/desktop/packs:PackMetadata.cs.txt",
-            "//tests/desktop/packs:Select.cs.txt",
-            "//tests/desktop/packs:WinFormsPacks.cs.txt",
-            "//tests/desktop/packs:WinFormsPacks.csproj",
-            "//tests/desktop/packs:WinFormsProducts.cs.txt",
-            "//tests/desktop/packs:WinFormsProducts.csproj",
-            "//tests/desktop/packs:WpfPacks.cs.txt",
-            "//tests/desktop/packs:WpfPacks.csproj",
-            "//tests/desktop/packs:wpf.json",
-        ],
-    )
+    consumers = ["WinFormsConsumer", "WinFormsStubs", "WpfConsumer", "WpfStubs"]
+    packs = ["Directory.Build.props", "PackMetadata.cs.txt", "Select.cs.txt", "wpf.json"]
+    for project in ["WinFormsPacks", "WinFormsProducts", "WpfPacks"]:
+        packs.extend([project + ".cs.txt", project + ".csproj"])
+    desktop = [".bazelversion", "global.json"] + [_GRAPH + file + ".cs.txt" for file in consumers]
+    desktop.extend([_UPSTREAM + file for file in ["winforms-live-products.json", "wpf/Build.cs", "wpf/Runtime.cs", "wpf/Verify.cs"]])
+    desktop.extend(["//tests/desktop/packs:" + file for file in packs])
+    fixture_test(name = "desktop_qualification", project = _GRAPH + "DesktopQualification/DesktopQualification.csproj", data = desktop)
 
     native.test_suite(
         name = name,

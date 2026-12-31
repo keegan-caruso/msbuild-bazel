@@ -1,10 +1,9 @@
 """Overlapping consumers of one deferred grouped runtime closure."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_test")
 load("//msbuild:graph.bzl", "msbuild_graph_generated")
-load(":helpers.bzl", "failure_test", "paths", "request")
+load(":helpers.bzl", "action_names", "failure_test", "paths", "request", "runfile_paths")
 
 _APP = "App/bin/Release/net11.0"
 _DATA_PATH = "data/space ' $value.txt"
@@ -43,15 +42,15 @@ def _manifests(env, targets, protocols, root):
         license = [entry["source"] for entry in launch["data"] if entry["path"] == "data/license"][0]
         env.expect.that_bool(license.startswith("../") or license.startswith("_main/")).equals(False)
         env.expect.that_collection(paths(target[DefaultInfo].files)).contains_exactly(files)
-        runfiles = paths(target[DefaultInfo].default_runfiles.files)
+        runfiles = runfile_paths(target)
         env.expect.that_collection([path for path in runfiles if ".graph/" in path]).contains_exactly(files)
-        actions = [action.mnemonic for action in target[TestingAspectInfo].actions]
+        actions = action_names(target)
         env.expect.that_collection(actions).not_contains("MSBuildGraphRuntime")
         env.expect.that_collection(actions).not_contains("MSBuildRunfilesMetadata")
 
 def _posix_defaults(env, targets):
     for target in [targets.binary, targets.test, targets.native_binary, targets.native_test]:
-        actions = [action.mnemonic for action in target[TestingAspectInfo].actions]
+        actions = action_names(target)
         env.expect.that_collection(actions).contains("MSBuildRunfilesMetadata")
         env.expect.that_collection(actions).not_contains("MSBuildGraphRuntime")
         root = "tests/analysis/" + target.label.name + ".app/"
@@ -60,7 +59,7 @@ def _posix_defaults(env, targets):
         entries = target[DefaultInfo].default_runfiles.symlinks.to_list()
         env.expect.that_collection([(link.path, link.target_file.short_path) for link in entries if link.path.startswith(root)]).contains_exactly([(path, path) for path in data])
     for target in [targets.opt_out, targets.opt_out_test, targets.writable]:
-        actions = [action.mnemonic for action in target[TestingAspectInfo].actions]
+        actions = action_names(target)
         env.expect.that_collection(actions).contains("MSBuildGraphRuntime")
         env.expect.that_collection(actions).not_contains("MSBuildRunfilesMetadata")
 

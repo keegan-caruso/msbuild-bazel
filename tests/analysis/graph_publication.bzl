@@ -1,7 +1,6 @@
 """Project output layout selection through the public graph macro."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "MSBuildGraphInfo", "MSBuildPackageLockInfo", "msbuild_graph")
 load("//msbuild:graph.bzl", "msbuild_graph_generated")
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
@@ -10,7 +9,7 @@ load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 # buildifier: disable=bzl-visibility
 load("//msbuild/private:group_metadata.bzl", "declare_group", "group_scopes", "group_selection_errors")
 load(":graph_output_selection.bzl", "graph_output_selection_tests")
-load(":helpers.bzl", "action", "failure_test", "paths", "request")
+load(":helpers.bzl", "action", "action_names", "assert_inputs", "dual_mode_test", "failure_cases", "failure_test", "paths", "platform_config", "request")
 
 _PROJECTS = ["App/App.csproj", "Library/Library.csproj"]
 _DIRECTORIES = ["App/bin/Release/net11.0", "Library/bin/Release/net11.0"]
@@ -84,12 +83,12 @@ def _publication(env, target, directories, workspace):
     env.expect.that_collection(plan["References"]).contains_exactly([_DIRECTORIES[1] + "/Library.dll"])
     env.expect.that_collection(graph.artifacts.trees.keys()).contains_exactly(directories)
     env.expect.that_collection(graph.artifacts.indexes.keys()).contains_exactly(directories)
-    outputs = paths(action(target, "MSBuildGraph").outputs)
+    outputs = paths(action(target).outputs)
     root = "tests/analysis/" + target.label.name + ".graph/"
     env.expect.that_collection([path for path in outputs if path.startswith(root + "extras/")]).contains_exactly([root + "extras/" + directory for directory in directories])
     env.expect.that_collection([path for path in outputs if path.startswith(root + "copies/")]).contains_exactly([root + "copies/" + directory + ".json" for directory in directories])
     env.expect.that_collection(paths(target[OutputGroupInfo].workspace)).has_size(1 if workspace else 0)
-    env.expect.that_bool("MSBuildGraphWorkspace" in [action.mnemonic for action in target[TestingAspectInfo].actions]).equals(workspace)
+    env.expect.that_bool("MSBuildGraphWorkspace" in action_names(target)).equals(workspace)
 
 def _sync_scope_probe(ctx):
     # Exercise the exact ownership validation used by grouped prepare_sync,
@@ -153,6 +152,8 @@ def _metadata_tests(name):
     _sync_scopes(name = "metadata_duplicate_sync", group = ":metadata_duplicate_root", tags = ["manual"])
     failure_test(name + "_metadata_duplicate_sync", ":metadata_duplicate_sync", "Project Leaf/Leaf.csproj belongs to both")
 
+_DIAMOND_PROJECTS = ["Leaf/Leaf.csproj", "Left/Left.csproj", "Right/Right.csproj", "App/App.csproj"]
+
 def _group_metadata(env, targets):
     group = targets.root[MSBuildGraphInfo].boundary.group.group
     leaf = targets.leaf[MSBuildGraphInfo].boundary.group.group
@@ -161,7 +162,7 @@ def _group_metadata(env, targets):
     records = {record.label: record for record in group.records.to_list()}
     env.expect.that_int(len(records)).equals(4)
     env.expect.that_bool(records[leaf.label] == leaf.records.to_list()[0]).equals(True)
-    env.expect.that_collection([path for record in records.values() for path in record.projects]).contains_exactly(["Leaf/Leaf.csproj", "Left/Left.csproj", "Right/Right.csproj", "App/App.csproj"])
+    env.expect.that_collection([path for record in records.values() for path in record.projects]).contains_exactly(_DIAMOND_PROJECTS)
     env.expect.that_int(len(group_scopes(group))).equals(4)
     env.expect.that_bool(group.multiple_projects).equals(True)
     env.expect.that_bool(leaf.multiple_projects).equals(False)
@@ -169,9 +170,10 @@ def _group_metadata(env, targets):
     env.expect.that_int(len(targets.root[MSBuildGraphInfo].boundary.producers.to_list())).equals(4)
 
 def _shared_products(env, targets):
-    runtime = targets.root[MSBuildGraphInfo].boundary.runtime_files
-    env.expect.that_collection([owner for owner, _, _ in runtime.to_list()]).contains_exactly(["Leaf/Leaf.csproj", "Left/Left.csproj", "Right/Right.csproj", "App/App.csproj"])
-    env.expect.that_collection(paths(targets.root[MSBuildGraphInfo].boundary.runtime_inputs_files)).contains_exactly([
+    root = targets.root[MSBuildGraphInfo].boundary
+    runtime = root.runtime_files
+    env.expect.that_collection([owner for owner, _, _ in runtime.to_list()]).contains_exactly(_DIAMOND_PROJECTS)
+    env.expect.that_collection(paths(root.runtime_inputs_files)).contains_exactly([
         file.short_path
         for _, dll, pdb in runtime.to_list()
         for file in [dll, pdb]
@@ -179,23 +181,23 @@ def _shared_products(env, targets):
     leaf_plan = request(targets.leaf, ".publication.json")
     env.expect.that_bool("GroupedOutputs" in leaf_plan).equals(False)
     env.expect.that_dict(leaf_plan["Copies"]).contains_exactly({})
-    rows = targets.root[MSBuildGraphInfo].boundary.product_rows
+    rows = root.product_rows
     env.expect.that_str(type(rows)).equals("depset")
-    env.expect.that_collection([path for path, _ in rows.to_list()]).contains_exactly(["Leaf/Leaf.csproj", "Left/Left.csproj", "Right/Right.csproj", "App/App.csproj"])
+    env.expect.that_collection([path for path, _ in rows.to_list()]).contains_exactly(_DIAMOND_PROJECTS)
     products = dict(rows.to_list())
     leaf = targets.leaf[MSBuildGraphInfo].boundary.products["Leaf/Leaf.csproj"]
-    env.expect.that_collection(targets.root[MSBuildGraphInfo].boundary.products.keys()).contains_exactly(["App/App.csproj"])
-    env.expect.that_collection(paths(targets.root[MSBuildGraphInfo].boundary.compiler_files)).contains_exactly([
+    env.expect.that_collection(root.products.keys()).contains_exactly(["App/App.csproj"])
+    env.expect.that_collection(paths(root.compiler_files)).contains_exactly([
         file.short_path
         for _, product in rows.to_list()
         for file in [product.compile.reference, product.compile.dependencies]
         if file
     ])
-    staging = targets.root[MSBuildGraphInfo].boundary.compiler_staging
+    staging = root.compiler_staging
     env.expect.that_str(type(staging)).equals("depset")
     env.expect.that_int(len(staging.to_list())).equals(6)
     env.expect.that_bool(products["Leaf/Leaf.csproj"] == leaf).equals(True)
-    inputs = paths(action(targets.root, "MSBuildGraph").inputs)
+    inputs = paths(action(targets.root).inputs)
     for project in ["Leaf", "Left", "Right"]:
         product = products[project + "/" + project + ".csproj"]
         env.expect.that_collection(inputs).contains(product.compile.reference.short_path)
@@ -209,10 +211,10 @@ def _shared_products(env, targets):
     ordinary = dict(boundary.product_rows.to_list())
     env.expect.that_bool(ordinary["Leaf/Leaf.csproj"] == leaf).equals(True)
     env.expect.that_collection(ordinary.keys()).contains_exactly(["Leaf/Leaf.csproj", "Consumer/Consumer.csproj"])
-    env.expect.that_collection(paths(action(targets.ordinary, "MSBuildGraph").inputs)).contains(leaf.compile.reference.short_path)
+    env.expect.that_collection(paths(action(targets.ordinary).inputs)).contains(leaf.compile.reference.short_path)
 
 def _compiler_staging(env, target, unified):
-    build = action(target, "MSBuildGraph")
+    build = action(target)
     products = dict(target[MSBuildGraphInfo].boundary.product_rows.to_list())
     expected = {}
     for project in ["Leaf", "Left", "Right"]:
@@ -227,28 +229,10 @@ def _compiler_staging(env, target, unified):
     env.expect.that_dict(actual).contains_exactly(expected)
     env.expect.that_int(len([item for item in data["inputs"] if item["destination"].startswith(".graph-refs/")])).equals(len(expected))
 
-def _product_tests(name):
-    common = {"runner": ":runner_payload", "split_outputs": True, "output_layouts": [], "tags": ["manual"]}
-    for group, project, deps in [
-        ("leaf", "Leaf", []),
-        ("left", "Left", [":product_leaf_contract"]),
-        ("right", "Right", [":product_leaf_contract"]),
-        ("root", "App", [":product_left_contract", ":product_right_contract"]),
-    ]:
-        _group_contract(name = "product_" + group + "_contract", projects = [project + "/" + project + ".csproj"], deps = deps, tags = ["manual"])
-    msbuild_graph(name = "product_leaf", contract = ":product_leaf_contract", **common)
-    msbuild_graph(name = "product_other_leaf", contract = ":product_leaf_contract", **common)
-    for branch in ["left", "right"]:
-        msbuild_graph(name = "product_" + branch, contract = ":product_" + branch + "_contract", external_projects = [":product_leaf"], **common)
-    msbuild_graph(name = "product_other_left", contract = ":product_left_contract", external_projects = [":product_leaf"], **common)
-    msbuild_graph(name = "product_conflicting_right", contract = ":product_right_contract", external_projects = [":product_other_leaf"], **common)
-    msbuild_graph(name = "product_root", contract = ":product_root_contract", external_projects = [":product_left", ":product_right"], **common)
-    _group_contract(name = "product_consumer_contract", projects = ["Consumer/Consumer.csproj"], deps = [":product_root_contract"], tags = ["manual"])
-    msbuild_graph(name = "product_executable_consumer", contract = ":product_consumer_contract", external_projects = [":product_root"], **common)
-    failure_test(name + "_external_executable", ":product_executable_consumer", "Expected matching external library reference and symbols for App/App.csproj|net11.0")
-
+def ordinary_consumer(name, producer):
+    """Declare the ungrouped graph consuming an external Leaf build."""
     msbuild_graph_generated(
-        name = "product_ordinary",
+        name = name,
         contract = "contract.json",
         runner = ":runner_payload",
         split_outputs = True,
@@ -256,23 +240,35 @@ def _product_tests(name):
         entry_projects = ["Consumer/Consumer.csproj"],
         project_references = {"Consumer/Consumer.csproj": ["Leaf/Leaf.csproj"], "Leaf/Leaf.csproj": []},
         project_inputs = {"Consumer/Consumer.csproj": [], "Leaf/Leaf.csproj": []},
-        external_projects = [":product_leaf"],
+        external_projects = [producer],
         project_outputs = {"Consumer/Consumer.csproj|net11.0": ["consumer", "Consumer.dll", "Library"], "Leaf/Leaf.csproj|net11.0": ["Leaf/bin/Release/net11.0", "Leaf.dll", "Library"]},
         project_artifacts = {"Consumer/Consumer.csproj|net11.0": ["consumer/ref/Consumer.dll", "consumer/Consumer.pdb"], "Leaf/Leaf.csproj|net11.0": ["Leaf/obj/Release/net11.0/ref/Leaf.dll", "Leaf/bin/Release/net11.0/Leaf.pdb"]},
         tags = ["manual"],
     )
+
+def _product_tests(name):
+    common = {"runner": ":runner_payload", "split_outputs": True, "output_layouts": [], "tags": ["manual"]}
+    for group, project, dependencies in [
+        ("leaf", "Leaf", []),
+        ("left", "Left", [":product_leaf"]),
+        ("right", "Right", [":product_leaf"]),
+        ("root", "App", [":product_left", ":product_right"]),
+        ("consumer", "Consumer", [":product_root"]),
+    ]:
+        contract = "product_" + group + "_contract"
+        _group_contract(name = contract, projects = [project + "/" + project + ".csproj"], deps = [dep + "_contract" for dep in dependencies], tags = ["manual"])
+        target = "product_executable_consumer" if group == "consumer" else "product_" + group
+        attrs = {"external_projects": dependencies} if dependencies else {}
+        msbuild_graph(name = target, contract = ":" + contract, **(common | attrs))
+    msbuild_graph(name = "product_other_leaf", contract = ":product_leaf_contract", **common)
+    msbuild_graph(name = "product_other_left", contract = ":product_left_contract", external_projects = [":product_leaf"], **common)
+    msbuild_graph(name = "product_conflicting_right", contract = ":product_right_contract", external_projects = [":product_other_leaf"], **common)
+    failure_test(name + "_external_executable", ":product_executable_consumer", "Expected matching external library reference and symbols for App/App.csproj|net11.0")
+
+    ordinary_consumer("product_ordinary", ":product_leaf")
     analysis_test(name = name + "_shared_products", targets = {"root": ":product_root", "leaf": ":product_leaf", "ordinary": ":product_ordinary"}, impl = _shared_products)
     analysis_test(name = name + "_group_metadata", targets = {"root": ":product_root", "leaf": ":product_leaf"}, impl = _group_metadata)
-    for unified in [False, True]:
-        analysis_test(
-            name = name + "_compiler_staging_" + ("unified" if unified else "managed"),
-            target = ":product_root",
-            config_settings = {
-                "//command_line_option:extra_toolchains": [str(Label(":native_launcher_unified_" + rid)) for rid in ["osx", "linux_arm64", "linux_x64"]] if unified else [],
-                str(Label("//msbuild:native_helpers")): False,
-            },
-            impl = lambda env, target, unified = unified: _compiler_staging(env, target, unified),
-        )
+    dual_mode_test(name + "_compiler_staging_{mode}", _compiler_staging, target = ":product_root")
     for case, deps, message in [
         ("conflict", [":product_left", ":product_conflicting_right"], "Multiple producers for external project: Leaf/Leaf.csproj"),
         ("missing", [":product_left"], "Missing direct external project group builds:"),
@@ -301,27 +297,18 @@ def _source_inputs(env, targets, unified):
     env.expect.that_collection(paths(scopes[group.label].source_set.content)).contains_exactly(_source_paths(_SOURCE_CONTENT))
     selected = request(targets.root, ".selection.json").values()[0]
     env.expect.that_collection(selected["StagedSources"]).contains_exactly(_source_paths(_SOURCE_BUILD))
-    build = action(targets.root, "MSBuildGraph")
-    inputs = paths(build.inputs)
-    env.expect.that_collection(inputs).contains_at_least(_source_paths(_SOURCE_BUILD))
-    env.expect.that_collection(inputs).not_contains("tests/analysis/Library.cs")
+    build = assert_inputs(env, targets.root, _source_paths(_SOURCE_BUILD), ["tests/analysis/Library.cs"])
     env.expect.that_int(len(build.argv)).equals(3 if unified else 4)
     data = request(targets.root, ".graph-request.json")
     actual = {item["destination"]: item["source"] for item in data["inputs"] if item["destination"].startswith("tests/analysis/")}
     env.expect.that_dict(actual).contains_exactly({path: path for path in _source_paths(_SOURCE_BUILD)})
 
 def _restore_sources(env, targets, direct):
-    restore = action(targets.restore, "MSBuildGraphRestore")
-    inputs = paths(restore.inputs)
-    env.expect.that_collection(inputs).contains_at_least(_source_paths(_SOURCE_CONTENT))
-    for path in _source_paths(_SOURCE_COMPILE):
-        env.expect.that_collection(inputs).not_contains(path)
+    assert_inputs(env, targets.restore, _source_paths(_SOURCE_CONTENT), _source_paths(_SOURCE_COMPILE), "MSBuildGraphRestore")
     data = request(targets.restore, ".graph-request.json")
     placeholders = [item["destination"] for item in data["inputs"] if item["source"] == ""]
     env.expect.that_collection(placeholders).contains_exactly(_source_paths(_SOURCE_COMPILE))
-    build = action(targets.build, "MSBuildGraph")
-    env.expect.that_collection(paths(build.inputs)).contains_at_least(_source_paths(_SOURCE_BUILD))
-    env.expect.that_collection(paths(build.inputs)).not_contains("tests/analysis/Library.cs")
+    build = assert_inputs(env, targets.build, _source_paths(_SOURCE_BUILD), ["tests/analysis/Library.cs"])
     env.expect.that_bool("sandbox-action" in build.argv).equals(direct)
     if direct:
         env.expect.that_collection(build.argv).not_contains("tests/analysis/Group shared's file.cs")
@@ -331,33 +318,26 @@ def _source_tests(name):
     _group_contract(name = "source_root_contract", projects = ["App/App.csproj"], srcs = ["App.csproj", "Source.cs"], shared_srcs = ["Group shared's file.cs"], deps = [":source_leaf_contract"], compile_placeholders = True, tags = ["manual"])
     common = {"split_outputs": True, "output_layouts": [], "tags": ["manual"]}
     msbuild_graph(name = "source_leaf", contract = ":source_leaf_contract", runner = ":runner_payload", **common)
-    msbuild_graph(name = "grouped_source_root", contract = ":source_root_contract", runner = ":runner_payload", external_projects = [":source_leaf"], **common)
+    root = dict(common, contract = ":source_root_contract", runner = ":runner_payload", external_projects = [":source_leaf"])
+    msbuild_graph(name = "grouped_source_root", **root)
     explicit = _SOURCE_CONTENT + _SOURCE_COMPILE
     for case, srcs in {"empty": [], "missing": explicit[1:], "extra": explicit + ["contract.json"]}.items():
         target = "source_" + case
-        msbuild_graph(name = target, contract = ":source_root_contract", runner = ":runner_payload", external_projects = [":source_leaf"], srcs = srcs, **common)
+        msbuild_graph(name = target, srcs = srcs, **root)
         failure_test(name + "_" + target, ":" + target, "Group graph srcs must match the selected closure")
-    msbuild_graph(name = "grouped_explicit_root", contract = ":source_root_contract", runner = ":runner_payload", external_projects = [":source_leaf"], srcs = explicit, **common)
-    for unified in [False, True]:
-        analysis_test(
-            name = name + "_sources_" + ("unified" if unified else "managed"),
-            targets = {"root": ":grouped_explicit_root" if unified else ":grouped_source_root", "contract": ":source_root_contract"},
-            config_settings = {
-                "//command_line_option:extra_toolchains": [str(Label(":native_launcher_unified_" + rid)) for rid in ["osx", "linux_arm64", "linux_x64"]] if unified else [],
-                str(Label("//msbuild:native_helpers")): False,
-            },
-            impl = lambda env, targets, unified = unified: _source_inputs(env, targets, unified),
-        )
+    msbuild_graph(name = "grouped_explicit_root", srcs = explicit, **root)
+    dual_mode_test(
+        name + "_sources_{mode}",
+        _source_inputs,
+        targets = lambda unified: {"root": ":grouped_explicit_root" if unified else ":grouped_source_root", "contract": ":source_root_contract"},
+    )
     for direct in [False, True]:
         target = "source_" + ("direct" if direct else "cached")
-        msbuild_graph(name = target, contract = ":source_root_contract", runner = ":osx_runner", external_projects = [":source_leaf"], cache_restore = not direct, sandbox_inputs = direct, **common)
+        msbuild_graph(name = target, cache_restore = not direct, sandbox_inputs = direct, **dict(root, runner = ":osx_runner"))
         analysis_test(
             name = name + "_sources_restore_" + ("direct" if direct else "staged"),
             targets = {"build": ":" + target, "restore": ":source_cached_restore"},
-            config_settings = {
-                "//command_line_option:extra_toolchains": [str(Label(":osx_toolchain"))],
-                str(Label("//msbuild:native_helpers")): False,
-            },
+            config_settings = platform_config(toolchains = [":osx_toolchain"], native_helpers = False),
             impl = lambda env, targets, direct = direct: _restore_sources(env, targets, direct),
         )
 
@@ -389,14 +369,11 @@ def publication_tests(name):
             target = ":" + target,
             impl = lambda env, target, directories = directories: _publication(env, target, directories, len(directories) == len(_DIRECTORIES)),
         )
-    for case, attrs, message in [
+    failure_cases(name + "_output_layouts", msbuild_graph, common, [
         ("duplicate", {"output_layouts": [_PROJECTS[0], _PROJECTS[0]]}, "Duplicate project in output_layouts: " + _PROJECTS[0]),
         ("unknown", {"output_layouts": ["Missing/Missing.csproj"]}, "output_layouts requires an owned project path: Missing/Missing.csproj"),
         ("unsafe", {"output_layouts": ["../App/App.csproj"]}, "output_layouts requires an owned project path: ../App/App.csproj"),
         ("unsplit", {"split_outputs": False, "output_layouts": []}, "output_layouts requires split_outputs on a grouped Build"),
         ("publish", {"target": "Publish", "output_layouts": []}, "output_layouts requires split_outputs on a grouped Build"),
         ("ordinary", {"contract": "contract.json", "srcs": ["App.csproj"], "output_layouts": []}, "output_layouts requires split_outputs on a grouped Build"),
-    ]:
-        target = "publication_" + case
-        msbuild_graph(name = target, **(common | attrs))
-        failure_test(name + "_output_layouts_" + case, ":" + target, message)
+    ], prefix = "publication_")

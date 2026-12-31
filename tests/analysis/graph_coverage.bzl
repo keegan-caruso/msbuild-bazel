@@ -6,7 +6,7 @@ load("//msbuild:defs.bzl", "MSBuildGraphInfo", "msbuild_graph", "msbuild_graph_t
 # Exercise the precedence helper with real File identities and an overlapping DAG.
 # buildifier: disable=bzl-visibility
 load("//msbuild/private:coverage.bzl", "merge_coverage_sources")
-load(":helpers.bzl", "FAKE_SDK_PLATFORM", "paths", "request")
+load(":helpers.bzl", "FAKE_SDK_PLATFORM", "request", "runfile_paths")
 
 def _coverage_view_impl(ctx):
     base = ctx.attr.graph[MSBuildGraphInfo]
@@ -47,7 +47,7 @@ def _sources(env, target, expected):
 def _collector(env, target, enabled):
     options = request(target, ".launch.json")["testOptions"]
     package = "tests/analysis/package.package"
-    env.expect.that_bool(package in paths(target[DefaultInfo].default_runfiles.files)).equals(enabled)
+    env.expect.that_bool(package in runfile_paths(target)).equals(enabled)
     env.expect.that_bool(options["runner"].endswith("/vstest.console.dll")).equals(True)
     env.expect.that_str(options["coverage"]).equals("coverlet" if enabled else "")
     env.expect.that_bool(bool(options["coverageSources"])).equals(enabled)
