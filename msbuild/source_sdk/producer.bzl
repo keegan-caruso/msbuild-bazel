@@ -12,6 +12,7 @@ load(":source_action.bzl", "source_sdk")
 def _prepare(ctx):
     sources = ctx.actions.declare_file(ctx.label.name + "/sources.tar")
     bootstrap = ctx.actions.declare_file(ctx.label.name + "/bootstrap.tar")
+    components = [ctx.actions.declare_file(ctx.label.name + "/" + name + ".tar") for name in ["runtime", "compiler", "fsharp"]] if ctx.attr.components else []
     common_inputs = [ctx.file.source, ctx.file.signature, ctx.file.key, ctx.file.sdk, ctx.file.raw, ctx.file._script, ctx.file._pin]
     packages = ctx.attr.packages[DefaultInfo].files
     native_tool = unified_artifact_tools(ctx)
@@ -29,12 +30,15 @@ def _prepare(ctx):
         source_arg = "$5"
         dispatch = 'host="$3"; tool="$4"; shift 4\n"$host" "$tool" prepare-sdk "$@"'
     arguments.add_all([ctx.file.source, ctx.file.sdk, ctx.file.raw, ctx.file._script, ctx.file._pin, sources, bootstrap], expand_directories = False)
+    if components:
+        arguments.add("--split-sources")
     arguments.add_all(packages, expand_directories = False)
+    outputs = [sources, bootstrap] + components
     ctx.actions.run_shell(
         toolchain = SHELL_TOOLCHAIN,
         inputs = depset(common_inputs, transitive = [packages]),
         tools = tools,
-        outputs = [sources, bootstrap],
+        outputs = outputs,
         arguments = [arguments],
         command = """set -euo pipefail
 export HOME=$(mktemp -d)
@@ -48,13 +52,17 @@ grep -F '[GNUPG:] VALIDSIG A30E1CAFB4BBD279FEC7E47CFDBF53C24DB4872E ' "$HOME/sig
         progress_message = "Verifying signed .NET source and preparing offline SDK bootstrap inputs",
         execution_requirements = {"block-network": "1"},
     )
-    return [DefaultInfo(files = depset([sources, bootstrap])), OutputGroupInfo(sources = depset([sources]), bootstrap = depset([bootstrap]))]
+    return [
+        DefaultInfo(files = depset(outputs)),
+        OutputGroupInfo(sources = depset([sources]), bootstrap = depset([bootstrap]), component_sources = depset(components)),
+    ]
 
 _prepare_sdk = rule(
     implementation = _prepare,
     exec_compatible_with = SOURCE_WORKER,
     toolchains = [NATIVE_TOOLS, SHELL_TOOLCHAIN],
     attrs = controller_attrs() | {
+        "components": attr.bool(),
         "source": attr.label(allow_single_file = True, mandatory = True),
         "signature": attr.label(allow_single_file = True, mandatory = True),
         "key": attr.label(allow_single_file = True, mandatory = True),
@@ -153,6 +161,7 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
     platforms = [Label("@platforms//os:linux"), Label("@platforms//cpu:aarch64")]
     _prepare_sdk(
         name = "prepare",
+        components = components,
         source = inputs + "source.tar.gz",
         signature = inputs + "source.sig",
         key = inputs + "key.asc",
@@ -162,13 +171,14 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
         exec_compatible_with = platforms,
         **controller_labels(controller),
     )
-    for group in ["bootstrap", "sources"]:
+    for group in ["bootstrap", "sources", "component_sources"]:
         native.filegroup(name = group, srcs = [":prepare"], output_group = group)
     source_sdk(
         name = "product",
         split_fsharp = split_fsharp,
         stages = [Label(":runtime.sh"), Label(":compiler.sh")] if components else [],
         sources = ":sources",
+        component_sources = ":component_sources" if components else None,
         bootstrap = ":bootstrap",
         exec_compatible_with = platforms,
     )

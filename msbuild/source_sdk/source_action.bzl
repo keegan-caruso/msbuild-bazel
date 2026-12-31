@@ -28,6 +28,8 @@ def _source_sdk(ctx):
             stages.append((name, script))
 
     for name, stage in stages:
+        # Without a separate F# action the compiler stage builds both branches.
+        parts = [name, "fsharp"] if name == "compiler" and not ctx.attr.split_fsharp else [name]
         root = ctx.label.name + ".stages/" + name + "/"
         component = ctx.actions.declare_directory(root + name)
         report = ctx.actions.declare_file(root + "report.tar")
@@ -40,6 +42,7 @@ def _source_sdk(ctx):
             "Building VMR " + name + " dependencies",
             bootstrap = ctx.file.bootstrap,
             stage = stage,
+            source_parts = [f for f in ctx.files.component_sources if f.basename.removesuffix(".tar") in parts],
             # Both compiler branches require the runtime handoff only.
             previous = previous[:1],
         )
@@ -67,6 +70,7 @@ source_sdk = rule(
     implementation = _source_sdk,
     exec_compatible_with = SOURCE_WORKER,
     attrs = {
+        "component_sources": attr.label(allow_files = [".tar"]),
         "split_fsharp": attr.bool(),
         "stages": attr.label_list(allow_files = [".sh"]),
         "sources": attr.label(allow_single_file = True, mandatory = True),
