@@ -1,0 +1,38 @@
+load("@gazelle//:def.bzl", "gazelle_binary")
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+exports_files(["defs.bzl"])
+
+go_library(
+    name = "msbuild",
+    srcs = [
+        "generate.go",
+        "language.go",
+    ],
+    importpath = "github.com/keegan-caruso/msbuild-bazel/gazelle",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@gazelle//v2/config",
+        "@gazelle//v2/label",
+        "@gazelle//v2/language",
+        "@gazelle//v2/rule",
+        "@rules_go//go/runfiles",
+    ],
+)
+
+gazelle_binary(
+    name = "generator",
+    languages = [":msbuild"],
+    version = 2,
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "msbuild_test",
+    srcs = ["generate_test.go"],
+    embed = [":msbuild"],
+    deps = [
+        "@gazelle//v2/language",
+        "@gazelle//v2/rule",
+    ],
+)

@@ -7,3 +7,6 @@ tests/fixtures/avalonia
 tests/fixtures/blazor-wasm
 tests/fixtures/windows-desktop
 .bcr/smoke
+
+# Optional Go extension has its own Bzlmod dependency graph.
+gazelle

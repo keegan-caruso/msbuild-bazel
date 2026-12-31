@@ -1,0 +1,246 @@
+package msbuild
+
+import (
+	"fmt"
+	"maps"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/bazel-contrib/bazel-gazelle/v2/language"
+	"github.com/bazel-contrib/bazel-gazelle/v2/rule"
+)
+
+type report struct {
+	Directories map[string][]project
+	Diagnostics []struct{ Path, Code, Message string }
+}
+
+type project struct {
+	Path, TargetFramework, TargetFrameworks, OutputType, AssemblyName, OutputPath string
+	TestProtocol, TestCoverage, TestCoverageCollector                             string
+	IsTraversal, PublishAot, HasPackages, RequiresFullSync, RequiresWholeGraph    bool
+	ProjectReferences, OwnedSources, SharedSources                                []string
+}
+
+// Follow evaluated edges, including Traversal's conditional globs and exclusions.
+// A root dirs.proj defines the workspace selection unless overridden.
+func (r report) selectProjects(entry string) ([]project, error) {
+	all := map[string]project{}
+	for _, dir := range r.Directories {
+		for _, p := range dir {
+			all[p.Path] = p
+		}
+	}
+	if entry == "" && all["dirs.proj"].IsTraversal {
+		entry = "dirs.proj"
+	}
+	roots := slices.Sorted(maps.Keys(all))
+	if entry != "" {
+		roots = []string{entry}
+	}
+	active, seen := map[string]bool{}, map[string]bool{}
+	var projects []project
+	var visit func(string) error
+	visit = func(file string) error {
+		if active[file] {
+			return fmt.Errorf("cyclic project reference at %s", file)
+		}
+		if seen[file] {
+			return nil
+		}
+		p, ok := all[file]
+		if !ok {
+			return fmt.Errorf("project missing from inspection: %s", file)
+		}
+		active[file] = true
+		for _, ref := range p.ProjectReferences {
+			if !p.IsTraversal && all[ref].IsTraversal {
+				return fmt.Errorf("%s references Traversal project %s directly", file, ref)
+			}
+			if err := visit(ref); err != nil {
+				return err
+			}
+		}
+		delete(active, file)
+		seen[file] = true
+		if !p.IsTraversal {
+			projects = append(projects, p)
+		}
+		return nil
+	}
+	for _, file := range roots {
+		if err := visit(file); err != nil {
+			return nil, err
+		}
+	}
+	return projects, nil
+}
+
+var punctuation = regexp.MustCompile("[^a-z0-9_]+")
+
+func target(file string) string {
+	return strings.Trim(punctuation.ReplaceAllString(strings.ToLower(strings.TrimSuffix(path.Base(file), path.Ext(file))), "_"), "_")
+}
+
+func generate(r report, o options, existing *rule.File) (language.GenerateResult, error) {
+	var none language.GenerateResult
+	if len(r.Diagnostics) > 0 {
+		var messages []string
+		for _, d := range r.Diagnostics {
+			messages = append(messages, fmt.Sprintf("%s [%s] %s", d.Path, d.Code, d.Message))
+		}
+		return none, fmt.Errorf("ProjectSync inspection failed:\n%s", strings.Join(messages, "\n"))
+	}
+	projects, err := r.selectProjects(o.entry)
+	if err != nil {
+		return none, err
+	}
+	if len(projects) == 0 {
+		return none, fmt.Errorf("no buildable projects selected")
+	}
+	names := map[string]string{}
+	var fullSync, nativeAOT bool
+	var groups, entries, files, apps []string
+	for _, p := range projects {
+		name := target(p.Path)
+		if name == "" || names[name] != "" {
+			return none, fmt.Errorf("ambiguous target %q for %s and %s", name, names[name], p.Path)
+		}
+		names[name] = p.Path
+		nativeAOT = nativeAOT || p.PublishAot
+		fullSync = fullSync || p.RequiresFullSync || p.PublishAot
+		if p.TargetFrameworks != "" {
+			return none, fmt.Errorf("%s: inspection only covers the outer build of a multi-targeted project", p.Path)
+		}
+		if !o.whole && (p.RequiresWholeGraph || p.PublishAot || p.TargetFramework == "" || !strings.HasSuffix(p.Path, ".csproj")) {
+			return none, fmt.Errorf("%s requires # gazelle:msbuild_mode whole", p.Path)
+		}
+		if p.HasPackages && o.lock == "" {
+			o.lock = "@nuget//:packages"
+		}
+		groups = append(groups, ":"+name+"_group")
+		entries = append(entries, p.Path)
+		if p.kind() == "binary" {
+			apps = append(apps, p.Path)
+		}
+		files = append(files, p.OwnedSources...)
+		files = append(files, p.SharedSources...)
+	}
+
+	slices.Sort(files)
+	files = slices.Compact(files)
+	newContract := func(name string) *rule.Rule {
+		c := rule.NewRule("msbuild_contract", name)
+		if o.lock != "" {
+			c.SetAttr("package_lock", o.lock)
+		}
+		if fullSync {
+			c.SetAttr("full_sync", true)
+		}
+		return c
+	}
+	newGraph := func(name string, contract *rule.Rule) *rule.Rule {
+		g := rule.NewRule("msbuild_graph", name)
+		g.SetAttr("contract", ":"+contract.Name())
+		if nativeAOT {
+			g.SetAttr("managed_sdk", false)
+		}
+		return g
+	}
+	contract := newContract("contract")
+	gen := []*rule.Rule{contract}
+	if o.whole {
+		contract.SetAttr("projects", entries)
+		contract.SetAttr("srcs", files)
+		gen = append(gen, newGraph("graph", contract))
+	} else {
+		contract.SetAttr("groups", groups)
+	}
+	if o.publish && len(apps) > 0 {
+		// Only ordinary contracts carry evaluated PublishOutputs. Keep the
+		// extra evaluation off the Build path and share it between apps.
+		publishContract := contract
+		if !o.whole {
+			publishContract = newContract("publish_contract")
+			publishContract.SetAttr("projects", apps)
+			publishContract.SetAttr("srcs", files)
+			gen = append(gen, publishContract)
+		}
+		publish := newGraph("publish_graph", publishContract)
+		publish.SetAttr("target", "Publish")
+		gen = append(gen, publish)
+	}
+	for _, p := range projects {
+		name := target(p.Path)
+		kind := p.kind()
+		var out *rule.Rule
+		if o.whole {
+			suffix := kind
+			if kind == "library" {
+				suffix = "layout"
+			}
+			out = rule.NewRule("msbuild_graph_"+suffix, name)
+			out.SetAttr("graph", ":graph")
+		} else {
+			out = rule.NewRule("msbuild_"+kind, name)
+			out.SetAttr("framework", p.TargetFramework)
+			var sources, deps []string
+			for _, f := range p.OwnedSources {
+				if f != p.Path {
+					sources = append(sources, f)
+				}
+			}
+			for _, ref := range p.ProjectReferences {
+				deps = append(deps, ":"+target(ref))
+			}
+			if len(sources) > 0 {
+				out.SetAttr("srcs", sources)
+			}
+			if len(deps) > 0 {
+				out.SetAttr("deps", deps)
+			}
+			if len(p.SharedSources) > 0 {
+				out.SetAttr("shared_srcs", p.SharedSources)
+			}
+			if p.OutputType == "WinExe" || (p.TestProtocol == "vstest" && p.OutputType == "Exe") {
+				out.SetAttr("output_type", p.OutputType)
+			}
+			if p.OutputPath != "" && p.OutputPath != path.Join(path.Dir(p.Path), "bin", "Release", p.TargetFramework) {
+				out.SetAttr("output_path", p.OutputPath)
+			}
+			if p.AssemblyName != "" && p.AssemblyName != strings.TrimSuffix(path.Base(p.Path), path.Ext(p.Path)) {
+				out.SetAttr("assembly_name", p.AssemblyName)
+			}
+		}
+		out.SetAttr("project", p.Path)
+		if p.TestProtocol != "" && p.TestProtocol != "executable" {
+			out.SetAttr("test_protocol", p.TestProtocol)
+		}
+		if p.TestCoverage != "" {
+			out.SetAttr("test_coverage", p.TestCoverage)
+		}
+		if p.TestCoverageCollector != "" {
+			out.SetAttr("test_coverage_collector", map[string]string{p.TestCoverageCollector: "build/netstandard2.0"})
+		}
+		gen = append(gen, out)
+		if o.publish && kind == "binary" {
+			layout := rule.NewRule("msbuild_graph_layout", name+"_publish")
+			layout.SetAttr("graph", ":publish_graph")
+			layout.SetAttr("project", p.Path)
+			gen = append(gen, layout)
+		}
+	}
+	return reconcile(gen, existing)
+}
+
+func (p project) kind() string {
+	if p.TestProtocol != "" {
+		return "test"
+	}
+	if p.OutputType == "Exe" || p.OutputType == "WinExe" {
+		return "binary"
+	}
+	return "library"
+}
