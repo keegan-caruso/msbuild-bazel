@@ -15,6 +15,7 @@ _CASES = {
     "CodeStyle": [],
     "NuGetUpdate": ["ProjectSync", "GraphBuild"],
     "PackageAcquisition": ["ProjectSync", "GraphBuild"],
+    "WorkspaceInspection": ["ProjectSync"],
     "InitSelection": ["ProjectSync"],
     "CppCliRestore": ["ProjectSync", "GraphBuild"],
     "Observations": [],
