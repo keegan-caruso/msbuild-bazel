@@ -24,7 +24,7 @@ internal sealed partial class Scenario
         Write("Source.cs", "// mock\n");
         Write("contract.json", "{}\n");
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_restore", "msbuild_graph_runner", "msbuild_layout")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_restore", "msbuild_graph_runner", "msbuild_layout", "msbuild_native_toolchain_packages")
             load("@rules_msbuild//msbuild:toolchain.bzl", "msbuild_toolchain")
             load("@rules_msbuild//msbuild/source_native:native_action.bzl", "native_runtime")
             load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "sdk_runtime")
@@ -52,6 +52,7 @@ internal sealed partial class Scenario
 
             msbuild_graph_runner(name = "bootstrap")
             msbuild_layout(name = "tool_layout", paths = {"Runner.dll": "Tasks.dll"})
+            msbuild_native_toolchain_packages(name = "packages", packages = {}, archive = True)
             native_runtime(
                 name = "native",
                 driver = ":tool_layout",
@@ -91,7 +92,7 @@ internal sealed partial class Scenario
             )
             """);
 
-        var raw = BazelStdout("aquery", "mnemonic(\"MSBuild(Graph|GraphRestore|GraphBootstrap|Layout)|RuntimeNative|SourceSdk(Build|Component.*|Assemble)\", set(//:graph //:restore //:tool_layout //:bootstrap //:native //:full //:split))",
+        var raw = BazelStdout("aquery", "mnemonic(\"MSBuild(Graph|GraphRestore|GraphBootstrap|Layout|NativeToolchainPackages|NativeToolchainArchive)|RuntimeNative|SourceSdk(Build|Component.*|Assemble)\", set(//:packages //:graph //:restore //:tool_layout //:bootstrap //:native //:full //:split))",
             "--output=jsonproto", "--lockfile_mode=off");
         var graph = JsonNode.Parse(raw)!;
         var labels = graph["targets"]!.AsArray().ToDictionary(
@@ -101,6 +102,7 @@ internal sealed partial class Scenario
         {
             ["//:full"] = new() { ["block-network"] = "1" },
             ["//:split"] = new() { ["block-network"] = "1" },
+            ["//:packages"] = new() { ["block-network"] = "1" },
             ["//:native"] = new() { ["block-network"] = "1" },
             ["//:tool_layout"] = [],
             ["//:bootstrap"] = new() { ["block-network"] = "1" },

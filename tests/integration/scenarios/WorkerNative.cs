@@ -98,16 +98,34 @@ internal sealed partial class Scenario
         File.CreateSymbolicLink("fixture-deb/usr/bin/alias", "tool");
         Write("fixture-deb/usr/share/doc/fixture/copyright", "fixture license\n");
         Write("fixture-deb/etc/config", "fixture config\n");
+        Directory.CreateDirectory("fixture-deb/etc/empty");
+        Directory.CreateSymbolicLink("fixture-deb/usr/bin/config", "../../etc/empty");
         Run("dpkg-deb", "--build", "fixture-deb", "fixture.deb");
         Append(BuildFile, $$"""
             load("@rules_msbuild//msbuild:defs.bzl","msbuild_native_toolchain_packages")
-            msbuild_native_toolchain_packages(name="tool_fixture",packages={"fixture.deb":"{{Hash("fixture.deb")}}"},archive=True)
+            msbuild_native_toolchain_packages(name="tool_fixture",packages={"fixture.deb":"{{Hash("fixture.deb")}}"},archive=True,archive_empty_dirs=["mnt"])
             filegroup(name="tool_archive",srcs=[":tool_fixture"],output_group="archive")
             """ + "\n");
-        Bazel("build", "//:tool_archive", cache);
-        var tools = WorkerTar("bazel-bin/tool_fixture.tar", true);
+        const string archive = "bazel-bin/tool_fixture.tar";
+        Bazel("build", "//:tool_archive", "--disk_cache=", "--remote_cache=");
+        var clean = Hash(archive);
+        var tools = WorkerTar(archive, true);
         Check(tools["usr/bin/alias"].Link == "tool" && (tools["usr/bin/tool"].Mode & executable) != 0 &&
             tools["usr/bin/tool"].Text.StartsWith("#!/bin/sh"), "Native package archive");
+
+        Check(tools.ContainsKey("etc/empty") && tools.ContainsKey("mnt") && tools["usr/bin/config"].Link == "../../etc/empty",
+            "Native package archive empty directories and link");
+        RecoverHttpOutputs(["//:tool_archive"], trace =>
+        {
+            Check(Actions(trace).Count(a => (string?)a["mnemonic"] == "MSBuildNativeToolchainArchive" && (bool?)a["cacheHit"] != true) == 1,
+                "Expected an independent archive action");
+            Check(Hash(archive) == clean, "Clean native package archive mismatch");
+        }, trace =>
+        {
+            RemoteHits(trace, ("MSBuildNativeToolchainArchive", 1), ("MSBuildNativeToolchainPackages", 0));
+            Check(Hash(archive) == clean, "Recovered native package archive mismatch");
+            Console.WriteLine($"Native package archive matched two builds and read-only recovery: {clean}");
+        });
 
         var original = OutputBase;
         void Build(string name, params string[] args)

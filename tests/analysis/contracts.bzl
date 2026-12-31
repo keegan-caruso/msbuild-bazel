@@ -118,14 +118,21 @@ def _native_packages(env, target):
     env.expect.that_collection(declared).contains_exactly([decoder] if decoder else [])
     env.expect.that_collection(paths(assembly.inputs)).contains_at_least(["tests/analysis/dotnet", "tests/analysis/Runner.dll"])
 
-    payload = request(target, ".json")
+    tree = request(target, ".root.json")
+    env.expect.that_collection([file.path for file in target[DefaultInfo].files.to_list()]).contains_exactly([tree["output"]])
+    env.expect.that_collection([file.path for file in assembly.outputs.to_list()]).contains_exactly([tree["output"]])
+    env.expect.that_bool("archive" in tree).equals(False)
+
+    archive = action(target, "MSBuildNativeToolchainArchive")
+    payload = request(target, ".tar.json")
+    env.expect.that_bool("output" in payload).equals(False)
+    env.expect.that_collection([file.path for file in archive.inputs.to_list()]).not_contains(tree["output"])
     env.expect.that_dict(payload["archiveSymlinks"]).contains_exactly({"bin": "usr/bin"})
     env.expect.that_collection(payload["archiveEmptyDirs"]).contains_exactly(["tmp"])
     env.expect.that_dict(payload["archiveFiles"]).contains_exactly({"etc/config": "fixture"})
     env.expect.that_str(payload["caCertificatesBundle"]).equals("etc/ssl/certs/ca-certificates.crt")
-    env.expect.that_collection([file.path for file in target[DefaultInfo].files.to_list()]).contains_exactly([payload["output"]])
     env.expect.that_collection([file.path for file in target[OutputGroupInfo].archive.to_list()]).contains_exactly([payload["archive"]])
-    env.expect.that_collection([file.path for file in assembly.outputs.to_list()]).contains_exactly([payload["output"], payload["archive"]])
+    env.expect.that_collection([file.path for file in archive.outputs.to_list()]).contains_exactly([payload["archive"]])
 
 def _selection_impl(ctx):
     tree = ctx.actions.declare_directory(ctx.label.name + ".tree")

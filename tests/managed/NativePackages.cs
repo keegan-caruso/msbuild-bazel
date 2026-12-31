@@ -57,15 +57,19 @@ public sealed class NativePackages : ArtifactFixture
         ExpectBytes(files["lib/fixture/libc.so.6"], "native/usr/lib/fixture/libc.so.6");
 
         var archive = PathOf("tools.tar");
-        Invoke(Packages, new
+        var combined = new
         {
             packages,
             manifest = (string?)null,
-            output = PathOf("complete"),
+            output = (string?)PathOf("complete"),
             archive,
             excludePrefixes = new[] { "usr/share/locale", "usr/share/doc" },
             symlinks = new Dictionary<string, string> { ["usr/bin/fixture"] = "usr/lib/fixture/libc_nonshared.a" }
-        });
+        };
+        Invoke(Packages, combined);
+        var independent = PathOf("independent.tar");
+        Invoke(Packages, combined with { output = null, archive = independent });
+        Assert.Equal(File.ReadAllBytes(archive), File.ReadAllBytes(independent));
         ExpectBytes(files["etc/config"], "complete/etc/config");
         ExpectBytes(files["lib/fixture/libc.so.6"], "complete/usr/lib/fixture/libc.so.6");
         Assert.True(Directory.Exists(PathOf("complete/etc/empty")));
@@ -77,11 +81,19 @@ public sealed class NativePackages : ArtifactFixture
         using (var tar = new TarReader(File.OpenRead(archive)))
         {
             TarEntry? alias = null;
+            var emptyDirectory = false;
+            string? configTarget = null;
             while (tar.GetNextEntry() is { } entry)
             {
                 if (entry.Name is "usr/bin/fixture" or "./usr/bin/fixture")
                     alias = entry;
+                if (entry.Name == "etc/empty")
+                    emptyDirectory = entry.EntryType == TarEntryType.Directory && (int)entry.Mode == 493;
+                if (entry.Name == "usr/lib/fixture/config")
+                    configTarget = entry.LinkName;
             }
+            Assert.True(emptyDirectory);
+            Assert.Equal("../../../etc/empty", configTarget);
             Assert.NotNull(alias);
             Assert.Equal(TarEntryType.SymbolicLink, alias.EntryType);
             Assert.Equal("../lib/fixture/libc_nonshared.a", alias.LinkName);

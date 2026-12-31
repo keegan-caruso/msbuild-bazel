@@ -162,7 +162,9 @@ The standalone native runtime and the VMR SDK target the [Debian 13 ARM64 worker
 
 ### SDK and runtime preparation checks
 
-**Debian package extraction.** The [assembler](../tools/ArtifactTools/NativeToolchainPackages.cs) streams the data member through a declared static 7-Zip 26.06 decoder. On Ubuntu 26.04.1 ARM64 with Bazel 9.4.0, `bazelisk test //tests/suites:managed_NativePackages` exercised gzip, xz and zstd with an empty decoder search path. Only fixture creation used `dpkg-deb`. This public packaging rule is independent of the Debian worker image. Archive actions remain local and uncached because tree recovery can lose empty directories.
+**Debian package extraction.** The [assembler](../tools/ArtifactTools/NativeToolchainPackages.cs) streams the data member through a declared static 7-Zip 26.06 decoder. On Ubuntu 26.04.1 ARM64 with Bazel 9.4.0, `bazelisk test //tests/suites:managed_NativePackages` exercised gzip, xz and zstd with an empty decoder search path. Only fixture creation used `dpkg-deb`. This public packaging rule is independent of the Debian worker image. Use the [archive output group](api.md#native-toolchain-archives) when empty directories matter. Bazel can omit them from recovered trees.
+
+**Native package archive.** On Debian 13 ARM64 with Bazel 9.4.0 and SDK 11.0.101, `bazelisk test //tests/integration:native_preparation //tests/integration:execution_requirements --jobs=2 --local_test_jobs=1` checked the fixture archive and action requirements. Two independent assemblies and fresh read-only HTTP recovery matched byte for byte, including an empty directory with a relative link to it and a synthesized mount directory. The same-guest consumer recovered the runner and archive (two hits, nine successful GETs, zero uploads) without requesting the default tree. Remote execution and x64 remain unverified for this action.
 
 Run the portable controls with the repository's Bazel and SDK pins.
 
