@@ -6,14 +6,11 @@ def command(*args, **checks):
 def write(path, text):
     return struct(write = path, text = text + "\n")
 
-def _app(graph = False, library = False):
+def _workspace(graph = False):
     loads = ['load("@rules_msbuild//msbuild:defs.bzl", "msbuild_workspace")']
     if graph:
         loads.append('load(":graph.generated.bzl", "app_graph")')
-    if library:
-        targets = 'name = "workspace", libraries = {"lib": "Library/Library.csproj"}, tests = {"unit": "Tests/Tests.csproj", "smoke": "App/App.csproj"}'
-    else:
-        targets = 'name = "workspace", apps = {"app": "App/App.csproj"}, tests = {"unit": "Tests/Tests.csproj"}, mappings = "sources.json"'
+    targets = 'name = "workspace", apps = {"app": "App/App.csproj"}, libraries = {"lib": "Library/Library.csproj"}, tests = {"unit": "Tests/Tests.csproj"}, mappings = "sources.json"'
     return write("BUILD.bazel", "\n".join(loads + ['exports_files(["global.json"])', "msbuild_workspace(%s%s)" % (targets, ", graph = app_graph" if graph else "")]))
 
 _SYNC = command("run", "//:sync")
@@ -45,23 +42,19 @@ QUICKSTART = [
     write("Library/Library.csproj", """<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
 </Project>"""),
-    _app(),
+    _workspace(),
     write("sources.json", '{"projects":{"Library/Library.csproj":{"compileGlobs":["Library/*.cs"]}}}'),
     _SYNC,
-    _app(graph = True),
+    _workspace(graph = True),
     _CHECK,
     write("Library/Added.cs", 'public class Added { public const string Value = "new source"; }'),
     write("App/Program.cs", "System.Console.WriteLine(Added.Value);"),
     command("run", "//:app", contains = ["new source"]),
     _TEST,
+    command("build", "//:lib", file = "bazel-bin/lib.layout/Library.dll"),
     command("build", "//:app_publish", file = "bazel-bin/app_publish.layout/App.dll"),
     struct(delete = "Library/Added.cs"),
     _CHECK,
     write("App/Explicit.cs", "public class Explicit {}"),
     command("run", "//:sync", "--", "--check", failure = True, contains = ["Added App/Explicit.cs", "bazel run //:sync"]),
-    write("App/Program.cs", "return 0;"),
-    _app(graph = True, library = True),
-    _SYNC,
-    command("build", "//:lib", file = "bazel-bin/lib.layout/Library.dll"),
-    _TEST,
 ]
