@@ -1,11 +1,11 @@
 """Build .NET 11 Linux ARM64 developer packs from the declared runtime graph."""
 
-load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_graph", "msbuild_graph_layout")
+load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_graph", "msbuild_graph_layout", "msbuild_layout")
 load("//msbuild:graph.bzl", "MSBuildGraphInfo")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV")
 load("//msbuild/private:graph_artifacts.bzl", "require_output_layout")
-load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "NATIVE_TOOLS", "artifact_action", "controller_action", "controller_attrs")
+load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "controller_action", "controller_attrs")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_layout_info")
 load(":bootstrap.bzl", "bootstrap_product")
 
@@ -48,26 +48,6 @@ _build_pack = rule(
         "manifest": attr.label(allow_single_file = True),
     },
     toolchains = [_TOOLCHAIN],
-)
-
-def _apphost(ctx):
-    if ctx.file.host.is_directory:
-        fail("Expected a standalone apphost file")
-    output = ctx.actions.declare_directory(ctx.label.name)
-    artifact_action(
-        ctx,
-        mode = "managed",
-        inputs = [ctx.file.host],
-        outputs = [output],
-        arguments = ["apphost-pack", ctx.file.host.path, output.path + "/" + _APPHOST],
-        mnemonic = "SourceAppHostPack",
-    )
-    return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output, static_files = {_APPHOST: ctx.file.host})]
-
-apphost_pack = rule(
-    implementation = _apphost,
-    toolchains = ARTIFACT_TOOLCHAINS,
-    attrs = {"host": attr.label(allow_single_file = True, mandatory = True)},
 )
 
 def _sdk_impl(ctx):
@@ -152,9 +132,9 @@ def runtime_packs(name, bootstrap, prefix, constraints, web = None):
         layout = ":product_layout",
         **common,
     )
-    apphost_pack(
+    msbuild_layout(
         name = "Microsoft.NETCore.App.Host.linux-arm64",
-        host = native.package_relative_label("@" + prefix + "_native//:host_apphost"),
+        paths = {native.package_relative_label("@" + prefix + "_native//:host_apphost"): _APPHOST},
         **common,
     )
     for target, pack in {
