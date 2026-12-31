@@ -2,7 +2,8 @@
 
 _RESTRICTED_IPC_TOOLCHAIN = Label("//msbuild:restricted_ipc_toolchain_type")
 SINGLE_NODE_ENV = "RULES_MSBUILD_GRAPH_SINGLE_NODE"
-DETERMINISTIC_BUILD_ENV = {"Deterministic": "true", "LANG": "C.UTF-8", "TZ": "UTC"}
+ACTION_ENV = {"LANG": "C.UTF-8", "TZ": "UTC"}
+DETERMINISTIC_BUILD_ENV = ACTION_ENV | {"Deterministic": "true"}
 DOTNET_ISOLATED_ENV = {
     "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH": "false",
     "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
@@ -79,8 +80,7 @@ def single_node(ctx):
     """Use one in-process MSBuild node on restricted executors or by request."""
     return (
         ctx.toolchains[_RESTRICTED_IPC_TOOLCHAIN] != None or
-        (hasattr(ctx.attr, "_single_node_setting") and ctx.attr._single_node_setting[SingleNodeSettingInfo].enabled) or
-        ctx.configuration.default_shell_env.get(SINGLE_NODE_ENV) == "1"
+        (hasattr(ctx.attr, "_single_node_setting") and ctx.attr._single_node_setting[SingleNodeSettingInfo].enabled)
     )
 
 def graph_resources(_os_name, _input_size):

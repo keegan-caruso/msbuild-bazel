@@ -357,7 +357,7 @@ Environment.SetEnvironmentVariable("USE_BAZEL_VERSION", File.ReadAllText(".bazel
 Environment.SetEnvironmentVariable("BAZEL_VC", Combine(vs, "VC"));
 var output = Combine(work, "o");
 Run(root, bazel, null, "--ignore_all_rc_files", "--batch", "--output_user_root=" + Combine(work, "b"), "--output_base=" + output,
-    "build", "//:graph", "--distdir=" + work, "--jobs=2", "--output_groups=+workspace,+diagnostics,+intermediates", "--action_env=RULES_MSBUILD_GRAPH_SINGLE_NODE=1",
+    "build", "//:graph", "--distdir=" + work, "--jobs=2", "--output_groups=+workspace,+diagnostics,+intermediates", "--@rules_msbuild//msbuild:single_node=true",
     "--execution_log_json_file=" + Combine(work, "execution.json"), "--noshow_progress", "--symlink_prefix=/");
 var result = Directory.GetDirectories(Combine(output, "execroot/_main/bazel-out"), "*")
     .Select(path => Combine(path, "bin/graph.graph")).Single(path => File.Exists(Combine(path, "report.json")));

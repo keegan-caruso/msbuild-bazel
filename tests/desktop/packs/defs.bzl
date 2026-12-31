@@ -1,6 +1,6 @@
 """Compose and inspect unpacked Windows Desktop trees using the registered SDK."""
 
-load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "bootstrap_project")
+load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "SHELL_TOOLCHAIN", "bootstrap_project")
 
 _SDK = Label("//msbuild:toolchain_type")
 
@@ -15,7 +15,6 @@ def _packs(ctx):
         depset([ctx.file._project, ctx.file._props, ctx.file._source, ctx.file._metadata]),
         [tool],
         name + "Bootstrap",
-        sdk_toolchain = _SDK,
         sdk_files = sdk.managed,
     )
     refs = ctx.actions.declare_directory(ctx.label.name + ".ref")
@@ -64,7 +63,7 @@ def _rule(name):
         attrs["_contract"] = _file("wpf.json")
     else:
         attrs["reference_assemblies"] = attr.string_list(mandatory = True)
-    return rule(implementation = _packs, attrs = attrs, toolchains = [_SDK])
+    return rule(implementation = _packs, attrs = attrs, toolchains = [_SDK, SHELL_TOOLCHAIN])
 
 winforms_packs = _rule("WinFormsPacks")
 wpf_packs = _rule("WpfPacks")

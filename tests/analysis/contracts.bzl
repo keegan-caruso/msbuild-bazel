@@ -3,7 +3,7 @@
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "testing_aspect")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
-load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "bootstrap_project", "sdk_components", "sdk_runtime", "workspace_selection_args")
+load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "SHELL_TOOLCHAIN", "bootstrap_project", "sdk_components", "sdk_runtime", "workspace_selection_args")
 load(":helpers.bzl", "action")
 
 def _generated_windows_sdk_impl(ctx):
@@ -26,6 +26,7 @@ def _bootstrap_impl(ctx):
 
 _bootstrap = rule(
     implementation = _bootstrap_impl,
+    toolchains = [SHELL_TOOLCHAIN],
     attrs = {
         "dotnet": attr.label(allow_single_file = True, default = ":dotnet"),
         "project": attr.label(allow_single_file = True, default = ":App.csproj"),

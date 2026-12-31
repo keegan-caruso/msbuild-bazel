@@ -1,5 +1,6 @@
 """Graph action execution dispatch: direct sandbox, and shell."""
 
+load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "SINGLE_NODE_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
 
 load(":paths.bzl", "TOOLCHAIN")
@@ -76,10 +77,7 @@ def run_direct_graph(ctx, plan, exec_spec):
 
     # A direct action has no shell environment. Let Bazel key an
     # explicit .NET CPU budget without importing other host settings.
-    processors = (
-        ctx.attr._dotnet_processor_count_setting[DotnetProcessorCountSettingInfo].value or
-        ctx.configuration.default_shell_env.get("DOTNET_PROCESSOR_COUNT")
-    )
+    processors = ctx.attr._dotnet_processor_count_setting[DotnetProcessorCountSettingInfo].value
     if processors:
         action_env["DOTNET_PROCESSOR_COUNT"] = processors
     direct = ctx.actions.args()
@@ -131,10 +129,7 @@ def run_staged_graph(ctx, plan, exec_spec):
         action_env["RULES_MSBUILD_SCOPED_RESTORE"] = "1"
 
         # NuGet can skip XML documentation before it reaches the package tree.
-        xmldoc_mode = (
-            ctx.attr._nuget_xmldoc_mode_setting[NugetXmldocModeSettingInfo].value or
-            ctx.configuration.default_shell_env.get("NUGET_XMLDOC_MODE")
-        )
+        xmldoc_mode = ctx.attr._nuget_xmldoc_mode_setting[NugetXmldocModeSettingInfo].value
         if xmldoc_mode == "skip":
             action_env["NUGET_XMLDOC_MODE"] = "skip"
     prepared_restore = not (shared or cached) and (prepare or args["prepared"] != None)
@@ -187,4 +182,4 @@ def run_staged_graph(ctx, plan, exec_spec):
         if unused:
             action.pop("unused_inputs_list")
         action["tools"] = depset([launcher], transitive = [exec_spec.tools])
-        ctx.actions.run_shell(toolchain = TOOLCHAIN, command = 'exec "${BASH:-bash}" "$@"', arguments = [launcher.path, params], **action)
+        ctx.actions.run_shell(toolchain = SHELL_TOOLCHAIN, command = 'exec "${BASH:-bash}" "$@"', arguments = [launcher.path, params], **action)

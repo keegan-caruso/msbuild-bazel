@@ -31,7 +31,6 @@ def _package(ctx, generated = False):
         inputs = [ctx.file.archive, request],
         outputs = [output, validation],
         mnemonic = "MSBuildNugetExtract",
-        env = {"LANG": "en_US.UTF-8"},
         execution_requirements = {"block-network": "1"},
     )
     dependencies = [dep[MSBuildPackageInfo] for dep in ctx.attr.deps]
@@ -160,7 +159,6 @@ def _nuget_inventory(ctx):
             transitive = [archives],
             outputs = [validation],
             mnemonic = "MSBuildNugetValidate",
-            env = {"LANG": "en_US.UTF-8"},
             execution_requirements = {"block-network": "1"},
         )
         validations.append(validation)

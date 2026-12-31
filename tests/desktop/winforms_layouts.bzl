@@ -1,7 +1,7 @@
 """Checked reference/runtime trees for the WinForms source fixture."""
 
 load("//msbuild:defs.bzl", "msbuild_layout")
-load("//msbuild/testing:defs.bzl", "bootstrap_project")
+load("//msbuild/testing:defs.bzl", "SHELL_TOOLCHAIN", "bootstrap_project")
 load("//tests/desktop/packs:defs.bzl", _winforms_packs = "winforms_packs")
 
 winforms_packs = _winforms_packs
@@ -18,14 +18,13 @@ def _products_tool(ctx):
         depset([ctx.file._project] + ctx.files._srcs),
         [tool],
         "WinFormsProductsBootstrap",
-        sdk_toolchain = _SDK,
         sdk_files = sdk.managed,
     )
     return [DefaultInfo(files = depset([tool]))]
 
 winforms_products_tool = rule(
     implementation = _products_tool,
-    toolchains = [_SDK],
+    toolchains = [_SDK, SHELL_TOOLCHAIN],
     attrs = {
         "_project": attr.label(default = Label("//tests/desktop/packs:WinFormsProducts.csproj"), allow_single_file = True),
         "_srcs": attr.label_list(default = [Label("//tests/desktop/packs:" + file) for file in [
