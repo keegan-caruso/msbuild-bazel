@@ -129,7 +129,7 @@ def _runtime(ctx, test = False):
         if len(files) != 1 or files[0].is_directory:
             fail("data_paths requires one file per label")
         data.append(struct(file = files[0], destination = path))
-    automatic = (ctx.attr.automatic_runfiles and graph.artifacts and directory in graph.artifacts.runfiles_extras and
+    automatic = (ctx.attr.infer_runfiles and graph.artifacts and directory in graph.artifacts.runfiles_extras and
                  assembly.endswith(".dll") and supports_runfiles(ctx, test))
     if ctx.attr.native_runfiles or automatic:
         if test and ctx.attr.test_protocol != "executable":
@@ -170,7 +170,7 @@ def _test(ctx):
 
 _RUNTIME_ATTRS = {
     "_project_launch_template": attr.label(default = Label("//msbuild/private:project_launch.sh.tpl"), allow_single_file = True),
-    "automatic_runfiles": attr.bool(),
+    "infer_runfiles": attr.bool(),
     "native_runfiles": attr.bool(doc = "Use a read-only POSIX split runtime in Bazel runfiles."),
     "graph": attr.label(providers = [MSBuildGraphInfo], mandatory = True),
     "project": attr.string(),

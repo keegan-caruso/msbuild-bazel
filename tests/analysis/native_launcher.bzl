@@ -328,9 +328,9 @@ def native_launcher_tests(name):
         config_settings = FAKE_SDK_PLATFORM | {str(Label("//msbuild:native_helpers")): False},
         impl = _diagnostic_managed_no_sdk,
     )
-    msbuild_graph_test(name = name + "_sdk_runner", graph = ":graph", project = "App.csproj", test_protocol = "vstest", test_sdk_runner = True, tags = ["manual"])
+    msbuild_graph_test(name = name + "_sdk_runner", graph = ":graph", project = "App.csproj", test_protocol = "vstest", tags = ["manual"])
     for suffix, target, purpose in [
-        ("sdk_runner", ":" + name + "_sdk_runner", "test_sdk_runner"),
+        ("sdk_runner", ":" + name + "_sdk_runner", "VSTest SDK runner"),
         ("managed_adapter", ":" + name + "_mtp_target_runtime", "Managed MTP/VSTest adapter"),
         ("sync", "//:init", "ProjectSync launcher"),
         ("diagnostic", ":" + name + "_explain", "Managed msbuild_explain"),

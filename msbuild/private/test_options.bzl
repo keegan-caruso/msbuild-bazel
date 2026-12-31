@@ -16,8 +16,7 @@ TEST_OPTIONS_ATTRS = {
     "test_diagnostics": attr.bool(),
     "test_output_dirs": attr.string_list(),
     "test_working_directory": attr.string(),
-    "test_sdk_runner": attr.bool(doc = "Launch VSTest from the registered SDK."),
-    "test_runner": attr.label_keyed_string_dict(providers = [MSBuildPackageInfo], doc = "Single locked package mapped to the VSTest console DLL path."),
+    "test_runner": attr.label_keyed_string_dict(providers = [MSBuildPackageInfo], doc = "Single locked package mapped to the VSTest console DLL path. Defaults to the registered SDK runner."),
     "test_adapters": attr.label_keyed_string_dict(providers = [MSBuildPackageInfo], doc = "Locked test adapter packages mapped to their adapter directory paths."),
 }
 
@@ -72,9 +71,7 @@ def validate_test(ctx):
     if ctx.attr.test_protocol == "vstest":
         if ctx.attr.runtime_host and ctx.attr.runtime_host[MSBuildRuntimeInfo].launch_mode == "corerun":
             fail("VSTest requires a dotnet runtime host")
-        if bool(ctx.attr.test_runner) == ctx.attr.test_sdk_runner:
-            fail("VSTest requires an explicit test_runner or test_sdk_runner, exclusively")
         if ctx.attr.test_filter_argument:
             fail("VSTest uses TestCaseFilter syntax; test_filter_argument is only for MTP")
-    elif ctx.attr.test_runner or ctx.attr.test_sdk_runner or ctx.attr.test_adapters:
+    elif ctx.attr.test_runner or ctx.attr.test_adapters:
         fail("test_runner and test_adapters are only supported by VSTest")

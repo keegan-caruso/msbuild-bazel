@@ -101,7 +101,7 @@ def graph_output_selection_tests(name, graphs):
         ("binary", {"project": _APP, "native_runfiles": False}),
         ("legacy_binary", {"assembly": _APP_DIR + "/App.dll"}),
         ("runfiles", {"project": _APP, "native_runfiles": True}),
-        ("automatic_runfiles", {"project": _APP}),
+        ("default_runfiles", {"project": _APP}),
     ]:
         label = name + "_omitted_" + case
         msbuild_graph_binary(name = label, graph = graphs["library"], tags = ["manual"], **attrs)
