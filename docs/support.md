@@ -57,6 +57,8 @@ The [three worker platforms](api.md#choose-the-sdk-and-application-runtime) shar
 
 Sizes sum the OCI layer descriptors. Two fresh output bases on macOS ARM64 with Bazel 9.4.0 produced the same developer archive. The lock pins 177 packages from the September 1, 2026 Debian snapshot and 14 from the [LLVM trixie repository](https://apt.llvm.org/trixie/). Filtering kept all 169 copyright notices. CoreCLR requires Python. VMR preparation checks for curl even offline, and patching source-build assets requires Git, which pulls in Perl.
 
+On the same platform, `bazelisk build //containers:{managed,native,source}_configuration --lockfile_mode=error` produced three `rules_pkg` layers. All 33 entries matched the [previous generator](https://github.com/keegan-caruso/msbuild-bazel/blob/d7a813f3/containers/shim.py) by path, type, content, link target, mode, ownership and timestamp. The tar bytes changed. A fresh output base with disk and remote caches disabled reproduced each new layer byte for byte.
+
 ```sh
 bazelisk build //containers:apple_container_dev_tar --jobs=2 --lockfile_mode=error
 bazelisk test //tests/integration:execution_requirements //tests/analysis:deferred_commands_vmr

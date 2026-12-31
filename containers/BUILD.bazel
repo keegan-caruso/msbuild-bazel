@@ -1,5 +1,6 @@
 load("@rules_distroless//distroless:defs.bzl", "cacerts")
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_image_index")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_files")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_binary")
 load("@worker_packages//:packages.bzl", "LAYERS")
@@ -11,7 +12,10 @@ exports_files([
 ])
 
 exports_files(
-    ["worker_layer.py"],
+    [
+        "glibc.py",
+        "worker_layer.py",
+    ],
     visibility = ["//tests/suites:__pkg__"],
 )
 
@@ -37,30 +41,111 @@ cacerts(
     tags = ["manual"],
 )
 
+# Configuration files use pkg_files' 0644 mode. The 0777 default is for links.
+pkg_files(
+    name = "accounts",
+    srcs = [
+        "etc/group",
+        "etc/nsswitch.conf",
+        "etc/passwd",
+    ],
+    prefix = "etc",
+)
+
+_MANAGED_DIRECTORIES = {
+    "tmp": "1777",
+    "root": "0700",
+    "home/builder": "0755",
+}
+
+pkg_tar(
+    name = "managed_configuration",
+    srcs = [":accounts"],
+    create_parents = False,
+    empty_dirs = _MANAGED_DIRECTORIES.keys(),
+    mode = "0777",
+    modes = _MANAGED_DIRECTORIES,
+    mtime = 0,
+    owners = {"home/builder": "1000.1000"},
+    portable_mtime = False,
+    stamp = 0,
+    symlinks = {
+        "bin": "usr/bin",
+        "sbin": "usr/sbin",
+        "lib": "usr/lib",
+        "etc/localtime": "../usr/share/zoneinfo/Etc/UTC",
+        "usr/bin/sh": "bash",
+        "usr/bin/awk": "mawk",
+    },
+    tags = ["manual"],
+)
+
 py_binary(
-    name = "shim",
-    srcs = ["shim.py"],
+    name = "glibc",
+    srcs = ["glibc.py"],
     legacy_create_init = False,
 )
 
-[
-    genrule(
-        name = tier + "_configuration",
-        srcs = srcs,
-        outs = [tier + "_configuration.tar"],
-        cmd = "$(execpath :shim) $@ " + tier + (" $(SRCS)" if srcs else ""),
-        tags = ["manual"],
-        tools = [":shim"],
-    )
-    for tier, srcs in {
-        "managed": [],
-        "native": [
-            "debian-trixie.lock.json",
-            "@debian_trixie//libc6-dev/arm64:data",
-        ],
-        "source": [],
-    }.items()
-]
+genrule(
+    name = "linker_scripts",
+    srcs = ["@debian_trixie//libc6-dev/arm64:data"],
+    outs = ["linker_scripts.tar"],
+    cmd = "$(execpath :glibc) $(SRCS) $@",
+    tags = ["manual"],
+    tools = [":glibc"],
+)
+
+pkg_files(
+    name = "toolchain_manifest",
+    srcs = ["debian-trixie.lock.json"],
+    renames = {"debian-trixie.lock.json": "etc/rules-msbuild-toolchain.json"},
+)
+
+pkg_tar(
+    name = "native_configuration",
+    srcs = [":toolchain_manifest"],
+    create_parents = False,
+    mode = "0777",
+    mtime = 0,
+    portable_mtime = False,
+    stamp = 0,
+    symlinks = {
+        "usr/sbin/rmt": "rmt-tar",
+        "usr/bin/cc": "clang-22",
+        "usr/bin/c++": "clang++-22",
+    } | {
+        "usr/bin/" + tool: tool + "-22"
+        for tool in [
+            "clang",
+            "clang++",
+            "clang-cpp",
+            "lld",
+            "ld.lld",
+            "llvm-ar",
+            "llvm-nm",
+            "llvm-objcopy",
+            "llvm-objdump",
+            "llvm-ranlib",
+            "llvm-readelf",
+            "llvm-strip",
+            "llvm-config",
+            "llvm-profdata",
+        ]
+    },
+    tags = ["manual"],
+    deps = [":linker_scripts"],
+)
+
+pkg_tar(
+    name = "source_configuration",
+    create_parents = False,
+    mode = "0777",
+    mtime = 0,
+    portable_mtime = False,
+    stamp = 0,
+    symlinks = {"usr/bin/lldb": "lldb-22"},
+    tags = ["manual"],
+)
 
 oci_image(
     name = "managed_graph_worker",

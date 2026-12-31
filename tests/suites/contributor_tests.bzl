@@ -35,7 +35,7 @@ _RUNTIME_HOST = _NATIVE + [
 _INPUTS = {
     "benchmarks/measure": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/snapshot.py"],
     "benchmarks/sustained": [_FIXTURE_HOST, ".bazelversion", "benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
-    "source_sdk/worker_layer": ["//containers:worker_layer.py"],
+    "source_sdk/worker_layer": ["//containers:glibc.py", "//containers:worker_layer.py"],
     "host_tooling/source_runtime": _RUNTIME_HOST,
 }
 
