@@ -194,6 +194,20 @@ msbuild_graph_test(
 
 See [Starlark provider compatibility](providers.md) for the supported fields, optional values and a downstream rule example.
 
+## Inspect a workspace (`msbuild_inspect`)
+
+Run the inspector once per trusted workspace. It evaluates projects with MSBuild in a temporary workspace without Restore or target execution. Only the requested report is written to the workspace.
+
+```sh
+bazel run @rules_msbuild//tools/ProjectSync:inspect -- --output inspection.json --exclude vendor
+```
+
+A generator can invoke the same executable with `<workspace> --output <file>` using its Bazel runfiles. Relative output paths use the workspace root. Repeat `--exclude` for workspace-relative paths or MSBuild globs. The default configuration is `Release`.
+
+The JSON `directories` map groups projects by workspace-relative directory (`""` for the root). Entries include evaluated direct `projectReferences`, `ownedSources`, `sharedSources`, output metadata and locked test adapter labels. Check `diagnostics` before generating rules. Individual project errors leave other entries available. Evaluation covers the outer build of multi-targeted projects.
+
+For Traversal, pass `--sdk-archive /absolute/path/to/microsoft.build.traversal.4.1.82.nupkg` or load `msbuild_inspect` from `@rules_msbuild//msbuild:defs.bzl` and set `sdk_packages = ["@nuget//:microsoft.build.traversal__4.1.82"]` to supply the locked SDK offline. Traversal entries report the references selected by MSBuild, including conditions and exclusions.
+
 ## Build flags
 
 | Flag | Type / Default | Purpose |

@@ -32,6 +32,30 @@ internal static class Program
             });
             root.Add(init);
 
+            var inspect = CliHost.CreateCommand("inspect", "Evaluate workspace projects without restoring or building.");
+            var inspectWorkspace = new Argument<string>("workspace");
+            var inspectSdk = new Argument<string>("sdk-directory");
+            var output = new Option<string>("--output") { Required = true };
+            var excludes = new Option<string[]>("--exclude");
+            var archives = new Option<string[]>("--sdk-archive");
+            var configuration = new Option<string>("--configuration") { DefaultValueFactory = _ => "Release" };
+            inspect.Add(inspectWorkspace);
+            inspect.Add(inspectSdk);
+            inspect.Add(output);
+            inspect.Add(excludes);
+            inspect.Add(archives);
+            inspect.Add(configuration);
+            inspect.SetAction(parseResult =>
+            {
+                Console.SetOut(Console.Error);
+                using var sdk = ConfigureSdk(parseResult.GetRequiredValue(inspectSdk));
+                WorkspaceInspection.Run(WorkspaceView.PhysicalPath(parseResult.GetRequiredValue(inspectWorkspace)),
+                    sdk.Path, parseResult.GetRequiredValue(output), parseResult.GetValue(excludes) ?? [],
+                    parseResult.GetValue(archives) ?? [], ValidateSimpleName("--configuration", parseResult.GetRequiredValue(configuration)));
+                return 0;
+            });
+            root.Add(inspect);
+
             var update = CliHost.CreateCommand("update", "Refresh generated locks and graph declarations.", passthrough: true);
             var updateWorkspace = new Argument<string>("workspace");
             var updateSdk = new Argument<string>("sdk-directory");

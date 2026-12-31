@@ -44,6 +44,7 @@ test_suite(
         ":managed_PackageExtraction",
         ":managed_RuntimeLayouts",
         ":managed_ToolChecks",
+        ":managed_WorkspaceInspection",
         ":toolchain_checks",
     ],
 )

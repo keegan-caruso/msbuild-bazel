@@ -5,7 +5,7 @@ load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHA
 load("//msbuild/private:macro.bzl", "require_static")
 load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "LAUNCH_TOOLCHAINS", "managed_launcher_env", "target_sdk")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
-load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
+load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
 load("//msbuild/private:shell_launcher.bzl", _SHELL_LAUNCHER_TOOLCHAINS = "SHELL_LAUNCHER_TOOLCHAINS", _bash_dotnet_host_prelude = "bash_dotnet_host_prelude", _resolve_host_inputs = "resolve_host_inputs", _shell_default_info = "shell_default_info", _shell_launcher_attrs = "shell_launcher_attrs", _write_shell_script = "write_shell_script")
 load("//msbuild/private:sync_preparation.bzl", "QUALIFICATION_FLAGS", "prepare_sync", "sync_launcher")
@@ -102,6 +102,49 @@ msbuild_sync_runner = rule(
         "allow_reuse_sdk_assemblies": attr.bool(default = True),
         "_sources": attr.label(default = Label("//tools/ProjectSync:sources")),
         "_project": attr.label(default = Label("//tools/ProjectSync:ProjectSync.csproj"), allow_single_file = True),
+    },
+)
+
+def _inspect_impl(ctx):
+    tc = ctx.toolchains[_TOOLCHAIN]
+    sdk = target_sdk(ctx, tc, "ProjectSync inspect")
+    payload = ctx.file._runner
+    packages = [target[MSBuildPackageInfo] for target in ctx.attr.sdk_packages]
+    archives = depset(transitive = [package.archives for package in packages])
+    setup = []
+    for archive in archives.to_list():
+        setup.append("resolve_runfile " + _quote(_runfile(ctx, archive)))
+        setup.append('args+=(--sdk-archive "$RULES_MSBUILD_NATIVE_RUNFILE")')
+    launcher = ctx.actions.declare_file(ctx.label.name)
+    _write_shell_script(ctx, launcher, """#!/usr/bin/env bash
+set -euo pipefail
+%s
+resolve_runfile %s
+runner="$RULES_MSBUILD_NATIVE_RUNFILE"
+workspace="${BUILD_WORKSPACE_DIRECTORY:-$PWD}"
+if [[ $# -gt 0 && "$1" != -* ]]; then workspace="$1"; shift; fi
+args=(inspect "$(native_path "$workspace")" "$DOTNET_ROOT/sdk/"%s)
+%s
+%s
+exec "$dotnet" "$runner" "${args[@]}" "$@"
+""" % (
+        _bash_dotnet_host_prelude(ctx, sdk.dotnet, True, sdk.dotnet.basename),
+        _quote(_runfile(ctx, payload) + "/ProjectSync.dll"),
+        _quote(sdk.sdk_version),
+        "\n".join(setup),
+        shell_env_exports(DOTNET_ISOLATED_ENV | managed_launcher_env(ctx, tc)),
+    ))
+    files = depset(transitive = [sdk.sdk, archives] + [package.validations for package in packages])
+    return [_shell_default_info(ctx, launcher, [sdk.dotnet, payload], transitive_files = files)]
+
+msbuild_inspect = rule(
+    implementation = _inspect_impl,
+    doc = "Run ProjectSync inspect [workspace] --output FILE directly or as a generator subprocess.",
+    executable = True,
+    toolchains = [_TOOLCHAIN] + LAUNCH_TOOLCHAINS + _SHELL_LAUNCHER_TOOLCHAINS,
+    attrs = _shell_launcher_attrs() | {
+        "sdk_packages": attr.label_list(providers = [MSBuildPackageInfo], doc = "Locked package SDKs to resolve offline, e.g. Microsoft.Build.Traversal."),
+        "_runner": attr.label(default = Label("//tools/ProjectSync:runner"), cfg = "exec", allow_single_file = True),
     },
 )
 

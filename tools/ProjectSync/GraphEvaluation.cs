@@ -347,6 +347,20 @@ internal static class GraphEvaluation
         return (traversal, cpp);
     }
 
+    internal static string PackageVersion(Project project, ProjectItem package)
+    {
+        var version = package.GetMetadataValue("VersionOverride");
+        if (version.Length == 0)
+        {
+            version = package.GetMetadataValue("Version");
+        }
+        if (version.Length == 0 && project.GetPropertyValue("ManagePackageVersionsCentrally").Equals("true", StringComparison.OrdinalIgnoreCase))
+        {
+            version = project.GetItems("PackageVersion").SingleOrDefault(item => item.EvaluatedInclude.Equals(package.EvaluatedInclude, StringComparison.OrdinalIgnoreCase))?.GetMetadataValue("Version") ?? "";
+        }
+        return version;
+    }
+
     private static void ValidatePackageReferences(
         Project project,
         string relativePath,
@@ -356,15 +370,7 @@ internal static class GraphEvaluation
     {
         foreach (var package in project.GetItems("PackageReference"))
         {
-            var version = package.GetMetadataValue("VersionOverride");
-            if (version.Length == 0)
-            {
-                version = package.GetMetadataValue("Version");
-            }
-            if (version.Length == 0 && project.GetPropertyValue("ManagePackageVersionsCentrally").Equals("true", StringComparison.OrdinalIgnoreCase))
-            {
-                version = project.GetItems("PackageVersion").SingleOrDefault(item => item.EvaluatedInclude.Equals(package.EvaluatedInclude, StringComparison.OrdinalIgnoreCase))?.GetMetadataValue("Version") ?? "";
-            }
+            var version = PackageVersion(project, package);
             var identity = package.EvaluatedInclude + "/" + version;
             if (!packageIdentities.Contains(identity) && !(packageBuild && package.GetMetadataValue("IsImplicitlyDefined").Equals("true", StringComparison.OrdinalIgnoreCase) &&
                 ImplicitPackageIsLocked(project, package.EvaluatedInclude, packageIdentities, assetsCache)))
