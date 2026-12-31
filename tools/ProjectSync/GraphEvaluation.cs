@@ -177,6 +177,10 @@ internal static class GraphEvaluation
         }
         var relativePath = relative(path);
         var (traversal, cpp) = ValidateSupportedProject(project, path, relativePath, mappings, isSdk, isRestored, isBoundReference);
+        if (options.CompileMembership && project.GetPropertyValue("PublishAot").Equals("true", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("NativeAOT requires a full SDK and offline Restore. Set full_sync = True on msbuild_contract and managed_sdk = False on msbuild_graph: " + relativePath);
+        }
         ValidatePackageReferences(project, relativePath, options.PackageBuild, state.PackageIdentities, inventory.AssetsCache);
         var documents = project.Imports.Select(import => import.ImportedProject).Append(project.Xml)
             .Where(document => !isSdk(document.FullPath) && !isRestored(document.FullPath))
@@ -197,7 +201,7 @@ internal static class GraphEvaluation
         }
         if (options.CompileMembership && !SupportsCompileMembership(project, relativePath, documents))
         {
-            throw new InvalidDataException("Compile membership requires plain C# SDK projects with literal properties and items and no authored imports or targets: " + relativePath);
+            throw new InvalidDataException("Compile membership requires plain C# SDK projects with literal properties and items and no authored imports or targets. Set full_sync = True on msbuild_contract: " + relativePath);
         }
         var (declared, generated) = CollectProjectInputs(project, relativePath, cpp, documents, binding, context);
 
@@ -421,7 +425,8 @@ internal static class GraphEvaluation
 
     private static bool SupportsCompileMembership(Project project, string relativePath, ProjectRootElement[] documents)
     {
-        if (documents.Length != 1 || project.Xml.Sdk != "Microsoft.NET.Sdk" || !relativePath.EndsWith(".csproj", StringComparison.Ordinal))
+        if (documents.Length != 1 || project.Xml.Sdk is not ("Microsoft.NET.Sdk" or "Microsoft.NET.Sdk.Web") ||
+            !relativePath.EndsWith(".csproj", StringComparison.Ordinal))
         {
             return false;
         }
@@ -433,9 +438,8 @@ internal static class GraphEvaluation
         return xml.Attributes().All(attribute => attribute.IsNamespaceDeclaration || attribute.Name == "Sdk") &&
             xml.Elements().All(group => !group.HasAttributes && (group.Name.LocalName switch
             {
-                "PropertyGroup" => group.Elements().All(property => !property.HasElements && !property.HasAttributes &&
-                    IsLiteral(property.Value) && property.Name.LocalName is "TargetFramework" or "OutputType" or "UseAppHost" or
-                        "Nullable" or "ImplicitUsings" or "LangVersion" or "EnableDefaultCompileItems" or "NoWarn" or "TreatWarningsAsErrors"),
+                "PropertyGroup" => group.Elements().All(property =>
+                    !property.HasElements && !property.HasAttributes && IsLiteral(property.Value)),
                 "ItemGroup" => group.Elements().All(item => !item.HasElements && string.IsNullOrWhiteSpace(item.Value) &&
                     item.Name.LocalName is "Compile" or "ProjectReference" && item.Attributes().All(attribute =>
                         IsLiteral(attribute.Value) && (attribute.Name == "Include" || item.Name.LocalName == "Compile" &&

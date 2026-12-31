@@ -10,5 +10,4 @@ msbuild_sync(
     mappings = "mappings.json",
     package_lock = "@nuget//:packages",
     projects = ["App/App.csproj"],
-    qualification = "auto",
 )

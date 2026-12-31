@@ -18,24 +18,24 @@ Every `msbuild_graph` action consumes a JSON contract describing projects, confi
 - **`msbuild_contract`** generates the JSON contract as a normal Bazel build action under `bazel-bin`. No generated files are checked into Git.
 - **`msbuild_sync`** is a runnable target (`bazel run //:sync`) that writes `graph.generated.json` and `graph.generated.bzl` (`app_graph`) into your workspace. Use `bazel run //:sync -- --check` in CI to catch drift.
 
-Both accept a single `qualification` mode (`"auto"`, `"none"`, `"restore"`, `"inferred"`, or `"membership"`) controlling whether Sync runs offline Restore, qualifies compiler references, or keys `.cs` inputs on path membership alone.
+Qualification is automatic. For a plain package-free C# contract, Sync tracks which `.cs` files exist. Editing a method body reruns the graph build. Adding a source file or editing a project file also reruns Sync. See [automatic qualification](reference.md#automatic-qualification).
 
 ## Incremental compilation
 
 Rather than building a large solution in one action, split compilation so Bazel caches unchanged subgraphs:
 
-- **Scoped project groups (`msbuild_project_group`)** — Declare project ownership and direct group `deps` in `BUILD.bazel`, evaluate them with `msbuild_contract(group = ":app")`, and wire `msbuild_graph(contract = ":contract", group = ":lib", split_outputs = True, external_projects = [...])`.
+- **Scoped project groups (`msbuild_project_group`)** — Declare project ownership and direct group `deps` in `BUILD.bazel`, evaluate them with `msbuild_contract(group = ":app")`, and wire `msbuild_graph(contract = ":contract", group = ":lib", external_projects = [...])`.
 - **Partitions (`app_graph(partitions = ... | "auto")`)** — Keep a single `:graph` target while splitting a synchronized graph into per-group actions.
 
 With `split_outputs = True`, each build publishes implementation DLLs, SDK reference assemblies, and portable PDBs as individual files. Consumers compile against reference assemblies and stage implementation DLLs only for runtime layouts, so method-body edits that preserve a library's reference assembly skip downstream recompilation.
 
 ## Restore caching (`cache_restore`)
 
-By default, each uncached `msbuild_graph` runs offline Restore inside the action. Setting `cache_restore = True` splits portable offline Restore into a separate cached action on supported POSIX hosts:
+On supported POSIX hosts, eligible locked graphs, project groups and partitions cache offline Restore in a separate action. A package-free partitioned graph shares or isolates per-group `obj` trees. Restore can reuse a result across C# body edits when Sync has qualified source paths as Compile-only inputs.
 
-- Locked graphs restore packages once with empty `.cs` placeholders so source edits reuse Restore.
-- Package-free partitioned graphs share or isolate per-group `obj` trees across edits.
-- Windows and projects with unsupported Restore logic fall back to in-action Restore automatically.
+An ordinary package-free contract restores inside Build. Windows builds, tool bindings, mapped inputs on whole graphs and intermediate exports also use in-action Restore. Even an eligible group may need to restore during Build, for example when a package reference sets `GeneratePathProperty="true"` and exposes a local package path.
+
+Leave `cache_restore` unset to allow fallback. Set it to `False` to restore inside Build, or `True` to require a separate Restore action. Forcing it on an unsupported graph fails. For example, a package-free graph needs a group or partition plan to cache Restore separately.
 
 ## Execution modes and toolchains
 

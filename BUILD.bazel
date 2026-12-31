@@ -132,7 +132,6 @@ msbuild_contract(
         "examples/quickstart/App/App.csproj",
         "examples/quickstart/Tests/Tests.csproj",
     ],
-    qualification = "membership",
     tags = ["manual"],
 )
 

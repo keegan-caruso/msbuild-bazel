@@ -167,7 +167,7 @@ internal sealed partial class Scenario
         Append(BuildFile, """
 
             load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph")
-            msbuild_graph(name="foreign_sources",runner=":graph_runner",contract="graph.generated.json",srcs=["@external_globs//:Sources/Value.cs"])
+            msbuild_graph(name="foreign_sources",contract="graph.generated.json",srcs=["@external_globs//:Sources/Value.cs"])
             """);
         Contains(Fails("build", "//:foreign_sources"), "Graph sources from other repositories require input_paths");
         Write(external + "Sources/Added.cs", "public class Added {}");

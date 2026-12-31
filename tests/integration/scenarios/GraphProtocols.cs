@@ -96,7 +96,7 @@ internal sealed partial class Scenario
         Write(BuildFile, $"""
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync", "msbuild_package_lock","msbuild_graph_test")
             msbuild_package_lock(name="packages",packages={JsonSerializer.Serialize(packages.Keys.Select(k => "//packages:" + k.ToLowerInvariant()))})
-            msbuild_sync(name="sync",qualification="auto",mappings="mapping.json",package_lock=":packages",projects=["{project}"])
+            msbuild_sync(name="sync",mappings="mapping.json",package_lock=":packages",projects=["{project}"])
 
             """);
     }

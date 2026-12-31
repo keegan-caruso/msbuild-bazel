@@ -1,10 +1,12 @@
 """Restore, partitioning and external references."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
+load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_output", "msbuild_graph_test")
 load("//msbuild:graph.bzl", "msbuild_graph_generated", "msbuild_graph_runner")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
+load("//msbuild/testing:defs.bzl", "msbuild_graph")
 load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "action_names", "assert_env", "assert_inputs", "failure_test", "paths", "platform_config", "request")
 
 def _sandbox_inputs_flag(env, target, expected_direct):
@@ -175,7 +177,19 @@ def partitions_tests(name, common):
         **_project_pair("App.csproj", "Library.csproj"),
     )
     groups = {"app": ["App.csproj"], "lib": ["Library.csproj"]}
-    msbuild_toolchain(name = "osx_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":sdk_files", runtime_identifier = "osx-arm64", tags = ["manual"])
+    msbuild_toolchain(name = "restore_windows_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":sdk_files", runtime_identifier = "win-x64", tags = ["manual"])
+    native.toolchain(name = "restore_windows_toolchain", toolchain = ":restore_windows_sdk", toolchain_type = "//msbuild:toolchain_type", tags = ["manual"])
+    msbuild_graph(name = "forced_plain", cache_restore = True, **common)
+    failure_test(name + "_plain_restore_posix", ":forced_plain_restore", "cache_restore requires a partition plan")
+    analysis_test(
+        name = name + "_plain_restore_windows",
+        target = ":forced_plain_restore",
+        config_settings = {"//command_line_option:extra_toolchains": [str(Label(":restore_windows_toolchain"))]},
+        expect_failure = True,
+        impl = lambda env, subject: env.expect.that_target(subject).failures().contains_predicate(matching.contains("cache_restore requires ordinary POSIX partitions")),
+    )
+    native.filegroup(name = "osx_sdk_files", srcs = [":sdk_files", "templates/optional.txt"], tags = ["manual"])
+    msbuild_toolchain(name = "osx_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":osx_sdk_files", runtime_identifier = "osx-arm64", tags = ["manual"])
     native.toolchain(name = "osx_toolchain", toolchain = ":osx_sdk", toolchain_type = "//msbuild:toolchain_type", tags = ["manual"])
     msbuild_graph_runner(name = "osx_runner", tags = ["manual"])
     partitioned = dict(boundary, source_root = "", partitions = groups, split_outputs = False)

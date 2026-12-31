@@ -3,6 +3,30 @@ using System.Text.Json.Nodes;
 public sealed class OutputContracts : ContractFixture
 {
     [Fact]
+    public void NativeAotRequiresFullSdkAndWholeOutputs()
+    {
+        Write(App, Project.Replace("</PropertyGroup>", "<PublishAot>true</PublishAot></PropertyGroup>"));
+        Sync();
+        var declaration = Read(Bzl);
+        Assert.Contains("managed_sdk = False", declaration);
+        Assert.Contains("managed_sdk requires C# projects without NativeAOT", declaration);
+        Assert.Contains("split_outputs = False", declaration);
+        Assert.Contains("split_outputs requires supported managed projects", declaration);
+        var graph = Graph();
+        Assert.True(graph["NativeAot"]!.GetValue<bool>());
+        Assert.Null(graph["Properties"]!["PublishAot"]);
+
+        // A locked Restore finishes before Build's graph evaluation. Reject
+        // the SDK mismatch before opening any offline package archives.
+        graph["PackageDigests"] = new JsonArray(new string('0', 64));
+        Write(Contract, graph.ToJsonString());
+        var result = Run(Dotnet, [GraphRunner, "partition-restore", Root, PathOf(Contract), PathOf("report.json"), PathOf("portable")],
+            env: new Dictionary<string, string?> { ["RULES_MSBUILD_GRAPH_MANAGED_SDK"] = "1" });
+        Assert.NotEqual(0, result.Code);
+        Assert.Contains("managed_sdk requires C# projects without NativeAOT", result.Stderr);
+    }
+
+    [Fact]
     public void OptionalAssemblyProducts()
     {
         const string reference = "obj/Release/net11.0/ref/App.dll";
@@ -43,7 +67,7 @@ public sealed class OutputContracts : ContractFixture
         string app = prefix + "App/App.csproj";
         Write(app, Project.Replace("</Project>", """<ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup></Project>"""));
         Sync(entry: app);
-        Assert.Contains("automatic_sandbox_inputs = sandbox_inputs == None", Read(Bzl));
+        Assert.Contains("automatic_sandbox_inputs = True", Read(Bzl));
         Write(app, Read(app).Replace("</PropertyGroup>", "<OutputPath>custom/</OutputPath></PropertyGroup>"));
         Sync(entry: app);
         Assert.DoesNotContain("automatic_sandbox_inputs", Read(Bzl));
@@ -106,7 +130,7 @@ public sealed class OutputContracts : ContractFixture
         Assert.DoesNotContain("Library/Code.cs", Strings(Field("project_inputs")[App]));
         Write("Library/Code.cs", "public class Library { public int X => 2; }");
         Sync(flags: ["--check"]);
-        const string uniformSignature = "def app_graph(name = \"app\", target = \"Build\", debug_binlog = False, *, debug_source_root = \"\", retain_intermediates = False, split_outputs = False, partitions = \"default\", cache_restore = None, sandbox_inputs = None, runner = None, env = {}, args = []):";
+        const string uniformSignature = "def app_graph(name = \"app\", target = \"Build\", debug_binlog = False, *, debug_source_root = \"\", retain_intermediates = False, managed_sdk = None, split_outputs = None, partitions = \"default\", cache_restore = None, env = {}, args = []):";
         Assert.Contains(uniformSignature, declaration);
         Assert.Contains("cache_restore requires a partition plan", declaration);
         Assert.Contains("cache_restore = cache_restore,", declaration);
@@ -116,7 +140,9 @@ public sealed class OutputContracts : ContractFixture
         var nonPartitionable = Read(Bzl);
         Assert.Contains(uniformSignature, nonPartitionable);
         Assert.Contains("fail(\"cache_restore is not supported for this synchronized graph\")", nonPartitionable);
-        Assert.Contains("fail(\"sandbox_inputs is not supported for this synchronized graph\")", nonPartitionable);
+        Assert.DoesNotContain("sandbox_inputs", nonPartitionable);
+        Assert.Contains("managed_sdk = True", declaration);
+        Assert.Contains("split_outputs = ordinary", declaration);
         Assert.DoesNotContain("        external_projects = ", nonPartitionable);
         Assert.DoesNotContain("automatic_partitions = ", nonPartitionable);
     }

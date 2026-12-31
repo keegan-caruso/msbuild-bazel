@@ -4,7 +4,8 @@ using System.Xml;
 namespace RulesMSBuild.GraphBuild;
 
 internal sealed record GraphRunOptions(string? Prepared, bool DebugBinlog,
-    bool SingleNode, string? DebugSourceRoot, string? PartitionAssets, bool ScopedRestore, bool TrustedSdk, string[] Args)
+    bool SingleNode, string? DebugSourceRoot, string? PartitionAssets, bool ScopedRestore, bool TrustedSdk,
+    bool ManagedSdk, bool RequirePortableRestore, string[] Args)
 {
     internal static GraphRunOptions TakeFromEnvironment()
     {
@@ -19,6 +20,7 @@ internal sealed record GraphRunOptions(string? Prepared, bool DebugBinlog,
             Take("RULES_MSBUILD_GRAPH_BINLOG") == "1",
             Take("RULES_MSBUILD_GRAPH_SINGLE_NODE") == "1", Take("RULES_MSBUILD_GRAPH_DEBUG_SOURCE_ROOT"), Take("RULES_MSBUILD_PARTITION_ASSETS"),
             Take("RULES_MSBUILD_SCOPED_RESTORE") == "1", Take("RULES_MSBUILD_GRAPH_TRUSTED_SDK") == "1",
+            Take("RULES_MSBUILD_GRAPH_MANAGED_SDK") == "1", Take("RULES_MSBUILD_GRAPH_REQUIRE_RESTORE") == "1",
             Take("RULES_MSBUILD_GRAPH_ARGS") is { } args
                 ? JsonSerializer.Deserialize<string[]>(args) ?? throw new InvalidDataException("Expected a graph argument array")
                 : []);

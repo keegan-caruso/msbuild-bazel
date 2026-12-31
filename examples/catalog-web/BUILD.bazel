@@ -42,13 +42,11 @@ msbuild_contract(
 msbuild_graph(
     name = "build",
     contract = ":contract",
-    managed_sdk = True,
 )
 
 msbuild_graph(
     name = "publish",
     contract = ":contract",
-    managed_sdk = True,
     target = "Publish",
 )
 

@@ -3,7 +3,7 @@
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "MSBuildGraphInfo")
 load("//msbuild:graph.bzl", "msbuild_graph_generated")
-load("//msbuild/testing:defs.bzl", "PartitionContractsInfo")
+load("//msbuild/testing:internal.bzl", "PartitionContractsInfo")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
 def _config(projects, references):

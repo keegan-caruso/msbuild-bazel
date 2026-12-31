@@ -113,7 +113,7 @@ internal sealed partial class Scenario
         Write("Generator/Code.cs", """using Microsoft.CodeAnalysis; [Generator] public class Generate : ISourceGenerator { public void Initialize(GeneratorInitializationContext context) {} public void Execute(GeneratorExecutionContext context) { context.AddSource("Value.g.cs", "public static class Generated { public const int Value = 1; }"); } }""");
         WorkerWrite("outer.json", new { projectDefaults = new { referenceBoundary = true, preparedRestore = true } });
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl","msbuild_sync")
+            load("@rules_msbuild//msbuild/testing:defs.bzl","msbuild_sync")
             msbuild_sync(name="sync",projects=["Multi/Multi.csproj"],mappings="outer.json",qualification="auto")
             """ + "\n");
         WorkerSync();

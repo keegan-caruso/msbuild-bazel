@@ -68,7 +68,10 @@ filegroup(
 pkg_tar(
     name = "rules_archive",
     testonly = True,
-    srcs = ["//:integration_rule_sources"],
+    srcs = [
+        "//:integration_rule_sources",
+        "//msbuild/testing:fixture_sources",
+    ],
     out = "rules.tar",
     mtime = 0,
     portable_mtime = False,

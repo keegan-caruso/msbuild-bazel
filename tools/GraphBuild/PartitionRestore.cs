@@ -10,11 +10,11 @@ internal static class PartitionRestore
     private const string GroupFallback = "restore-in-build.json";
     private const string PackageSource = ".package-source";
 
-    internal static void Create(GraphContract contract, string root, string sdk, string output, bool singleNode, bool scopedRestore)
+    internal static void Create(GraphContract contract, string root, string sdk, string output, bool singleNode, bool scopedRestore, bool required)
     {
         if (contract.GroupRestoreEligible == false)
         {
-            WriteGroupFallback(root, output, null);
+            WriteGroupFallback(root, output, null, required);
             return;
         }
         Validate(contract);
@@ -30,7 +30,7 @@ internal static class PartitionRestore
             var selected = LibraryAssets.Select(contract.Projects.Keys, root, files);
             if (selected is null && contract.GroupRestoreEligible == true)
             {
-                WriteGroupFallback(root, output, archiveDigests);
+                WriteGroupFallback(root, output, archiveDigests, required);
                 return;
             }
             if (scopedRestore && selected is null)
@@ -56,8 +56,12 @@ internal static class PartitionRestore
         return Directory.Exists(source) ? Directory.GetFiles(source, "*.nupkg") : [];
     }
 
-    private static void WriteGroupFallback(string root, string output, IReadOnlyDictionary<string, string>? archiveDigests)
+    private static void WriteGroupFallback(string root, string output, IReadOnlyDictionary<string, string>? archiveDigests, bool required)
     {
+        if (required)
+        {
+            throw new InvalidDataException("cache_restore is not supported for this synchronized graph. Omit cache_restore to restore during Build.");
+        }
         var verified = new SortedDictionary<string, string>(StringComparer.Ordinal);
         Directory.CreateDirectory(output);
         foreach (var source in SourceArchives(root))

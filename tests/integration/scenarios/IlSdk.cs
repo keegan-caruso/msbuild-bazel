@@ -4,7 +4,9 @@ internal sealed partial class Scenario
     {
         const string code = "Library/Code.il";
         Copy("BUILD.bazel.in", "BUILD.bazel");
-        Replace("BUILD.bazel", "qualification = \"auto\"", "qualification = \"restore\"");
+        Replace(BuildFile, "\"msbuild_sync\", ", "");
+        Write(BuildFile, "load(\"@rules_msbuild//msbuild/testing:defs.bzl\", \"msbuild_sync\")\n" +
+            Read(BuildFile).Replace("msbuild_sync(", "msbuild_sync(qualification = \"restore\", "));
         Bazel("run", "//:update_packages", "--", "--check");
         var original = Read(code);
         string[] products = ["App/bin/Release/net10.0/App.dll", "App/bin/Release/net10.0/App.pdb", "Library/bin/Release/net10.0/Library.dll"];

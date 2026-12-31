@@ -1,7 +1,7 @@
 """Ordered managed/native graph arguments."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild/testing:defs.bzl", "SHELL_TOOLCHAIN", "run_staged_graph")
+load("//msbuild/testing:internal.bzl", "SHELL_TOOLCHAIN", "run_staged_graph")
 load(":helpers.bzl", "action", "request")
 
 _CommandInfo = provider("Files used by the graph command fixture.", fields = ["source", "tree", "output"])

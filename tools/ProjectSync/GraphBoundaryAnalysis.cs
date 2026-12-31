@@ -67,6 +67,12 @@ internal static class GraphBoundaryAnalysis
             (!options.PackageBuild && options.View.DefaultPackageLock is null || options.PackageBuild && options.View.DefaultPackageLock is not null) &&
             evaluated.Graph.ProjectNodes.All(HasProjectLocalAssets);
 
+        // A build-time consumer cannot see evaluation results at Bazel analysis
+        // time. Reuse the fallback receipt for an unsupported ordinary lock.
+        if (options.GroupPlan is null && options.View?.DefaultPackageLock is not null && !selection.CachedPackages)
+        {
+            groupRestoreEligible = false;
+        }
         var qualificationMode = ChooseQualificationMode(evaluated, metadata, selection, options, shared, packageFreeLockedScope);
         if (options.CompileMembership && InvalidCompileSource(evaluated, options.DeclaredSources!, shared) is { } invalid)
         {

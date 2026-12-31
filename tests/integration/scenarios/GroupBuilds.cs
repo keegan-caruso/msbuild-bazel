@@ -3,13 +3,14 @@ internal sealed partial class Scenario
     private enum DiamondVariant { Standard, TwoApps, MixedOutputs, SharedSource, DirectReferences, Recovery, Independent }
 
     private static string DiamondBuild(DiamondVariant variant = DiamondVariant.Standard, bool selected = false,
-        bool cacheRestore = false, string? package = null)
+        bool inlineRestore = false, string? package = null)
     {
         bool second = variant == DiamondVariant.TwoApps;
         bool mapped = variant == DiamondVariant.DirectReferences;
         bool recovery = variant is DiamondVariant.Recovery or DiamondVariant.Independent;
         var build = new BuildFileBuilder();
-        build.Load("graph", "graph_binary", "graph_layout", "graph_output", "project_group", "contract");
+        build.Load("graph", "graph_binary", "graph_layout", "graph_output", "project_group");
+        build.Add("""load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")""");
         if (package != null)
         {
             build.Load("nuget_package", "package_lock");
@@ -18,12 +19,12 @@ internal sealed partial class Scenario
         }
 
         string apps = build.DiamondGroups(variant);
-        string packageLock = package == null ? "" : ", package_lock = \":lock\"";
+        string controlRestore = package == null ? "" : ", cache_restore = False";
         string settings = package != null ? """package_lock = ":lock", mappings = "mappings.json" """ :
             mapped ? """qualification = "none", mappings = "mappings.json" """ : "qualification = \"none\"";
         string scoped = package != null || mapped || variant == DiamondVariant.MixedOutputs ? settings : "qualification = \"membership\"";
         build.Add($"""msbuild_contract(name = "scoped", group = ":app", {scoped})""");
-        string split = cacheRestore ? "split_outputs = True, cache_restore = True" : "split_outputs = True";
+        string split = inlineRestore ? "split_outputs = True, cache_restore = False" : "split_outputs = True";
         foreach (var group in new[] { "leaf", "left", "right", "app" })
         {
             string layouts = group == "app" ? apps : group == "left" && second ? """["Left/Left.csproj"]""" : "[]";
@@ -55,7 +56,7 @@ internal sealed partial class Scenario
         }
         build.Add($$"""
             msbuild_contract(name = "whole_contract", projects = {{apps}}, srcs = SOURCES, {{settings}})
-            msbuild_graph(name = "whole", contract = ":whole_contract", srcs = SOURCES{{packageLock}}, project_outputs = {{JsonSerializer.Serialize(outputs)}})
+            msbuild_graph(name = "whole", contract = ":whole_contract", srcs = SOURCES{{controlRestore}}, project_outputs = {{JsonSerializer.Serialize(outputs)}})
             msbuild_graph_layout(name = "control", graph = ":whole", project = "App/App.csproj")
             msbuild_graph_layout(name = "delivery", graph = ":app_build", project = "App/App.csproj")
             msbuild_graph_binary(name = "program", graph = ":app_build", project = "App/App.csproj")
@@ -230,13 +231,17 @@ internal sealed partial class Scenario
         Write("mappings.json", """
             {"projectDefaults":{"referenceBoundary":true,"properties":{"DisableTransitiveProjectReferences":"true"}}}
             """);
-        Write(BuildFile, DiamondBuild(DiamondVariant.DirectReferences, cacheRestore: true));
-        VerifyGroupBuild("direct references with cached Restore", 2, "leaf_build", "left_build", "right_build", "app_build");
+        Write(BuildFile, DiamondBuild(DiamondVariant.DirectReferences));
+        VerifyGroupBuild("direct references with automatic Restore", 2, "leaf_build", "left_build", "right_build", "app_build");
+        bool Portable() => Json("bazel-bin/app_build.graph/report.json")["partitionRestore"]!.GetValue<bool>();
+        Check(Portable() == !OperatingSystem.IsWindows(), "Unexpected automatic Restore mode for direct references");
         AssertReferenceBoundaryEdit(VerifyGroupBuild, "direct references after a private edit");
 
-        Write(BuildFile, DiamondBuild(DiamondVariant.DirectReferences));
+        Write(BuildFile, DiamondBuild(DiamondVariant.DirectReferences, inlineRestore: true));
         Replace("Leaf/Code.cs", "=> 2", "=> 3");
-        VerifyGroupBuild("direct references with in-action Restore", 6, "leaf_build", "left_build", "right_build", "app_build");
+        VerifyGroupBuild("direct references with in-action Restore", 6,
+            OperatingSystem.IsWindows() ? ["leaf_build"] : ["leaf_build", "left_build", "right_build", "app_build"]);
+        Check(!Portable(), "cache_restore=False should restore during Build");
     }
 
     public void LockedGroupBuilds()
@@ -252,7 +257,7 @@ internal sealed partial class Scenario
             RestoreLockFiles(version, feed, [AppProject, leaf, LeftProject, RightProject]);
             Write(BuildFile, LockedBuild(version));
         }
-        string LockedBuild(string version, bool selected = false) => DiamondBuild(selected: selected, cacheRestore: true,
+        string LockedBuild(string version, bool selected = false) => DiamondBuild(selected: selected,
             package: NugetArchive("number", package, version, $"packages/{package}.{version}.nupkg"));
 
         Replace(leaf, "</Project>", $"""
@@ -262,13 +267,14 @@ internal sealed partial class Scenario
         Write("mappings.json", """{"projectDefaults":{"referenceBoundary":true,"properties":{"DisableTransitiveProjectReferences":"true"}}}""");
         Declare("1.0.0", 7);
         VerifyGroupBuild("locked cold", 14, "leaf_build", "left_build", "right_build", "app_build");
-        Check(Json("bazel-bin/app_build.graph/report.json")["cachedPackageRestore"]!.GetValue<bool>(), "Grouped Build did not consume portable Restore");
+        bool Portable() => Json("bazel-bin/app_build.graph/report.json")["cachedPackageRestore"]!.GetValue<bool>();
+        Check(Portable() == !OperatingSystem.IsWindows(), "Unexpected automatic Restore mode for grouped packages");
         Replace("Leaf/Code.cs", "=> Number.Value()", "=> Number.Value() + 1");
         VerifyGroupBuild("locked private body", 16, "leaf_build");
         Replace(leaf, "Version=\"1.0.0\"", "Version=\"2.0.0\"");
         Declare("2.0.0", 9);
         VerifyGroupBuild("locked package update", 20, "leaf_build", "left_build", "right_build", "app_build");
-        Check(Json("bazel-bin/app_build.graph/report.json")["cachedPackageRestore"]!.GetValue<bool>(), "Updated package did not use portable Restore");
+        Check(Portable() == !OperatingSystem.IsWindows(), "Unexpected Restore mode after a package update");
         Reset();
         Write(BuildFile, LockedBuild("2.0.0", selected: true));
         VerifyGroupBuild("locked selected publication", 20, "leaf_build", "left_build", "right_build", "app_build");
