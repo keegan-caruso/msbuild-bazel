@@ -41,6 +41,13 @@ constraint_value(
     constraint_setting = ":managed_graph_environment",
 )
 
+constraint_setting(name = "managed_test_environment")
+
+constraint_value(
+    name = "debian13_managed_test",
+    constraint_setting = ":managed_test_environment",
+)
+
 # Some sandboxes allow new processes but forbid MSBuild worker pipes.
 constraint_setting(name = "msbuild_ipc")
 

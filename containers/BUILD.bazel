@@ -12,6 +12,7 @@ platform(
     ],
 )
 
+# Managed test workers also satisfy managed graph requests.
 [
     platform(
         name = tier + "_platform",
@@ -27,6 +28,10 @@ platform(
     )
     for tier, capabilities in {
         "managed_graph": ["//msbuild:debian13_managed_graph"],
+        "managed_test": [
+            "//msbuild:debian13_managed_graph",
+            "//msbuild:debian13_managed_test",
+        ],
     }.items()
 ]
 
