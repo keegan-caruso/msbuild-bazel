@@ -47,7 +47,6 @@ def _adapter(ctx):
 
 managed_tool = rule(
     implementation = _adapter,
-    toolchains = [],
     attrs = {
         "dotnet": attr.label(default = "@test_dotnet//:dotnet", allow_single_file = True, cfg = "exec"),
         "packages": attr.label(),

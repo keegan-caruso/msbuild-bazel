@@ -8,7 +8,6 @@ namespace RulesMSBuild.ArtifactTools;
     PropertyNameCaseInsensitive = true,
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(GraphRequest))]
-[JsonSerializable(typeof(BootstrapRequest))]
 [JsonSerializable(typeof(GraphOutputRequest))]
 [JsonSerializable(typeof(OutputContract))]
 [JsonSerializable(typeof(LayoutRequest))]

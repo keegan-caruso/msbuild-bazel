@@ -7,7 +7,6 @@ load(":providers.bzl", "MSBuildRuntimeInfo")
 load(":sdk_components.bzl", "sdk_components_for_target")
 load(":sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_prefix")
 
-
 _RUNNER_FILES = [
     "ArtifactTools.dll",
     "ArtifactTools.deps.json",
@@ -36,7 +35,6 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, sdk_versi
 
     tools = depset([dotnet], transitive = [sdk_files])
 
-    # arguments. MSBuild imports Deterministic from the action environment.
     env = dict(DETERMINISTIC_BUILD_ENV)
     if not outputs[0].is_directory:
         # sdk_runner declares individual files, without a PDB.
@@ -127,7 +125,6 @@ def _runner(ctx):
 
 sdk_runner = rule(
     implementation = _runner,
-    toolchains = [],
     attrs = {
         "dotnet": attr.label(executable = True, cfg = "exec", allow_single_file = True, mandatory = True),
         "sdk": attr.label(mandatory = True, cfg = "exec"),

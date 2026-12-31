@@ -3,7 +3,6 @@ using System.Diagnostics;
 
 namespace RulesMSBuild.ArtifactTools;
 
-internal sealed record BootstrapRequest(string Dotnet, string Project, string Output, bool PrivateHome, bool PathMap, bool Reuse, string? Packages);
 internal sealed record GraphInput(string Source, string Destination);
 internal sealed record GraphRequest(string Dotnet, string Runner, string Output, string Contract, string Target,
     bool Prepare, string? Prepared, bool Retain, string? Plan,
@@ -18,12 +17,6 @@ internal static class GraphDispatch
         graph.Add(graphRequest);
         graph.SetAction(result => Graph(Program.Read(result.GetRequiredValue(graphRequest), ArtifactJson.Default.GraphRequest)));
         root.Add(graph);
-
-        var bootstrap = CliHost.CreateCommand("bootstrap", "Build a managed tool project against a local feed.");
-        var bootstrapRequest = new Argument<string>("request");
-        bootstrap.Add(bootstrapRequest);
-        bootstrap.SetAction(result => Bootstrap(Program.Read(result.GetRequiredValue(bootstrapRequest), ArtifactJson.Default.BootstrapRequest)));
-        root.Add(bootstrap);
 
         var metadata = CliHost.CreateCommand("metadata", "Validate and copy read-only runfiles metadata.", passthrough: true);
         var tree = new Argument<string>("tree");
@@ -78,47 +71,6 @@ internal static class GraphDispatch
         IsolatedDotnet.Apply(env);
         IsolatedDotnet.ApplyWindowsProfile(env, scratch, OperatingSystem.IsWindows());
         return start;
-    }
-
-    private static int Bootstrap(BootstrapRequest request)
-    {
-        var project = Path.GetFullPath(request.Project);
-        var output = Path.GetFullPath(request.Output);
-        using var directory = Scratch.ForAction(output, ".bootstrap");
-        var scratch = directory.Root;
-        var start = Dotnet(request.Dotnet, scratch);
-        if (request.PrivateHome)
-        {
-            start.Environment["HOME"] = start.Environment["TMPDIR"] = scratch;
-        }
-        var feed = request.Packages is null ? Directory.CreateDirectory(Path.Combine(scratch, "empty")).FullName : Path.GetFullPath(request.Packages);
-        var config = Path.Combine(scratch, "NuGet.Config");
-        File.WriteAllText(config, MSBuildPolicy.OfflineNuGetConfigXml);
-        var args = start.ArgumentList;
-        foreach (var arg in new[] { "build", project, "-c", "Release", "-o", output, "--nologo",
-            $"-p:BaseIntermediateOutputPath={scratch}/obj/", "-p:Deterministic=true", "-p:UseSharedCompilation=false",
-            $"-p:RestoreSources={feed}", $"-p:RestoreConfigFile={config}", "-p:NuGetAudit=false" })
-        {
-            args.Add(arg);
-        }
-        if (request.PathMap)
-        {
-            var repository = Directory.GetParent(project)!.Parent!.Parent!.FullName;
-            args.Add($"-p:PathMap={scratch}=/_/bootstrap%2C{repository}=/_/rules_msbuild");
-        }
-        else
-        {
-            start.Environment["DOTNET_MULTILEVEL_LOOKUP"] = "0";
-            start.Environment["NUGET_PACKAGES"] = Path.Combine(scratch, "packages");
-            start.WorkingDirectory = scratch;
-            args.Add("-p:DebugType=None");
-        }
-        if (request.Reuse)
-        {
-            args.Add("-p:UseAppHost=false");
-            args.Add("-p:RulesMSBuildCopyEngine=false");
-        }
-        return ProcessRunner.Run(start, "Could not start the SDK");
     }
 
     private static int Graph(GraphRequest request)
