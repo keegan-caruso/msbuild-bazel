@@ -1,28 +1,54 @@
-# MSBuild rules for Bazel
+# rules_msbuild
 
-Build, test, and cache .NET project graphs with Bazel while keeping standard `.csproj` files and MSBuild SDK behavior.
+Build, test, and cache .NET project graphs with Bazel while keeping standard SDK-style `.csproj` files and MSBuild behavior.
 
-- **Explicit inputs:** declare project sources in Bazel and generate the MSBuild contract during the build, or publish a reusable Starlark macro with Sync.
-- **Incremental reuse:** Bazel caches partition builds. An uncached action builds its full MSBuild graph.
-- **Precise compiler inputs:** qualify SDK-selected DLLs, reuse compilation when those bytes match, and refresh runtime copies.
-- **Declared toolchains:** use a downloaded SDK with an optional execution-runtime override.
-- **Bazel tests and artifacts:** run executable, MTP, and VSTest tests; export layouts, packages, and published apps.
+- **Explicit inputs, Bazel caching:** Bazel owns action inputs, toolchains, caching, and tests; MSBuild runs fresh graphs per action.
+- **Incremental builds:** Split compilation across `msbuild_project_group` targets or `partitions` and reuse unchanged reference assemblies.
+- **Declared toolchains:** Pin downloaded .NET SDKs/runtimes via Bzlmod.
+- **First-class testing:** Run executable, MTP, and VSTest suites with sharding and Coverlet LCOV coverage.
 
-## Start here
+## Quick start
 
-For an existing SDK-style project, register the SDK with a reviewed checkout of the rules. These commands are available on `main` and postdate the 0.1.0 release. Projects with package references need a root `NuGet.Config` and network access for initialization.
+Requires [Bazelisk](https://github.com/bazelbuild/bazelisk) (Bazel **9.4.0**, .NET SDK **11.0.101**).
 
-| Task | Command |
-|---|---|
-| Check SDK prerequisites and disk usage | `bazel run @dotnet//:doctor -- --storage` |
-| Initialize one app or library | `bazel run @rules_msbuild//:init` |
-| Initialize multiple projects instead | `bazel run @rules_msbuild//:init -- --workspace` |
-| Run a single app and its tests | `bazel run //:app` and `bazel test //:tests` |
-| Refresh discovered targets and locks | `bazel run //:update` |
-| Check an edit or time a build | `bazel run //:explain` or `bazel build //:app --profile=trace.json` |
+1. Register `rules_msbuild` and a .NET SDK in `MODULE.bazel`:
 
-`init` writes `BUILD.bazel`, `graph.generated.bzl`, and `graph.generated.json` into your workspace. To keep generated graphs out of Git, declare `msbuild_contract` in `BUILD.bazel` using build-time contracts or scoped project groups. For existing workspaces, run the diagnostic command before the build you want to investigate.
+   ```starlark
+   bazel_dep(name = "rules_msbuild", version = "0.0.0")
+   git_override(
+       module_name = "rules_msbuild",
+       remote = "https://github.com/keegan-caruso/msbuild-bazel.git",
+       commit = "REPLACE_WITH_REVIEWED_COMMIT",
+   )
 
-**Experimental 0.1.0** — pin the release or a reviewed checkout. See [validated scope and limits](docs/support.md).
+   dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
+   dotnet.sdk(name = "dotnet", version = "11.0.101")
+   use_repo(dotnet, "dotnet")
+   register_toolchains("@dotnet//:all")
+   ```
 
-[Support](docs/support.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+2. Initialize an existing `.csproj` workspace (or try [examples/quickstart](examples/quickstart/README.md)):
+
+   ```sh
+   bazel run @rules_msbuild//:init
+   ```
+
+3. Build, run, and test:
+
+   ```sh
+   bazel run //:app
+   bazel test //:tests
+   ```
+
+## Documentation
+
+- [Getting started](docs/getting-started.md) — installation, workspace init, NuGet locks, and build-time contracts
+- [Concepts](docs/concepts.md) — Bazel/MSBuild ownership, contracts, incremental groups & partitions, Restore caching
+- [API reference](docs/reference.md) — Bzlmod extensions, BUILD rules, providers, and build flags
+- [Advanced workflows](docs/advanced.md) — custom mappings, C++/CLI, editors, remote execution
+- [Support and limits](docs/support.md) — platform matrix, pins, qualified SDKs, and known limits
+- [Examples](examples/quickstart/README.md) — quickstart, web/NuGet, editor export
+
+## Contributing and community
+
+- [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT License](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
