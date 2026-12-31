@@ -233,21 +233,57 @@ public sealed class SyncContracts : ContractFixture
     }
 
     [Fact]
-    public void ScopedGroupIgnoresProbeMentionsInXmlComments()
+    public void ScopedGroupRequiresDeclaredProbeFiles()
     {
+        Write("marker.tag", "");
         Write("group.json", """
             {"root":"//:app","groups":{"//:app":{
               "projects":{"App.csproj":{"framework":"net11.0","assembly":"App.dll","kind":"Exe"}},
-              "sources":["App.csproj","Program.cs"],"deps":[]}}}
+              "sources":["App.csproj","Program.cs","marker.tag"],"deps":[]}}}
             """);
         ToolResult Probe(string directory, string marker, string before = "</PropertyGroup>")
         {
             Write(App, Project.Replace(before, marker + before));
-            return Prepare([App, "Program.cs"], PathOf(directory), bindings: """{"Inputs":[],"Packages":[]}""",
+            return Prepare([App, "Program.cs", "marker.tag"], PathOf(directory), bindings: """{"Inputs":[],"Packages":[]}""",
                 release: false, flags: ["--group-plan", PathOf("group.json"), "--contract-only"]);
         }
         Probe("out-ok", "<!-- Exists('ignored.props') and $([System.IO.File]::Exists('ignored.props')) -->", "<PropertyGroup>").Check();
+        Probe("out-probe", """
+            <Marker>$([MSBuild]::GetPathOfFileAbove('marker.tag', '$(MSBuildThisFileDirectory)'))</Marker>
+            <Enabled Condition="Exists('$(Marker)')">true</Enabled>
+            """).Check();
+        var contract = ReadJson("out-probe/" + Contract);
+        Assert.Contains("marker.tag", Strings(Configuration(contract)["Inputs"]));
+        Assert.NotNull(contract["DefinitionDigests"]!["marker.tag"]);
+        Probe("out-missing", "<Marker>$([MSBuild]::GetPathOfFileAbove('absent.tag'))</Marker>").Reject("without filesystem probes");
+        Probe("out-glob", """<Marker Condition="Exists('*.tag')">1</Marker>""").Reject("without filesystem probes");
+        Probe("out-source", """<Marker Condition="Exists('Program.cs')">1</Marker>""").Reject("Use a non-.cs probe file");
+        Probe("out-reassigned", """
+            <Marker>missing.tag</Marker>
+            <Enabled Condition="Exists('$(Marker)')">true</Enabled>
+            <Marker>marker.tag</Marker>
+            """).Reject("without filesystem probes");
         Probe("out-exists", """<Marker Condition="Exists('missing.props')">1</Marker>""").Reject("without filesystem probes");
         Probe("out-fn", "<Marker>$([System.IO.Path]::GetTempPath())</Marker>").Reject("without filesystem probes");
+    }
+
+    [Theory]
+    [InlineData("OutputPath", "custom/net11.0")]
+    [InlineData("BaseOutputPath", "custom/Release/net11.0")]
+    public void ScopedGroupValidatesFinalOutputDirectory(string property, string directory)
+    {
+        Write(App, Project.Replace("</PropertyGroup>", $"<{property}>custom/</{property}></PropertyGroup>"));
+        ToolResult Output(string output)
+        {
+            Write("group.json", """
+                {"root":"//:app","groups":{"//:app":{
+                  "projects":{"App.csproj":{"framework":"net11.0","assembly":"App.dll","kind":"Exe","output":"DIRECTORY"}},
+                  "sources":["App.csproj","Program.cs"],"deps":[]}}}
+                """.Replace("DIRECTORY", output));
+            return Prepare([App, "Program.cs"], PathOf("custom-output"), flags: ["--group-plan", PathOf("group.json"), "--contract-only"]);
+        }
+        Output("incorrect").Reject("output metadata differs from MSBuild");
+        Output(directory).Check();
+        Assert.Contains(directory, Strings(Configuration(ReadJson("custom-output/" + Contract))["OutputDirectories"]));
     }
 }
