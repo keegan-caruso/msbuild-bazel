@@ -2,11 +2,36 @@
 set -euo pipefail
 
 bazelisk=${RULES_MSBUILD_BAZELISK:-bazelisk}
+dir=$(cd "$(dirname "$0")" && pwd)
 export USE_BAZEL_VERSION
-USE_BAZEL_VERSION=$(cat "$(dirname "$0")/../../../.bazelversion")
-endpoint=grpc://127.0.0.1:${1:-50051}
+USE_BAZEL_VERSION=$(cat "$dir/../../../.bazelversion")
 fixture=$(mktemp -d)
-trap 'rm -rf "$fixture"' EXIT
+lease=
+
+stop_worker() {
+    if [[ -n $lease ]]; then
+        "$dir/tailscale.sh" smoke-stop "$lease"
+        lease=
+    fi
+}
+
+trap 'cd "$dir"; rm -rf "$fixture"; stop_worker' EXIT
+if [[ ${1-} == --azure ]]; then
+    shift
+    if ! result=$("$dir/tailscale.sh" smoke-start "$@"); then
+        echo "$result" >&2
+        exit 1
+    fi
+    lease=$(sed -n 's/^RBE_LEASE=//p' <<<"$result")
+    host=$(sed -n 's/^RBE_HOST=//p' <<<"$result")
+    [[ $lease =~ ^[0-9a-f]{32}$ && $host =~ ^[0-9.]+$ ]] || {
+        echo "Missing worker timer or Tailscale IP: $result" >&2
+        exit 1
+    }
+    endpoint=grpc://$host:50051
+else
+    endpoint=grpc://${RBE_HOST:-127.0.0.1}:${1:-50051}
+fi
 cd "$fixture"
 touch MODULE.bazel
 cat > BUILD.bazel <<'BUILD'
@@ -38,6 +63,7 @@ build() {
 
 build execute --remote_executor="$endpoint" --spawn_strategy=remote --noremote_accept_cached
 jq -es 'any(.[]; .mnemonic == "Genrule" and .runner == "remote" and (.cacheHit | not))' execute.json >/dev/null
+stop_worker
 build recover --experimental_remote_require_cached
 jq -es 'any(.[]; .mnemonic == "Genrule" and .cacheHit == true)' recover.json >/dev/null
 echo "Verified Linux ARM64 remote execution and cache-only recovery."
