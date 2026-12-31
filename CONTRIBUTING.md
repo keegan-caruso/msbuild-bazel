@@ -54,6 +54,8 @@ bash scripts/run-apple-container.sh bash -lc '
 
 The default `full` image supports VMR builds and SOS. For a smaller guest, set `RULES_MSBUILD_CONTAINER_VARIANT` to `managed` for downloaded SDK projects or `native` for standalone runtime builds. Use the same value for both scripts. Each variant has its own digest pin.
 
+The build script loads missing blobs directly into Apple Container when available and falls back to `container image load`. To export a tagged archive separately, build the developer image's `_tar` target, for example `//containers:apple_container_dev_tar` with `--platforms=//containers:linux_arm64`. Worker targets produce a manifest and configuration by default. Add `--output_groups=oci_layout` for a complete OCI directory.
+
 ```sh
 export RULES_MSBUILD_CONTAINER_VARIANT=managed
 bash scripts/build-apple-container-image.sh

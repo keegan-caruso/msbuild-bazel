@@ -127,7 +127,7 @@ distributions = use_extension("@toolchains_llvm//toolchain/extensions:distributi
 use_repo(distributions, "llvm_distributions_data")
 
 bazel_dep(name = "rules_distroless", version = "0.11.2", dev_dependency = True)
-bazel_dep(name = "rules_oci", version = "2.3.5", dev_dependency = True)
+bazel_dep(name = "rules_img", version = "0.3.28", dev_dependency = True)
 
 # Remove the override when the Bazel Central Registry publishes 0.11.2.
 archive_override(

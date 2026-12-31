@@ -2,7 +2,7 @@ load("@jq.bzl", "jq")
 load("@llvm_distributions_data//:data.bzl", "LLVM_DISTRIBUTIONS")
 load("@platforms_contrib//os/linux/libc/glibc:glibc.bzl", "glibc_version_constraints")
 load("@repo_toolchain_pins//:pins.bzl", "LLVM_VERSION")
-load("@rules_oci//oci:defs.bzl", "oci_image")
+load("@rules_img//img:image.bzl", "image_manifest")
 load(":apple_container.bzl", "apple_container_dev", "apple_container_tools")
 load(":configuration.bzl", "worker_configuration")
 load(":worker_layer.bzl", "worker_packages")
@@ -59,54 +59,53 @@ WORKER_ARCH = select({
 })
 
 # Each worker extends the previous tier.
-oci_image(
+image_manifest(
     name = "managed_graph_worker",
-    architecture = WORKER_ARCH,
     env = {
         "LANG": "C.UTF-8",
         "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
         "SSL_CERT_FILE": "/etc/ssl/certs/ca-certificates.crt",
     },
-    os = "linux",
-    tags = ["manual"],
-    tars = [
+    layers = [
         ":managed_packages",
         ":certificates",
         ":managed_configuration",
     ],
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:linux"],
     visibility = ["//visibility:public"],
 )
 
-oci_image(
+image_manifest(
     name = "managed_test_worker",
     base = ":managed_graph_worker",
     cmd = ["/bin/bash"],
-    tags = ["manual"],
-    tars = [
+    layers = [
         ":test_packages",
         ":test_configuration",
     ],
+    tags = ["manual"],
     visibility = ["//visibility:public"],
 )
 
-oci_image(
+image_manifest(
     name = "native_runtime_worker",
     base = ":managed_test_worker",
-    tags = ["manual"],
-    tars = [
+    layers = [
         ":archive_packages",
         ":native_packages",
         ":llvm",
         ":native_configuration",
     ],
+    tags = ["manual"],
     visibility = ["//visibility:public"],
 )
 
-oci_image(
+image_manifest(
     name = "source_build_worker",
     base = ":native_runtime_worker",
+    layers = [":source_packages"],
     tags = ["manual"],
-    tars = [":source_packages"],
     visibility = ["//visibility:public"],
 )
 
