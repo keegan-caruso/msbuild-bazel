@@ -16,7 +16,7 @@ internal sealed class WorkspaceInspection
     internal sealed record Entry(string Path, string Sdk, string TargetFramework, string TargetFrameworks,
         string OutputType, string AssemblyName, string? OutputPath, bool PublishAot, bool IsTraversal,
         string[] ProjectReferences, string[] OwnedSources, string[] SharedSources, bool HasPackages,
-        string? TestProtocol, string[] TestAdapters, string? TestCoverage, string? TestCoverageCollector);
+        string? TestProtocol, string[] TestAdapters, string? TestCoverage, string? TestCoverageCollector, bool RequiresFullSync);
 
     public SortedDictionary<string, List<Entry>> Directories { get; } = new(StringComparer.Ordinal);
     public List<Diagnostic> Diagnostics { get; } = [];
@@ -212,6 +212,7 @@ internal sealed class WorkspaceInspection
 
         // Conditions may read files that never appear as MSBuild items. Only inspect
         // authored documents, excluding imports supplied by the SDK or package feed.
+        var requiresFullSync = !GraphEvaluation.SupportsCompileMembership(project, path);
         foreach (var document in project.Imports.Select(import => import.ImportedProject).Append(project.Xml))
         {
             var source = Relative(document.FullPath);
@@ -219,6 +220,7 @@ internal sealed class WorkspaceInspection
             {
                 continue;
             }
+            requiresFullSync |= document != project.Xml;
             sources.Add(source);
             try
             {
@@ -297,6 +299,6 @@ internal sealed class WorkspaceInspection
             project.GetPropertyValue("OutputType"), project.GetPropertyValue("AssemblyName"), outputDirectory,
             project.GetPropertyValue("PublishAot").Equals("true", StringComparison.OrdinalIgnoreCase), traversal,
             references, sources.Where(Owned).ToArray(), sources.Where(file => !Owned(file)).ToArray(),
-            traversal || dependencies.Count != 0, protocol, testAdapters.ToArray(), coverage, collector);
+            traversal || dependencies.Count != 0, protocol, testAdapters.ToArray(), coverage, collector, requiresFullSync);
     }
 }
