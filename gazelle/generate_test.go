@@ -128,6 +128,16 @@ func TestReservedNames(t *testing.T) {
 	}
 }
 
+func TestModeChangeWithKeptGroupSources(t *testing.T) {
+	f, err := rule.LoadData("BUILD.bazel", "", []byte(marker+"\nmsbuild_binary(\n    name = \"host\",\n    srcs = [\"Main.cs\"],  # keep\n)\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := generate(fixture(), options{whole: true}, f); err == nil || f.Rules[0].Kind() != "msbuild_binary" {
+		t.Fatal("switching to a graph launcher must not discard or forward a protected group source list")
+	}
+}
+
 func TestWholeNativeAOT(t *testing.T) {
 	r := fixture()
 	r.Directories["App"][1].PublishAot = true
