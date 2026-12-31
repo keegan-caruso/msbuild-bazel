@@ -15,9 +15,10 @@ internal static class Program
                 ["serve" or "relay", ..] => Service(args),
                 ["guest", .. var tail] => Relay.Guest(tail),
                 ["guard", .. var tail] => Guard.Run(tail),
+                ["remote", .. var tail] => Qualification.Remote(tail),
                 ["linux" or "cross-host", .. var tail] => Quick.Run(args[0] == "cross-host", tail),
                 ["self-test"] => SelfTest(),
-                _ => throw new ArgumentException("Expected serve, relay, guest, guard, linux, cross-host or self-test"),
+                _ => throw new ArgumentException("Expected serve, relay, guest, guard, linux, cross-host, remote or self-test"),
             };
         }
         catch (ArgumentException error)
