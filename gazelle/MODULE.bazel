@@ -1,0 +1,13 @@
+module(
+    name = "rules_msbuild_gazelle",
+    version = "0.1.0",
+)
+
+bazel_dep(name = "rules_msbuild", version = "0.1.0")
+bazel_dep(name = "gazelle", version = "0.55.0")
+bazel_dep(name = "rules_go", version = "0.59.0")
+
+local_path_override(
+    module_name = "rules_msbuild",
+    path = "..",
+)

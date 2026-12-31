@@ -15,3 +15,6 @@ examples/runtime-packs
 examples/standalone-aspnet-11
 # Declared separately as the dev-only sdk_declaration_tests repository.
 tests/analysis/sdk_declarations
+
+# Optional Go extension has its own Bzlmod dependency graph.
+gazelle
