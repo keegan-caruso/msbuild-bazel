@@ -53,9 +53,7 @@ internal sealed class ProjectGroupPlan
         foreach (var document in documents)
         {
             CollectProbes(project, document, relative, group.SourcePaths.Contains, definitions);
-            if (document.Imports.Any(import => HasWildcard(project.ExpandString(import.Project))) ||
-                document.Items.Any(item => item.ItemType.Equals("ProjectReference", StringComparison.OrdinalIgnoreCase) &&
-                    HasWildcard(project.ExpandString(item.Include))))
+            if (HasWildcardReferences(project, document))
             {
                 throw new InvalidDataException("Scoped project groups require explicit imports and ProjectReference paths without filesystem probes: " +
                     relative(document.FullPath));
@@ -75,10 +73,15 @@ internal sealed class ProjectGroupPlan
         }
     }
 
+    internal static bool HasWildcardReferences(Project project, ProjectRootElement document) =>
+        document.Imports.Any(import => HasWildcard(project.ExpandString(import.Project))) ||
+        document.Items.Any(item => item.ItemType.Equals("ProjectReference", StringComparison.OrdinalIgnoreCase) &&
+            HasWildcard(project.ExpandString(item.Include)));
+
     // Keep successful probes even if they only affect a condition. Group
     // validation rejects all unmodeled static calls. Inspection also serves
-    // whole graphs, where unrelated property functions remain valid.
-    internal static void CollectProbes(Project project, ProjectRootElement document, Func<string, string> relative,
+    // whole graphs. Return true if property functions require that mode.
+    internal static bool CollectProbes(Project project, ProjectRootElement document, Func<string, string> relative,
         Func<string, bool> allowed, ISet<string> definitions, bool inspection = false)
     {
         const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
@@ -89,10 +92,12 @@ internal sealed class ProjectGroupPlan
         const string above = @"\$\(\[MSBuild\]::GetPathOfFileAbove\((" + argument + @")\)\)";
         const string exists = @"\bExists\s*\((" + argument + @")\)";
         var xml = Regex.Replace(document.RawXml, "<!--.*?-->", "", RegexOptions.Singleline);
-        var remaining = Regex.Count(System.Net.WebUtility.HtmlDecode(xml), probe, options);
+        var decoded = System.Net.WebUtility.HtmlDecode(xml);
+        var requiresWholeGraph = inspection && Regex.Count(decoded, staticCall, options) != Regex.Count(decoded, fileCall, options);
+        var remaining = Regex.Count(decoded, probe, options);
         if (remaining == 0)
         {
-            return;
+            return requiresWholeGraph;
         }
         var preceding = new HashSet<ProjectPropertyElement>();
         foreach (var element in document.AllChildren)
@@ -116,6 +121,7 @@ internal sealed class ProjectGroupPlan
         {
             throw Unsupported();
         }
+        return requiresWholeGraph;
 
         void Check(ProjectElement element, string? value)
         {
