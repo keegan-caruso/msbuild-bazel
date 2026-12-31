@@ -48,7 +48,7 @@ For `complete-remote`, use `--phase producer --cache-url URL` on the producer, s
 
 Use the [pre-retirement checkout](https://github.com/keegan-caruso/msbuild-bazel/tree/a7c86358984de8c60915fca651fb8a525895a0f3) for project-store fault injection (`runtime_cache_faults.py`), producer/consumer snapshot recovery (`runtime_remote.py`), raw replay omissions, and qualification Restore exemptions (`benchmarks/runtime_qualification.py` and `benchmarks/qualification.py --cached-edits`). Run the scripts with `--help` at that revision and use its [performance instructions](https://github.com/keegan-caruso/msbuild-bazel/blob/a7c86358984de8c60915fca651fb8a525895a0f3/docs/performance.md).
 
-For current checks use `complete-remote` for Bazel Restore and graph hits, `http-recovery` for same-guest Debian 13 ARM64 HTTP action recovery, and `benchmark` for raw-versus-graph output parity. The HTTP control uses Python for the bounded cache fixture and POSIX process-group termination on a miss. Forced rebuilds execute a fresh graph. The diagnostic compiler inventories distinguish incremental raw builds from full graph execution.
+For current checks use `complete-remote` for Bazel Restore and graph hits, `http-recovery` for same-guest Debian 13 ARM64 HTTP action recovery, and `benchmark` for raw-versus-graph output parity. The [managed guard](../Cache/Guard.cs) stops the POSIX process group on a recovery miss. Forced rebuilds execute a fresh graph. The diagnostic compiler inventories distinguish incremental raw builds from full graph execution.
 
 ## Standalone runtime experiments
 
