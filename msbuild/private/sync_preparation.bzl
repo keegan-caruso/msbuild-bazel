@@ -57,12 +57,10 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
     # The resolved source classification is shared by Sync, Restore and Build.
     groups = [target[ProjectGroupInfo] for target in ctx.attr.groups]
     files = ctx.files.srcs
-    if groups:
-        plain_cs = all([group.source_set.plain_cs for group in groups])
-    else:
+    if not groups:
         _validate_sources(ctx, files)
-        sources = source_sets(files)
-        plain_cs = sources.plain_cs
+    sources = None if groups else source_sets(files)
+    plain_cs = all([group.source_set.plain_cs for group in groups]) if groups else sources.plain_cs
     qualification = "membership" if ctx.attr.infer_membership and plain_cs else ctx.attr.qualification
     if qualification == "inferred" and tc.is_windows:
         fail("Inferred qualification requires direct POSIX Sync preparation")
