@@ -181,7 +181,7 @@ The standalone native runtime and the VMR SDK target the [Debian 13 ARM64 worker
 
 ### SDK and runtime preparation checks
 
-**Native toolchains.** Use a [declared compiler tree or pinned sysroot](api.md#native-toolchain-archives). The [previous package assembler](https://github.com/keegan-caruso/msbuild-bazel/blob/d7a813f3/docs/support.md#sdk-and-runtime-preparation-checks) and its archive output group were retired. On macOS ARM64 with Bazel 9.4.0, `bazelisk test //tests/analysis:native_tree_binding --lockfile_mode=error` verified the tree, path and declared inputs. Run `//tests/integration:runtime_repository` to check the sysroot archive. On Linux ARM64, `//tests/integration:native_preparation` checks the versioned native sources, including the relative link, executable mode, edits and read-only HTTP cache recovery.
+**Native toolchains.** Worker images declare their packages through [containers/BUILD.bazel](../containers/BUILD.bazel); the legacy sysroot rules (`msbuild_native_toolchain_packages`, `msbuild_native_toolchain`, `native_toolchain_archive`) were retired. On Linux ARM64, `//tests/integration:native_preparation` checks the versioned native sources, including the relative link, executable mode, edits and read-only HTTP cache recovery.
 
 **SDK and runtime layouts.** The [managed commands](../tools/ArtifactTools/SourceLayouts.cs) use the producer's bootstrap SDK when composing the compiler itself. The archive benchmark declares a separate downloaded SDK 11.0.101 for this step. Run `bazelisk test //tests/suites:source_sdk_tests //tests/analysis:all --build_tests_only` for archive, inventory, link, overlay and declaration checks.
 

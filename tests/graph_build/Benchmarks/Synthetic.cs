@@ -42,9 +42,8 @@ internal sealed partial class Qualification
             Properties = new { Configuration = "Release" }, SharedInputs = new[] { "global.json" }, Projects = projects
         });
         File.WriteAllText(Combine(root, "BUILD.bazel"), $"""
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_runner")
-            msbuild_graph_runner(name="runner")
-            msbuild_graph(name="benchmark",runner=":runner",contract="contract.json",srcs={Literal(inputs)})
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph")
+            msbuild_graph(name="benchmark",contract="contract.json",srcs={Literal(inputs)})
 
             """);
     }

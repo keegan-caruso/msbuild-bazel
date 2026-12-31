@@ -1,6 +1,6 @@
 # API
 
-Start with the [quick start](../examples/quickstart/README.md). Load build/artifact rules from `@rules_msbuild//msbuild:defs.bzl`, sync rules from `@rules_msbuild//msbuild:sync.bzl`, SDK declarations from `@rules_msbuild//msbuild:sdk.bzl`, module extensions from `extensions.bzl`/`nuget.bzl`, and native helpers from `native_tools.bzl`. See [Design](design.md) for ownership and invalidation.
+Start with the [quick start](../examples/quickstart/README.md). Load BUILD rules and providers from `@rules_msbuild//msbuild:defs.bzl` and Bzlmod extensions (`dotnet`, `nuget`, `native_tools_archive`) from `@rules_msbuild//msbuild:extensions.bzl`. See [Design](design.md) for ownership and invalidation.
 
 ## Pin, update and roll back the rules
 
@@ -101,8 +101,7 @@ Open `trace.json` in Perfetto or `chrome://tracing`. Look for `MSBuildSyncPrepar
 In a development checkout, set `contract_only = True` to build a single JSON contract under `bazel-bin`. Bazel runs ProjectSync as a cacheable action and passes its output directly to GraphBuild. ProjectSync emits only JSON for this mode, including scoped group contracts. No launcher or source-tree publication is involved. Use this mode for a whole graph with known source and assembly paths, as in the [quick start](../examples/quickstart/BUILD.bazel).
 
 ```starlark
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary")
-load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_sync")
 
 SOURCES = ["global.json", "App/App.csproj", "App/Program.cs"]
 msbuild_sync(name = "contract", projects = ["App/App.csproj"], srcs = SOURCES,
@@ -120,8 +119,7 @@ For a reviewed package-free C# graph, `compile_membership = True` makes Sync dep
 For a standard SDK-style C# graph, declare group ownership and direct dependencies in the root BUILD file. A group can own several projects on one target framework. Each group has a cacheable Sync action over its authored sources and declared dependency closure.
 
 ```starlark
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_group_contract", "msbuild_project_group")
-load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_group_contract", "msbuild_project_group", "msbuild_sync")
 
 COMMON = ["global.json", "Directory.Build.props"]
 
@@ -179,8 +177,7 @@ Select each group's contract and pass the matching direct group builds through `
 ```starlark
 load("@rules_msbuild//msbuild:defs.bzl",
      "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout",
-     "msbuild_group_contract", "msbuild_project_group")
-load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+     "msbuild_group_contract", "msbuild_project_group", "msbuild_sync")
 
 msbuild_project_group(
     name = "core",
@@ -303,13 +300,13 @@ Supports `projectDefaults` (graph-wide `properties` go here), `projects` (by pat
 
 ```starlark
 # BUILD.bazel
-load("@rules_msbuild//msbuild:sync.bzl", "msbuild_nuget_update")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_update")
 msbuild_nuget_update(name = "update_packages", projects = ["App/App.csproj"])
 ```
 
 ```starlark
 # MODULE.bazel (after first `bazel run //:update_packages`)
-nuget = use_extension("@rules_msbuild//msbuild:nuget.bzl", "nuget")
+nuget = use_extension("@rules_msbuild//msbuild:extensions.bzl", "nuget")
 nuget.lock(name = "nuget", lockfile = "//:nuget.lock.json", extract = {"iced_assets": "Iced/1.17.0"})
 use_repo(nuget, "nuget", "iced_assets")
 ```
@@ -354,14 +351,14 @@ For a single-entry Windows x64 graph without temporary directories, bind `Deskto
 
 | Rule | Use |
 | --- | --- |
-| `msbuild_graph_runner`, `msbuild_graph` | Runner bootstrap and graph actions (`Build`, `Pack`, `Publish`, `DesignTimeBuild`) |
+| `msbuild_graph` | Graph actions (`Build`, `Pack`, `Publish`, `DesignTimeBuild`) |
 | `msbuild_graph_binary`, `msbuild_graph_test` | Run or test a `project` (add `framework` if multi-targeted) |
 | `msbuild_graph_layout`, `msbuild_graph_layouts`, `msbuild_graph_output` | Export one layout, merge configured layouts in one action, or export an owned file/tree |
 | `msbuild_runtime_layout`, `msbuild_layout`, `msbuild_runtime` | Compose shared frameworks/provenance and declare execution hosts |
 | `msbuild_graph_restore` | Prepared offline Restore for a matching graph contract, runner and SDK |
-| `msbuild_tool`, `msbuild_file_binding`, `msbuild_native_tool` | Bind complete task/native-tool layouts |
-| `msbuild_nuget_package`, `msbuild_generated_nuget_package`, `msbuild_nuget_dependencies`, `msbuild_package_lock` | Validate/extract acquired or Pack-produced packages and inventories |
-| `msbuild_test_tool`, `msbuild_native_toolchain` | Select test runners/collectors and bind declared compiler trees or sysroots |
+| `msbuild_tool`, `msbuild_file_binding` | Bind complete task/native-tool layouts |
+| `msbuild_nuget_package`, `msbuild_generated_nuget_package`, `msbuild_package_lock` | Validate/extract acquired or Pack-produced packages and inventories |
+| `msbuild_test_tool` | Select test runners/collectors |
 
 Default `Build`/`Pack`/`Publish` outputs live under `bazel-bin/NAME.graph/workspace` (`MSBuildGraphInfo.directory`). Output groups: `+diagnostics` (`report.json` and, with `debug_binlog = True`, `report.binlog`), `+intermediates` (with `retain_intermediates = True`, exportable via `msbuild_graph_output(..., intermediate = True)`), `+runner` (exec-configured runner), and `+workspace` (on split graphs).
 
@@ -396,12 +393,6 @@ msbuild_runtime_layout(
 ```
 
 Handwritten graphs pass `contract`, `srcs`, and `project_outputs` (`project|framework → [dir, assembly, output_type]`). See [msbuild/graph.bzl](../msbuild/graph.bzl).
-
-### Native toolchain archives
-
-For a prebuilt sysroot, use `use_repo_rule("@rules_msbuild//msbuild:native_tools.bzl", "native_toolchain_archive")` in MODULE.bazel with `urls` and `sha256`. Bind its `@<name>//:files` to `msbuild_native_toolchain(root = ...)` in place of the retired `msbuild_native_toolchain_archive` build rule. The archive must include real `usr` and `etc` directories containing files and no nested Bazel packages. Consumers declare the toolchain’s `files` and use `root_path` in arguments. Only a produced tree has a `root` File.
-
-`msbuild_native_toolchain_packages` has been removed. Supply a pinned sysroot as above or pass a Bazel-produced directory to `msbuild_native_toolchain(root = ...)`. Create required empty directories in the consuming action. Filegroups omit them, and tree artifacts can lose them during cache recovery. For the Debian worker images, use the [locked package layers](../containers/BUILD.bazel).
 
 ### Configured assembly outputs
 
@@ -586,7 +577,7 @@ The declared SDK bootstraps managed tools directly with `dotnet exec` and a priv
 Publish and package locally with `bazelisk build //tests/suites:native_tools` (or copy and optionally upload an archive with `bash scripts/release-native-tools.sh .cache/host-release [$TAG]`), and register custom binaries with `msbuild_native_tools` or `native_tools_archive`:
 
 ```starlark
-native_tools_archive = use_repo_rule("@rules_msbuild//msbuild:native_tools.bzl", "native_tools_archive")
+native_tools_archive = use_repo_rule("@rules_msbuild//msbuild:extensions.bzl", "native_tools_archive")
 native_tools_archive(
     name = "host_tools",
     runtime_identifier = "linux-x64",

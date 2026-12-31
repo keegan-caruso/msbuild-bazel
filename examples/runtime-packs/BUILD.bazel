@@ -1,4 +1,4 @@
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_graph_runner")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load(":verify.bzl", "sdk_product")
 
@@ -21,11 +21,6 @@ _LINUX_ARM64 = [
     ]
 ]
 
-msbuild_graph_runner(
-    name = "runner",
-    target_compatible_with = _LINUX_ARM64,
-)
-
 [
     msbuild_graph(
         name = mode + "_graph",
@@ -39,7 +34,6 @@ msbuild_graph_runner(
             "App.dll",
             "Exe",
         ]},
-        runner = ":runner",
         target = "Publish",
         target_compatible_with = _LINUX_ARM64,
     )

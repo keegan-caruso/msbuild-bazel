@@ -92,9 +92,8 @@ internal sealed partial class Qualification
         });
         var extra = split ? $"split_outputs=True,project_outputs={Literal(outputs)},project_artifacts={Literal(artifacts)},runtime_copies={Literal(copies)}," : "";
         File.WriteAllText(Combine(root, "BUILD.bazel"), $"""
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_output", "msbuild_graph_runner")
-            msbuild_graph_runner(name="runner")
-            msbuild_graph(name="graph",runner=":runner",contract="contract.json",{extra}srcs=glob(["*/*.cs","*/*.csproj","*/*.bin"])+["global.json"])
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_output")
+            msbuild_graph(name="graph",contract="contract.json",{extra}srcs=glob(["*/*.cs","*/*.csproj","*/*.bin"])+["global.json"])
             msbuild_graph_output(name="entry",graph=":graph",path="Entry/bin/Release/net11.0/Entry.dll")
             msbuild_graph_output(name="sibling",graph=":graph",path="{leaves[^1]}/bin/Release/net11.0/{leaves[^1]}.dll")
 

@@ -2,7 +2,6 @@
 
 load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load(":graph_artifacts.bzl", "layout_param_args")
-load(":inputs.bzl", "msbuild_tool")
 load(":paths.bzl", "safe_relative_path")
 load(":product.bzl", "MSBuildProductInfo", "product", "product_attrs")
 load(":providers.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo")
@@ -137,6 +136,3 @@ msbuild_runtime = rule(implementation = _runtime, attrs = product_attrs() | {
     "runfiles_entry": attr.label(allow_single_file = True),
     "runfiles_files": attr.label_list(allow_files = True),
 })
-
-# Native and managed tools both consume a complete declared layout.
-msbuild_native_tool = msbuild_tool

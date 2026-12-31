@@ -25,7 +25,8 @@ internal sealed partial class Scenario
         Write("Source.cs", "// mock\n");
         Write("contract.json", "{}\n");
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_restore", "msbuild_graph_runner", "msbuild_layout")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_restore", "msbuild_layout")
+            load("@rules_msbuild//msbuild:graph.bzl", "msbuild_graph_runner")
             load("@rules_msbuild//msbuild:toolchain.bzl", "msbuild_toolchain")
             load("@rules_msbuild//msbuild/source_native:native_action.bzl", "native_runtime")
             load("@rules_msbuild//msbuild/source_sdk:source_action.bzl", "source_sdk")

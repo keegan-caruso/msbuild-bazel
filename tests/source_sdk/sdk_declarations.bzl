@@ -1,7 +1,6 @@
 """Targets for the source SDK archive qualification workspace."""
 
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_runner", "msbuild_graph_test")
-load("@rules_msbuild//msbuild:sdk.bzl", "msbuild_sdk")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_test", "msbuild_sdk")
 
 # Copied into the qualification workspace, matching its existing runtime binding.
 # buildifier: disable=bzl-visibility
@@ -45,8 +44,7 @@ def sdk_targets(sdk_version, runtime_version, layout, managed_only = False, zstd
     )
     native.filegroup(name = "managed_layout", srcs = [":layout"], output_group = "managed")
     msbuild_sdk(name = "produced_managed", dotnet = ":dotnet", files = [":managed_layout"], share_native_runtime = True, **identity)
-    msbuild_graph_runner(name = "runner")
-    msbuild_graph(name = "graph", runner = ":runner", contract = "app-contract.json", srcs = ["App.csproj", "App.cs"], project_outputs = {"App.csproj|" + framework: ["bin/Release/" + framework, "App.dll", "Exe"]})
+    msbuild_graph(name = "graph", contract = "app-contract.json", srcs = ["App.csproj", "App.cs"], project_outputs = {"App.csproj|" + framework: ["bin/Release/" + framework, "App.dll", "Exe"]})
     msbuild_graph_test(name = "smoke", graph = ":graph", project = "App.csproj", runtime_host = ":stripped_console_runtime")
     if zstd:
         native.alias(name = "zstd_tool", actual = "@zstd//:zstd_cli")

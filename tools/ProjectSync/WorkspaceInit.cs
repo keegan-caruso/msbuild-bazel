@@ -433,13 +433,15 @@ internal static class WorkspaceInit
     {
         const string registration = """
 
-            nuget = use_extension("@rules_msbuild//msbuild:nuget.bzl", "nuget")
+            nuget = use_extension("@rules_msbuild//msbuild:extensions.bzl", "nuget")
             nuget.lock(name = "nuget", lockfile = "//:nuget.lock.json")
             use_repo(nuget, "nuget")
             """;
         var module = Path.Combine(root, "MODULE.bazel");
         var original = File.ReadAllText(module);
-        if (original.Contains("nuget.bzl", StringComparison.Ordinal) || File.Exists(Path.Combine(root, "nuget.lock.json")))
+        if (original.Contains("nuget.bzl", StringComparison.Ordinal) ||
+            original.Contains("nuget.lock(", StringComparison.Ordinal) ||
+            File.Exists(Path.Combine(root, "nuget.lock.json")))
         {
             throw new InvalidDataException("Existing NuGet declarations detected. Use explicit package_lock and sync.");
         }
