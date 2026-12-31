@@ -45,9 +45,9 @@ msbuild_graph_layout = _msbuild_graph_layout
 msbuild_graph_output = _msbuild_graph_output
 
 def _workspace_projects(name, apps, libraries, tests):
-    targets = ["sync", "update", "upgrade", "update_packages", "graph", "graph_runner", "graph_restore", "explain", name]
+    targets = ["sync", "update", "upgrade", "update_packages", "graph", "graph_runner", "graph_restore", "graph_sources", "graph_partition_restore", "explain", name]
     if apps:
-        targets.extend(["publish_graph", "publish_graph_runner", "publish_graph_restore"])
+        targets.extend(["publish_graph", "publish_graph_runner", "publish_graph_restore", "publish_graph_sources"])
     projects = []
     for kind, entries in [("apps", apps), ("libraries", libraries), ("tests", tests)]:
         if type(entries) != "dict":
@@ -64,8 +64,11 @@ def _workspace_projects(name, apps, libraries, tests):
     if tests and (len(tests) > 1 or "tests" not in tests):
         targets.append("tests")
     seen = {}
+
+    # Automatic partitions declare graph__contracts, graph__projects/<index>
+    # and graph__<group> targets, including user-pinned group names.
     for target in targets:
-        if target in seen:
+        if target in seen or target.startswith("graph__"):
             fail("Conflicting msbuild_workspace target: " + target)
         seen[target] = True
     return projects

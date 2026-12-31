@@ -45,7 +45,7 @@ use_repo(nuget, "nuget", "my_assets")
 
 ## Workspace shortcut (`msbuild_workspace`)
 
-In the root `BUILD.bazel`, map target names to distinct project paths, even for a single project. Key `test_options` by project path.
+In the root `BUILD.bazel`, map target names to distinct project paths, even for a single project. Key `test_options` by project path. Keep target names distinct from generated labels, including `graph_sources`, `graph_partition_restore`, `publish_graph_sources` (with apps) and the `graph__` prefix reserved for partitions.
 
 ```starlark
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_workspace")
