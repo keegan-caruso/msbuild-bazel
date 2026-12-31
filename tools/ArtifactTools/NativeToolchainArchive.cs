@@ -22,7 +22,7 @@ internal static class NativeToolchainArchive
     private const UnixFileMode DirMode755 = (UnixFileMode)0x1ed;
     private const UnixFileMode FileMode644 = (UnixFileMode)0x1a4;
 
-    [SupportedOSPlatform("linux")]
+    [UnsupportedOSPlatform("windows")]
     internal static void Write(string root, string output, NativeToolchainArchiveExtras? extras = null)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
@@ -38,7 +38,7 @@ internal static class NativeToolchainArchive
         }
     }
 
-    [SupportedOSPlatform("linux")]
+    [UnsupportedOSPlatform("windows")]
     private sealed class ArchiveWriter(TarWriter writer, string root)
     {
         private readonly HashSet<string> emitted = new(StringComparer.Ordinal);

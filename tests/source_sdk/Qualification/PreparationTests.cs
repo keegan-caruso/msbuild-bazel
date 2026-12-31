@@ -38,6 +38,10 @@ internal sealed partial class Qualification
                 module.Contains("\"//:produced_managed_registered\",\"//:produced_managed_native_runtime_registered\",\"//:produced_runtime_registered\""),
                 "Registered toolchains");
             targets = Targets(path);
+            foreach (var target in targets.AsObject().Select(pair => pair.Value!).Where(target => (string?)target["rule"] == "sdk_layout"))
+                Require((string?)target["controller"] == "@producer//:controller" &&
+                    target["exec_compatible_with"]!.Deserialize<string[]>()!.SequenceEqual(["@platforms//os:linux", "@platforms//cpu:aarch64"]),
+                    "SDK extraction must run on the controller platform");
             Require((string?)targets["produced"]!["sdk_version"] == "11.0.101" && (string?)targets["produced"]!["runtime_version"] == "11.0.1" &&
                 targets["graph"]!["project_outputs"]!["App.csproj|net11.0"] != null, "SDK 11 identity");
             Require((string?)targets["smoke"]!["runtime_host"] == ":stripped_console_runtime" &&

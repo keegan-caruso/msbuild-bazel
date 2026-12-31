@@ -5,7 +5,6 @@ load("@rules_testing//lib:util.bzl", "testing_aspect")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_native_toolchain_packages")
 load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "SHELL_TOOLCHAIN", "bootstrap_project", "sdk_components", "sdk_runtime", "workspace_selection_args")
 load(":helpers.bzl", "action", "paths", "request")
-load(":sdk_layout_subsets.bzl", "SDK_SUBSET_PLATFORM")
 
 def _generated_windows_sdk_impl(ctx):
     root = ctx.label.name + "/"
@@ -48,8 +47,6 @@ def _commands_impl(ctx):
         scripts.append("fixture_%s() (\nexport rules_msbuild_platform=%s\n%s\n)" % (target.label.name, platform, command))
     runtime = action(ctx.attr.runtime[0], "DotnetSdkRuntime")
     scripts.append("fixture_runtime() (\n%s\n)" % runtime.argv[runtime.argv.index("-c") + 1])
-    packs = action(ctx.attr.packs[0], "SourcePackSdkLayout")
-    scripts.append("fixture_packs() (\n%s\n)" % packs.argv[packs.argv.index("-c") + 1])
     scripts.append("check_environment() {\n" + "\n".join(["test \"$%s\" = '%s'" % (key, value) for key, value in DOTNET_ISOLATED_ENV.items()]) + "\n}")
     output = ctx.actions.declare_file(ctx.label.name + ".sh")
     ctx.actions.write(output, "\n\n".join(scripts) + "\n")
@@ -61,18 +58,11 @@ _shell = transition(
     outputs = ["//msbuild:native_helpers"],
 )
 
-_pack_platform = transition(
-    implementation = lambda settings, attr: SDK_SUBSET_PLATFORM,
-    inputs = [],
-    outputs = SDK_SUBSET_PLATFORM.keys(),
-)
-
 _commands = rule(
     implementation = _commands_impl,
     attrs = {
         "bootstraps": attr.label_list(aspects = [testing_aspect]),
         "runtime": attr.label(aspects = [testing_aspect], cfg = _shell),
-        "packs": attr.label(aspects = [testing_aspect], cfg = _pack_platform),
         "_allowlist_function_transition": attr.label(default = "@bazel_tools//tools/allowlists/function_transition_allowlist"),
     },
 )
@@ -213,7 +203,6 @@ def contract_tests(name):
         name = name,
         bootstraps = [":private_bootstrap", ":mapped_bootstrap", ":windows_private_bootstrap", ":windows_mapped_bootstrap"],
         runtime = ":fake_sdk_host",
-        packs = ":sdk_subset_legacy_layout",
         visibility = ["//tests/suites:__pkg__"],
     )
     sdk_runtime(

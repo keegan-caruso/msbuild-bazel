@@ -22,6 +22,9 @@ def sdk_targets(sdk_version, runtime_version, layout, managed_only = False, zstd
         zstd: Declare optional lossless recompression and extraction outputs.
     """
     rid = "linux-arm64"
+
+    # A direct controller label bypasses the SDK registration's execution constraints.
+    layout = dict(layout, controller = "@producer//:controller", exec_compatible_with = ["@platforms//os:linux", "@platforms//cpu:aarch64"])
     framework = "net" + sdk_version.split(".")[0] + ".0"
     native.alias(name = "sdk", actual = "@producer//:archive")
     native.alias(name = "driver", actual = "@producer//:driver")

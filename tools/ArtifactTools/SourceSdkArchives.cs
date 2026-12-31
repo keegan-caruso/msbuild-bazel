@@ -59,7 +59,7 @@ internal static class SourceSdkArchives
         }
     }
 
-    private static string Member(TarEntry entry)
+    internal static string Member(TarEntry entry)
     {
         var name = entry.Name;
         if (name.StartsWith("./", StringComparison.Ordinal))

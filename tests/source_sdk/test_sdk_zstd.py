@@ -56,8 +56,9 @@ class SdkZstdTests(unittest.TestCase):
             tool.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(script))} "$@"\n')
             tool.chmod(0o755)
             _, action = layout(root, [], [], archive=compressed, compressor=tool)
-            self.assertEqual([f.path for f in action['tools']], [str(tool)])
-            subprocess.run(['bash', '-c', action['command'], 'layout', *action['arguments']],
+            self.assertEqual([f.path for f in action['extra_tools']], [str(tool)])
+            subprocess.run([os.path.join(os.environ['DOTNET_ROOT'], 'dotnet'),
+                            os.environ['RULES_MSBUILD_ARTIFACTTOOLS'], *action['arguments']],
                            env=os.environ | action['env'], check=True)
             self.assertEqual((root / 'layout/dotnet').read_bytes(), b'host\0')
             self.assertEqual((root / 'layout/dotnet').stat().st_mode & 0o777, 0o755)

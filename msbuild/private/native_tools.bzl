@@ -27,7 +27,7 @@ def unified_artifact_tools(ctx):
     tools = ctx.toolchains[NATIVE_TOOLS_TYPE]
     return tools.artifact_tools if tools and getattr(tools, "unified", False) else None
 
-def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_tools", extra_tools = [], env = {}, **kwargs):
+def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_tools", extra_tools = [], env = {}, controller = None, **kwargs):
     """Run the selected ArtifactTools implementation.
 
     Args:
@@ -39,6 +39,7 @@ def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_to
             require unified native tools or the in-tree managed helper. Use "managed" for in-tree changes.
         extra_tools: Additional execution-platform tools invoked by ArtifactTools.
         env: Additional action-specific environment variables.
+        controller: Explicit SDK for actions that produce the registered SDK.
         **kwargs: Remaining ctx.actions.run options.
     """
     tools = ctx.toolchains[NATIVE_TOOLS_TYPE]
@@ -51,10 +52,10 @@ def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_to
     elif tools and (mode == "artifact_tools" or mode == "unified" and getattr(tools, "unified", False)):
         executable = tools.artifact_tools
     else:
-        sdk = ctx.toolchains[TOOLCHAIN]
+        sdk = controller or ctx.toolchains[TOOLCHAIN]
         if sdk == None:
             fail("No ArtifactTools native helper or MSBuild SDK toolchain is registered for this execution platform")
-        toolchain = TOOLCHAIN
+        toolchain = None if controller else TOOLCHAIN
         executable = sdk.dotnet
         arguments = [sdk.runner.path] + arguments
         runtime = depset([sdk.runner], transitive = [sdk.runtime, sdk.runner_support])
@@ -67,6 +68,24 @@ def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_to
         inputs = depset(inputs, transitive = transitive),
         **kwargs,
     )
+
+def controller_attrs():
+    """Require a bootstrap SDK independently of consumer toolchain resolution."""
+    return {"controller": attr.label(cfg = "exec", providers = [platform_common.ToolchainInfo], mandatory = True)}
+
+def controller_labels(controller):
+    """Bind a producer to the bootstrap SDK repository's managed helper."""
+    label = controller.same_package_label("sdk_toolchain") if type(controller) == "Label" else controller + "sdk_toolchain"
+    return {"controller": label}
+
+def controller_action(ctx, **kwargs):
+    """Use the controller SDK before a source-built compiler is available.
+
+    Args:
+        ctx: Rule with controller_attrs and NATIVE_TOOLS.
+        **kwargs: artifact_action arguments, including inputs and outputs.
+    """
+    artifact_action(ctx, mode = "managed", controller = ctx.attr.controller[platform_common.ToolchainInfo], **kwargs)
 
 _OS_CONSTRAINTS = {
     "linux": "_launcher_linux_constraint",

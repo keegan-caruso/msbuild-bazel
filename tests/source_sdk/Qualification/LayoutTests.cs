@@ -4,7 +4,7 @@ using System.IO.Compression;
 internal sealed partial class Qualification
 {
     private sealed record Layout(string[] files, string[] managed, string[] core, int outputs,
-        string command, string[] arguments, Dictionary<string, string> env);
+        string[] arguments, Dictionary<string, string> env);
 
     private static Layout Describe(string root, string[]? packs = null, string[]? aot = null, bool split = false,
         string version = "", string[]? files = null, string[]? directories = null, bool managed = false,
@@ -22,7 +22,7 @@ internal sealed partial class Qualification
     }
 
     // Exercise the actual gzip extraction command with exactly the environment the action declares.
-    private static void Extract(string root, Layout layout, IEnumerable<string> entries, bool success = true,
+    private static void Extract(string artifacts, string root, Layout layout, IEnumerable<string> entries, bool success = true,
         string? link = null, string? target = null, string? error = null)
     {
         Directory.CreateDirectory(root);
@@ -41,14 +41,15 @@ internal sealed partial class Qualification
                     tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name) { DataStream = data });
             }
         }
-        var start = new ProcessStartInfo("bash")
+        var start = new ProcessStartInfo(Environment.ProcessPath!)
         {
             WorkingDirectory = root, RedirectStandardOutput = true, RedirectStandardError = true,
             RedirectStandardInput = true, UseShellExecute = false
         };
         start.Environment.Clear();
         foreach (var (key, value) in layout.env) start.Environment[key] = value;
-        foreach (var arg in new[] { "-c", layout.command, "--" }.Concat(layout.arguments)) start.ArgumentList.Add(arg);
+        start.ArgumentList.Add(artifacts);
+        foreach (var arg in layout.arguments) start.ArgumentList.Add(arg);
         var result = Execute(start, 60);
         Require((result.Status == 0) == success && (error == null || result.Errors.Contains(error)), root + "\n" + result.Log);
     }
@@ -60,6 +61,16 @@ internal sealed partial class Qualification
         string[] framework = ["shared/Microsoft.NETCore.App", "shared/Microsoft.AspNetCore.App"];
         string Work() => Combine(root, GetRandomFileName());
 
+        var artifacts = Env("RULES_MSBUILD_ARTIFACTTOOLS", "");
+        if (artifacts.Length == 0)
+        {
+            // Standalone self-test uses the same SDK as the qualification driver.
+            var output = Work();
+            new Qualification().Run(Rules, ["build", "tools/ArtifactTools/ArtifactTools.csproj", "--artifacts-path",
+                output, "-c", "Release", "-o", Combine(output, "app"), "-p:UseSharedCompilation=false", "-p:NuGetAudit=false"],
+                executable: Environment.ProcessPath!);
+            artifacts = Combine(output, "app/ArtifactTools.dll");
+        }
         Require(Describe(root).files.Contains("packs"), "Default pack tree");
         var packs = Describe(root, ["Ref", "Runtime", "NativeAOT", "ILCompiler"], ["NativeAOT", "ILCompiler"]);
         Require(packs.files.Except(packs.managed).ToHashSet().SetEquals(["packs/NativeAOT", "packs/ILCompiler"]) &&
@@ -95,16 +106,20 @@ internal sealed partial class Qualification
             if (mutation == "extra") paths.Add("packs/NewPack/payload");
             if (mutation == "hidden") paths.Add("packs/.hidden/payload");
             if (mutation == "hidden-file") paths.Add("packs/.hidden");
-            Extract(work, Describe(work, ["Ref", "ILCompiler"], ["ILCompiler"]), paths, mutation == "valid");
+            Extract(artifacts, work, Describe(work, ["Ref", "ILCompiler"], ["ILCompiler"]), paths, mutation == "valid");
             Require(File.ReadAllText(Combine(work, "layout/packs/Ref/payload")) == "payload", "Missing reference pack");
-            if (mutation == "missing") Extract(work, Describe(work), paths);
+            if (mutation == "missing")
+            {
+                var full = Combine(work, "full");
+                Extract(artifacts, full, Describe(full), paths);
+            }
         }
         foreach (var extra in new[] { "", "shared/.hidden", "shared/.hidden/payload" })
         {
             var work = Work();
             var paths = framework.Select(x => x + "/payload").ToList();
             if (extra != "") paths.Add(extra);
-            Extract(work, Describe(work, split: true), paths, extra == "");
+            Extract(artifacts, work, Describe(work, split: true), paths, extra == "");
         }
         foreach (var (prefix, missing) in new[] { ("", false), ("./", false), ("./", true) })
         {
@@ -114,7 +129,7 @@ internal sealed partial class Qualification
             List<string> paths = [prefix + sdk + "MSBuild.dll"];
             foreach (var directory in kept.Concat(excluded))
                 if (!missing || directory != "packs/AOT") paths.AddRange([prefix + directory + "/", prefix + directory + "/nested/payload"]);
-            Extract(work, action, paths, !missing);
+            Extract(artifacts, work, action, paths, !missing);
             if (missing) continue;
             foreach (var directory in kept) Require(File.Exists(Combine(work, "layout", directory, "nested/payload")), directory);
             foreach (var directory in excluded) Require(!Directory.EnumerateFileSystemEntries(Combine(work, "layout", directory)).Any(), directory);
@@ -126,7 +141,7 @@ internal sealed partial class Qualification
             const string roslyn = sdk + "Roslyn/task.dll";
             List<string> paths = [sdk + "FSharp/", sdk + "FSharp/payload", sdk + "DotnetTools/", sdk + "DotnetTools/dotnet-format/task.dll", roslyn];
             if (broken) paths.AddRange([framework[0] + "/", framework[1] + "/", "packs/Ref/"]);
-            Extract(work, layout, paths, !broken, roslyn, "../DotnetTools/dotnet-format/task.dll", broken ? "Broken SDK link" : null);
+            Extract(artifacts, work, layout, paths, !broken, roslyn, "../DotnetTools/dotnet-format/task.dll", broken ? "Broken SDK link" : null);
             if (!broken)
                 Require(layout.managed.Contains(sdk + "DotnetTools") && File.Exists(Combine(work, "layout", roslyn)) &&
                     !File.Exists(Combine(work, "layout", sdk, "FSharp/payload")), "Roslyn links into dotnet-format");
@@ -141,7 +156,7 @@ internal sealed partial class Qualification
             if (mutation == "version") paths.Add("sdk/12.0.100/payload");
             if (mutation == "file-directory") paths[0] += "/payload";
             if (mutation == "directory-file") paths[2] = sdk + "DotnetTools";
-            Extract(work, layout, paths, mutation == "valid", mutation == "symlink" ? paths[0] : null, ".version");
+            Extract(artifacts, work, layout, paths, mutation == "valid", mutation == "symlink" ? paths[0] : null, ".version");
             if (mutation == "valid")
                 foreach (var tool in tools) Require(File.ReadAllText(Combine(work, "layout", sdk, tool, "payload")) == "payload", tool);
         }

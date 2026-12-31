@@ -168,6 +168,8 @@ The standalone native runtime and the VMR SDK target the [Debian 13 ARM64 worker
 
 **Native package archive.** On Debian 13 ARM64 with Bazel 9.4.0 and SDK 11.0.101, `bazelisk test //tests/integration:native_preparation //tests/integration:execution_requirements --jobs=2 --local_test_jobs=1` checked the fixture archive and action requirements. Two independent assemblies and fresh read-only HTTP recovery matched byte for byte, including an empty directory with a relative link to it and a synthesized mount directory. The same-guest consumer recovered the runner and archive (two hits, nine successful GETs, zero uploads) without requesting the default tree. Remote execution and x64 remain unverified for this action.
 
+**SDK and runtime layouts.** The [managed commands](../tools/ArtifactTools/SourceLayouts.cs) use the producer's bootstrap SDK when composing the compiler itself. The archive benchmark declares a separate downloaded SDK 11.0.101 for this step. On macOS ARM64 with Bazel 9.4.0, `bazelisk test //tests/suites:{managed_SourceSdkArchiveTests,source_sdk_qualification,source_sdk_sdk_zstd}` passed gzip and zstd extraction, inventory and link checks, package overlays, apphost RID selection, both framework stamps and repeatable native source packing with a fixture version driver. These tests use small archives. The Linux worker still needs a full producer run for these commands.
+
 Run the portable controls with the repository's Bazel and SDK pins.
 
 ```bash

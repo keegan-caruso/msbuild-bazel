@@ -3,7 +3,7 @@
 load("@rules_msbuild//msbuild/source_native:worker.bzl", "SOURCE_WORKER")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo", "msbuild_runtime")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "unified_artifact_tools")
+load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "controller_action", "controller_attrs", "controller_labels", "unified_artifact_tools")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo")
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/source_runtime:package.bzl", "runtime_package")
@@ -143,36 +143,21 @@ def _runtime_layout(ctx):
     layout = ctx.attr.sdk[MSBuildSdkLayoutInfo]
     if any([name not in layout.runtime_roots for name in names]):
         fail("Missing VMR runtime components")
-    args = ctx.actions.args()
-    args.add_all([root, ctx.attr.revision], expand_directories = False)
-    args.add_all(layout.runtime, expand_directories = False)
-    ctx.actions.run_shell(
-        toolchain = SHELL_TOOLCHAIN,
-        inputs = layout.runtime,
+    controller_action(
+        ctx,
+        inputs = [],
+        transitive = [layout.runtime],
         outputs = [root],
-        arguments = [args],
-        command = """set -euo pipefail
-mkdir -p "$1"
-cp -pRL "${@:3}" "$1/"
-test -x "$1/dotnet"
-test -f "$1/host/fxr/11.0.1/libhostfxr.so"
-for framework in Microsoft.NETCore.App Microsoft.AspNetCore.App; do
-    stamp="$1/shared/$framework/11.0.1/.version"
-    if [[ "$(head -n 1 "$stamp")" != "$2" || "$(sed -n '2p' "$stamp")" != 11.0.1 ]]; then
-        echo "Expected $framework 11.0.1 from VMR commit $2" >&2
-        exit 1
-    fi
-done
-""",
+        arguments = ["source-runtime-layout", root.path, ctx.attr.revision] + [layout.runtime_roots[name].path for name in names],
         mnemonic = "SourceRuntimeLayout",
         progress_message = "Staging the .NET and ASP.NET Core 11.0.1 runtimes",
     )
     return [DefaultInfo(files = depset([root])), MSBuildLayoutInfo(directory = root)]
 
-_source_runtime_layout = rule(
+source_runtime_layout = rule(
     implementation = _runtime_layout,
-    toolchains = [SHELL_TOOLCHAIN],
-    attrs = {
+    toolchains = [NATIVE_TOOLS],
+    attrs = controller_attrs() | {
         "sdk": attr.label(providers = [MSBuildSdkLayoutInfo], mandatory = True),
         "revision": attr.string(mandatory = True),
     },
@@ -225,12 +210,13 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
     view = "sdk_layout" if runtime_only else "layout"
     _sdk_view(name = view, product = ":product", exec_compatible_with = platforms)
     if runtime_only:
-        _source_runtime_layout(
+        source_runtime_layout(
             name = "layout",
             sdk = ":" + view,
             revision = revision,
             exec_compatible_with = platforms,
             target_compatible_with = platforms,
+            **controller_labels(controller),
         )
         msbuild_runtime(
             name = "runtime",
@@ -244,6 +230,7 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
         )
         runtime_package(name = "runtime_package", constraints = platforms)
         return
+    native.alias(name = "controller", actual = controller + "sdk_toolchain")
     native.alias(name = "runtime", actual = ":sdk_runtime")
     native.alias(name = "files", actual = ":sdk_files")
     _sdk_archive(name = "archive", layout = ":layout", exec_compatible_with = platforms)

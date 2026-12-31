@@ -2,7 +2,7 @@
 
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV")
-load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
+load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "artifact_action")
 load("//msbuild/source_native:native_action.bzl", "native_graph_driver", "native_runtime")
 
 _TOOLCHAIN = Label("//msbuild:toolchain_type")
@@ -10,39 +10,24 @@ _TOOLCHAIN = Label("//msbuild:toolchain_type")
 # Extract only the native inputs from the pinned archive, retaining authored
 # symlinks and nested BUILD files as data. The driver generates the three
 # version files from this same checkout before sealing the source tar.
-_PREPARE = """set -euo pipefail
-export LC_ALL=C
-scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
-base=runtime-$4
-tar -xzf "$3" --no-same-owner --strip-components=1 -C "$scratch" \
-  "$base/eng/Versions.props" "$base/eng/native" "$base/eng/common/native" "$base/src/coreclr" "$base/src/native"
-out="$scratch/artifacts/obj"
-mkdir -p "$out"
-version="$scratch/eng/native/version"
-"$1" "$2/Task.dll" versions "$scratch/eng/Versions.props" "$version/_version.h" "$version/runtime_version.h" "$version/_version.c" "$4" \
-  "$out/_version.h" "$out/runtime_version.h" "$out/_version.c" "$5"
-tar --sort=name --mtime=@0 --numeric-owner --owner=0 --group=0 -cf "$6" -C "$scratch" artifacts eng/common/native eng/native src/coreclr src/native
-"""
-
 def _prepare(ctx):
     tc = ctx.toolchains[_TOOLCHAIN]
     driver = ctx.attr.driver[MSBuildLayoutInfo].directory
     sources = ctx.actions.declare_file(ctx.label.name + ".tar")
-    ctx.actions.run_shell(
-        toolchain = SHELL_TOOLCHAIN,
+    artifact_action(
+        ctx,
+        mode = "managed",
         inputs = [ctx.file.archive],
-        tools = depset([tc.dotnet, driver], transitive = [tc.runtime]),
+        extra_tools = [driver],
         env = DOTNET_ISOLATED_ENV,
         execution_requirements = {"block-network": "1"},
         outputs = [sources],
-        arguments = [tc.dotnet.path, driver.path, ctx.file.archive.path, ctx.attr.revision, ctx.attr.version, sources.path],
-        command = _PREPARE,
+        arguments = ["runtime-native-sources", tc.dotnet.path, driver.path + "/Task.dll", ctx.file.archive.path, ctx.attr.revision, ctx.attr.version, sources.path],
         mnemonic = "RuntimeNativeSources",
     )
     return [DefaultInfo(files = depset([sources]))]
 
-_sources = rule(
+runtime_native_sources = rule(
     implementation = _prepare,
     attrs = {
         "archive": attr.label(allow_single_file = True, mandatory = True),
@@ -50,7 +35,7 @@ _sources = rule(
         "revision": attr.string(mandatory = True),
         "version": attr.string(mandatory = True),
     },
-    toolchains = [_TOOLCHAIN, SHELL_TOOLCHAIN],
+    toolchains = [_TOOLCHAIN, NATIVE_TOOLS],
 )
 
 _CORECLR = {
@@ -152,7 +137,7 @@ def runtime_products(name, architecture, revision, version):
     public = ["//visibility:public"]
     native.filegroup(name = name, srcs = ["runtime.tar.gz"], visibility = public)
     native_graph_driver(name = "driver", sources = ["NativePreparation.cs"])
-    _sources(
+    runtime_native_sources(
         name = "sources",
         archive = ":" + name,
         driver = ":driver",

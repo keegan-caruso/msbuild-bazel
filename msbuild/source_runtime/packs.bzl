@@ -5,8 +5,8 @@ load("//msbuild:graph.bzl", "MSBuildGraphInfo")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV")
 load("//msbuild/private:graph_artifacts.bzl", "require_output_layout")
+load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "NATIVE_TOOLS", "artifact_action", "controller_action", "controller_attrs")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_layout_info")
-load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load(":bootstrap.bzl", "bootstrap_product")
 
 _TOOLCHAIN = Label("//msbuild:toolchain_type")
@@ -54,19 +54,19 @@ def _apphost(ctx):
     if ctx.file.host.is_directory:
         fail("Expected a standalone apphost file")
     output = ctx.actions.declare_directory(ctx.label.name)
-    ctx.actions.run_shell(
-        toolchain = SHELL_TOOLCHAIN,
+    artifact_action(
+        ctx,
+        mode = "managed",
         inputs = [ctx.file.host],
         outputs = [output],
-        arguments = [ctx.file.host.path, output.path],
-        command = 'install -D -m 755 "$1" "$2/%s"' % _APPHOST,
+        arguments = ["apphost-pack", ctx.file.host.path, output.path + "/" + _APPHOST],
         mnemonic = "SourceAppHostPack",
     )
     return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output, static_files = {_APPHOST: ctx.file.host})]
 
 apphost_pack = rule(
     implementation = _apphost,
-    toolchains = [SHELL_TOOLCHAIN],
+    toolchains = ARTIFACT_TOOLCHAINS,
     attrs = {"host": attr.label(allow_single_file = True, mandatory = True)},
 )
 
@@ -87,50 +87,23 @@ def _sdk_impl(ctx):
     pack = ctx.attr.apphost
     members = getattr(pack[MSBuildLayoutInfo], "static_files", {}) if MSBuildLayoutInfo in pack else {}
     host = members.get(_APPHOST) if len(members) == 1 else None
-    stage_host = 'install -D -m 755 "$5" "$apphost"' if host else 'cp -RL "$5" "$host_pack"'
     packs = [ctx.file.references, ctx.file.runtime, host or ctx.file.apphost]
     if ctx.file.aspnet:
         packs.append(ctx.file.aspnet)
-    ctx.actions.run_shell(
-        toolchain = SHELL_TOOLCHAIN,
-        inputs = depset([ctx.file.muxer] + packs, transitive = inputs),
+    controller_action(
+        ctx,
+        inputs = [ctx.file.muxer] + packs,
+        transitive = inputs,
         outputs = [dotnet] + dirs,
-        arguments = [base, dotnet.dirname] + [p.path for p in packs],
-        command = """set -euo pipefail
-base=$1
-root=$2
-test -d "$base/sdk/11.0.101"
-cp -RL "$base"/{dotnet,host,shared,sdk} "$root/"
-# SDK Restore also probes the ASP.NET targeting pack.
-mkdir -p "$root/packs"
-cp -RL "${6:-$base/packs/Microsoft.AspNetCore.App.Ref}" "$root/packs/Microsoft.AspNetCore.App.Ref"
-cp -RL "$3" "$root/packs/Microsoft.NETCore.App.Ref"
-cp -RL "$4" "$root/packs/Microsoft.NETCore.App.Runtime.linux-arm64"
-host_pack="$root/packs/Microsoft.NETCore.App.Host.linux-arm64"
-apphost="$host_pack/%s"
-%s
-# A source SDK requests its distro RID when bootstrapping GraphBuild.
-# Keep the portable pack for publishes and validate the RID before using it as a path.
-props="$base/sdk/11.0.101/Microsoft.NETCoreSdk.BundledVersions.props"
-rid=$(sed -nE 's|^[[:space:]]*<NETCoreSdkRuntimeIdentifier>([^<]*)</NETCoreSdkRuntimeIdentifier>[[:space:]]*$|\\1|p' "$props")
-if [[ "$rid" != linux-arm64 ]]; then
-    if [[ ! "$rid" =~ ^[a-z][a-z0-9]*([.][0-9]+)+-arm64$ ]]; then
-        echo "Expected a single Linux ARM64 NETCoreSdkRuntimeIdentifier in $props" >&2
-        exit 1
-    fi
-    native="$root/packs/Microsoft.NETCore.App.Host.$rid/11.0.1/runtimes/$rid/native"
-    mkdir -p "$native"
-    install -m 755 "$apphost" "$native/apphost"
-fi
-""" % (_APPHOST, stage_host),
+        arguments = ["pack-sdk-layout", base, dotnet.dirname, _APPHOST, "file" if host else "tree"] + [p.path for p in packs],
         mnemonic = "SourcePackSdkLayout",
     )
     return [DefaultInfo(files = depset([dotnet] + dirs)), OutputGroupInfo(dotnet = depset([dotnet])), sdk_layout_info(dotnet, [dotnet] + dirs)]
 
 _sdk_layout = rule(
     implementation = _sdk_impl,
-    toolchains = [SHELL_TOOLCHAIN],
-    attrs = {
+    toolchains = [NATIVE_TOOLS],
+    attrs = controller_attrs() | {
         "base": attr.label(mandatory = True),
         "muxer": attr.label(allow_single_file = True, mandatory = True),
         "references": attr.label(allow_single_file = True, mandatory = True),
@@ -211,12 +184,13 @@ def runtime_packs(name, bootstrap, prefix, constraints, web = None):
         aspnet = ":aspnet_targeting_pack" if web else None,
     )
 
-def runtime_pack_sdk(name, base, muxer, references, runtime, apphost, aspnet = None, application_runtime = None):
+def runtime_pack_sdk(name, base, muxer, references, runtime, apphost, aspnet = None, application_runtime = None, controller = None):
     """Compose a Linux ARM64 .NET 11 compiler with standalone application packs.
 
     Args:
         name: Prefix for the SDK toolchains.
         base: SDK files or trees rooted beside the muxer.
+        controller: Bootstrap SDK implementation. Defaults to sdk_toolchain beside base.
         muxer: The compiler's dotnet executable.
         references: Standalone Microsoft.NETCore.App.Ref tree.
         runtime: Standalone Microsoft.NETCore.App.Runtime.linux-arm64 tree.
@@ -228,6 +202,7 @@ def runtime_pack_sdk(name, base, muxer, references, runtime, apphost, aspnet = N
     _sdk_layout(
         name = name + "_layout",
         base = base,
+        controller = controller or native.package_relative_label(base).same_package_label("sdk_toolchain"),
         muxer = muxer,
         references = references,
         runtime = runtime,

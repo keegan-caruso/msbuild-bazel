@@ -88,7 +88,8 @@ def _sdk_args(env, target, large):
     env.expect.that_str(args[5]).equals(" ".join(["file" + str(index) + ".props" for index in range(256)]) if large else "")
     env.expect.that_str(args[6]).equals("DotnetTools FSharp" if large else "")
     env.expect.that_str(args[7]).equals("")
-    env.expect.that_bool(bool(args[8])).equals(large)
+    env.expect.that_str(args[8]).equals("")
+    env.expect.that_str(build.argv[2]).equals("sdk-layout")
     env.expect.that_int(len(args)).equals(11 if large else 9)
     if large:
         env.expect.that_bool(args[9].endswith("command_archive_input.nupkg")).equals(True)
@@ -157,6 +158,7 @@ def deferred_command_tests(name):
         sdk_layout(
             name = target,
             archive = ":command_archive",
+            controller = ":fake_sdk",
             sdk_version = "11.0.101" if large else "",
             sdk_files = ["file" + str(index) + ".props" for index in range(256)] if large else [],
             sdk_directories = ["DotnetTools", "FSharp"] if large else [],
@@ -168,7 +170,7 @@ def deferred_command_tests(name):
 
     native.genrule(name = "command_zstd_tool", outs = ["command_zstd_tool.sh"], cmd = "touch $@", executable = True, tags = ["manual"])
     sdk_zstd(name = "command_zstd", archive = ":command_archive", compressor = ":command_zstd_tool", tags = ["manual"])
-    sdk_layout(name = "command_zstd_layout", archive = ":command_zstd", compressor = ":command_zstd_tool", tags = ["manual"])
+    sdk_layout(name = "command_zstd_layout", controller = ":fake_sdk", archive = ":command_zstd", compressor = ":command_zstd_tool", tags = ["manual"])
     analysis_test(name = name + "_zstd_tools", targets = {"archive": ":command_zstd", "layout": ":command_zstd_layout"}, impl = _zstd_tools)
 
     _driver_rule(name = "command_driver", tags = ["manual"])
