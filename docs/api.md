@@ -43,7 +43,7 @@ bazel run @rules_msbuild//:init -- --project App/App.csproj --test Tests/Tests.c
 bazel run //:app && bazel test //:tests && bazel run //:sync -- --check
 ```
 
-Init evaluates local C#, F#, and VB projects in `Release` (skipping links, hidden dirs, `bin`, `obj`, `node_modules`, `bazel-*`), auto-selects a single executable + tests or lone library, and refuses to overwrite existing declarations. With `PackageReference`, Init resolves online via your authored root `NuGet.Config` (HTTPS V3, supports `Directory.Packages.props`), writes native locks + `nuget.lock.json`, appends `nuget` to `MODULE.bazel`, and runs offline sync. Reserve the repo name `nuget`; existing locks/registrations require [explicit setup](#nuget-updates). Copy [dapper.json](../tests/graph_build/upstream/dapper.json) for a reviewed `--mappings` example ([results](performance.md#dapper-with-reviewed-mappings)). After init, you can switch to `global_json = "//:global.json"`.
+Init evaluates local C#, F#, and VB projects in `Release` (skipping links, hidden dirs, `bin`, `obj`, `node_modules`, `bazel-*`), auto-selects a single executable + tests or lone library, and refuses to overwrite existing declarations. With `PackageReference`, Init resolves online via your authored root `NuGet.Config` (HTTPS V3, supports `Directory.Packages.props`), writes native locks + `nuget.lock.json`, appends `nuget` to `MODULE.bazel`, and runs offline sync. Reserve the repo name `nuget`; existing locks/registrations require [explicit setup](#nuget-updates). Copy [dapper.json](../tests/graph_build/upstream/dapper.json) for a reviewed `--mappings` example. After init, you can switch to `global_json = "//:global.json"`.
 
 ### Multiple applications
 
@@ -220,7 +220,7 @@ For a locked SDK graph, pass the package lock to Sync and enable `cache_restore 
 
 Split groups support ordinary Build with standard SDK reference assemblies, portable PDBs and distinct assembly names throughout the declared closure. Bazel can schedule a declared dependency even when an evaluated condition disables its reference. The runtime layout includes only copies selected by that Build. Use the whole-graph path for Pack, Publish, custom outputs or implementation dependencies such as analyzer project references.
 
-The experimental `output_layouts` option on a split grouped Build chooses which owned projects publish complete output directories. Selection works for applications and libraries, including locked groups. It does not change compilation or the individual implementation DLLs, reference assemblies, portable PDBs and reference metadata shared with other groups. See the [measured no-op limits](performance.md#selected-project-output-layouts).
+The experimental `output_layouts` option on a split grouped Build chooses which owned projects publish complete output directories. Selection works for applications and libraries, including locked groups. It does not change compilation or the individual implementation DLLs, reference assemblies, portable PDBs and reference metadata shared with other groups.
 
 | `output_layouts` | Published directories |
 | --- | --- |
@@ -228,7 +228,7 @@ The experimental `output_layouts` option on a split grouped Build chooses which 
 | `[]` | No complete project directories |
 | `["App/App.csproj", "Library/Library.csproj"]` | Only the named owned projects' complete directories |
 
-Set `output_layouts = []` on assembly-only producer groups. Otherwise, list the owned project paths needed for application layouts or directory exports. Paths are relative to the workspace and must identify owned projects exactly once. Unknown paths, dependency projects owned by another group, duplicates and use outside a split grouped Build fail analysis. Group roots do not imply output layout selection. `msbuild_graph_output(path = ...)` can export files and nested directories inside a retained layout, including runtime metadata and conditional copy-local files. A consumer that needs an omitted layout must request that project's layout from its producer. Exact paths to individual implementation DLLs, reference assemblies and PDBs remain available outside retained layouts. Partial publication has no complete workspace output. Other paths outside retained layouts require selecting every owned project or omitting `output_layouts`. See the [selected-layout staging measurement](performance.md#private-staging-for-selected-output-files).
+Set `output_layouts = []` on assembly-only producer groups. Otherwise, list the owned project paths needed for application layouts or directory exports. Paths are relative to the workspace and must identify owned projects exactly once. Unknown paths, dependency projects owned by another group, duplicates and use outside a split grouped Build fail analysis. Group roots do not imply output layout selection. `msbuild_graph_output(path = ...)` can export files and nested directories inside a retained layout, including runtime metadata and conditional copy-local files. A consumer that needs an omitted layout must request that project's layout from its producer. Exact paths to individual implementation DLLs, reference assemblies and PDBs remain available outside retained layouts. Partial publication has no complete workspace output. Other paths outside retained layouts require selecting every owned project or omitting `output_layouts`.
 
 ### Explicit workspace sync
 
@@ -401,7 +401,7 @@ app_graph(name = "library", entry_projects = ["Library/Library.csproj"], split_o
 app_graph(name = "graph", entry_projects = ["App/App.csproj", "Tests/Tests.csproj"], external_projects = [":library"], split_outputs = True)
 ```
 
-Producers supply reference assemblies to compilation and implementations/symbols to runtime layouts, so body edits preserving reference bytes skip downstream recompilation. Requires matching contract and SDK; ineligible for solutions, multi-targeting, packages (unless using locked partitions), analyzer refs, or `retain_intermediates`. See [benchmarks](performance.md#external-project-dependencies).
+Producers supply reference assemblies to compilation and implementations/symbols to runtime layouts, so body edits preserving reference bytes skip downstream recompilation. Requires matching contract and SDK; ineligible for solutions, multi-targeting, packages (unless using locked partitions), analyzer refs, or `retain_intermediates`.
 
 ### Explicit partitions
 
@@ -417,8 +417,8 @@ app_graph(
 Assign every synchronized project exactly once; Bazel rejects group cycles during analysis. Grouping changes need no resync.
 
 - **`share_restore = True`:** Caches portable offline Restore across source edits for plain POSIX package-free graphs (independent groups restore separately; dependent groups share one Restore with per-project `obj` trees). Eligible uniform graphs run owned-only loads (`ownedOnly` in `report.json`).
-- **Transitive reference pruning:** With `DisableTransitiveProjectReferences=true` and eligible single-consumer closures, producers emit `references/*.json` and consumers report private indirect DLLs via `unused_inputs_list` so body/private API edits only refresh runtime layouts ([benchmarks](performance.md#pruning-private-transitive-references)).
-- **Static/batch Restore:** Per-group Restore uses NuGet static graph evaluation on plain single-entry closures of ≥32 projects (opt out via `RestoreUseStaticGraphEvaluation = "false"` in `projectDefaults.properties`) or single-walk batch Restore on multi-root POSIX selections. See [measurements](performance.md#restore-and-evaluation-across-partitions) and [SDK partition costs](performance.md#partition-costs-with-a-produced-sdk).
+- **Transitive reference pruning:** With `DisableTransitiveProjectReferences=true` and eligible single-consumer closures, producers emit `references/*.json` and consumers report private indirect DLLs via `unused_inputs_list` so body/private API edits only refresh runtime layouts.
+- **Static/batch Restore:** Per-group Restore uses NuGet static graph evaluation on plain single-entry closures of ≥32 projects (opt out via `RestoreUseStaticGraphEvaluation = "false"` in `projectDefaults.properties`) or single-walk batch Restore on multi-root POSIX selections.
 
 ### Direct sandbox inputs
 
@@ -426,14 +426,14 @@ Partitions stage inputs by default so Bazel can schedule them remotely. On a loc
 
 Direct execution requires a local symlink sandbox, disjoint project folders (including siblings such as `src/App` and `src/Lib`) and standard `bin`/`obj` directories. Custom targets, remote execution and Windows remain outside its scope. With `share_restore = True`, `input_paths` can map a generated `.cs` file to a synchronized compiler input that is neither shared nor used as a definition. The runner creates verified links at mapped paths and groups boundary files when the SDK needs adjacent assemblies. Partitions still exclude directory mappings, authored file remaps and remapped project definitions.
 
-The runner verifies input links and post-build digests. It uses one MSBuild node (1 CPU / 1 GiB estimate) and honors `--@rules_msbuild//msbuild:dotnet_processor_count=1`. See [benchmarks](performance.md#direct-reads-in-the-bazel-sandbox).
+The runner verifies input links and post-build digests. It uses one MSBuild node (1 CPU / 1 GiB estimate) and honors `--@rules_msbuild//msbuild:dotnet_processor_count=1`.
 
 ### Automatic and planned partitions
 
 Set `app_graph(name = "graph", partitions = "auto")` to use ProjectSync's planned groups (plain C# Build; falls back to whole graph with split outputs when small/ineligible). Inspect with `ProjectSync --partition-report`.
 
 <a id="planning-partitions"></a>
-Configure defaults in `mappings.json` under `partitioning`: `parallelism` (2, 1–128), `maxPartitions` (64, 1–128), `maxProjectsPerPartition` (64, 1–4,096), `pinnedGroups` (names outside `auto_`), and optional version-1 `profile` (`graphId`, `setupCost`, `externalCost`, per-project `compileCost`/`bodyEdits`/`apiEdits`). Unpinned graphs under 32 projects stay whole unless profiled; splits must stay within 5% estimated clean cost ([model](performance.md#partition-workload-and-graph-report), [calibration](performance.md#calibrating-a-partition-profile)).
+Configure defaults in `mappings.json` under `partitioning`: `parallelism` (2, 1–128), `maxPartitions` (64, 1–128), `maxProjectsPerPartition` (64, 1–4,096), `pinnedGroups` (names outside `auto_`), and optional version-1 `profile` (`graphId`, `setupCost`, `externalCost`, per-project `compileCost`/`bodyEdits`/`apiEdits`). Unpinned graphs under 32 projects stay whole unless profiled; splits must stay within 5% estimated clean cost.
 
 ### Prepare Restore for a whole graph
 
@@ -443,7 +443,7 @@ When upgrading, remove the old `linux_stable_paths` argument from BUILD files an
 
 ### Cache locked package Restore
 
-For plain POSIX single-config C# graphs with a package lock, set `app_graph(name = "app", cache_restore = True)` to run offline Restore once in `//:app_restore`. Restore sees empty `.cs` placeholders—only opt in if Restore/package targets never read Compile file contents (declare exceptions in `package_inputs`). Plain managed libraries project only selected `lib`/`ref` payloads and symlink read-only files into Build (pass `--@rules_msbuild//msbuild:nuget_xmldoc_mode=skip` on locked partitions to omit package XML docs; set `GeneratePathProperty="true"` if a project needs the full package tree). See [benchmarks](performance.md#cached-package-restore).
+For plain POSIX single-config C# graphs with a package lock, set `app_graph(name = "app", cache_restore = True)` to run offline Restore once in `//:app_restore`. Restore sees empty `.cs` placeholders—only opt in if Restore/package targets never read Compile file contents (declare exceptions in `package_inputs`). Plain managed libraries project only selected `lib`/`ref` payloads and symlink read-only files into Build (pass `--@rules_msbuild//msbuild:nuget_xmldoc_mode=skip` on locked partitions to omit package XML docs; set `GeneratePathProperty="true"` if a project needs the full package tree).
 
 For partitioned Restore with per-project package lists, give each project a separate `obj` tree. Trees cannot nest or overlap the reserved `.nuget` and `managed-libraries` paths. Bazel checks these paths case-insensitively during analysis.
 
@@ -454,11 +454,11 @@ Set `msbuild_sync(..., infer_references = True)` with complete `srcs` or a decla
 - For entry projects with no project references, include each native NuGet lock. Sync runs the SDK's compiler-reference resolution and copy-local targets. Package copy destinations are checked against their restored bytes.
 - For graphs with project references, set `DisableTransitiveProjectReferences = "true"` in the project or mapping properties. Eligible graphs use a single target framework. Single-entry graphs can also set `RestoreUseStaticGraphEvaluation = "true"` in mapping properties.
 
-Both modes require standard C# SDK projects and plain managed NuGet libraries. `Directory.Build.props` can supply unconditional literal settings for `OutputType`, `TargetFramework`, `UseAppHost`, `Nullable`, `ImplicitUsings`, `DisableTransitiveProjectReferences`, `LangVersion`, `NoWarn`, and `TreatWarningsAsErrors`. Leave `infer_references` unset to use full qualification for supported configurations with custom targets or package build assets. See the [measured Sync comparison](performance.md#sync-without-compilation).
+Both modes require standard C# SDK projects and plain managed NuGet libraries. `Directory.Build.props` can supply unconditional literal settings for `OutputType`, `TargetFramework`, `UseAppHost`, `Nullable`, `ImplicitUsings`, `DisableTransitiveProjectReferences`, `LangVersion`, `NoWarn`, and `TreatWarningsAsErrors`. Leave `infer_references` unset to use full qualification for supported configurations with custom targets or package build assets.
 
 #### Partitioning a locked graph
 
-After [reference inference](#reference-inference), eligible graphs with a nonempty plan default to planned partitions + portable `cache_restore` with staged inputs on plain `app_graph(name = "app")`. Pass `partitions = None` or `cache_restore = False` to override ([comparison](performance.md#inferred-locked-graph-defaults)). All packages must qualify for the reduced library layout. See [locked graph benchmark](performance.md#locked-graph-partitions).
+After [reference inference](#reference-inference), eligible graphs with a nonempty plan default to planned partitions + portable `cache_restore` with staged inputs on plain `app_graph(name = "app")`. Pass `partitions = None` or `cache_restore = False` to override. All packages must qualify for the reduced library layout.
 
 ## SDKs
 
@@ -547,7 +547,7 @@ Adds source-built `Microsoft.AspNetCore.App` and `:aspnet_targeting_pack` on top
 
 ### Custom SDK toolchains and action inputs
 
-`msbuild_sdk` wraps a downloaded or Bazel-produced layout beside its declared `dotnet`/`dotnet.exe` (register `<name>_registered` and `<name>_runtime_registered`; host-path SDK repos are unsupported). Adapters require C# 12, .NET 10+, and MSBuild 18+ (SDK 8/9 unsupported). Optional flags: `share_native_runtime = True` (register `<name>_native_runtime_registered` first for configuration-independent layouts) and `reuse_sdk_assemblies = True` (loads MSBuild from the SDK in Sync/GraphBuild; qualified on macOS ARM64 [lean fixture](performance.md#core-sdk-inputs)). Execution toolchains expose `components.{host,runtime,compiler,targets,nuget,packs,optional,other}`, `tc.runtime`, `tc.managed`, `tc.restore`, and `tc.sdk`.
+`msbuild_sdk` wraps a downloaded or Bazel-produced layout beside its declared `dotnet`/`dotnet.exe` (register `<name>_registered` and `<name>_runtime_registered`; host-path SDK repos are unsupported). Adapters require C# 12, .NET 10+, and MSBuild 18+ (SDK 8/9 unsupported). Optional flags: `share_native_runtime = True` (register `<name>_native_runtime_registered` first for configuration-independent layouts) and `reuse_sdk_assemblies = True` (loads MSBuild from the SDK in Sync/GraphBuild; qualified on macOS ARM64). Execution toolchains expose `components.{host,runtime,compiler,targets,nuget,packs,optional,other}`, `tc.runtime`, `tc.managed`, `tc.restore`, and `tc.sdk`.
 
 When the worker and target differ, include both platforms in `dotnet.sdk(platforms = [...])` and register `@dotnet//:all`. For example, use `["linux-arm64", "osx-arm64"]` for a Linux ARM64 worker and a Mac ARM64 target. The worker SDK builds the managed tools. The target SDK supplies `dotnet` and the SDK files for runnable Sync and `test_sdk_runner`. The managed test adapter and Explain run with a target runtime. Both SDKs must have the same version. An application `runtime_host` does not provide a complete SDK. For a managed launcher built on a different OS or CPU, the rules set `DOTNET_ReadyToRun=0` so the target runtime compiles the portable IL in the worker SDK dependencies. See [cross-OS execution](support.md#macos-client-with-debian-arm64-workers) and [launcher limits](support.md#native-aot-tools).
 

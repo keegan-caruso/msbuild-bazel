@@ -19,7 +19,7 @@ SDK toolchains consume verified archives or declared Bazel-produced artifacts; n
 - Run .NET / Bazel: `bazelisk run //tests/suites:dotnet -- <args>` / `bazelisk <args>`
 - Review changes: `git diff --check` and `git diff`
 
-Use explicit tool overrides instead of PATH changes. Keep SDK and Bazelisk versions consistent across the tool manifest, Bazel declarations and CI. Bazel versions come from `.bazelversion` or `USE_BAZEL_VERSION`; do not add repo-managed Bazel checksums. Linux stable-path checks require the qualified Ubuntu ARM64 container (do not imply Linux x86-64 qualification from ARM64). Use fresh disposable fixture directories. Do not manually dispatch CI without an explicit request.
+Use explicit tool overrides instead of PATH changes. Keep SDK and Bazelisk versions consistent across the tool manifest, Bazel declarations and CI. Bazel versions come from `.bazelversion` or `USE_BAZEL_VERSION`; do not add repo-managed Bazel checksums. Linux stable-path checks require the qualified Debian 13 ARM64 container (do not imply Linux x86-64 qualification from ARM64). Use fresh disposable fixture directories. Do not manually dispatch CI without an explicit request.
 
 ## Implementation direction
 
@@ -33,12 +33,12 @@ Use explicit tool overrides instead of PATH changes. Keep SDK and Bazelisk versi
 
 ## Evidence and scope
 
-Keep experiments small and independently runnable. Record command, observed result, and limits for behavioral changes in `docs/support.md` or `docs/performance.md`. Distinguish proposals from measured behavior; report blocked or unrun checks honestly.
+Keep experiments small and independently runnable. Record command, observed result, and limits for behavioral changes in `docs/support.md`. Distinguish proposals from measured behavior; report blocked or unrun checks honestly.
 
 ## Documentation
 
 - Write for current users in plain language with short, dense sections; replace stale content instead of appending logs.
-- Scope by file and cross-link rather than repeating: `README.md` (value, entry points, scoped perf summary), `docs/design.md` (design), `docs/api.md` (configuration), `docs/support.md` (qualification/limits), `docs/performance.md` (measurements/reproduction).
+- Scope by file and cross-link rather than repeating: `README.md` (value, entry points, scoped perf summary), `docs/design.md` (design), `docs/api.md` (configuration), `docs/support.md` (qualification/limits).
 - Keep the quick start practical with separate downloaded-SDK and source-built-SDK scenarios, explicit prerequisites and producer/toolchain boundaries, labeled non-standalone handoffs, and API-verified examples.
 - Summarize evidence with scope, pins, method, results, and material limits. Separate paired timings from profiles and correctness controls. Link pinned revisions for history; keep raw reports out of Git.
 - Use tables for comparisons and code blocks for commands. Cut redundant caveats, chronology, and speculation; keep decision-relevant limits.

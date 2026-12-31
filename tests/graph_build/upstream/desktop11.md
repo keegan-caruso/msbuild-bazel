@@ -210,7 +210,7 @@ bazel build //:app --jobs=2
 bazel run //:sync -- --check
 ```
 
-For the separate [stable SDK comparison](../../../docs/performance.md#managed-desktop-projects)
+For a separate stable SDK comparison,
 use a fresh archive. Set the module's SDK version and only `sdk.version`
 in global.json to 11.0.101. Keep the Arcade pins. With ProjectSync built
 in Release, set RULES to the absolute rules checkout and resolve the SDK from there.

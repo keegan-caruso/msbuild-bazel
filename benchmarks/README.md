@@ -9,8 +9,8 @@ Current methods remain separate from historical benchmark results:
 | `measure.py`, `resources.py`, `snapshot.py` | Timing and failure records, resource sampling and owned input snapshots |
 
 Run benchmarks on Linux. Record the revision, tool pins, inputs and
-cache state. Current measured results and their limits are in
-[performance](../docs/performance.md).
+cache state. Historical measurements are preserved at pinned revision
+[`bf9f3fed`](https://github.com/keegan-caruso/msbuild-bazel/blob/bf9f3fed/docs/performance.md).
 
 ## Managed graph benchmarks
 
@@ -40,7 +40,7 @@ Use a fresh `DIR` and disposable workspaces. Keep the generated profiles and JSO
 | `sdk DIR --source-workspace SEED` | [Measure a source SDK consumer](../tests/source_sdk/LINUX_ARM64_11.md#larger-end-to-end-test) or substitute `--archive FILE` for a pinned SDK. Options include `--managed-only` for archives, `--native-runfiles`, `--sandbox-inputs`, `--share-restore`, `--ordinary-restore`, `--compact-jvm` and repeated `--bazel-option=FLAG` |
 | `locked DIR --archive SDK --feed LOCAL --inventory LOCK [--infer-references]` | Generate the Iced 1.17.0 fixture. Run `bazelisk run //:sync` inside it, then append `targets.bazel` to `BUILD.bazel` |
 | `incremental DIR [--projects N] [--feed LOCAL] [--grouped --compare WHOLE_DIR] [--warm-noops N] [--flat-workspace] [--bazel-option=FLAG]` | Measure and check build-time Sync and Build for seed, no-op, read-only recovery, body edit and source membership edit |
-| `recovery WORKSPACE DIR [--defaults]` | Compare [HTTP recovery](../docs/performance.md#bazel-only-recovery-after-project-cache-retirement) and edits on the width-eight locked fixture. Use inferred references for defaults |
+| `recovery WORKSPACE DIR [--defaults]` | Compare HTTP recovery and edits on the width-eight locked fixture. Use inferred references for defaults |
 | `verify-sdk DIR --sdk SDK [--copy]` | Measure the production tree digest and mutation controls |
 | `verify-packages DIR --workspace ROOT --contract FILE --sdk SDK --prepared TREE [--samples N]` | Verify production payload digests and restore keys. Linux `--apply` supports repeated `--compare-runner DLL` and `--cold`. Only use `--cold` as root in a disposable guest because it drops system page caches |
 
@@ -69,7 +69,7 @@ defaults to exactly 1,000 projects and uses no NuGet packages.
 
 By default, `incremental` places all project directories under `src/` in one
 root Bazel package. This keeps the number of top-level source links stable as
-the graph grows. To stress Bazel's [execroot preparation](../docs/performance.md#package-free-no-op-scaling),
+the graph grows. To stress Bazel's execroot preparation,
 pass `--flat-workspace` to both the whole and grouped commands. It puts one
 directory per project at the workspace root.
 
@@ -141,7 +141,7 @@ and dependency pins are preserved in the [complete `3ddc13ed` checkout](https://
 That driver expects the historical `GraphBuild/bin/Release/net10.0` output;
 current adapters derive their framework from the selected SDK. Its external
 Python environment is no longer maintained here. For old results, use the
-[recorded revisions and methods](../docs/performance.md#historical-measurements),
+[recorded revisions and methods](https://github.com/keegan-caruso/msbuild-bazel/blob/bf9f3fed/docs/performance.md#historical-measurements),
 including the historical `scripts/bazel-launcher.sh` where required.
 
 CSV sample completeness and failure validation remain in `measure.summarize`

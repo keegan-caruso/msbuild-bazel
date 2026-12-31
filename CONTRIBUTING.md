@@ -1,6 +1,6 @@
 # Contributing
 
-Use a focused branch/worktree. Keep rules generic, inputs explicit, and MSBuild SDK behavior intact. For behavioral changes, add small independent controls and record command, outcome, and limits in [support](docs/support.md) or [performance](docs/performance.md). [AGENTS.md](AGENTS.md) is repo policy; GitHub Actions runs only `//tests/suites:fast_unit_tests` on pull requests targeting `main` and pushes to `main`. The single Ubuntu job has a five-minute timeout.
+Use a focused branch/worktree. Keep rules generic, inputs explicit, and MSBuild SDK behavior intact. For behavioral changes, add small independent controls and record command, outcome, and limits in [support](docs/support.md). [AGENTS.md](AGENTS.md) is repo policy; GitHub Actions runs only `//tests/suites:fast_unit_tests` on pull requests targeting `main` and pushes to `main`. The single Ubuntu job has a five-minute timeout.
 
 ## Focused Bazel tests
 
@@ -10,7 +10,7 @@ For a Bazelisk binary outside PATH, substitute its absolute path for `bazelisk` 
 
 Run a suite or target from the rules checkout on macOS or Linux. The unit and direct graph tests share the SDK pinned by `global.json` and locked xUnit archives. Bazel fetches both. No prior Release build or host Python is required.
 
-Portable tooling and contributor suites also use Bazel-managed Python 3.15. Its launcher requires a C++ toolchain. Install Xcode Command Line Tools on macOS or `g++` on Ubuntu.
+Portable tooling and contributor suites also use Bazel-managed Python 3.15. Its launcher requires a C++ toolchain. Install Xcode Command Line Tools on macOS or a C++ compiler (`clang++`/`g++`) on Linux.
 
 ```sh
 bazelisk test //tests/suites:fast_unit_tests --test_output=errors
@@ -90,13 +90,13 @@ Run individual graph scenarios with `bazelisk test //tests/integration:graph_NAM
 | Task bindings, generators and tool replay | `tools`, `task_host`, `native_tools`, `mappings` |
 | Executables, managed test packages and sharding with and without coverage | `executable_smoke`, `protocols`, `coverage` |
 | Partition ownership, edit invalidation and Restore | `partitions`, `shared_restore`, `reference_inputs`, `independent_restore`, `deep` |
-| Ubuntu ARM64 metadata and prepared Restore | `forwarded_types`, `prepared`, `generated_restore`, `read_only_packages` |
+| Linux ARM64 metadata and prepared Restore | `forwarded_types`, `prepared`, `generated_restore`, `read_only_packages` |
 
-Run design-time, executable and static Restore checks with `bazelisk test //tests/suites:direct_graphs`. Run the launcher and SDK host checks with `bazelisk test //tests/suites:graph_executable_launcher //tests/suites:source_sdk_host`. On Ubuntu ARM64, run `graph_paths`, `evaluation_transfer` and `evaluation_reuse` under `//tests/suites`. Set `GRAPH_PROJECT_COUNT` for longer `graph_paths` chains. The separate `//tests/suites:graph_framework` case requires `GRAPH_FRAMEWORK_PACKAGES` pointing to a NuGet cache containing Microsoft.NETFramework.ReferenceAssemblies and Microsoft.NETFramework.ReferenceAssemblies.net462 1.0.3. Use `--test_env=NAME=value` to set a test variable. Coverage reports, forwarded-type digests and prepared Restore logs go to Bazel test outputs.
+Run design-time, executable and static Restore checks with `bazelisk test //tests/suites:direct_graphs`. Run the launcher and SDK host checks with `bazelisk test //tests/suites:graph_executable_launcher //tests/suites:source_sdk_host`. On Debian 13 ARM64, run `graph_paths`, `evaluation_transfer` and `evaluation_reuse` under `//tests/suites`. Set `GRAPH_PROJECT_COUNT` for longer `graph_paths` chains. The separate `//tests/suites:graph_framework` case requires `GRAPH_FRAMEWORK_PACKAGES` pointing to a NuGet cache containing Microsoft.NETFramework.ReferenceAssemblies and Microsoft.NETFramework.ReferenceAssemblies.net462 1.0.3. Use `--test_env=NAME=value` to set a test variable. Coverage reports, forwarded-type digests and prepared Restore logs go to Bazel test outputs.
 
 Run one consumer with `bazelisk test //tests/integration:quickstart --test_output=errors`. The manual `//tests/integration:unix` suite includes the `external_projects`, `generated_package`, `package_locks` and `package_sdks` consumers. On Linux ARM64, `package_sdks` also checks prepared Restore. Use the qualified guest for this case. Set `RULES_MSBUILD_TEST_REPOSITORY_CACHE` to share downloaded archives across tests.
 
-On the qualified Ubuntu ARM64 guest, `dynamic_sources` exercises flat and recursive globs. The `compiler_inputs`, `package_copies` and `il_sdk` tests each cover explicit and resolved inputs. The worker checks remain separate because `pack_publish_hooks` validates target order, `preparation` covers multi-root Restore and failure handling, `cached_sync` counts preparation actions across edits, and `restore_inputs` distinguishes producer content changes from layout changes.
+On the qualified Debian 13 ARM64 guest, `dynamic_sources` exercises flat and recursive globs. The `compiler_inputs`, `package_copies` and `il_sdk` tests each cover explicit and resolved inputs. The worker checks remain separate because `pack_publish_hooks` validates target order, `preparation` covers multi-root Restore and failure handling, `cached_sync` counts preparation actions across edits, and `restore_inputs` distinguishes producer content changes from layout changes.
 
 Declare each case once in [BUILD.bazel](tests/integration/BUILD.bazel). The [integration macro](tests/integration/integration.bzl) uses `rules_bazel_integration_test` to supply the pinned Bazel binary and fixture. Use [steps](tests/integration/steps.bzl) for ordered edits and commands. For output comparisons, process control or structured assertions, add a method to the [shared C# runner](tests/integration/Scenario.cs) and register it in [Dispatch.cs](tests/integration/scenarios/Dispatch.cs). The runner extracts the rules archive beside an independent consumer and shuts down its private Bazel server on exit.
 
