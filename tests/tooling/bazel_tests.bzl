@@ -4,12 +4,6 @@ load("//tests/suites:test_support.bzl", "fixture_test")
 
 _GRAPH = "tests/graph_build/"
 _UPSTREAM = _GRAPH + "upstream/"
-_FIXTURE_HOST = _GRAPH + "fixture_host.py"
-
-_TESTS = {
-    "test_desktop_harness": [_FIXTURE_HOST, ".bazelrc", ".bazelversion"],
-    "test_graph_editor": ["examples/graph-editor/export.py"],
-}
 
 def tooling_tests(name = "portable_tooling"):
     """Register portable unit tests in the test package.
@@ -17,13 +11,11 @@ def tooling_tests(name = "portable_tooling"):
     Args:
         name: Label of the combined test suite.
     """
-    for stem, data in _TESTS.items():
-        fixture_test(
-            name = "tooling_" + stem,
-            src = "tests/tooling/" + stem + ".py",
-            data = data,
-            sdk = stem == "test_graph_editor",
-        )
+    fixture_test(
+        name = "tooling_test_desktop_harness",
+        src = "tests/tooling/test_desktop_harness.py",
+        data = [_GRAPH + "fixture_host.py", ".bazelrc", ".bazelversion"],
+    )
 
     fixture_test(
         name = "desktop_qualification",
@@ -54,5 +46,13 @@ def tooling_tests(name = "portable_tooling"):
 
     native.test_suite(
         name = name,
-        tests = [":tooling_" + stem for stem in _TESTS] + [":desktop_qualification", ":runtime_host", ":runtime_measurement", ":runtime_preparation", ":runtime_qualification"],
+        tests = [
+            ":application_qualification",
+            ":desktop_qualification",
+            ":runtime_host",
+            ":runtime_measurement",
+            ":runtime_preparation",
+            ":runtime_qualification",
+            ":tooling_test_desktop_harness",
+        ],
     )

@@ -22,6 +22,17 @@ internal sealed partial class Qualification
             e.Name.LocalName is "Import" or "UsingTask" || e.Name.LocalName == "Target" && e.HasElements), file);
     }
 
+    private void CheckEditorArguments(string output, string name, string[] arguments)
+    {
+        string tree = Resolved(Combine(output, "workspace")), project = Combine(tree, name), sdk = Resolved(Sdk);
+        CheckDescriptor(project);
+        var result = Run(output, ["msbuild", project, "-target:Compile", "-getItem:CscCommandLineArgs", "-nologo", "-verbosity:quiet"],
+            executable: Dotnet, seconds: 60, environment: new() { ["MSBUILDDISABLENODEREUSE"] = "1", ["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"] = "false" });
+        var observed = JsonNode.Parse(result.Output)!["Items"]!["CscCommandLineArgs"]!.AsArray().Select(i => (string)i!["Identity"]!);
+        Require(observed.SequenceEqual(arguments.Select(a => a.Replace("{workspace}", tree).Replace("{sdk}", sdk))),
+            "Compiler arguments changed during evaluation: " + name);
+    }
+
     private void Editor(Options options)
     {
         bool edited = options.Flag("edited");
@@ -59,15 +70,16 @@ internal sealed partial class Qualification
         timer.Stop();
         string graph = Combine(producer, "bazel-bin/editor.graph"), output = Combine(root, phase), report = Combine(graph, "report.json");
         var projects = CheckSnapshot(graph, phase, "report.json");
-        string solution = Run(Rules, ["examples/graph-editor/export.py", "--report", report, "--workspace", Combine(graph, "workspace"),
-            "--sdk", Sdk, "--output", output], executable: Python).Output.Trim();
+        string solution = ExportSnapshot(report, Combine(graph, "workspace"), Sdk, output);
         string canary = Combine(output, "workspace/Directory.Build.props"), marker = Combine(output, "graph-editor.json");
         File.WriteAllText(canary, "<Project><Import Project=\"graph-editor-must-not-import.props\" /></Project>");
         var metadata = Read(marker);
         metadata["files"]!["workspace/Directory.Build.props"] = Digest(canary);
         metadata["qualificationControl"] = "Copied props imports a nonexistent file; generated project descriptors have no imports";
         Write(marker, metadata);
-        foreach (string file in Directory.EnumerateFiles(Combine(output, "workspace"), "*.csproj", SearchOption.AllDirectories)) CheckDescriptor(file);
+        foreach (var project in projects)
+            CheckEditorArguments(output, (string)project!["project"]!, project["compilerArguments"]!.Deserialize<string[]>()!);
+        CheckSnapshot(output, phase, "design-time.json");
         Write(Combine(root, phase + "-receipt.json"), new { phase, buildSeconds = timer.Elapsed.TotalSeconds, reportSHA256 = Digest(report),
             projects = projects.Select(p => p!["project"]), solution, sourceSHA256 = Digest(source) });
         Console.WriteLine(solution);

@@ -12,6 +12,7 @@ internal sealed partial class Qualification
         try
         {
             Reject(() => NewRoot(temp));
+            new Qualification().CheckExport(temp, Reject);
             string project = Combine(temp, "descriptor.csproj");
             File.WriteAllText(project, "<Project><Target Name=\"Compile\" /></Project>");
             CheckDescriptor(project);

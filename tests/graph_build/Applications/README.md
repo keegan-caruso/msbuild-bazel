@@ -28,8 +28,10 @@ apps=(bash scripts/managed.sh tests/graph_build/Applications/Applications.csproj
   run `bash /tmp/new-watch/watch.sh` or `bash /tmp/new-watch/watch-restart.sh`
   and edit `source workspace/Library/Value.cs`. The retained callback builds with
   Bazel and copies mutable DLLs and PDBs. SDK compilation stays disabled.
-- The editor commands call the [Python exporter](../../../examples/graph-editor/README.md)
-  with two graph configurations. Configure each snapshot with Zed, record real
+- The editor commands [export snapshots](../../../examples/graph-editor/README.md)
+  with two sets of preprocessor symbols. MSBuild checks each project's literal
+  compiler arguments with a failing import in the copied props file.
+  Run `editor-zed` on each snapshot with `--rpc-log PATH`, record real
   C# hover and definition traffic and make an unsaved `editedAnswer` edit in
   the edited snapshot. Save RPC logs as `zed-cold-rpc.log` and
   `zed-edited-rpc.log` in the output directory. Verify them with
