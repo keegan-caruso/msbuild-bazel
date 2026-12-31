@@ -1,7 +1,9 @@
 """SDK bootstrap, runtime and native tool selection."""
 
+load("@platforms_contrib//os/linux/libc/glibc:glibc.bzl", "glibc_version_constraints")
+load("@platforms_contrib//os/linux/libc/musl:musl.bzl", "musl_version_constraints")
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
+load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_layout")
 load("//msbuild:graph.bzl", "msbuild_graph_runner")
 load("//msbuild:sync.bzl", "msbuild_sync_runner")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
