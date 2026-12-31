@@ -3,6 +3,7 @@
 load("@rules_pkg//pkg:providers.bzl", "PackageFilesInfo")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("@yq.bzl//yq:yq.bzl", "yq_test")
 load("//msbuild/testing:internal.bzl", "DOTNET_ISOLATED_ENV", "MSBuildSdkLayoutInfo")
 
 def dotnet_tool_check(name, tool):
@@ -276,11 +277,22 @@ def release_bundle(name, srcs, module_file, metadata, presubmit, tags = []):
     _release_bundle(name = name, archives = [":" + name + "_source", ":" + name + "_registry"], tags = tags)
 
     _bundle_test(
-        name + "_test",
+        name + "_contents_test",
         name,
         "check-source",
         args = [version, "$(rootpaths :%s_files)" % name],
         data = [":" + name + "_files", ":" + name + "_registry_files"],
+    )
+    yq_test(
+        name = name + "_presubmit_test",
+        file1 = presubmit,
+        file2 = "//:.bazelversion",
+        filter1 = "[.tasks.public_api.bazel, .bcr_test_module.tasks.layout.bazel, .bcr_test_module.module_path]",
+        filter2 = '[., ., ".bcr/smoke"]',
+    )
+    native.test_suite(
+        name = name + "_test",
+        tests = [":" + name + "_contents_test", ":" + name + "_presubmit_test"],
     )
 
 def native_tools_bundle(name, tags = [], **kwargs):

@@ -64,7 +64,6 @@ internal static class BundleTests
         Require(metadata["strip_prefix"]!.ToString() == root &&
             metadata["integrity"]!.ToString() == "sha256-" + Convert.ToBase64String(Convert.FromHexString(digest)) &&
             metadata["url"]!.ToString() == $"https://github.com/keegan-caruso/msbuild-bazel/releases/download/v{version}/{GetFileName(source)}", manifest);
-        Require(File.ReadAllText(".bcr/presubmit.yml").Contains("module_path: .bcr/smoke"), ".bcr/presubmit.yml");
         Require(File.ReadAllText(sources.Single(path => GetFileName(path) == ".bazelignore")) == ".bcr/smoke\n", ".bazelignore");
         Require(File.ReadAllText(".bcr/smoke/BUILD.bazel").Contains("name = \"layout\""), ".bcr/smoke/BUILD.bazel");
         var sdk = JsonNode.Parse(File.ReadAllText("global.json"))!["sdk"]!["version"]!;
