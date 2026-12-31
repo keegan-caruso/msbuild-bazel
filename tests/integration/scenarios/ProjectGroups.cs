@@ -256,14 +256,8 @@ internal sealed partial class Scenario
         CheckGroupActions("//:membership", "+group_contracts", "app", "left");
         Contains(Read(leftContract), "Left/Extra.cs");
 
-        Replace("Leaf/Leaf.csproj", "</PropertyGroup>", """
-            <RootNamespace>Demo</RootNamespace><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-            <DefineConstants>ONE;TWO</DefineConstants><Version>1.2.3</Version>
-            <PackageId>Demo.Lib</PackageId><IsPackable>true</IsPackable>
-            <SelfContained>false</SelfContained><PublishSingleFile>false</PublishSingleFile>
-            <Company>Demo</Company><CustomBuildLabel>leaf</CustomBuildLabel>
-            </PropertyGroup>
-            """);
+        const string leaf = "Leaf/Leaf.csproj";
+        Replace(leaf, "</PropertyGroup>", "<CustomBuildLabel>leaf</CustomBuildLabel></PropertyGroup>");
 
         // Both declarations use filegroups. Analysis must inspect the resolved
         // files before dropping source bodies from the Sync action.
@@ -285,9 +279,19 @@ internal sealed partial class Scenario
         Check(!ReadsBody("plain") && ReadsBody("full") && ReadsBody("imports") && ReadsBody("group_imports"),
             "Only plain C# contracts should omit source bytes from Sync");
 
-        Replace("Leaf/Leaf.csproj", "</PropertyGroup>", $"<RuntimeIdentifier>{Rid}</RuntimeIdentifier></PropertyGroup>");
-        Bazel("build", "//:plain");
-        Replace("Leaf/Leaf.csproj", "</PropertyGroup>", "<PublishAot>true</PublishAot></PropertyGroup>");
+        string plain = Read(leaf);
+        foreach (string element in new[]
+        {
+            """<PropertyGroup Condition="false"><Label>inactive</Label></PropertyGroup>""",
+            """<ItemGroup><Compile Remove="$(Generated)/*.cs" /></ItemGroup>""",
+            """<Import Project="unused.props" Condition="false" />""",
+            """<UsingTask TaskName="Unused" AssemblyFile="Unused.dll" Condition="false" />""",
+        })
+        {
+            Write(leaf, plain.Replace("</Project>", element + "</Project>"));
+            Contains(Fails("build", "//:plain"), "Compile membership requires plain C# SDK projects");
+        }
+        Write(leaf, plain.Replace("</PropertyGroup>", "<PublishAot>true</PublishAot></PropertyGroup>"));
         Contains(Fails("build", "//:plain"), "Set full_sync = True on msbuild_contract and managed_sdk = False");
 
         const string webProject = "Web/Web.csproj";
