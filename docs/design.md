@@ -62,7 +62,7 @@ The toolchain and its bootstrap runner share a single classification of the same
 | Mode | Trigger | How it runs | Trade-offs |
 | --- | --- | --- | --- |
 | **Ordinary staged** | Default portable path (`ArtifactTools` or shell fallback) | Stages inputs into a disposable directory on the output volume, runs `GraphBuild action`, publishes in-process | Portable across macOS, Linux, Windows, remote cache, and RBE; copies/links inputs per action |
-| **Direct Bazel sandbox** | Eligible partitions on macOS ARM64 and Linux (`SandboxBuild`, opt-in/out via `sandbox_inputs`) | Runs `GraphBuild sandbox-action` directly with `no-remote-exec`, reading sources and boundary refs via verified sandbox links | Avoids staging copies; remote-cacheable but local-exec only; depends on local symlink sandbox |
+| **Direct Bazel sandbox** | Eligible partitions on macOS ARM64 and Linux (`SandboxBuild`, opt in via `sandbox_inputs`) | Runs `GraphBuild sandbox-action` directly with `no-remote-exec`, reading sources and boundary refs via verified sandbox links | Avoids staging copies; remote-cacheable but local-exec only; depends on local symlink sandbox |
 
 ### Restore paths
 
