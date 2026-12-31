@@ -22,6 +22,8 @@ bazel_dep(name = "rules_shell", version = "0.10.0")
 
 bazel_binaries = use_extension("@rules_bazel_integration_test//:extensions.bzl", "bazel_binaries", dev_dependency = True)
 bazel_binaries.download(version_file = "//:.bazelversion")
+
+# The extension reports all three repositories as direct dev dependencies to bazel mod tidy.
 use_repo(
     bazel_binaries,
     "bazel_binaries",

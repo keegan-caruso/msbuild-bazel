@@ -100,7 +100,7 @@ _DATA = {
 
 def _managed_test(case, tools):
     target = "managed_" + case
-    args = ["$(rootpath @test_dotnet//:dotnet)", "$(rootpath :ManagedTests)", case]
+    args = ["$(rootpath @test_dotnet//:dotnet)", "$(rootpath :ManagedTests)/ManagedTests.dll", case]
     for tool in tools:
         args.append("RULES_MSBUILD_%s=$(rootpath :%s)/%s.dll" % (tool.upper(), tool, tool))
     if case == "SourceSdkArchiveTests":

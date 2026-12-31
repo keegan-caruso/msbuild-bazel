@@ -47,7 +47,7 @@ done
 FIXTURE
     log="$scratch/live.log"
     RULES_MSBUILD_BAZEL="$BIT_BAZEL_BINARY" bash "$sdk/progress.sh" \
-        --nosystem_rc --nohome_rc --noworkspace_rc "--output_base=$scratch/bazel" \
+        "--output_base=$scratch/bazel" \
         build //:fixture "--action_env=OBSERVER_LOG=$log" > "$log" 2>&1 || { cat "$log"; exit 1; }
     assert_contains "$log" '[SDK producer/product.stages/runtime]'
     assert_contains "$log" '[SDK producer/product.generated]'

@@ -2,7 +2,7 @@
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tests/source_sdk:strip_fixture.bzl", "runtime_strip_test")
-load(":test_support.bzl", "fixture_test")
+load(":test_support.bzl", "fixture_test", "python_fixture_test")
 
 _SDK = "tests/source_sdk/"
 _GRAPH = "tests/graph_build/"
@@ -85,7 +85,7 @@ def contributor_tests(name = "contributor_tests"):
     for key, data in _INPUTS.items():
         directory, stem = key.split("/")
         target = directory + "_" + stem
-        fixture_test(
+        python_fixture_test(
             name = target,
             src = "tests/%s/test_%s.py" % (directory, stem),
             data = data,

@@ -17,8 +17,9 @@ internal sealed partial class Scenario
     private const string Sandbox = "--strategy=MSBuildGraph=linux-sandbox";
 
     private readonly string runfiles = Environment.CurrentDirectory;
-    private readonly string Scratch = Directory.CreateTempSubdirectory("msbuild-bazel-integration-").FullName;
-    private string Consumer => Path.Combine(Scratch, "consumer");
+    private readonly string temporary = Directory.CreateTempSubdirectory("msbuild-bazel-integration-").FullName;
+    private string Scratch { get; set; }
+    private string Consumer => Path.Combine(temporary, "consumer");
     private string[]? standalone;
     private string Rules { get; }
     private string IntegrationDir => Path.Combine(runfiles, standalone == null ? "" : "bazel-bin", "tests", "integration");
@@ -28,18 +29,12 @@ internal sealed partial class Scenario
 
     private Scenario(bool nested)
     {
-        OutputBase = Path.Combine(Scratch, "bazel");
-        Rules = nested ? Path.Combine(Scratch, "msbuild-bazel") : runfiles;
+        Scratch = temporary;
+        OutputBase = Path.Combine(temporary, "bazel");
+        Rules = nested ? Path.Combine(temporary, "msbuild-bazel") : runfiles;
     }
 
-    private string Env(string name)
-    {
-        var value = Environment.GetEnvironmentVariable(name) ?? "";
-        if (value.Length == 0) return value;
-        if (name == "BAZEL_9" || name.EndsWith("_METADATA", StringComparison.Ordinal))
-            return string.Join(' ', value.Split(' ').Select(path => Path.GetFullPath(path, runfiles)));
-        return name is "RULES_ARCHIVE" or "NATIVE_HELPERS" ? Path.GetFullPath(value, runfiles) : value;
-    }
+    private static string Env(string name) => Environment.GetEnvironmentVariable(name) ?? "";
 
     private static int Main(string[] args)
     {
@@ -78,14 +73,17 @@ internal sealed partial class Scenario
                 else test.StandaloneGraph(name);
                 return;
             }
+            // Resolve each declared rootpath while still in the runfiles directory.
+            foreach (var key in Env("ENV_VARS_TO_ABSOLUTIFY").Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                Environment.SetEnvironmentVariable(key, Path.GetFullPath(Env(key)));
             // The framework's TEST_TMPDIR can inherit the rules checkout's .editorconfig.
             test.CopyFixture();
             Directory.CreateDirectory(test.Rules);
-            TarFile.ExtractToDirectory(test.Env("RULES_ARCHIVE"), test.Rules, false);
+            TarFile.ExtractToDirectory(Env("RULES_ARCHIVE"), test.Rules, false);
             Check(!Directory.EnumerateFileSystemEntries(test.Rules, "*", SearchOption.AllDirectories)
                 .Any(p => File.GetAttributes(p).HasFlag(FileAttributes.ReparsePoint)), "Linked rules archive entry");
             Directory.SetCurrentDirectory(test.Consumer);
-            test.Execute(test.Env("SCENARIO"));
+            test.RunCases(Env("SCENARIO").Split(' '));
         }
         finally
         {
@@ -93,9 +91,37 @@ internal sealed partial class Scenario
             finally
             {
                 Directory.SetCurrentDirectory(test.runfiles);
-                Delete(test.Scratch);
+                Delete(test.temporary);
             }
         }
+    }
+
+    private void RunCases(string[] cases)
+    {
+        if (cases.Length == 1)
+        {
+            Execute(cases[0]);
+            return;
+        }
+
+        // Keep the nested server and its action cache, never a previous case's sources.
+        List<Exception> failures = [];
+        for (int i = 0; i < cases.Length; ++i)
+        {
+            if (i != 0) RestoreFixture();
+            Scratch = Directory.CreateDirectory(Path.Combine(temporary, $"case-{i}")).FullName;
+            Console.WriteLine($"Running {cases[i]}");
+            try
+            {
+                Execute(cases[i]);
+                Console.WriteLine($"PASS {cases[i]}");
+            }
+            catch (Exception error)
+            {
+                failures.Add(new InvalidOperationException($"Failed //tests/integration:{cases[i]}", error));
+            }
+        }
+        if (failures.Count != 0) throw new AggregateException(failures);
     }
 
     private static void Check(bool ok, string message)
@@ -382,16 +408,23 @@ internal sealed partial class Scenario
     private static string Describe(string[] args) => string.Join(' ', args.Select(arg =>
         arg.StartsWith("--remote_cache=", StringComparison.Ordinal) ? "--remote_cache=<redacted>" : arg));
 
+    // Split graphs publish the compatibility tree only when explicitly requested.
+    private void BuildGraphWorkspace() => Bazel("build", "//:graph", "--output_groups=workspace,diagnostics");
+
+    // Startup flags preclude --version. Bazelisk can print its own version before Bazel's.
+    private string BazelVersion() => BazelStdout("version", "--gnu_format").Split('\n', StringSplitOptions.TrimEntries)
+        .Single(line => line.StartsWith("bazel ", StringComparison.Ordinal));
+
     private string Bazel(params string[] args) => Nested(args);
     private string BazelStdout(params string[] args) => Nested(args, stdoutOnly: true);
     private string Fails(params string[] args) => Nested(args, failure: true);
     private string Nested(string[] args, bool failure = false, bool stdoutOnly = false)
     {
-        string[] options = ["--nosystem_rc", "--nohome_rc", "--noworkspace_rc", "--output_base=" + OutputBase, args[0]];
+        string[] options = ["--output_base=" + OutputBase, args[0]];
         var cache = Env("RULES_MSBUILD_TEST_REPOSITORY_CACHE");
         if (cache != "" && args[0] is "build" or "test" or "run" or "coverage") options = [.. options, "--repository_cache=" + cache];
         Console.WriteLine($"bazel {Describe(args)}");
-        string[] command = standalone ?? [Env("BIT_BAZEL_BINARY")];
+        string[] command = standalone == null ? [Env("BIT_BAZEL_BINARY")] : [.. standalone, "--ignore_all_rc_files"];
         return Invoke(command[0], [.. command[1..], .. options, .. args[1..]], failure, stdoutOnly);
     }
     private void Shutdown()

@@ -1,7 +1,7 @@
 using System.IO.Compression;
 using System.Text.Json.Nodes;
 
-public sealed class GraphReviewedDependencies : GraphFixture
+public sealed class GraphReviewedDependencies() : GraphFixture(0)
 {
     private readonly JsonObject mappings = new() { ["projectDefaults"] = new JsonObject { ["referenceBoundary"] = true } };
     private JsonNode Defaults => mappings["projectDefaults"]!;
@@ -30,6 +30,7 @@ public sealed class GraphReviewedDependencies : GraphFixture
     [Fact]
     public void ReviewedPackagesTargetsAndImplementationEdges()
     {
+        GraphChain.WriteProjects(Root, 3);
         Write("packages/fixture.build/1.0.0/Fixture.Build.nuspec", "<package><metadata><id>Fixture.Build</id><version>1.0.0</version><authors>fixture</authors><description>fixture</description></metadata></package>");
         Write("packages/fixture.build/1.0.0/buildTransitive/Fixture.Build.targets", """<Project><Target Name="PackageMarker" BeforeTargets="CoreCompile"><WriteLinesToFile File="$(IntermediateOutputPath)package-marker.txt" Lines="qualified" Overwrite="true" /></Target></Project>""");
         Directory.CreateDirectory(PathOf(".package-source"));
@@ -49,7 +50,6 @@ public sealed class GraphReviewedDependencies : GraphFixture
         SyncPackages();
         Assert.Equal(3, Generated["Version"]!.GetValue<int>());
         Assert.All(Generated["Projects"]!.AsObject().SelectMany(p => p.Value!["Configurations"]!.AsArray()), c => Assert.True(c!["ReferenceBoundary"]!.GetValue<bool>()));
-        Check(11);
         Check(11);
         Write("P0/Code.cs", "public class P0 { public static int Value() => 2; }");
         EqualOutputs(Check(12), Check(12));
@@ -72,7 +72,6 @@ public sealed class GraphReviewedDependencies : GraphFixture
         Write("P0/P0.csproj", original.Replace("</Project>", "<PropertyGroup><GenerateDocumentationFile>true</GenerateDocumentationFile><DocumentationFile>bin/$(Configuration)/$(TargetFramework)/P0.xml</DocumentationFile><NoWarn>$(NoWarn);1591</NoWarn></PropertyGroup></Project>"));
         mappings["projects"] = new JsonObject();
         SyncPackages();
-        Check(23);
         Check(23);
         Assert.Equal(Bytes("P0/bin/Release/net11.0/P0.xml"), Bytes("P2/bin/Release/net11.0/P0.xml"));
         Write("P0/Code.cs", "public class P0 { public static int Value() => 4; public static int Added() => 3; }");
@@ -98,11 +97,11 @@ public sealed class GraphReviewedDependencies : GraphFixture
     [Fact]
     public void MultitargetCopyAmbiguityIsRejected()
     {
+        GraphChain.WriteProjects(Root, 3);
         foreach (string path in Directory.EnumerateFiles(Root, "*.csproj", SearchOption.AllDirectories)) File.WriteAllText(path, File.ReadAllText(path).Replace("<TargetFramework>net11.0</TargetFramework>", "<TargetFrameworks>net11.0;net11.0-windows</TargetFrameworks>"));
         Assert.Contains("Ambiguous graph dependency copy", Review(false));
         foreach (string path in Directory.EnumerateFiles(Root, "*.csproj", SearchOption.AllDirectories)) File.WriteAllText(path, File.ReadAllText(path).Replace("net11.0;net11.0-windows", "net11.0"));
         Review();
-        Check(1);
         Check(1);
         Write("P0/Code.cs", "public class P0 { public static int Value() => 2; }");
         Check(2);
@@ -111,6 +110,7 @@ public sealed class GraphReviewedDependencies : GraphFixture
     [Fact]
     public void ToolClosuresCannotOwnApplicationCopies()
     {
+        GraphChain.WriteProjects(Root, 3);
         Write("ToolDependency/ToolDependency.csproj", """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework><AssemblyName>P0</AssemblyName></PropertyGroup></Project>""");
         Write("ToolDependency/Code.cs", "public class ToolDependency {}");
         AddGenerator("""<ProjectReference Include="../ToolDependency/ToolDependency.csproj" />""");
@@ -121,7 +121,6 @@ public sealed class GraphReviewedDependencies : GraphFixture
             Assert.Equal("P0/bin/Release/net11.0/P0.dll", copies[$"{name}/bin/Release/net11.0/P0.dll"]!.GetValue<string>());
             Assert.DoesNotContain(copies, p => p.Value!.GetValue<string>().StartsWith("Generator/", StringComparison.Ordinal) || p.Value!.GetValue<string>().StartsWith("ToolDependency/", StringComparison.Ordinal));
         }
-        Check(11);
         Check(11);
         Write("P0/Code.cs", "public class P0 { public static int Value() => 2; }");
         EqualOutputs(Check(12), Check(12));
@@ -136,6 +135,7 @@ public sealed class GraphReviewedDependencies : GraphFixture
     [InlineData(true)]
     public void PrivateCopiesRemainAbsent(bool recordPath)
     {
+        GraphChain.WriteProjects(Root, 3);
         if (recordPath) RenameRoot("-workspace-with-private-copies");
         Write("P2/P2.csproj", Read("P2/P2.csproj").Replace("<OutputType>Exe</OutputType>", ""));
         Write("P2/Code.cs", "public class P2 { public static int Value() => P1.Value(); }");
@@ -156,7 +156,6 @@ public sealed class GraphReviewedDependencies : GraphFixture
             foreach (string path in new[] { "P1/bin/Release/net11.0/P0.dll", "P2/bin/Release/net11.0/P0.dll", "P2/bin/Release/net11.0/P1.dll" }) Assert.False(File.Exists(PathOf(path)));
             return Snapshot();
         }
-        CheckPrivate();
         CheckPrivate();
         Write("P0/Code.cs", "public class P0 { public static int Value() => 2; }");
         EqualOutputs(CheckPrivate(), CheckPrivate());

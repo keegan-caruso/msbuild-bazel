@@ -123,15 +123,10 @@ internal sealed partial class Qualification
             foreach (var project in new[] { "App/App.csproj", "Library/Library.vbproj" }) Edit(project, "net10.0", "net11.0");
             File.Copy(Combine(Rules, "global.json"), Combine(workspace, "global.json"), true);
             File.AppendAllText(Combine(workspace, "App/Program.cs"), "System.Console.WriteLine(\"VMR_RUNTIME=\" + System.Environment.Version);\n");
-            Run(Rules, ["build", "//tests/integration:rules_archive", "//tests/integration:Integration"]);
-            var sdk = Run(Rules, ["run", "//tests/suites:dotnet", "--", "--print-sdk-root"]).Output.Trim();
-            var tools = Combine(Rules, "bazel-bin/tests/integration");
-            Run(Rules, [Combine(Rules, "tests/integration/managed.sh")], executable: "bash", environment: new()
-            {
-                ["SCENARIO"] = "visual_basic", ["SDK_CACHE_URL"] = cache, ["BIT_WORKSPACE_DIR"] = workspace,
-                ["BIT_BAZEL_BINARY"] = Bazel, ["TEST_TMPDIR"] = root, ["RULES_ARCHIVE"] = Combine(tools, "rules.tar"),
-                ["INTEGRATION_HOST"] = Combine(sdk, "dotnet"), ["INTEGRATION_TOOL"] = Combine(tools, "Integration.tool"),
-            });
+            // Run the same pinned Bazel and managed tools as the regular Visual Basic test.
+            Run(Rules, ["test", "//tests/integration:visual_basic", "--nocache_test_results", "--test_output=errors",
+                "--test_timeout=7200", "--test_env=SOURCE_SDK_VB_ROOT", "--test_env=SDK_CACHE_URL"],
+                environment: new() { ["SOURCE_SDK_VB_ROOT"] = root, ["SDK_CACHE_URL"] = cache });
             CheckDirect(sync, cache != "", split);
             foreach (var (stage, value) in new[] { ("seed", 1), ("body", 2), ("independent-recovery", 2), ("recovered-edit", 3) })
             {

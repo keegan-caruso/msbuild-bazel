@@ -1,6 +1,6 @@
 """Offline tooling checks with a separate runfiles closure per test module."""
 
-load("//tests/suites:test_support.bzl", "fixture_test")
+load("//tests/suites:test_support.bzl", "fixture_test", "python_fixture_test")
 
 _GRAPH = "tests/graph_build/"
 _UPSTREAM = _GRAPH + "upstream/"
@@ -11,7 +11,7 @@ def tooling_tests(name = "portable_tooling"):
     Args:
         name: Label of the combined test suite.
     """
-    fixture_test(
+    python_fixture_test(
         name = "tooling_test_desktop_harness",
         src = "tests/tooling/test_desktop_harness.py",
         data = [_GRAPH + "fixture_host.py", ".bazelrc", ".bazelversion"],

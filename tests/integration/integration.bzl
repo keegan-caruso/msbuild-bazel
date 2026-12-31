@@ -1,8 +1,7 @@
-"""Versioned integration cases and their manual suites."""
+"""Integration cases and their manual suites."""
 
 load("@bazel_binaries//:defs.bzl", "bazel_binaries")
-load("@rules_bazel_integration_test//bazel_integration_test:defs.bzl", "bazel_integration_tests", "integration_test_utils")
-load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("@rules_bazel_integration_test//bazel_integration_test:defs.bzl", "bazel_integration_test")
 
 LINUX = ["@platforms//os:linux"]
 ARM = LINUX + ["@platforms//cpu:aarch64"]
@@ -55,36 +54,31 @@ _SHARED_FIXTURES = {
     },
 }
 
-GRAPH_ACCEPTANCE_CASES = [
-    "api_examples",
-    "graph_executable_smoke",
-    "graph_native_tools",
-    "graph_protocols",
-    "graph_tools",
-    "package_sdks",
-    "providers",
+# Each group reuses a private Bazel server for quickstart consumers only.
+# The individual labels remain available for focused tests and the Unix suite.
+_ACCEPTANCE = {
+    "acceptance_projects": ["api_examples", "package_sdks", "graph_executable_smoke", "graph_tools"],
+    "acceptance_tools": ["providers", "graph_native_tools", "graph_protocols"],
+}
+
+_INDEPENDENT_CASES = _ACCEPTANCE.keys() + [case for group in _ACCEPTANCE.values() for case in group] + [
+    "execution_requirements",
+    "sdk_repository",
 ]
 
-# These consumers have private workspaces, servers and output bases. Account
-# for each nested server in the local scheduler, including in small guests.
-_INDEPENDENT_CASES = GRAPH_ACCEPTANCE_CASES + ["execution_requirements", "sdk_repository"]
-
-def _case(name, fixture = "quickstart", platforms = [], suite = None, data = [], env = {}, inherit = [], helpers = [], metadata = {}):
-    """Declare the fixture, runner inputs and constraints once for all pinned Bazel versions.
+def _case(name, fixture = "quickstart", platforms = [], suite = None, data = [], env = {}, inherit = [], metadata = {}):
+    """Declare a scenario for the pinned Bazel version.
 
     Args:
         name: Scenario identifier.
         fixture: Public example or package-local fixture.
         platforms: Target compatibility constraints.
-        suite: Public suite label if different from name.
+        suite: Public test label if different from name.
         data: Extra case runfiles.
         env: Case-specific environment.
         inherit: Additional opt-in host variables.
-        helpers: Additional runner inputs.
-        metadata: Environment variable to ordered list of release metadata basenames.
+        metadata: Environment variable to release metadata basename.
     """
-    runner = name + "_runner"
-    case = name + "_cases"
     if fixture in ["quickstart", "catalog-web"]:
         path = "examples/" + fixture
         files = ["//:" + fixture.replace("-", "_") + "_sources"]
@@ -98,42 +92,31 @@ def _case(name, fixture = "quickstart", platforms = [], suite = None, data = [],
         settings["FIXTURE_INPUTS"] = json.encode(shared)
         data = data + ["fixtures/" + path for path in shared.values() if "fixtures/" + path not in files]
     metadata_files = []
-    for variable, releases in metadata.items():
-        paths = [release + ".metadata.json" for release in releases]
-        metadata_files.extend(paths)
-        settings[variable] = " ".join(["$(rootpath %s)" % path for path in paths])
+    for variable, release in metadata.items():
+        path_to_metadata = release + ".metadata.json"
+        metadata_files.append(path_to_metadata)
+        settings[variable] = "$(rootpath %s)" % path_to_metadata
     settings.update(
         RULES_ARCHIVE = "$(rootpath :rules_archive)",
         INTEGRATION_HOST = "$(rootpath @test_dotnet//:dotnet)",
         INTEGRATION_TOOL = "$(rootpath :Integration)",
-        SCENARIO = name,
     )
+    settings.setdefault("SCENARIO", name)
     inputs = [":rules_archive", ":Integration", "@test_dotnet//:dotnet", "@test_dotnet//:files"]
-    sh_binary(
-        name = runner,
-        testonly = True,
-        srcs = ["managed.sh"],
-        data = helpers,
-    )
-
     scheduling = "resources:memory:4096" if name in _INDEPENDENT_CASES else "exclusive"
-    bazel_integration_tests(
-        name = case,
+    bazel_integration_test(
+        name = suite or name,
         additional_env_inherit = ["BAZELISK_HOME", "RULES_MSBUILD_TEST_REPOSITORY_CACHE"] + inherit,
         bazel_binaries = bazel_binaries,
-        bazel_versions = bazel_binaries.versions.all,
+        bazel_version = bazel_binaries.versions.current,
         data = inputs + sorted(metadata_files) + data,
         env = settings,
+        startup_options = "--ignore_all_rc_files",
         tags = [scheduling, "local", "manual", "no-remote", "no-sandbox"] + (["external"] if name.endswith("_remote") else []),
         target_compatible_with = platforms,
-        test_runner = ":" + runner,
+        test_runner = ":managed_runner",
         workspace_files = files,
         workspace_path = path,
-    )
-    native.test_suite(
-        name = suite or name,
-        tags = ["manual"],
-        tests = integration_test_utils.bazel_integration_test_names(case, bazel_binaries.versions.all),
     )
 
 # The Unix suite includes portable cases and cases requiring Unix features.
@@ -146,7 +129,7 @@ UNIX_CASES = {
     "group_qualification": dict(platforms = UNIX),
     "group_recovery": dict(platforms = UNIX),
     "group_restore": dict(platforms = UNIX),
-    "group_sdk_change": dict(platforms = UNIX, metadata = {"GROUP_SDK_METADATA": ["sdk-10.0.302"]}),
+    "group_sdk_change": dict(platforms = UNIX, metadata = {"GROUP_SDK_METADATA": "sdk-10.0.302"}),
     "init": {},
     "init_tests": {},
     "locked_group_builds": {},
@@ -161,11 +144,11 @@ UNIX_CASES = {
     "providers": dict(data = ["fixtures/providers/consumer.bzl"]),
     "solutions": dict(platforms = UNIX),
     "source_globs": {},
-    "source_sdk": dict(helpers = ["source_sdk_progress.sh", "sdk_doctor_fixture.sh"]),
+    "source_sdk": dict(data = ["source_sdk_progress.sh", "sdk_doctor_fixture.sh"]),
     "traversal_contracts": dict(fixture = "traversal", platforms = UNIX),
     "traversal_partitions": dict(fixture = "traversal", platforms = UNIX),
     "visual_basic": dict(fixture = "visual_basic"),
-    "workspace_sdk": dict(platforms = UNIX, metadata = {"WORKSPACE_SDK_METADATA": ["sdk-11.0.101"]}),
+    "workspace_sdk": dict(platforms = UNIX, metadata = {"WORKSPACE_SDK_METADATA": "sdk-11.0.101"}),
 }
 
 _WEB_CACHE = ["SDK_WEB_CACHE_URL"]
@@ -176,8 +159,9 @@ _CASES = UNIX_CASES | {
         platforms = ARM,
         inherit = _RUNTIME_CACHE,
         metadata = {
-            "ASPNET_TEST_METADATA": ["aspnet-10.0.12", "aspnet-11.0.1"],
-            "CORE_TEST_METADATA": ["runtime-10.0.12"],
+            "ASPNET_10_METADATA": "aspnet-10.0.12",
+            "ASPNET_11_METADATA": "aspnet-11.0.1",
+            "CORE_TEST_METADATA": "runtime-10.0.12",
         },
         suite = "aspnet_runtimes",
     ),
@@ -192,41 +176,43 @@ _CASES = UNIX_CASES | {
         fixture = "worker",
         data = [":native_preparation_helpers"],
         env = {"NATIVE_HELPERS": "$(rootpath :native_preparation_helpers)"},
-        metadata = {"SDK_METADATA": ["sdk-11.0.101"]},
+        metadata = {"SDK_METADATA": "sdk-11.0.101"},
         platforms = ARM,
     ),
     "nuget_graph": dict(fixture = "nuget", inherit = _WEB_CACHE, platforms = LINUX),
     "nuget_sdks": dict(fixture = "notargets", inherit = _WEB_CACHE, platforms = ARM),
     "runtime_lock": dict(
         inherit = _RUNTIME_CACHE,
-        metadata = {"RUNTIME_TEST_METADATA": ["runtime-9.0.20", "runtime-10.0.12", "runtime-11.0.1"]},
+        metadata = {
+            "RUNTIME_9_METADATA": "runtime-9.0.20",
+            "RUNTIME_10_METADATA": "runtime-10.0.12",
+            "RUNTIME_11_METADATA": "runtime-11.0.1",
+        },
         platforms = ARM,
         suite = "runtime_locks",
     ),
     "runtime_repository": {},
     "sdk_extension": {},
     "sdk_lock": dict(
-        data = [":sdk_lock_bazel_9"],
-        env = {"BAZEL_9": "$(rootpaths :sdk_lock_bazel_9)"},
-        metadata = {"SDK_QUALIFICATION_METADATA": ["sdk-10.0.302"]},
+        metadata = {"SDK_QUALIFICATION_METADATA": "sdk-10.0.302"},
         platforms = LINUX,
         suite = "sdk_locks",
     ),
     "sdk_policy": dict(
-        helpers = ["sdk_update_fixture.sh"],
-        metadata = {"SDK_POLICY_METADATA": ["sdk-10.0.302"]},
+        data = ["sdk_update_fixture.sh"],
+        metadata = {"SDK_POLICY_METADATA": "sdk-10.0.302"},
         platforms = LINUX,
         suite = "sdk_policies",
     ),
     "sdk_repository": {},
     "sdk_versions": dict(
         inherit = ["SDK_VERSION_CACHE_URL"],
-        metadata = {"SDK_VERSION_METADATA": ["sdk-10.0.302", "sdk-11.0.101"]},
+        metadata = {"SDK_10_METADATA": "sdk-10.0.302", "SDK_11_METADATA": "sdk-11.0.101"},
         platforms = ARM,
     ),
-    "sdk_web": dict(helpers = ["WebProgram.cs.txt"], inherit = _WEB_CACHE, platforms = LINUX),
+    "sdk_web": dict(data = ["WebProgram.cs.txt"], inherit = _WEB_CACHE, platforms = LINUX),
     "shared_group_sources": {},
-    "traversal": dict(fixture = "traversal", helpers = ["CompilationLog.cs.txt"], inherit = ["TRAVERSAL_SLICE"], platforms = ARM),
+    "traversal": dict(fixture = "traversal", data = ["CompilationLog.cs.txt"], inherit = ["TRAVERSAL_SLICE"], platforms = ARM),
     "windows_archives": {},
 } | {
     name: dict(fixture = name, platforms = ARM)
@@ -237,7 +223,7 @@ _CASES = UNIX_CASES | {
 }
 
 # Graph probes use the same declared tools as the xUnit controls.
-_GRAPH_ENV = {"native_tools": ["CC"], "protocols": ["GRAPH_NATIVE_ADAPTER"]}
+_GRAPH_ENV = {"protocols": ["GRAPH_NATIVE_ADAPTER"]}
 
 _PROBES = {
     "consumer": ([], None),
@@ -280,5 +266,35 @@ def _probe(name, platforms, tool):
 CASES = _CASES | _REMOTE_CASES | {"graph_" + name: _probe(name, platforms, tool) for name, (platforms, tool) in _PROBES.items()}
 
 def integration(name):
-    """Declare a versioned integration test and its suite by scenario name."""
+    """Declare an integration test by scenario name."""
     _case(name = name, **CASES[name])
+
+def graph_acceptance(name):
+    """Register the portable quickstart scenarios in two isolated workspaces.
+
+    Args:
+        name: Aggregate Bazel test suite.
+    """
+    for group, cases in _ACCEPTANCE.items():
+        data = {}
+        inherit = {}
+        env = {"SCENARIO": " ".join(cases)}
+        probes = []
+        for case in cases:
+            options = CASES[case]
+            if options.get("fixture", "quickstart") != "quickstart" or options.get("platforms"):
+                fail("Expected a portable quickstart scenario: " + case)
+            data.update({file: True for file in options.get("data", [])})
+            inherit.update({key: True for key in options.get("inherit", [])})
+            settings = dict(options.get("env", {}))
+            if settings.pop("GRAPH_PROBE", None):
+                probes.append(case)
+            env.update(settings)
+        env["GRAPH_PROBE"] = " ".join(probes)
+        _case(group, data = data.keys(), env = env, inherit = inherit.keys())
+    native.test_suite(
+        name = name,
+        tags = ["manual"],
+        tests = [":" + group for group in _ACCEPTANCE],
+        visibility = ["//tests/suites:__pkg__"],
+    )

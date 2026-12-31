@@ -8,13 +8,13 @@ internal sealed partial class Scenario
         if (!web) SyntheticLock(false);
         SelectSdk();
         QuickstartSync();
-        var paths = Env(web ? "ASPNET_TEST_METADATA" : "RUNTIME_TEST_METADATA").Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        string[] hosts = web ? ["web", "future"] : ["older", "patched", "future"];
-        Check(paths.Length == hosts.Length, "Unexpected runtime metadata");
+        (string Host, string Path)[] releases = web
+            ? [("web", Env("ASPNET_10_METADATA")), ("future", Env("ASPNET_11_METADATA"))]
+            : [("older", Env("RUNTIME_9_METADATA")), ("patched", Env("RUNTIME_10_METADATA")), ("future", Env("RUNTIME_11_METADATA"))];
         static void Register(string name, string source, string version, bool aspnet) =>
             Append(ModuleFile, "\n" + ModuleBuilder.Register("runtime", name,
                 $"version=\"{version}\"" + (aspnet ? ",kind=\"aspnetcore\"" : ""), source, "linux-arm64"));
-        foreach (var (host, path) in hosts.Zip(paths))
+        foreach (var (host, path) in releases)
         {
             var source = host + "-metadata.json";
             var data = Json(path);
@@ -28,7 +28,7 @@ internal sealed partial class Scenario
             Register(host, source, release[web ? "aspnetcore-runtime" : "runtime"]!["version"]!.ToString(), web);
         }
         var build = new BuildFileBuilder();
-        foreach (var host in hosts) build.Launcher(host + "_app", runtime: host);
+        foreach (var (host, _) in releases) build.Launcher(host + "_app", runtime: host);
         build.Launcher("future_test", test: true, runtime: "future");
         if (web)
         {
@@ -112,7 +112,7 @@ internal sealed partial class Scenario
         if (!web) Copy("bazel-bin/graph.graph/report.json", Temp + "/seed-report.json");
         var seed = SdkProducts("seed");
         Shutdown();
-        foreach (var host in hosts) Delete(host + "-metadata.json");
+        foreach (var (host, _) in releases) Delete(host + "-metadata.json");
 
         void Recover()
         {
@@ -127,7 +127,7 @@ internal sealed partial class Scenario
             }
             Check(seed == SdkProducts("recovered"), "Runtime recovery changed products");
             if (Env("RUNTIME_CACHE_URL") != "") new ExecutionTrace(log).RemoteHits(("MSBuildGraph", 1));
-            SdkOffline("query", string.Join(" + ", hosts.Select(h => $"deps(@{h}//:runtime)")));
+            SdkOffline("query", string.Join(" + ", releases.Select(r => $"deps(@{r.Host}//:runtime)")));
             if (!web) return;
             foreach (var component in new[] { "core", "aspnet" })
             {

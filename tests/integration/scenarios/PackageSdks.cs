@@ -36,6 +36,7 @@ internal sealed partial class Scenario
         }
         void ConfigUnchanged()
         {
+            BuildGraphWorkspace();
             Check(Read("NuGet.Config") == config && Read(GraphWorkspace + "/App/bin/Release/net11.0/NuGet.Config") == config,
                 "Package SDK bootstrap changed authored NuGet.Config");
         }

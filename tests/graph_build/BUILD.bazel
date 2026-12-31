@@ -8,7 +8,10 @@ filegroup(
 )
 
 exports_files(
-    ["upstream/wpf/native.json"] + glob([
+    [
+        "acceptance.sh",
+        "upstream/wpf/native.json",
+    ] + glob([
         "*.cs.txt",
         "*.py",
         "upstream/*.json",
