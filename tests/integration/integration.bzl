@@ -55,19 +55,17 @@ _SHARED_FIXTURES = {
     },
 }
 
-GRAPH_ACCEPTANCE_CASES = [
-    "api_examples",
-    "graph_executable_smoke",
-    "graph_native_tools",
-    "graph_protocols",
-    "graph_tools",
-    "package_sdks",
-    "providers",
-]
+# Each group reuses a private Bazel server for quickstart consumers only.
+# The individual labels remain available for focused tests and the Unix suite.
+_ACCEPTANCE = {
+    "acceptance_projects": ["api_examples", "package_sdks", "graph_executable_smoke", "graph_tools"],
+    "acceptance_tools": ["providers", "graph_native_tools", "graph_protocols"],
+}
 
-# These consumers have private workspaces, servers and output bases. Account
-# for each nested server in the local scheduler, including in small guests.
-_INDEPENDENT_CASES = GRAPH_ACCEPTANCE_CASES + ["execution_requirements", "sdk_repository"]
+_INDEPENDENT_CASES = _ACCEPTANCE.keys() + [case for group in _ACCEPTANCE.values() for case in group] + [
+    "execution_requirements",
+    "sdk_repository",
+]
 
 def _case(name, fixture = "quickstart", platforms = [], suite = None, data = [], env = {}, inherit = [], helpers = [], metadata = {}):
     """Declare the fixture, runner inputs and constraints once for all pinned Bazel versions.
@@ -106,8 +104,8 @@ def _case(name, fixture = "quickstart", platforms = [], suite = None, data = [],
         RULES_ARCHIVE = "$(rootpath :rules_archive)",
         INTEGRATION_HOST = "$(rootpath @test_dotnet//:dotnet)",
         INTEGRATION_TOOL = "$(rootpath :Integration)",
-        SCENARIO = name,
     )
+    settings.setdefault("SCENARIO", name)
     inputs = [":rules_archive", ":Integration", "@test_dotnet//:dotnet", "@test_dotnet//:files"]
     sh_binary(
         name = runner,
@@ -282,3 +280,33 @@ CASES = _CASES | _REMOTE_CASES | {"graph_" + name: _probe(name, platforms, tool)
 def integration(name):
     """Declare a versioned integration test and its suite by scenario name."""
     _case(name = name, **CASES[name])
+
+def graph_acceptance(name):
+    """Register the portable quickstart scenarios in two isolated workspaces.
+
+    Args:
+        name: Aggregate Bazel test suite.
+    """
+    for group, cases in _ACCEPTANCE.items():
+        data = {}
+        inherit = {}
+        env = {"SCENARIO": " ".join(cases)}
+        probes = []
+        for case in cases:
+            options = CASES[case]
+            if options.get("fixture", "quickstart") != "quickstart" or options.get("platforms"):
+                fail("Expected a portable quickstart scenario: " + case)
+            data.update({file: True for file in options.get("data", [])})
+            inherit.update({key: True for key in options.get("inherit", [])})
+            settings = dict(options.get("env", {}))
+            if settings.pop("GRAPH_PROBE", None):
+                probes.append(case)
+            env.update(settings)
+        env["GRAPH_PROBE"] = " ".join(probes)
+        _case(group, data = data.keys(), env = env, inherit = inherit.keys())
+    native.test_suite(
+        name = name,
+        tags = ["manual"],
+        tests = [":" + group for group in _ACCEPTANCE],
+        visibility = ["//tests/suites:__pkg__"],
+    )

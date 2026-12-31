@@ -24,6 +24,8 @@ bazelisk test //tests/suites:acceptance --jobs=2 --local_test_jobs=2 --test_outp
 
 Use `--local_test_jobs=1` on memory-constrained hosts. The smoke suite uses the pinned SDK in the current checkout. Run `//tests/integration:source_globs` when changing consumer setup or incremental build behavior.
 
+Graph acceptance shares two disposable Bazel workspaces across its nested scenarios. To reproduce a single scenario in a fresh workspace, run its label directly, for example `bazelisk test //tests/integration:graph_protocols`.
+
 ### Targeted suites
 
 | Command | Covers |

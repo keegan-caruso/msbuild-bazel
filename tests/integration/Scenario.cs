@@ -17,8 +17,9 @@ internal sealed partial class Scenario
     private const string Sandbox = "--strategy=MSBuildGraph=linux-sandbox";
 
     private readonly string runfiles = Environment.CurrentDirectory;
-    private readonly string Scratch = Directory.CreateTempSubdirectory("msbuild-bazel-integration-").FullName;
-    private string Consumer => Path.Combine(Scratch, "consumer");
+    private readonly string temporary = Directory.CreateTempSubdirectory("msbuild-bazel-integration-").FullName;
+    private string Scratch { get; set; }
+    private string Consumer => Path.Combine(temporary, "consumer");
     private string[]? standalone;
     private string Rules { get; }
     private string IntegrationDir => Path.Combine(runfiles, standalone == null ? "" : "bazel-bin", "tests", "integration");
@@ -28,8 +29,9 @@ internal sealed partial class Scenario
 
     private Scenario(bool nested)
     {
-        OutputBase = Path.Combine(Scratch, "bazel");
-        Rules = nested ? Path.Combine(Scratch, "msbuild-bazel") : runfiles;
+        Scratch = temporary;
+        OutputBase = Path.Combine(temporary, "bazel");
+        Rules = nested ? Path.Combine(temporary, "msbuild-bazel") : runfiles;
     }
 
     private string Env(string name)
@@ -85,7 +87,7 @@ internal sealed partial class Scenario
             Check(!Directory.EnumerateFileSystemEntries(test.Rules, "*", SearchOption.AllDirectories)
                 .Any(p => File.GetAttributes(p).HasFlag(FileAttributes.ReparsePoint)), "Linked rules archive entry");
             Directory.SetCurrentDirectory(test.Consumer);
-            test.Execute(test.Env("SCENARIO"));
+            test.RunCases(test.Env("SCENARIO").Split(' '));
         }
         finally
         {
@@ -93,9 +95,37 @@ internal sealed partial class Scenario
             finally
             {
                 Directory.SetCurrentDirectory(test.runfiles);
-                Delete(test.Scratch);
+                Delete(test.temporary);
             }
         }
+    }
+
+    private void RunCases(string[] cases)
+    {
+        if (cases.Length == 1)
+        {
+            Execute(cases[0]);
+            return;
+        }
+
+        // Keep the nested server and its action cache, never a previous case's sources.
+        List<Exception> failures = [];
+        for (int i = 0; i < cases.Length; ++i)
+        {
+            if (i != 0) RestoreFixture();
+            Scratch = Directory.CreateDirectory(Path.Combine(temporary, $"case-{i}")).FullName;
+            Console.WriteLine($"Running {cases[i]}");
+            try
+            {
+                Execute(cases[i]);
+                Console.WriteLine($"PASS {cases[i]}");
+            }
+            catch (Exception error)
+            {
+                failures.Add(new InvalidOperationException($"Failed //tests/integration:{cases[i]}", error));
+            }
+        }
+        if (failures.Count != 0) throw new AggregateException(failures);
     }
 
     private static void Check(bool ok, string message)

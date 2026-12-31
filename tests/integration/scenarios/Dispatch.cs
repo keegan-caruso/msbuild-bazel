@@ -36,9 +36,9 @@ internal sealed partial class Scenario
             Remote(name[..^7].ToUpperInvariant());
             return;
         }
-        if (Env("GRAPH_PROBE") is { Length: > 0 } probe)
+        if (Env("GRAPH_PROBE").Split(' ').Contains(name))
         {
-            GraphProbe(probe);
+            GraphProbe(name);
             return;
         }
         // Only public instance methods declared on Scenario are integration entry points.
