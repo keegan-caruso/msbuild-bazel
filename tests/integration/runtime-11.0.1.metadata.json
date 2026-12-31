@@ -1,59 +1,10 @@
-{
-  "releases": [
-    {
-      "runtime": {
-        "version": "11.0.1",
-        "files": [
-          {
-            "name": "dotnet-apphost-pack-linux-arm64.tar.gz",
-            "rid": "linux-arm64",
-            "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-apphost-pack-11.0.1-linux-arm64.tar.gz",
-            "hash": "291ea827afefe2508da66e1ad10a5c6fb7b7e127ab5ae99128f60f6c4a63af1e5f9b968a086ca7749f2f7edd97d0ddda7413629f489234d5b83263d57951d1a4"
-          },
-          {
-            "name": "dotnet-apphost-pack-linux-x64.tar.gz",
-            "rid": "linux-x64",
-            "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-apphost-pack-11.0.1-linux-x64.tar.gz",
-            "hash": "e431f08229297a44f0b31caf01a9ff74025a7c7d06e9e271b600680cc0dcacbc71e66e8b7532943585994daf7b1c6f821cdf3d526c616a54ba9411e7f70e4b33"
-          },
-          {
-            "name": "dotnet-apphost-pack-osx-arm64.tar.gz",
-            "rid": "osx-arm64",
-            "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-apphost-pack-11.0.1-osx-arm64.tar.gz",
-            "hash": "6b0b967e36d49e828bb2bc71b13733a6d64dfd10700b9af857d82e7ace1e35f7e30f80f15f199503a347d207b5631020ea7559251b32375e6e12b5f7e4fede36"
-          },
-          {
-            "name": "dotnet-apphost-pack-osx-x64.tar.gz",
-            "rid": "osx-x64",
-            "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-apphost-pack-11.0.1-osx-x64.tar.gz",
-            "hash": "16e4feff0cf52bd5c2a7aa049b603bb76f6e1380583f3a381de20e66afd4da04372ffe51b43d43f6d5b21d95989670b7cf079f63f7669ff9b0a476ff58c70951"
-          },
-          {
-            "name": "dotnet-runtime-linux-arm64.tar.gz",
-            "rid": "linux-arm64",
-            "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-runtime-11.0.1-linux-arm64.tar.gz",
-            "hash": "a5fb1ed3d8410f58e1bc7612920db4c26be799e3908283a71218a17d782de1652d6f55da2e416208618e5f560126e8edf4b22980875226c46df51b2a164d6d95"
-          },
-          {
-            "name": "dotnet-runtime-linux-x64.tar.gz",
-            "rid": "linux-x64",
-            "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-runtime-11.0.1-linux-x64.tar.gz",
-            "hash": "9fab9a585caf3b67338603403e9ba766fa886da51b1bf6ddb73fab1a4d435defbee99f760405fc93f6c8f824a91c9e0f2d51d8c965db032eb3779e7923c5ae7d"
-          },
-          {
-            "name": "dotnet-runtime-osx-arm64.tar.gz",
-            "rid": "osx-arm64",
-            "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-runtime-11.0.1-osx-arm64.tar.gz",
-            "hash": "ea3ba381d3313ef87fdcc8efbfdf2ad5f45e0dfec1d33e6a79a9780d0a3f300717c8f58a2d8d5ba6fe1ce3847c33a78740b993753470a505895cdfecb30c695a"
-          },
-          {
-            "name": "dotnet-runtime-osx-x64.tar.gz",
-            "rid": "osx-x64",
-            "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-runtime-11.0.1-osx-x64.tar.gz",
-            "hash": "9f95100b7666d2709aa4bab37466d35e19fb415ba16bacf5f5a6c6a5a406c9f062e2195f58eb47dfa543f0b7edbaaff47f8c05755bd939f50985b237f0d7d0eb"
-          }
-        ]
-      }
-    }
-  ]
-}
+{"releases": [{"runtime": {"version": "11.0.1", "files": [
+  {"name": "dotnet-apphost-pack-linux-arm64.tar.gz", "rid": "linux-arm64", "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-apphost-pack-11.0.1-linux-arm64.tar.gz", "hash": "291ea827afefe2508da66e1ad10a5c6fb7b7e127ab5ae99128f60f6c4a63af1e5f9b968a086ca7749f2f7edd97d0ddda7413629f489234d5b83263d57951d1a4"},
+  {"name": "dotnet-apphost-pack-linux-x64.tar.gz", "rid": "linux-x64", "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-apphost-pack-11.0.1-linux-x64.tar.gz", "hash": "e431f08229297a44f0b31caf01a9ff74025a7c7d06e9e271b600680cc0dcacbc71e66e8b7532943585994daf7b1c6f821cdf3d526c616a54ba9411e7f70e4b33"},
+  {"name": "dotnet-apphost-pack-osx-arm64.tar.gz", "rid": "osx-arm64", "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-apphost-pack-11.0.1-osx-arm64.tar.gz", "hash": "6b0b967e36d49e828bb2bc71b13733a6d64dfd10700b9af857d82e7ace1e35f7e30f80f15f199503a347d207b5631020ea7559251b32375e6e12b5f7e4fede36"},
+  {"name": "dotnet-apphost-pack-osx-x64.tar.gz", "rid": "osx-x64", "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-apphost-pack-11.0.1-osx-x64.tar.gz", "hash": "16e4feff0cf52bd5c2a7aa049b603bb76f6e1380583f3a381de20e66afd4da04372ffe51b43d43f6d5b21d95989670b7cf079f63f7669ff9b0a476ff58c70951"},
+  {"name": "dotnet-runtime-linux-arm64.tar.gz", "rid": "linux-arm64", "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-runtime-11.0.1-linux-arm64.tar.gz", "hash": "a5fb1ed3d8410f58e1bc7612920db4c26be799e3908283a71218a17d782de1652d6f55da2e416208618e5f560126e8edf4b22980875226c46df51b2a164d6d95"},
+  {"name": "dotnet-runtime-linux-x64.tar.gz", "rid": "linux-x64", "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-runtime-11.0.1-linux-x64.tar.gz", "hash": "9fab9a585caf3b67338603403e9ba766fa886da51b1bf6ddb73fab1a4d435defbee99f760405fc93f6c8f824a91c9e0f2d51d8c965db032eb3779e7923c5ae7d"},
+  {"name": "dotnet-runtime-osx-arm64.tar.gz", "rid": "osx-arm64", "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-runtime-11.0.1-osx-arm64.tar.gz", "hash": "ea3ba381d3313ef87fdcc8efbfdf2ad5f45e0dfec1d33e6a79a9780d0a3f300717c8f58a2d8d5ba6fe1ce3847c33a78740b993753470a505895cdfecb30c695a"},
+  {"name": "dotnet-runtime-osx-x64.tar.gz", "rid": "osx-x64", "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/11.0.1/dotnet-runtime-11.0.1-osx-x64.tar.gz", "hash": "9f95100b7666d2709aa4bab37466d35e19fb415ba16bacf5f5a6c6a5a406c9f062e2195f58eb47dfa543f0b7edbaaff47f8c05755bd939f50985b237f0d7d0eb"}
+]}}]}
