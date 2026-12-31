@@ -59,8 +59,8 @@ internal sealed partial class Qualification
                 build.Contains("pack_names=" + Literal(packs)) && build.Contains("native_aot_packs=" + Literal(aot)), "SDK declaration arguments");
             foreach (var file in new[] { "sdk_declarations.bzl", "runtime_strip.bzl" })
                 Require(File.ReadAllText(Combine(path, file)) == File.ReadAllText(Combine(Here, file)), "Staged declaration " + file);
-            Require(build.Contains("py_binary(name=\"zstd_tool\",srcs=[\"sdk_zstd.py\"],main=\"sdk_zstd.py\",python_version=\"3.15\")") == zstd &&
-                module.Contains("python.toolchain(python_version=\"3.15\")") == zstd && File.Exists(Combine(path, "sdk_zstd.py")) == zstd,
+            Require(module.Contains("""bazel_dep(name="zstd",version="1.5.7.bcr.3")""") == zstd &&
+                !module.Contains("rules_python") && !File.Exists(Combine(path, "sdk_zstd.py")),
                 "Optional compressor declaration");
         }
     }

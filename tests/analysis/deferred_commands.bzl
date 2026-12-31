@@ -3,7 +3,7 @@
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild/source_sdk:source_action.bzl", "NativeDriverInfo", "sdk_layout", "sdk_zstd", "source_sdk")
 load("//msbuild/testing:defs.bzl", "NATIVE_TOOLS", "SHELL_TOOLCHAIN", "run_staged_graph")
-load(":helpers.bzl", "action", "request")
+load(":helpers.bzl", "action", "failure_test", "request")
 
 _CommandInfo = provider("Files used by the graph command fixture.", fields = ["source", "tree", "output"])
 
@@ -97,9 +97,12 @@ def _sdk_args(env, target, large):
 def _zstd_tools(env, targets):
     compress = action(targets.archive, "SourceSdkZstd")
     extract = action(targets.layout, "SourceSdkLayout")
-    env.expect.that_bool(compress.argv[0].endswith("/command_zstd_tool.sh")).equals(True)
-    env.expect.that_str(extract.env["SDK_ZSTD"]).equals(compress.argv[0])
-    env.expect.that_collection([file.path for file in extract.inputs.to_list()]).contains(compress.argv[0])
+    tool = compress.argv[-4]
+    env.expect.that_str(compress.argv[-5]).equals("sdk-zstd")
+    env.expect.that_bool(tool.endswith("/command_zstd_tool.sh")).equals(True)
+    env.expect.that_str(extract.env["SDK_ZSTD"]).equals(tool)
+    for step in [compress, extract]:
+        env.expect.that_collection([file.path for file in step.inputs.to_list()]).contains(tool)
 
 def _driver(ctx):
     directory = ctx.actions.declare_directory(ctx.label.name + "/driver root")
@@ -170,8 +173,10 @@ def deferred_command_tests(name):
         analysis_test(name = target + "_test", target = ":" + target, impl = lambda env, target, large = large: _sdk_args(env, target, large))
 
     native.genrule(name = "command_zstd_tool", outs = ["command_zstd_tool.sh"], cmd = "touch $@", executable = True, tags = ["manual"])
-    sdk_zstd(name = "command_zstd", archive = ":command_archive", compressor = ":command_zstd_tool", tags = ["manual"])
+    sdk_zstd(name = "command_zstd", controller = ":fake_sdk", archive = ":command_archive", compressor = ":command_zstd_tool", tags = ["manual"])
     sdk_layout(name = "command_zstd_layout", controller = ":fake_sdk", archive = ":command_zstd", compressor = ":command_zstd_tool", tags = ["manual"])
+    sdk_layout(name = "command_missing_zstd", controller = ":fake_sdk", archive = ":command_zstd", tags = ["manual"])
+    failure_test(name + "_missing_zstd", ":command_missing_zstd", "requires a declared compressor")
     analysis_test(name = name + "_zstd_tools", targets = {"archive": ":command_zstd", "layout": ":command_zstd_layout"}, impl = _zstd_tools)
 
     _driver_rule(name = "command_driver", tags = ["manual"])

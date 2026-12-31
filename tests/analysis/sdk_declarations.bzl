@@ -34,7 +34,7 @@ def _check(env, targets, managed, zstd, labels):
     env.expect.that_bool(targets["layout"]["managed_only"]).equals(managed)
     env.expect.that_collection(targets["layout"]["pack_names"]).contains_exactly(_PACKS)
     env.expect.that_collection(targets["layout"]["native_aot_packs"]).contains_exactly(_AOT)
-    for name in ["layout"] + (["full_layout"] if managed else []) + (["layout_zstd"] if zstd else []):
+    for name in ["layout"] + (["full_layout"] if managed else []) + (["sdk_zstd", "layout_zstd"] if zstd else []):
         text(name, "controller", "@producer//:controller")
         env.expect.that_collection(targets[name]["exec_compatible_with"]).contains_exactly([labels["@platforms//os:linux"], labels["@platforms//cpu:aarch64"]])
     for name, layout, dotnet in [("produced", ":full_layout" if managed else ":layout", ":full_dotnet" if managed else ":dotnet"), ("produced_managed", ":managed_layout", ":dotnet")]:
@@ -51,7 +51,9 @@ def _check(env, targets, managed, zstd, labels):
     text("layout", "archive", ":sdk")
     env.expect.that_bool("sdk_zstd" in targets).equals(zstd)
     env.expect.that_bool("layout_zstd" in targets).equals(zstd)
+    env.expect.that_bool("zstd_tool" in targets).equals(zstd)
     if zstd:
+        text("zstd_tool", "actual", "@zstd//:zstd_cli")
         text("layout_zstd", "archive", ":sdk_zstd")
         text("sdk_zstd_provenance", "output_group", "provenance")
         text("sdk_zstd", "compressor", ":zstd_tool")
@@ -75,6 +77,7 @@ def sdk_declaration_test(name, managed = False, zstd = False):
     )
     targets = native.existing_rules()
     labels = {label: str(native.package_relative_label(label)) for label in [
+        "@zstd//:zstd_cli",
         "@producer//:archive",
         "@producer//:driver",
         "@producer//:layout",

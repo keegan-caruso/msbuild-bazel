@@ -1,11 +1,65 @@
 using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO.Compression;
+using System.Text.Json.Nodes;
 
 namespace RulesMSBuild.ArtifactTools;
 
 internal static class SdkExtraction
 {
+    internal static void Recompress(string[] args)
+    {
+        var tool = Path.GetFullPath(args[0]);
+        using var version = Process.Start(new ProcessStartInfo(tool, ["-q", "--version"]) { RedirectStandardOutput = true })!;
+        var reported = version.StandardOutput.ReadToEnd().Trim();
+        version.WaitForExit();
+        if (version.ExitCode != 0 || reported != "1.5.7")
+        {
+            throw new InvalidDataException("SDK compression requires zstd 1.5.7");
+        }
+
+        // Stream the original tar bytes, including member metadata and final padding.
+        using var input = new GZipStream(File.OpenRead(args[1]), CompressionMode.Decompress);
+        var start = new ProcessStartInfo(tool, ["-q", "-9", "--long=26", "--check", "--single-thread", "-o", args[2], "-"])
+        {
+            RedirectStandardInput = true
+        };
+        using var process = Process.Start(start)!;
+        string tarHash;
+        try
+        {
+            using (var output = process.StandardInput.BaseStream)
+            {
+                tarHash = FileDigests.CopyAndSha256Lower(input, output);
+            }
+            process.WaitForExit();
+            if (process.ExitCode != 0)
+            {
+                throw new InvalidDataException("SDK recompression failed");
+            }
+        }
+        finally
+        {
+            ProcessRunner.TryKillTree(process);
+        }
+        var provenance = new JsonObject
+        {
+            ["upstreamGzipSha256"] = FileDigests.Sha256Lower(args[1]),
+            ["tarSha256"] = tarHash,
+            ["zstdSha256"] = FileDigests.Sha256Lower(args[2]),
+            ["zstdVersion"] = reported,
+            ["compression"] = new JsonObject
+            {
+                ["compression_level"] = 9,
+                ["window_log"] = 26,
+                ["enable_long_distance_matching"] = 1,
+                ["checksum_flag"] = 1,
+                ["nb_workers"] = 0
+            }
+        };
+        File.WriteAllText(args[3], provenance.ToJsonString() + "\n");
+    }
+
     internal static void Extract(string[] args)
     {
         if (args.Length < 9 || (args.Length - 9) % 2 != 0)
@@ -142,7 +196,13 @@ internal static class SdkExtraction
         if (archive.EndsWith(".tar.zst", StringComparison.Ordinal))
         {
             var compressor = Environment.GetEnvironmentVariable("SDK_ZSTD") ?? throw new InvalidDataException("Missing declared SDK compressor");
-            var start = new ProcessStartInfo(Path.GetFullPath(compressor), ["--decompress", archive]) { RedirectStandardOutput = true };
+            // Bazel's sandbox supplies symlink inputs. Force follows them, but must not
+            // allow zstd to pass an uncompressed stream through as a valid frame.
+            var start = new ProcessStartInfo(Path.GetFullPath(compressor),
+                ["-q", "--decompress", "--force", "--no-pass-through", "--stdout", "--", archive])
+            {
+                RedirectStandardOutput = true
+            };
             using var process = Process.Start(start)!;
             try
             {

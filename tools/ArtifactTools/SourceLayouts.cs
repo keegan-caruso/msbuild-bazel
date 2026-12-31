@@ -27,6 +27,7 @@ internal static class SourceLayouts
         Add("pack-sdk-layout", "Compose a compiler with standalone application packs.", 7, 8, PackSdk);
         Add("source-runtime-layout", "Stage the two VMR shared frameworks.", 7, 7, Runtime);
         Add("runtime-native-sources", "Prepare native runtime sources and version inputs.", 6, 6, NativeSources);
+        Add("sdk-zstd", "Recompress an SDK installer without changing the tar stream.", 4, 4, SdkExtraction.Recompress);
         Add("sdk-layout", "Extract a declared SDK inventory and package overlays.", 9, int.MaxValue, SdkExtraction.Extract);
     }
 

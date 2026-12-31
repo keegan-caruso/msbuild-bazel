@@ -84,6 +84,9 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         Package("sdk-archive", "sdk", "two.tar.gz", "modes");
         Assert.Equal(File.ReadAllBytes(PathOf("one.tar.gz")), File.ReadAllBytes(PathOf("two.tar.gz")));
 
+        Package("sdk-layout", "one.tar.gz", "unpacked", "full", "", "", "", "", "", "");
+        Assert.Equal("binary", Read("unpacked/bin/tool"));
+
         // Readers that apply the ustar prefix to GNU entries must still see "." at the root.
         using (var raw = new GZipStream(File.OpenRead(PathOf("one.tar.gz")), CompressionMode.Decompress))
         {
@@ -242,6 +245,55 @@ public sealed class SourceSdkArchiveTests : ToolFixture
                 Assert.Contains("VMR commit revision", result.Stderr);
             }
         }
+    }
+
+    [Fact]
+    public void RecompressionPreservesTarBytesAndChecksums()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var tool = Tool("Zstd");
+        using (var gzip = new GZipStream(File.Create(PathOf("sdk.tar.gz")), CompressionLevel.Fastest))
+        using (var writer = new TarWriter(gzip))
+        {
+            using var host = new MemoryStream("host"u8.ToArray());
+            writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "dotnet") { Mode = (UnixFileMode)0x1ed, DataStream = host });
+            writer.WriteEntry(new PaxTarEntry(TarEntryType.SymbolicLink, "sdk/link") { LinkName = "../dotnet" });
+        }
+        foreach (var name in new[] { "first", "second" })
+        {
+            Package("sdk-zstd", tool, "sdk.tar.gz", name + ".tar.zst", name + ".json");
+        }
+        var compressed = File.ReadAllBytes(PathOf("first.tar.zst"));
+        Assert.Equal(compressed, File.ReadAllBytes(PathOf("second.tar.zst")));
+        Assert.Equal(Read("first.json"), Read("second.json"));
+        var decode = Run(tool, ["-d", "first.tar.zst", "-o", "decoded.tar"], Root);
+        Assert.True(decode.Code == 0, decode.Stderr);
+        using var original = new GZipStream(File.OpenRead(PathOf("sdk.tar.gz")), CompressionMode.Decompress);
+        using var tar = new MemoryStream();
+        original.CopyTo(tar);
+        Assert.Equal(tar.ToArray(), File.ReadAllBytes(PathOf("decoded.tar")));
+        using var report = JsonDocument.Parse(Read("first.json"));
+        foreach (var (key, file) in new[] { ("upstreamGzipSha256", "sdk.tar.gz"), ("tarSha256", "decoded.tar"), ("zstdSha256", "first.tar.zst") })
+        {
+            Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(PathOf(file)))), report.RootElement.GetProperty(key).GetString());
+        }
+        Assert.Equal("1.5.7", report.RootElement.GetProperty("zstdVersion").GetString());
+        Assert.Equal(1, report.RootElement.GetProperty("compression").GetProperty("checksum_flag").GetInt32());
+
+        File.CreateSymbolicLink(PathOf("input.tar.zst"), "first.tar.zst");
+        (int Code, string Stdout, string Stderr) Extract(string output) =>
+            Run(Dotnet, [ArtifactRunner, "sdk-layout", "input.tar.zst", output, "full", "", "", "", "", "", ""],
+                Root, new Dictionary<string, string?> { ["SDK_ZSTD"] = tool, ["PATH"] = "" });
+        var result = Extract("layout");
+        Assert.True(result.Code == 0, result.Stderr);
+        Assert.Equal("host", Read("layout/sdk/link"));
+        Assert.Equal("../dotnet", new FileInfo(PathOf("layout/sdk/link")).LinkTarget);
+        Assert.Equal((UnixFileMode)0x1ed, File.GetUnixFileMode(PathOf("layout/dotnet")));
+        compressed[^1] ^= 1;
+        File.WriteAllBytes(PathOf("first.tar.zst"), compressed);
+        Assert.NotEqual(0, Extract("corrupt").Code);
+        File.WriteAllBytes(PathOf("first.tar.zst"), tar.ToArray());
+        Assert.NotEqual(0, Extract("uncompressed").Code);
     }
 
     [Fact]

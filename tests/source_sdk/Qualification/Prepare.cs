@@ -37,9 +37,7 @@ internal sealed partial class Qualification
         ];
         if (zstd)
         {
-            module.Add("""bazel_dep(name="rules_python",version="2.5.2")""");
-            module.Add("""python=use_extension("@rules_python//python/extensions:python.bzl","python")""");
-            module.Add("""python.toolchain(python_version="3.15")""");
+            module.Add("""bazel_dep(name="zstd",version="1.5.7.bcr.3")""");
         }
         module.Add("bazel_dep(name=\"rules_cc\",version=\"0.2.31\")");
         module.Add($"local_path_override(module_name=\"rules_msbuild\",path={Literal(rules)})");
@@ -60,12 +58,6 @@ internal sealed partial class Qualification
         var aot = packs.Where(name => name.Contains(".NativeAOT.") || name.EndsWith(".ILCompiler", StringComparison.Ordinal));
         var layout = $"dict(split_frameworks=True,sdk_version={Literal(sdk)},sdk_files={Literal(inventory["files"]!)},"
             + $"sdk_directories={Literal(inventory["directories"]!)},pack_names={Literal(packs)},native_aot_packs={Literal(aot)})";
-        if (zstd)
-        {
-            Stage("sdk_zstd.py");
-            build.Add("""load("@rules_python//python:defs.bzl","py_binary")""");
-            build.Add("""py_binary(name="zstd_tool",srcs=["sdk_zstd.py"],main="sdk_zstd.py",python_version="3.15")""");
-        }
         build.Add($"sdk_targets(sdk_version={Literal(sdk)},runtime_version={Literal(runtime)},"
             + $"layout={layout},managed_only={managed},zstd={zstd})");
         File.WriteAllLines(Combine(workspace, "BUILD.bazel"), build);

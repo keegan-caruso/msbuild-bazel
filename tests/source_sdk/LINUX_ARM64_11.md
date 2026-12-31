@@ -123,7 +123,7 @@ Use a fresh output directory per run. To exercise only the compiler and app with
 
 ### Smaller transfers
 
-For a complete SDK handoff, pass `--sdk-zstd` during preparation. The generated workspace uses Bazel-managed Python 3.15 for compression and extraction. Fetch that toolchain before going offline. Run the following command in the generated workspace.
+For a complete SDK handoff, pass `--sdk-zstd` during preparation. Bazel builds the pinned zstd 1.5.7 CLI with the worker C/C++ toolchain. Fetch its dependencies before going offline. The bootstrap SDK streams the original tar bytes through this tool for compression and extraction. Run the following command in the generated workspace.
 
 ```bash
 bazelisk build //:sdk_zstd //:sdk_zstd_provenance

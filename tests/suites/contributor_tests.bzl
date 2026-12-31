@@ -15,7 +15,6 @@ _TEMPLATES = ["//msbuild/source_sdk:source_action.bzl", "//msbuild/source_sdk:pi
     "runtime_strip.bzl",
     "sdk_declarations.bzl",
     "sdk-layout-linux-arm64-11.json",
-    "sdk_zstd.py",
 ]]
 _NATIVE = [
     "global.json",
@@ -41,7 +40,6 @@ _INPUTS = {
     "source_sdk/worker_layer": ["//containers:worker_layer.py"],
     "source_sdk/runtime_strip": [_SDK + "runtime_strip.bzl", _SDK + "starlark_fixture.py"],
     "source_sdk/process_memory": _BENCH,
-    "source_sdk/sdk_zstd": [_SDK + "test_sdk_pack_layout.py", _SDK + "starlark_fixture.py", _SDK + "sdk_zstd.py", "//msbuild/source_sdk:source_action.bzl", "//msbuild/private:sdk_layout_files.bzl"],
     "host_tooling/cross_host_recovery": _RECOVERY + [_GRAPH + "cross_host_recovery.py", _GRAPH + "private_http_cache.py"],
     "host_tooling/linux_action_recovery": _RECOVERY,
     "host_tooling/read_only_cache_proxy": [_GRAPH + "read_only_cache_proxy.py"],
@@ -128,7 +126,7 @@ def contributor_tests(name = "contributor_tests"):
     suites = {
         "applications": [":application_qualification"],
         "runtime": [":runtime_host", ":runtime_measurement", ":runtime_preparation", ":runtime_qualification"],
-        "source_sdk": [":source_sdk_qualification", ":source_sdk_sdk_benchmark", "//tests/analysis:sdk_declarations"],
+        "source_sdk": [":source_sdk_qualification", ":source_sdk_sdk_benchmark", ":managed_SourceSdkArchiveTests", "//tests/analysis:sdk_declarations"],
         "sdk_contracts": [":sdk_contracts_sdk_bootstrap"],
     }
     for key, data in _INPUTS.items():
@@ -136,7 +134,6 @@ def contributor_tests(name = "contributor_tests"):
         target = directory + "_" + stem
         fixture_test(
             name = target,
-            artifacts = key == "source_sdk/sdk_zstd",
             src = "tests/%s/test_%s.py" % (directory, stem),
             data = data,
         )
