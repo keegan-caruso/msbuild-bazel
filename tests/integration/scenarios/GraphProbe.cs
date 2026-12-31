@@ -60,6 +60,12 @@ internal sealed partial class Scenario
     private void GraphConsumer()
     {
         Save("contract.json", Chain());
+        var original = Read(W2);
+        WorkerNode(W2, """
+            <Target Name="ProbeOptions" BeforeTargets="CoreCompile">
+              <Error Condition="'$(Probe)' != 'one,two=three' Or '$(Second)' != 'ok' Or '$(Option)' != 'cli value' Or '$(FromTarget)' != 'ok'" Text="Graph options lost" />
+            </Target>
+            """);
         const string test = "//:app_test";
         string program = Read("P2/Code.cs"), dependency = Read(WCode);
         void CheckTest()
@@ -72,9 +78,19 @@ internal sealed partial class Scenario
 
         Write(BuildFile, """
             load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_test")
-            msbuild_graph(name="app",contract="contract.json",srcs=glob(["P*/*.cs","P*/*.csproj"])+["Directory.Build.props","global.json"])
+            msbuild_graph(name="app",contract="contract.json",srcs=glob(["P*/*.cs","P*/*.csproj"])+["Directory.Build.props","global.json"],
+                env=select({"//conditions:default": {"FromTarget":"ok"}}),
+                args=select({"//conditions:default": ["-p:Option=target"]}))
             msbuild_graph_test(name="app_test",graph=":app",assembly="P2/bin/Release/net11.0/P2.dll")
             """);
+        const string env = "--@rules_msbuild//msbuild:env=", args = "--@rules_msbuild//msbuild:args=";
+        foreach (var native in new[] { "true", "false" })
+            Bazel("build", "//:app", "--@rules_msbuild//msbuild:native_helpers=" + native,
+                env + "Probe=one,two=three", env + "Second=ok", args + "-p:Option=first", args + "-p:Option=cli value");
+        Contains(Fails("build", "//:app", env + "BAD"), "expects NAME=value");
+        Contains(Fails("build", "//:app", env + "Path=bad"), "Reserved graph environment name");
+        Contains(Fails("build", "//:app", args + "-p:PathMap=bad"), "Reserved or conflicting graph property");
+        Write(W2, original);
         CheckTest();
 
         const string other = """System.Console.WriteLine("other");""";

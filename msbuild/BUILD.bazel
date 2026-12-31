@@ -1,7 +1,6 @@
 load(
     "//msbuild/private:defaults.bzl",
-    "dotnet_processor_count_setting",
-    "nuget_xmldoc_mode_setting",
+    "graph_options",
     "restricted_ipc_capability",
     "sandbox_inputs_setting",
     "single_node_setting",
@@ -95,12 +94,12 @@ single_node_setting(
     build_setting_default = False,
 )
 
-dotnet_processor_count_setting(
-    name = "dotnet_processor_count",
-    build_setting_default = "",
+graph_options(
+    name = "env",
+    build_setting_default = [],
 )
 
-nuget_xmldoc_mode_setting(
-    name = "nuget_xmldoc_mode",
-    build_setting_default = "",
+graph_options(
+    name = "args",
+    build_setting_default = [],
 )

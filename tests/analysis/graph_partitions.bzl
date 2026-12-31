@@ -38,6 +38,7 @@ def _processor_budget(env, target, expected):
     env.expect.that_collection(inputs).not_contains("tests/analysis/contract.json")
     settings = action(target, "MSBuildGraph").env
     env.expect.that_str(settings.get("DOTNET_PROCESSOR_COUNT", "")).equals(expected)
+    env.expect.that_str(settings["RULES_MSBUILD_GRAPH_ARGS"]).equals(json.encode(["-p:Sample=direct"]))
     env.expect.that_bool("UNRELATED_ACTION_SETTING" in settings).equals(False)
 
 def _unified_cache_restore_package_free(env, targets):
@@ -306,6 +307,7 @@ def partitions_tests(name, common):
     failure_test(name + "_sandbox_source_mapping", ":mapped_source__app", "requires unique generated C# project inputs")
     msbuild_graph_generated(
         name = "cpu_graph",
+        args = ["-p:Sample=direct"],
         partitions = groups,
         sandbox_inputs = True,
         **dict(boundary, source_root = "", runner = ":adapter_runner", split_outputs = False),
@@ -319,7 +321,7 @@ def partitions_tests(name, common):
     analysis_test(
         name = name + "_processor_budget_flag",
         target = ":cpu_graph__app",
-        config_settings = {str(Label("//msbuild:dotnet_processor_count")): "1"},
+        config_settings = {str(Label("//msbuild:env")): ["DOTNET_PROCESSOR_COUNT=1"]},
         impl = lambda env, target: _processor_budget(env, target, "1"),
     )
     msbuild_graph_generated(
@@ -410,9 +412,9 @@ def partitions_tests(name, common):
     msbuild_graph_generated(name = "locked", **locked)
     analysis_test(name = name + "_locked_inputs", targets = {"app": ":locked__app", "lib": ":locked__lib", "restore": ":locked_restore"}, impl = _locked_inputs)
     analysis_test(
-        name = name + "_nuget_xmldoc_mode_flag",
+        name = name + "_restore_environment",
         targets = {"restore": ":locked_restore"},
-        config_settings = {str(Label("//msbuild:nuget_xmldoc_mode")): "skip"},
+        config_settings = {str(Label("//msbuild:env")): ["NUGET_XMLDOC_MODE=skip"]},
         impl = lambda env, targets: _xmldoc_mode(env, targets, "skip"),
     )
     analysis_test(

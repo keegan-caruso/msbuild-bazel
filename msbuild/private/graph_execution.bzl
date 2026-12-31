@@ -1,8 +1,73 @@
 """Graph action execution dispatch: direct sandbox, BuildLauncher, and managed ArtifactTools."""
 
-load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "SINGLE_NODE_ENV")
+load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV", "GraphOptionsInfo", "SINGLE_NODE_ENV")
 load(":native_tools.bzl", "NATIVE_TOOLS_TYPE", "build_launcher", "unified_native_tools")
 load(":paths.bzl", "TOOLCHAIN")
+
+# Keep environment overrides out of runner state, SDK selection, Restore
+# sources, user profiles and deterministic output settings on every OS.
+_RESERVED = {key.upper(): True for key in list(DOTNET_ISOLATED_ENV) + list(DETERMINISTIC_BUILD_ENV) + [
+    "HOME",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMFILES",
+    "SYSTEMROOT",
+    "PATH",
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    "SYSTEMTEMP",
+    "LC_ALL",
+    "LANGUAGE",
+    "DOTNET_HOST_PATH",
+    "DOTNET_CLI_HOME",
+    "DOTNET_MULTILEVEL_LOOKUP",
+    "DOTNET_ADDITIONAL_DEPS",
+    "DOTNET_SHARED_STORE",
+    "DOTNET_STARTUP_HOOKS",
+    "NETCORESDKROOT",
+    "NETCORESDKBUNDLEDVERSIONSPROPS",
+    "NUGET_PACKAGES",
+    "NUGET_HTTP_CACHE_PATH",
+    "NUGET_PLUGINS_CACHE_PATH",
+    "NUGET_FALLBACK_PACKAGES",
+    "NUGETAUDIT",
+    "PATHMAP",
+    "USESHAREDCOMPILATION",
+    "DETERMINISTICTIMESTAMP",
+    "DETERMINISTICSOURCEPATHS",
+    "SOURCE_DATE_EPOCH",
+]}
+
+def graph_environment(ctx):
+    """Resolve explicit target and command-line values, with the last flag winning.
+
+    Args:
+      ctx: Graph or Restore rule context.
+
+    Returns:
+      Validated action environment entries.
+    """
+    result = {}
+    names = {}
+    entries = list(ctx.attr.env.items())
+    for setting in ctx.attr._graph_env[GraphOptionsInfo].values:
+        key, equals, value = setting.partition("=")
+        if not equals:
+            fail("--//msbuild:env expects NAME=value")
+        entries.append((key, value))
+    for key, value in entries:
+        name = key.upper()
+        if not name or name[0].isdigit() or not all([c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_" for c in name.elems()]):
+            fail("Invalid graph environment name: " + key)
+        if name in _RESERVED or name.startswith(("RULES_MSBUILD_", "MSBUILD", "RESTORE", "_BAZEL", "DOTNET_ROOT", "LC_")):
+            fail("Reserved graph environment name: " + key)
+        if name in names and names[name] != key:
+            fail("Inconsistent graph environment name casing: " + key)
+        names[name] = key
+        result[key] = value
+    return result
 
 def _staging_arguments(row):
     source, destination = row
@@ -75,11 +140,8 @@ def run_direct_graph(ctx, plan, exec_spec):
     if shared or cached:
         action_env["RULES_MSBUILD_PARTITION_ASSETS"] = restore_root
 
-    # A direct action has no shell environment. Let Bazel key an
-    # explicit .NET CPU budget without importing other host settings.
-    processors = ctx.attr._dotnet_processor_count_setting[DotnetProcessorCountSettingInfo].value
-    if processors:
-        action_env["DOTNET_PROCESSOR_COUNT"] = processors
+    if exec_spec.graph_args:
+        action_env["RULES_MSBUILD_GRAPH_ARGS"] = json.encode(exec_spec.graph_args)
     direct = ctx.actions.args()
     direct.add("exec")
     direct.add_all([runner], format_each = "%s/GraphBuild.dll", expand_directories = False)
@@ -128,10 +190,6 @@ def run_staged_graph(ctx, plan, exec_spec):
     if scope and cached:
         action_env["RULES_MSBUILD_SCOPED_RESTORE"] = "1"
 
-        # NuGet can skip XML documentation before it reaches the package tree.
-        xmldoc_mode = ctx.attr._nuget_xmldoc_mode_setting[NugetXmldocModeSettingInfo].value
-        if xmldoc_mode == "skip":
-            action_env["NUGET_XMLDOC_MODE"] = "skip"
     prepared_restore = not (shared or cached) and (prepare or args["prepared"] != None)
     if prepared_restore:
         # Bazel keys the SDK payload for both producer and consumer.
@@ -157,6 +215,8 @@ def run_staged_graph(ctx, plan, exec_spec):
     staging = depset(transitive = deferred) if deferred else None
     unified = unified_native_tools(ctx)
     if unified or not native_launcher or prepared_restore:
+        if exec_spec.graph_args:
+            args["args"] = exec_spec.graph_args
         request = ctx.actions.declare_file(ctx.label.name + ".graph-request.json")
         args.update({
             "partitionRestore": action_env.pop("RULES_MSBUILD_PARTITION_RESTORE", None),
@@ -185,6 +245,8 @@ def run_staged_graph(ctx, plan, exec_spec):
 
     # The released launcher supports ordinary and partitioned builds. For
     # in-process publication GraphBuild owns the stable staging directory.
+    if exec_spec.graph_args:
+        action_env["RULES_MSBUILD_GRAPH_ARGS"] = json.encode(exec_spec.graph_args)
     params = _released_args(ctx, args, staging)
     params.set_param_file_format("multiline")
     params.use_param_file("@%s", use_always = True)
