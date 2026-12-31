@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Load a Bazel-built OCI archive and pin the imported digest for the guest.
+# Load the Bazel image and pin the imported digest for the guest.
 set -euo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
@@ -15,11 +15,8 @@ case "$variant" in
 esac
 image_dir="$repo_root/.cache/apple-container/$arch${variant:+/$variant}"
 mkdir -p "$image_dir"
-target="//containers:apple_container_${variant:+${variant}_}dev_tar"
-"$bazelisk" "$@" build "$target" "--platforms=//containers:linux_$arch" --jobs=2 2>&1 | tee "$image_dir/build.log"
-archive=$("$bazelisk" "$@" cquery "$target" "--platforms=//containers:linux_$arch" --output=files)
-[[ -f "$archive" ]] || { echo "Expected a single OCI archive from $target" >&2; exit 1; }
-container image load --input "$archive"
+target="//containers:apple_container_${variant:+${variant}_}dev_load"
+"$bazelisk" "$@" run "$target" "--platforms=//containers:linux_$arch" --jobs=2 2>&1 | tee "$image_dir/build.log"
 built="rules_msbuild-debian13-${variant:+$variant-}dev:$arch"
 tag="${RULES_MSBUILD_CONTAINER_TAG:-$built}"
 if [[ "$tag" != "$built" ]]; then container image tag "$built" "$tag"; fi

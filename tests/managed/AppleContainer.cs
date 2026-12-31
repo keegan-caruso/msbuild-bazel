@@ -8,12 +8,12 @@ public sealed class ContainerCollection;
 public sealed class AppleContainer : ToolFixture
 {
     [Theory]
-    [InlineData(null, null, null, "apple_container_dev_tar", "rules_msbuild-debian13-dev")]
-    [InlineData(null, "full", "local/runtime:arm64", "apple_container_dev_tar", "rules_msbuild-debian13-dev")]
-    [InlineData(null, "managed", null, "apple_container_managed_dev_tar", "rules_msbuild-debian13-managed-dev")]
-    [InlineData(null, "native", "local/native:arm64", "apple_container_native_dev_tar", "rules_msbuild-debian13-native-dev")]
-    [InlineData("amd64", "native", null, "apple_container_native_dev_tar", "rules_msbuild-debian13-native-dev")]
-    public void ImportPinsTheBazelArchiveDigest(string? arch, string? variant, string? tag, string target, string repository)
+    [InlineData(null, null, null, "apple_container_dev_load", "rules_msbuild-debian13-dev")]
+    [InlineData(null, "full", "local/runtime:arm64", "apple_container_dev_load", "rules_msbuild-debian13-dev")]
+    [InlineData(null, "managed", null, "apple_container_managed_dev_load", "rules_msbuild-debian13-managed-dev")]
+    [InlineData(null, "native", "local/native:arm64", "apple_container_native_dev_load", "rules_msbuild-debian13-native-dev")]
+    [InlineData("amd64", "native", null, "apple_container_native_dev_load", "rules_msbuild-debian13-native-dev")]
+    public void ImportPinsTheLoadedImageDigest(string? arch, string? variant, string? tag, string target, string repository)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Apple Container uses POSIX scripts");
         const string script = "scripts/build-apple-container-image.sh";
@@ -23,17 +23,12 @@ public sealed class AppleContainer : ToolFixture
             set -eu
             test "$2" = "//containers:$TARGET"
             test "$3" = "--platforms=//containers:linux_${RULES_MSBUILD_CONTAINER_ARCH:-arm64}"
-            case "$1" in
-                build) touch "worker image.tar" ;;
-                cquery) echo "worker image.tar" ;;
-                *) exit 1 ;;
-            esac
+            test "$1" = run
             """);
         Write("tools/container", """
             #!/bin/bash
             set -eu
             case "$1 $2" in
-                "image load") test "$3" = --input && test "$4" = "worker image.tar" && test -f "$4" ;;
                 "image inspect") printf '[{"configuration":{"name":"%s","descriptor":{"digest":"%s"}}}]' "$3" "$DIGEST" ;;
                 "image tag")
                     if [[ "$4" == *@* ]]; then

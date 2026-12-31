@@ -1,11 +1,11 @@
-"""Developer images and tagged OCI archives for Apple Container."""
+"""Developer images, loaders and tagged archives for Apple Container."""
 
-load("@rules_oci//oci:defs.bzl", "oci_image", "oci_image_index")
+load("@rules_img//img:image.bzl", "image_index", "image_manifest")
+load("@rules_img//img:load.bzl", "image_load")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("@rules_python//python:defs.bzl", "py_binary")
 
 def apple_container_tools():
-    """Declare the shared Bazelisk layer and OCI archive writer."""
+    """Declare the shared Bazelisk layer."""
     pkg_tar(
         name = "bazelisk",
         srcs = select({
@@ -17,22 +17,16 @@ def apple_container_tools():
         tags = ["manual"],
     )
 
-    py_binary(
-        name = "oci_archive",
-        srcs = ["oci_archive.py"],
-        legacy_create_init = False,
-    )
-
 def apple_container_dev(name, base, tag, tars = []):
-    """Add guest tools to a worker and expose its tagged archive.
+    """Add guest tools to a worker and expose a loader and tagged archive.
 
     Args:
-        name: Public image target. The archive target adds a _tar suffix.
+        name: Public image target. The loader and archive add _load and _tar suffixes.
         base: Worker image label.
-        tag: Image tag embedded in the archive.
+        tag: Image tag for the loader and archive.
         tars: Additional layers required by this variant.
     """
-    oci_image(
+    image_manifest(
         name = name,
         base = base,
         env = {
@@ -41,24 +35,33 @@ def apple_container_dev(name, base, tag, tars = []):
             "RULES_MSBUILD_TAR": "/usr/bin/bsdtar",
         },
         tags = ["manual"],
-        tars = tars + [
+        layers = tars + [
             "@debian_trixie//libarchive-tools:data",
             ":bazelisk",
         ],
         visibility = ["//visibility:public"],
     )
+
+    # Apple synthesizes different indexes for direct and archive imports of a
+    # bare manifest. Supply the index so both paths pin the same digest.
     index = name.removesuffix("_dev") + "_index"
-    oci_image_index(
+    image_index(
         name = index,
-        images = [":" + name],
+        manifests = [":" + name],
         tags = ["manual"],
     )
-    native.genrule(
-        name = name + "_tar",
-        srcs = [":" + index],
-        outs = [name + ".tar"],
-        cmd = "$(execpath :oci_archive) $(SRCS) " + tag + " $@",
+    image_load(
+        name = name + "_load",
+        daemon = "containerization",
+        image = ":" + index,
+        tag = "docker.io/library/" + tag,
         tags = ["manual"],
-        tools = [":oci_archive"],
+        visibility = ["//visibility:public"],
+    )
+    native.filegroup(
+        name = name + "_tar",
+        srcs = [":" + name + "_load"],
+        output_group = "tarball",
+        tags = ["manual"],
         visibility = ["//visibility:public"],
     )
