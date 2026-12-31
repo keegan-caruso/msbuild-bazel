@@ -33,13 +33,12 @@ Use explicit tool overrides instead of PATH changes. Keep SDK and Bazelisk versi
 
 ## Evidence and scope
 
-Keep experiments small and independently runnable. Record command, observed result, and limits for behavioral changes in `docs/support.md`. Distinguish proposals from measured behavior; report blocked or unrun checks honestly.
+Keep experiments small and independently runnable. Report validation commands, observed results, and limits in the PR description — do not append per-PR qualification records or running performance updates to docs. Distinguish proposals from measured behavior; report blocked or unrun checks honestly.
 
 ## Documentation
 
-- Write for current users in plain language with short, dense sections; replace stale content instead of appending logs.
-- Scope by file and cross-link rather than repeating: `README.md` (value, entry points, scoped perf summary), `docs/design.md` (design), `docs/api.md` (configuration), `docs/support.md` (qualification/limits).
-- Keep the quick start practical with separate downloaded-SDK and source-built-SDK scenarios, explicit prerequisites and producer/toolchain boundaries, labeled non-standalone handoffs, and API-verified examples.
-- Summarize evidence with scope, pins, method, results, and material limits. Separate paired timings from profiles and correctness controls. Link pinned revisions for history; keep raw reports out of Git.
+- Keep docs simple, concise, and user-focused (Kubernetes-style: thin `README.md`, small single-purpose files in `docs/`). Replace stale content rather than appending logs.
+- No running performance updates and no per-PR qualification records in docs; update `docs/support.md` only when platform support or major limits actually change. Keep raw reports out of Git and link pinned commits for history if needed.
+- Scope by file and cross-link rather than repeating (`README.md`, `docs/design.md`, `docs/api.md`, `docs/support.md`, and `CONTRIBUTING.md`).
 - Use tables for comparisons and code blocks for commands. Cut redundant caveats, chronology, and speculation; keep decision-relevant limits.
 - For docs-only changes, check local links/anchors, snippet syntax, and `git diff --check`; run builds only to validate changed instructions; do not manually dispatch CI.
