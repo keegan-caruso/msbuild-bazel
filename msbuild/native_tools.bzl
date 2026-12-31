@@ -2,12 +2,30 @@
 
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 
+# Keep declarations in the rules repository. Registering toolchains in
+# downloaded archives would fetch all platforms during toolchain resolution.
+_RELEASES = {
+    "linux-arm64": "f4fafa7dbe5748e4ae12a1f205a56b439060ca2d93719754de35a59d23265eec",
+    "linux-x64": "141b70e580625c6bd229f65cb3d6a4bec9c9dacd943ea73bbc52329823819c4e",
+    "osx-arm64": "848bc58bbb5cce1fd75a54c1eeaa0631ad41a9c61a7e4086c8362fb3bfb68e67",
+    "win-x64": "dc69980e38c836d0ef79ac541ea4bb35b7063643a779bd047b3189335d54b236",
+}
+
+def _release_label(rid, target = False):
+    return Label("@msbuild_tools_" + rid.replace("-", "_") + ("//:tools_target_impl" if target else "//:tools_impl"))
+
+def _release_abi(rid):
+    # llvm-readelf --version-info on native-v0.1.1 ArtifactTools and
+    # BuildLauncher shows GLIBC_2.34 on both Linux architectures.
+    return [Label("@platforms_contrib//os/linux/libc/glibc:at_least_2.34_available")] if rid.startswith("linux-") else []
+
 def _tools(ctx):
     return [platform_common.ToolchainInfo(
         rid = ctx.attr.rid,
         artifact_tools = ctx.executable.artifact_tools,
         launcher = ctx.executable.build_launcher,
         unified = ctx.attr.unified,
+        requires_target_registration = ctx.attr.requires_target_registration,
     )]
 
 def _tools_rule(configuration):
@@ -18,6 +36,7 @@ def _tools_rule(configuration):
             "artifact_tools": attr.label(allow_single_file = True, executable = True, mandatory = True, cfg = configuration),
             "build_launcher": attr.label(allow_single_file = True, executable = True, mandatory = True, cfg = configuration),
             "unified": attr.bool(default = False),
+            "requires_target_registration": attr.bool(),
         },
     )
 
@@ -40,7 +59,14 @@ def msbuild_native_tools(name, runtime_identifier, artifact_tools, build_launche
             unified = True
     elif unified == None:
         unified = build_launcher == artifact_tools
+
+    # Match the pinned archive by its canonical label. Custom tools with the
+    # same RID can have a different ABI or be statically linked.
+    release = runtime_identifier in _RELEASES and native.package_relative_label(":" + name + "_impl") == _release_label(runtime_identifier)
+    abi = _release_abi(runtime_identifier) if release else []
+    constraints = SDK_PLATFORMS[runtime_identifier] + abi
     attrs = dict(
+        requires_target_registration = bool(abi),
         rid = runtime_identifier,
         artifact_tools = artifact_tools,
         build_launcher = build_launcher,
@@ -52,13 +78,13 @@ def msbuild_native_tools(name, runtime_identifier, artifact_tools, build_launche
         name = name + "_target",
         toolchain = ":" + name + "_target_impl",
         toolchain_type = Label("//msbuild:target_native_tools_type"),
-        target_compatible_with = SDK_PLATFORMS[runtime_identifier],
+        target_compatible_with = constraints,
     )
     native.toolchain(
         name = name,
         toolchain = ":" + name + "_impl",
         toolchain_type = Label("//msbuild:native_tools_type"),
-        exec_compatible_with = SDK_PLATFORMS[runtime_identifier],
+        exec_compatible_with = constraints,
     )
 
 def _native_tools_archive(ctx):
@@ -101,15 +127,6 @@ native_tools_archive = repository_rule(
     },
 )
 
-# Keep declarations in the rules repository. Registering toolchains in
-# downloaded archives would fetch all platforms during toolchain resolution.
-_RELEASES = {
-    "linux-arm64": "f4fafa7dbe5748e4ae12a1f205a56b439060ca2d93719754de35a59d23265eec",
-    "linux-x64": "141b70e580625c6bd229f65cb3d6a4bec9c9dacd943ea73bbc52329823819c4e",
-    "osx-arm64": "848bc58bbb5cce1fd75a54c1eeaa0631ad41a9c61a7e4086c8362fb3bfb68e67",
-    "win-x64": "dc69980e38c836d0ef79ac541ea4bb35b7063643a779bd047b3189335d54b236",
-}
-
 def _release_repositories(ctx):
     for rid, digest in _RELEASES.items():
         native_tools_archive(
@@ -144,17 +161,18 @@ def released_toolchains(name):
     _enabled(name = name, build_setting_default = True)
     native.config_setting(name = "use_" + name, flag_values = {":" + name: "true"})
     for rid in _RELEASES:
+        constraints = SDK_PLATFORMS[rid] + _release_abi(rid)
         native.toolchain(
             name = "released_target_" + rid,
             toolchain_type = Label(":target_native_tools_type"),
-            target_compatible_with = SDK_PLATFORMS[rid],
+            target_compatible_with = constraints,
             target_settings = [":use_" + name],
-            toolchain = Label("@msbuild_tools_" + rid.replace("-", "_") + "//:tools_target_impl"),
+            toolchain = _release_label(rid, target = True),
         )
         native.toolchain(
             name = "released_" + rid,
             toolchain_type = Label(":native_tools_type"),
-            exec_compatible_with = SDK_PLATFORMS[rid],
+            exec_compatible_with = constraints,
             target_settings = [":use_" + name],
-            toolchain = Label("@msbuild_tools_" + rid.replace("-", "_") + "//:tools_impl"),
+            toolchain = _release_label(rid),
         )

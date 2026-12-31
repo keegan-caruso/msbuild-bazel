@@ -1,3 +1,4 @@
 # Repository-wide Bazel defaults.
 startup --max_idle_secs=120
+common --host_platform=@platforms_contrib//host:generic
 test --test_output=errors

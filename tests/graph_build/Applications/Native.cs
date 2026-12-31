@@ -48,6 +48,9 @@ internal sealed partial class Qualification
         string text = File.ReadAllText(module);
         File.WriteAllText(module, text[..text.IndexOf("dotnet.sdk(", StringComparison.Ordinal)] + Declaration +
             text[text.IndexOf("use_repo(", StringComparison.Ordinal)..]);
+        bool detectLibc = released && OperatingSystem.IsLinux();
+        if (detectLibc)
+            File.AppendAllText(module, "\nbazel_dep(name=\"platforms_contrib\", version=\"1.0.0-alpha.0\")\n");
         // The legacy native-only probe cannot use the managed project selector.
         var declarations = File.ReadAllText(build);
         if (launcher == "BuildLauncher")
@@ -63,7 +66,12 @@ internal sealed partial class Qualification
         Dictionary<string, string> environment = [];
         void Invoke(string command, params string[] args)
         {
-            string[] flags = managed && command != "shutdown" ? ["--@rules_msbuild//msbuild:native_helpers=false"] : [];
+            List<string> flags = [];
+            if (command != "shutdown")
+            {
+                if (detectLibc) flags.Add("--host_platform=@platforms_contrib//host:generic");
+                if (managed) flags.Add("--@rules_msbuild//msbuild:native_helpers=false");
+            }
             Run(workspace, ["--output_base=" + outputBase, command, .. flags, .. args], environment: environment);
         }
         Dictionary<string, string> Check(string mode)

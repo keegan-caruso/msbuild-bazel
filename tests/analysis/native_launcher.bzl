@@ -177,7 +177,7 @@ def native_launcher_tests(name):
         ("external", prefix + "external", settings, _windows),
         ("symlinks", generated, symlinks, _windows),
         ("unix", generated, platform_config(unix), _unix),
-        ("layout_native_tools", ":tool_layout", platform_config(native_helpers = True), _layout_uses_native_artifact_tools),
+        ("layout_native_tools", ":tool_layout", platform_config(execution = "//containers:linux_amd64", native_helpers = True), _layout_uses_native_artifact_tools),
         ("unused_inputs_managed", ":deep__app", platform_config(win, arm, [shell], False), _unused_inputs_uses_managed_helper),
         ("mtp_posix_unified_native", mtp, posix, _launcher_files(True)),
         ("mtp_posix_cross_managed", mtp, cross, _launcher_files(False)),
