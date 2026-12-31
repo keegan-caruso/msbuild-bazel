@@ -3,13 +3,13 @@ using Microsoft.Build.Graph;
 
 namespace RulesMSBuild.ProjectSync;
 
-internal sealed class EvaluationInventory
+internal sealed class EvaluationInventory(bool declaredContract)
 {
     internal ConcurrentDictionary<string, string[]> Inputs { get; } = new();
     internal ConcurrentDictionary<string, string[]> FixedInputs { get; } = new();
     internal ConcurrentDictionary<string, string[]> Outputs { get; } = new();
     internal ConcurrentDictionary<string, string> DirectoryBuildPaths { get; } = new(StringComparer.Ordinal);
-    internal ConcurrentDictionary<string, byte> VerifiedDirectories { get; } = new(StringComparer.Ordinal);
+    internal ConcurrentDictionary<string, byte>? VerifiedDirectories { get; } = declaredContract ? null : new(StringComparer.Ordinal);
     internal ConcurrentDictionary<string, byte> Definitions { get; } = new();
     internal ConcurrentDictionary<string, byte> EvaluationProducers { get; } = new();
     internal ConcurrentDictionary<string, byte> CustomRestoreDocuments { get; } = new();
@@ -66,7 +66,7 @@ internal sealed class EvaluatedGraph(
     internal bool IsStandardNetSdk(ProjectGraphNode node) =>
         inventory.StandardNetSdkProjects.TryGetValue(node.ProjectInstance.FullPath, out var standard) && standard;
 
-    internal void ClearVerifiedDirectories() => inventory.VerifiedDirectories.Clear();
+    internal void ClearVerifiedDirectories() => inventory.VerifiedDirectories?.Clear();
 
     internal string Relative(string path) =>
         ToRelative(Root, path, inventory.DirectoryBuildPaths, inventory.VerifiedDirectories);
@@ -75,7 +75,7 @@ internal sealed class EvaluatedGraph(
         string root,
         string path,
         ConcurrentDictionary<string, string> directoryBuildPaths,
-        ConcurrentDictionary<string, byte> verifiedDirectories)
+        ConcurrentDictionary<string, byte>? verifiedDirectories)
     {
         if (RelativePathComponents.IsDirectoryBuildProbe(path))
         {
@@ -83,6 +83,12 @@ internal sealed class EvaluatedGraph(
         }
         var full = Path.GetFullPath(path);
         var relative = WorkspaceView.Safe(RelativePathComponents.LogicalRelative(root, full));
+        // A declared JSON contract stages files Bazel already resolved. Only
+        // workspace publication needs to synthesize root-package labels.
+        if (verifiedDirectories is null)
+        {
+            return relative;
+        }
         var parent = Path.GetDirectoryName(full);
         List<string>? uncheckedParents = null;
         while (parent is not null && !RelativePathComponents.NativeComparer.Equals(parent, root))

@@ -3,9 +3,9 @@
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 load(":closure.bzl", "closure_node")
 load(":defaults.bzl", "ACTION_ENV", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node", "single_node_resources")
-load(":group_metadata.bzl", "group_scopes", "group_selection_errors", "source_sets")
+load(":group_metadata.bzl", "authored_paths", "group_scopes", "group_selection_errors", "source_sets")
 load(":native_tools.bzl", "managed_launcher_env", "target_sdk", "windows_launcher", "windows_tools")
-load(":paths.bzl", "TOOLCHAIN", "quote", "runfile", "safe_relative_path")
+load(":paths.bzl", "TOOLCHAIN", "quote", "runfile")
 load(":providers.bzl", "MSBuildCompileMembershipInfo", "MSBuildContractInfo")
 load(":shell_launcher.bzl", "runfiles_prelude", "shell_default_info")
 
@@ -51,14 +51,16 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
         Prepared contract, grouped contracts, or the runnable publisher.
     """
     if ctx.label.repo_name:
-        fail("Cached sync requires the main workspace root package")
+        fail("Cached sync requires the main workspace")
 
     # Filegroups and group dependencies hide authored imports from the macro.
     # The resolved source classification is shared by Sync, Restore and Build.
     groups = [target[ProjectGroupInfo] for target in ctx.attr.groups]
     files = ctx.files.srcs
     if not groups:
-        _validate_sources(ctx, files)
+        if not files:
+            fail("Cached sync requires a nonempty srcs workspace snapshot")
+        authored_paths(files, root_only = ctx.attr._publish)
     sources = None if groups else source_sets(files)
     plain_cs = all([group.source_set.plain_cs for group in groups]) if groups else sources.plain_cs
     qualification = "membership" if ctx.attr.infer_membership and plain_cs else ctx.attr.qualification
@@ -138,17 +140,6 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
         providers.append(MSBuildCompileMembershipInfo())
     return providers
 
-def _validate_sources(ctx, files):
-    if not files:
-        fail("Cached sync requires a nonempty srcs workspace snapshot")
-    for file in files:
-        if file.is_directory or not file.is_source or file.owner.repo_name != ctx.label.repo_name or file.owner.package:
-            fail("sync srcs require authored files from the root Bazel package; use inputs for producers")
-        if file.path in ["graph.generated.json", "graph.generated.bzl"]:
-            fail("Exclude graph.generated.json and graph.generated.bzl from sync srcs")
-        if file.path != file.owner.name or not safe_relative_path(file.path):
-            fail("Expected a workspace-relative sync source: " + file.path)
-
 def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope, qualification):
     # The parameter file always includes Compile paths. Build still receives
     # each Compile file as a content input when Sync only needs membership.
@@ -156,7 +147,7 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope,
 
     # Build-time consumers need only JSON; runnable publishers retain both files.
     if ctx.attr.groups:
-        group_name = scope.name.replace("%", "%25").replace("/", "%2F")
+        group_name = scope.name.replace("%", "%25").replace("/", "%2F").replace(":", "%3A")
         directory = ctx.label.name + ".sync-groups/" + group_name
     else:
         directory = ctx.label.name + ".sync-prepared"
