@@ -11,10 +11,8 @@ internal static partial class Desktop
             foreach (string name in (targeting ? contract.References : contract.Runtime).Keys.Where(n => n != "source.assets.json"))
             {
                 Copy(Combine(request.Root, targeting ? "ref" : "runtime", name), Combine(pack, prefix + name));
-                var file = new XElement("File", new XAttribute("Path", prefix + name), new XAttribute("AssemblyName", GetFileNameWithoutExtension(name)),
-                    new XAttribute("Type", name.Contains('/') ? "Resources" : "Managed"));
-                if (name.Contains('/')) file.SetAttributeValue("Culture", name.Split('/')[0]);
-                list.Add(file);
+                string? culture = name.Contains('/') ? name.Split('/')[0] : null;
+                list.Add(PackEntry(prefix + name, culture == null ? "Managed" : "Resources", culture));
             }
             list.Save(Target(Combine(pack, xml)));
         }

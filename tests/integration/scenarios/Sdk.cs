@@ -1,7 +1,7 @@
 internal sealed partial class Scenario
 {
     private const string StrictLock = "--lockfile_mode=error", Greeting = "Hello from MSBuild and Bazel";
-    private const string SdkExtension = """
+    private const string SdkExtensionModule = """
         bazel_dep(name="rules_msbuild",version="0.0.0")
         local_path_override(module_name="rules_msbuild",path="../msbuild-bazel")
         dotnet=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet")
@@ -78,18 +78,7 @@ internal sealed partial class Scenario
 
         """);
 
-    private static void QuickstartTargets() => Append(BuildFile, """
-
-        load(":graph.generated.bzl", "app_graph")
-        app_graph(name = "graph")
-        msbuild_graph_binary(name="app", graph=":graph", project="App/App.csproj")
-        msbuild_graph_test(name="tests", graph=":graph", project="Tests/Tests.csproj")
-
-        """);
-
-    private string[] SdkOptions(string variable) => Env(variable) is { Length: > 0 } url
-        ? ["--disk_cache=", "--remote_cache=" + url, "--remote_cache_async=false", "--remote_download_outputs=all"]
-        : ["--disk_cache=", "--remote_cache="];
+    private static void QuickstartTargets() => BuildFileBuilder.AppendApp(AppProject, "tests", "Tests/Tests.csproj", load: false);
 
     private string SdkProducts(string row)
     {
@@ -100,10 +89,10 @@ internal sealed partial class Scenario
         return products;
     }
 
-    private void NativeSdk()
+    public void NativeSdk()
     {
         string architecture = "ARCH: " + (Rid.EndsWith("-arm64") ? "Arm64" : "X64");
-        string[] options = ["--disk_cache=", "--remote_cache="];
+        var options = CacheFlags();
         string Reference() => Hash("bazel-bin/build.graph/workspace/Data/obj/Release/net10.0/ref/Data.dll");
         void Smoke(string stage, string revision, bool publish)
         {
@@ -140,11 +129,11 @@ internal sealed partial class Scenario
             "mappings.json", "nuget.lock.json");
     }
 
-    private void SdkVersions()
+    public void SdkVersions()
     {
         var template = Scratch + "/template";
         Copy(Consumer, template);
-        var options = SdkOptions("SDK_VERSION_CACHE_URL");
+        var options = CacheFlags(Env("SDK_VERSION_CACHE_URL"));
         foreach (var file in Env("SDK_VERSION_METADATA").Split(' ', StringSplitOptions.RemoveEmptyEntries))
         {
             var sdk = Json(file)["releases"]![0]!["sdk"]!;
@@ -195,7 +184,7 @@ internal sealed partial class Scenario
             Check(SdkProducts(version + "-recovery") == api, "Recovery bytes");
             if (Env("SDK_VERSION_CACHE_URL") != "")
             {
-                RemoteHits(log, ("MSBuildGraph", 1));
+                new ExecutionTrace(log).RemoteHits(("MSBuildGraph", 1));
                 Shutdown();
                 OutputBase = $"{Scratch}/{version}-fresh/bazel";
                 Test(StrictLock, "--noremote_accept_cached", "--remote_upload_local_results=false");

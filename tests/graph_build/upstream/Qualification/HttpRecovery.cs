@@ -9,7 +9,7 @@ internal static partial class Program
 
     static void CopyClosure(string source, string target, JsonObject manifest)
     {
-        Fresh(target);
+        RequireFresh(target);
         Directory.CreateDirectory(target);
         foreach (var (name, entry) in manifest)
         {
@@ -48,7 +48,7 @@ internal static partial class Program
         }
     }
 
-    static void HttpRecovery(Options options)
+    static void HttpRecovery(ParsedOptions options)
     {
         var args = options.Arguments(2);
         var source = Absolute(args[0]);
@@ -58,13 +58,13 @@ internal static partial class Program
         var timeout = int.Parse(options.Get("--phase-timeout") ?? "9000");
         Require(OperatingSystem.IsLinux() && RuntimeInformation.OSArchitecture == Architecture.Arm64, "Requires Debian 13 ARM64");
         Require(Directory.Exists(source) && File.Exists(bazel) && timeout > 0, "Expected existing workspace and launcher, positive timeout");
-        Fresh(folder);
+        RequireFresh(folder);
         Separate(source, folder);
         var revision = Output(Start(rules, "git", "rev-parse", "HEAD")).Trim();
         Require(revision.Length == 40 && revision == options["--expected-revision"], "Rules must match the full expected revision");
         Require(Output(Start(rules, "git", "status", "--porcelain")).Trim() == "", "Rules checkout must be clean");
         Directory.CreateDirectory(folder);
-        Require(Drive(folder).AvailableFreeSpace >= 45L << 30, "At least 45 GiB free is required");
+        RequireSpace(Drive(folder), 45, "At least 45 GiB free is required");
         var manifest = Products.Tree(source, inputs: true);
         Write(Combine(folder, "input-manifest.json"), manifest);
         var producer = Combine(folder, "producer");
@@ -125,7 +125,7 @@ internal static partial class Program
             Require(report["recoverMisses"]!.AsArray().Count == 0, "Recovery cache miss");
             Require(seed || (int)response["uploads"]! == 0, "Consumer attempted to modify cache");
             Require((int)response["exitCode"]! == 0, "Bazel failed: " + name);
-            var rows = RecoveryTools.ExecutionLog(log, [], ["mnemonic", "cacheHit", "runner", "targetLabel", "commandArgs"]).ToList();
+            var rows = ExecutionLogs.ExecutionLog(log, [], ["mnemonic", "cacheHit", "runner", "targetLabel", "commandArgs"]).ToList();
             phase["spawns"] = JsonSerializer.SerializeToNode(rows.Select(row => new
             {
                 mnemonic = row["mnemonic"], cacheHit = row["cacheHit"], runner = row["runner"], targetLabel = row["targetLabel"],
@@ -152,8 +152,7 @@ internal static partial class Program
                 "Recovered output or input parity differs");
             var tested = Invoke("forced-tests", "test", ["//:app_test", "//:runtime_test"],
                 "--remote_upload_local_results=false", "--nocache_test_results", "--test_output=all", "--remote_download_outputs=all");
-            var shells = tested.Where(row => row.Text("mnemonic") == "TestRunner" && !row.Flag("cacheHit") &&
-                row.Strings("commandArgs").FirstOrDefault()?.EndsWith("/test-setup.sh", StringComparison.Ordinal) == true);
+            var shells = tested.Where(row => !row.Flag("cacheHit") && ExecutionLogs.IsTest(row));
             Require(shells.Select(row => row.Text("targetLabel")).ToHashSet().SetEquals(["//:app_test", "//:runtime_test"]),
                 "Both product tests must actually execute");
             var local = tested.Where(row => row.Text("mnemonic") != "TestRunner" && !row.Flag("cacheHit")).ToList();

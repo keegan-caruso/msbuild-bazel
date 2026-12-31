@@ -11,7 +11,7 @@ internal static partial class Program
         "native/coreclr.sh", "native/libraries.sh", "native/host.sh", "libraries/BUILD.bazel", "host/BUILD.bazel",
     ];
 
-    static void ProductRecovery(Options options)
+    static void ProductRecovery(ParsedOptions options)
     {
         var args = options.Arguments(3);
         var root = Absolute(args[1]);
@@ -24,7 +24,7 @@ internal static partial class Program
                 Publish(root, output, SyncInputs(Output(query)));
                 break;
             case "seed": Write(output, CaptureProduct(root)); break;
-            case "check": CheckProduct(root, Read(options["--seed"]), RecoveryTools.GraphActions(options["--actions"]).ToList(), output); break;
+            case "check": CheckProduct(root, Read(options["--seed"]), ExecutionLogs.GraphActions(options["--actions"]).ToList(), output); break;
             default: throw new ArgumentException("Expected close, close-sync, seed or check");
         }
     }
@@ -82,7 +82,7 @@ internal static partial class Program
 
     static void Publish(string root, string output, HashSet<string> inputs)
     {
-        Fresh(output);
+        RequireFresh(output);
         Require(!Within(root, output), "Use a fresh closure outside the producer workspace");
         var files = inputs.Order(StringComparer.Ordinal).ToDictionary(s => s, s => LocalFile(root, s));
         foreach (var (name, source) in files)
@@ -92,8 +92,7 @@ internal static partial class Program
             File.Copy(source, target);
         }
         var module = Combine(output, "MODULE.bazel");
-        var text = Regex.Replace(File.ReadAllText(module), @"local_path_override\(module_name=""rules_msbuild"",path=""[^""]+""\)",
-            "local_path_override(module_name=\"rules_msbuild\",path=\"../rules\")");
+        var text = WorkspaceFixtures.RewriteRulesOverride(File.ReadAllText(module), Literal("../rules"), required: false);
         File.WriteAllText(module, Regex.Replace(text, @"""file:[^""]+"",\s*", ""));
         Write(Combine(output, "recovery-inputs.json"), files.Keys.ToDictionary(name => name, name => Products.Fingerprint(Combine(output, name))));
         Console.WriteLine($"Closed {files.Count} declared inputs; no build outputs or local caches");

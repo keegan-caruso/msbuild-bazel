@@ -1,6 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
-
 internal static partial class Preparation
 {
     const string JsonGenerator = "src/libraries/System.Text.Json/gen/System.Text.Json.SourceGeneration.Roslyn";

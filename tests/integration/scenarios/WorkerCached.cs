@@ -1,6 +1,6 @@
 internal sealed partial class Scenario
 {
-    void CachedSync()
+    public void CachedSync()
     {
         Write("Extra.input", "public static class Extra { public static int Value() => 1; }\n");
         Write(WCode, "public class P0 { public static int Value() => Extra.Value(); }\n");
@@ -21,11 +21,12 @@ internal sealed partial class Scenario
             source_tree = rule(implementation=_tree, attrs={"src": attr.label(allow_single_file=True)})
             """ + "\n");
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild/testing:defs.bzl", baseline_sync = "msbuild_sync")
             load(":producer.bzl", "source_tree")
             source_tree(name="extra", src="Extra.input")
-            msbuild_sync(name="baseline", projects=["P2/P2.csproj"], mappings="mappings.json", inputs={":extra":"inputs"}, qualification="auto")
-            msbuild_sync(name="sync", projects=["P2/P2.csproj"], mappings="mappings.json", inputs={":extra":"inputs"}, srcs=glob(["P*/**", "global.json", "Directory.Build.*", "NuGet.Config"]), qualification="auto")
+            baseline_sync(name="baseline", projects=["P2/P2.csproj"], mappings="mappings.json", inputs={":extra":"inputs"}, qualification="auto")
+            msbuild_sync(name="sync", projects=["P2/P2.csproj"], mappings="mappings.json", inputs={":extra":"inputs"}, srcs=glob(["P*/**", "global.json", "Directory.Build.*", "NuGet.Config"]))
             """ + "\n");
         string Log(string step) => $"{Temp}/{step}.actions.json";
         void Prepare(string step, int count, bool publish = false, bool stale = false)
@@ -34,9 +35,9 @@ internal sealed partial class Scenario
             command.Add("--");
             if (!publish) command.Add("--check");
             _ = stale ? Fails(command.ToArray()) : Bazel(command.ToArray());
-            var actions = Actions(Log(step)).Where(a => (string?)a["mnemonic"] == "MSBuildSyncPrepare").ToArray();
-            Check(actions.Length == count, step + " preparations " + actions.Length);
-            foreach (var action in actions)
+            var trace = new ExecutionTrace(Log(step));
+            trace.Expect(("MSBuildSyncPrepare", count));
+            foreach (var action in trace.For("MSBuildSyncPrepare"))
             {
                 var args = action["commandArgs"]!;
                 Check(Path.GetFileName((string)args[0]!) == "dotnet" && Path.GetFileName((string)args[1]!) == "ProjectSync.dll"
@@ -78,7 +79,7 @@ internal sealed partial class Scenario
         Check(current == WorkerOutputs(), "Baseline differs");
         var syncBuild = Read(BuildFile);
         WorkerApp();
-        WorkerRun(3, flags: ["--disk_cache=", "--remote_cache="]);
+        WorkerRun(3, flags: CacheFlags());
         Write(BuildFile, syncBuild);
         var body = Read(WCode);
         Write(WCode, "not valid C#\n");
@@ -109,7 +110,7 @@ internal sealed partial class Scenario
             packages.lock(name="packages", lockfile="//:nuget.lock.json")
             use_repo(packages,"packages")
             """ + "\n");
-        Replace(BuildFile, "qualification=\"auto\"", "package_lock=\"@packages//:packages\", qualification=\"auto\"");
+        Replace(BuildFile, "inputs={", "package_lock=\"@packages//:packages\", inputs={");
         Baseline("packages", false);
         var valid = Read(BuildFile);
         foreach (var (name, srcs, error) in new[] { ("bad_generated", "\":extra\"", "use inputs for producers"), ("bad_empty", "", "requires a nonempty srcs") })

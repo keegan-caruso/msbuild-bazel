@@ -50,7 +50,7 @@ internal sealed partial class Scenario
             .Select(p => $"""<PackageReference Include="{p.Key}" Version="{p.Value}" />"""));
         string cache = Scratch + "/packages";
         string pin = Scratch + "/lock-" + directory.Replace('/', '-');
-        Write(pin + "/Lock.csproj", SdkProject(properties, "<ItemGroup>" + References(true) + "</ItemGroup>"));
+        WriteProject(pin + "/Lock.csproj", properties, "<ItemGroup>" + References(true) + "</ItemGroup>");
         Write(pin + "/NuGet.Config", FeedXml);
         Run(HostDotnet, "restore", pin + "/Lock.csproj", "--packages", cache, "-p:NuGetAudit=false");
         Write("packages/BUILD.bazel", "load(\"@rules_msbuild//msbuild:defs.bzl\",\"msbuild_nuget_package\")\n");
@@ -62,15 +62,15 @@ internal sealed partial class Scenario
             Copy($"{cache}/{label}/{version}/{archive}", path);
             var deps = record!["dependencies"]?.AsObject().Select(d => ":" + d.Key.ToLowerInvariant()) ?? [];
             string attributes = $""",deps={JsonSerializer.Serialize(deps)},visibility=["//:__pkg__"]""";
-            Append("packages/BUILD.bazel", NugetArchive(label, parts[0], version, path, attributes) + "\n");
+            Append("packages/BUILD.bazel", NugetArchive(label, parts[0], version, path, attributes, local: true) + "\n");
         }
-        Write("Dependency/Dependency.csproj", SdkProject());
+        WriteProject("Dependency/Dependency.csproj");
         Write("Dependency/Code.cs", "public static class Dependency {\n public static int Value => 1;\n public static int NeverCalled() => 7;\n}\n");
-        Write(project, SdkProject(properties, $"""
+        WriteProject(project, properties, $"""
             <ItemGroup>{References(false)}
               <ProjectReference Include="{Path.GetRelativePath(directory, "Dependency/Dependency.csproj")}" />
             </ItemGroup>
-            """));
+            """);
         if (!mtp)
         {
             Write(directory + "/input.txt", "declared");
@@ -182,7 +182,7 @@ internal sealed partial class Scenario
                 .Select(l => l[3..].Split(',')).ToDictionary(p => int.Parse(p[0]), p => int.Parse(p[1]));
             Check((row == "skipped" ? lines[2] == 0 : lines[2] > 0) && lines[3] == 0, report);
             Check(!report.Contains("/private/") && !report.Contains("/_/workspace/"), "Non-portable coverage paths");
-            Check(FileHashes(runtime).SequenceEqual(originals.Select(p => (p.Key, p.Value))), "Instrumentation changed runtime inputs");
+            AssertTreeParity(runtime, originals.Select(p => (p.Key, p.Value)), "Instrumentation changed runtime inputs");
             return report;
         }
         static string[] Identities(bool sharded) => Cases(sharded).Select(c => c.Attribute("classname") + ":" + c.Attribute("name")).Order().ToArray();

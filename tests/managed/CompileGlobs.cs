@@ -1,31 +1,8 @@
-using System.Reflection;
-using System.Runtime.Loader;
+using static RulesMSBuild.ProjectSync.NuGetUpdate;
 using System.Text.Json.Nodes;
 
 public sealed class CompileGlobs : ContractFixture
 {
-    private sealed class ProjectSyncLoadContext(string toolPath, string sdkPath) : AssemblyLoadContext(isCollectible: true)
-    {
-        private readonly AssemblyDependencyResolver resolver = new(toolPath);
-
-        protected override Assembly? Load(AssemblyName assemblyName)
-        {
-            if (resolver.ResolveAssemblyToPath(assemblyName) is { } resolved)
-            {
-                return LoadFromAssemblyPath(resolved);
-            }
-            var sdkAssembly = Path.Combine(sdkPath, assemblyName.Name + ".dll");
-            return File.Exists(sdkAssembly) ? LoadFromAssemblyPath(sdkAssembly) : null;
-        }
-    }
-
-    private void SourceGroup()
-    {
-        Directory.CreateDirectory(PathOf(Sources));
-        for (int i = 0; i < 40; i++)
-            Write($"{Sources}/Source{i:00}.cs", $"public class Source{i:00} {{}}");
-    }
-
     private static object Globs(params string[] patterns) => new { projectDefaults = new { compileGlobs = patterns } };
     private static object Prepared(string pattern) => new { projectDefaults = new { preparedRestore = true, compileGlobs = new[] { pattern } } };
 
@@ -232,46 +209,33 @@ public sealed class CompileGlobs : ContractFixture
     [Fact]
     public void NuGetUpdateCopyRejectsDanglingDirectorySymlinks()
     {
-        var context = new ProjectSyncLoadContext(Runner, SelectedSdk);
-        try
+        var source = PathOf("nuget-source");
+        var destination = PathOf("nuget-dest");
+        Directory.CreateDirectory(Path.Combine(source, "bin"));
+        Directory.CreateDirectory(destination);
+        File.WriteAllText(Path.Combine(source, "App.csproj"), Project);
+        Directory.CreateSymbolicLink(Path.Combine(source, "bazel-out"), Path.Combine(source, "bin"));
+        var danglingDir = Path.Combine(source, "dangling-dir");
+        Directory.CreateSymbolicLink(danglingDir, Path.Combine(source, "missing-dir"));
+
+        var dataError = Assert.Throws<InvalidDataException>(() => Copy(source, destination));
+        Assert.Contains("NuGet update requires authored files without symlinks", dataError.Message);
+
+        // After removing the dangling symlink, Copy succeeds and skips ignored bazel-out/bin directories.
+        if (OperatingSystem.IsWindows())
         {
-            var projectSync = context.LoadFromAssemblyPath(Path.GetFullPath(Runner));
-            var nugetUpdateType = projectSync.GetType("RulesMSBuild.ProjectSync.NuGetUpdate", throwOnError: true)!;
-            var copy = nugetUpdateType.GetMethod("Copy", BindingFlags.NonPublic | BindingFlags.Static)!;
-
-            var source = PathOf("nuget-source");
-            var destination = PathOf("nuget-dest");
-            Directory.CreateDirectory(Path.Combine(source, "bin"));
-            Directory.CreateDirectory(destination);
-            File.WriteAllText(Path.Combine(source, "App.csproj"), Project);
-            Directory.CreateSymbolicLink(Path.Combine(source, "bazel-out"), Path.Combine(source, "bin"));
-            var danglingDir = Path.Combine(source, "dangling-dir");
-            Directory.CreateSymbolicLink(danglingDir, Path.Combine(source, "missing-dir"));
-
-            var error = Assert.Throws<TargetInvocationException>(() => copy.Invoke(null, [source, destination]));
-            var dataError = Assert.IsType<InvalidDataException>(error.InnerException);
-            Assert.Contains("NuGet update requires authored files without symlinks", dataError.Message);
-
-            // After removing the dangling symlink, Copy succeeds and skips ignored bazel-out/bin directories.
-            if (OperatingSystem.IsWindows())
-            {
-                Directory.Delete(danglingDir);
-            }
-            else
-            {
-                File.Delete(danglingDir);
-            }
-            var cleanDest = PathOf("nuget-dest-clean");
-            Directory.CreateDirectory(cleanDest);
-            var originals = Assert.IsType<Dictionary<string, string>>(copy.Invoke(null, [source, cleanDest]));
-            Assert.Equal(["App.csproj"], originals.Keys.Order(StringComparer.Ordinal).ToArray());
-            Assert.True(File.Exists(Path.Combine(cleanDest, "App.csproj")));
-            Assert.False(Directory.Exists(Path.Combine(cleanDest, "bazel-out")));
+            Directory.Delete(danglingDir);
         }
-        finally
+        else
         {
-            context.Unload();
+            File.Delete(danglingDir);
         }
+        var cleanDest = PathOf("nuget-dest-clean");
+        Directory.CreateDirectory(cleanDest);
+        var originals = Copy(source, cleanDest);
+        Assert.Equal(["App.csproj"], originals.Keys.Order(StringComparer.Ordinal).ToArray());
+        Assert.True(File.Exists(Path.Combine(cleanDest, "App.csproj")));
+        Assert.False(Directory.Exists(Path.Combine(cleanDest, "bazel-out")));
     }
 
     [Fact]

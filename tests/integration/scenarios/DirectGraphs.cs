@@ -12,11 +12,11 @@ internal sealed partial class Scenario
             case "editor":
                 Write("../.editorconfig", "[*.cs]\ndotnet_diagnostic.IDE0055.severity = error\n");
                 Write(DirectoryProps, "<Project><PropertyGroup><DefineConstants>$(DefineConstants);EDITED_SYMBOL</DefineConstants></PropertyGroup></Project>");
-                Write("Base/Base.csproj", SdkProject(""));
+                WriteProject("Base/Base.csproj");
                 Write("Base/Code.cs", "public class Base {}");
-                Write(LibraryProject, SdkProject("", """<ItemGroup><ProjectReference Include="../Base/Base.csproj" /></ItemGroup>"""));
+                WriteProject(LibraryProject, items: """<ItemGroup><ProjectReference Include="../Base/Base.csproj" /></ItemGroup>""");
                 Write(LibraryCode, "public class Library {}");
-                Write(AppProject, SdkProject(Exe, """<ItemGroup><ProjectReference Include="../Library/Library.csproj" /></ItemGroup>"""));
+                WriteProject(AppProject, Exe, """<ItemGroup><ProjectReference Include="../Library/Library.csproj" /></ItemGroup>""");
                 Write("App/Program.cs", "this is incomplete editor source !!!");
                 Write("App/Added.cs", "class Added {}");
                 break;
@@ -27,7 +27,7 @@ internal sealed partial class Scenario
                 Replace(LeafProject, "</ItemGroup>", string.Concat(libraries.Select(p => $"<ProjectReference Include=\"../{p}\" />")) + "</ItemGroup>");
                 break;
             case "smoke":
-                Write(W0, SdkProject(Exe));
+                WriteProject(W0, Exe);
                 SmokeProgram();
                 break;
             default: throw new ArgumentException(name);

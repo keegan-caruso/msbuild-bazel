@@ -13,153 +13,42 @@ public sealed class CodeStyle : ToolFixture
         </Project>
         """ + "\n";
 
-    private const string CleanSource = """
-        using System;
+    private static string Sample(string members, string prefix = "", string modifiers = "public sealed ") =>
+        $"{prefix}namespace Probe;\n\n{modifiers}class Sample\n{{\n{members}}}\n";
 
-        namespace Probe;
+    private static string Method(string body, string signature = "public int Read()") =>
+        $"    {signature}\n    {{\n        {body.Replace("\n", "\n        ")}\n    }}\n";
 
-        public sealed class Sample
+    private static readonly string CleanSource = Sample(
+        "    private readonly int value = 1;\n\n" + Method("return value + Environment.ProcessorCount;"), "using System;\n\n");
+    private static readonly string WarningSource = Sample("", "#warning owned warning\n\n");
+    private static readonly string MisorderedUsings = Sample(
+        Method("return Environment.NewLine + typeof(StringBuilder).Name;", "public string Read()"), "using System.Text;\nusing System;\n\n");
+
+    private const string BlockNamespace = """
+        namespace Probe
         {
-            private readonly int value = 1;
-
-            public int Read()
+            public sealed class Sample
             {
-                return value + Environment.ProcessorCount;
-            }
-        }
-        """ + "\n";
-
-    private const string WarningSource = """
-        #warning owned warning
-
-        namespace Probe;
-
-        public sealed class Sample
-        {
-        }
-        """ + "\n";
-
-    private const string MisorderedUsings = """
-        using System.Text;
-        using System;
-
-        namespace Probe;
-
-        public sealed class Sample
-        {
-            public string Read()
-            {
-                return Environment.NewLine + typeof(StringBuilder).Name;
+                public string Read()
+                {
+                    return Environment.NewLine;
+                }
             }
         }
         """ + "\n";
 
     private static readonly Dictionary<string, string> StyleCases = new()
     {
-        ["IDE0011"] = """
-            namespace Probe;
-
-            public sealed class Sample
-            {
-                public int Read(bool enabled)
-                {
-                    if (enabled)
-                        return 1;
-                    return 0;
-                }
-            }
-            """ + "\n",
-        ["IDE0036"] = """
-            namespace Probe;
-
-            sealed public class Sample
-            {
-            }
-            """ + "\n",
-        ["IDE0051"] = """
-            namespace Probe;
-
-            public sealed class Sample
-            {
-                private int Unused()
-                {
-                    return 1;
-                }
-            }
-            """ + "\n",
-        ["IDE0059"] = """
-            namespace Probe;
-
-            public sealed class Sample
-            {
-                public int Read()
-                {
-                    int value = 1;
-                    value = 2;
-                    return value;
-                }
-            }
-            """ + "\n",
-        ["IDE0040"] = """
-            namespace Probe;
-
-            class Sample
-            {
-                int Read()
-                {
-                    return 1;
-                }
-            }
-            """ + "\n",
-        ["IDE0044"] = """
-            namespace Probe;
-
-            public sealed class Sample
-            {
-                private int value = 1;
-
-                public int Read()
-                {
-                    return value;
-                }
-            }
-            """ + "\n",
-        ["IDE0055"] = """
-            namespace Probe;
-
-            public sealed class Sample
-            {
-            public int Read( ){return 1;}
-            }
-            """ + "\n",
-        ["IDE0065"] = """
-            namespace Probe
-            {
-                using System;
-
-                public sealed class Sample
-                {
-                    public string Read()
-                    {
-                        return Environment.NewLine;
-                    }
-                }
-            }
-            """ + "\n",
-        ["IDE0161"] = """
-            using System;
-
-            namespace Probe
-            {
-                public sealed class Sample
-                {
-                    public string Read()
-                    {
-                        return Environment.NewLine;
-                    }
-                }
-            }
-            """ + "\n",
+        ["IDE0011"] = Sample(Method("if (enabled)\n    return 1;\nreturn 0;", "public int Read(bool enabled)")),
+        ["IDE0036"] = Sample("", modifiers: "sealed public "),
+        ["IDE0051"] = Sample(Method("return 1;", "private int Unused()")),
+        ["IDE0059"] = Sample(Method("int value = 1;\nvalue = 2;\nreturn value;")),
+        ["IDE0040"] = Sample(Method("return 1;", "int Read()"), modifiers: ""),
+        ["IDE0044"] = Sample("    private int value = 1;\n\n" + Method("return value;")),
+        ["IDE0055"] = Sample("public int Read( ){return 1;}\n"),
+        ["IDE0065"] = BlockNamespace.Replace("namespace Probe\n{", "namespace Probe\n{\n    using System;\n"),
+        ["IDE0161"] = "using System;\n\n" + BlockNamespace,
     };
 
     private const string Owned = "tools/Probe";
@@ -174,14 +63,14 @@ public sealed class CodeStyle : ToolFixture
 
     private (int Code, string Log) Execute(params string[] args)
     {
-        var result = Run(Dotnet, args, Root, new Dictionary<string, string?>
+        var result = DotnetRun(args, Root, new Dictionary<string, string?>
         {
             ["DOTNET_CLI_HOME"] = PathOf(".dotnet-home"),
             ["NUGET_PACKAGES"] = PathOf(".nuget/packages"),
             ["DOTNET_NOLOGO"] = "1",
             ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1"
         });
-        return (result.Code, result.Stdout + result.Stderr);
+        return (result.Code, result.Output);
     }
 
     private string Prepare(string directory = Owned)

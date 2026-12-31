@@ -1,25 +1,16 @@
 using System.IO.Compression;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
 public sealed class GraphReviewedDependencies : GraphFixture
 {
     private readonly JsonObject mappings = new() { ["projectDefaults"] = new JsonObject { ["referenceBoundary"] = true } };
     private JsonNode Defaults => mappings["projectDefaults"]!;
-    private JsonNode Generated => JsonNode.Parse(Read("graph.generated.json"))!;
+    private JsonNode Generated => ReadJson("graph.generated.json");
     private string Review(bool success = true, params string[] flags)
     {
-        Write("mapping.json", mappings.ToJsonString());
-        var result = Run(Dotnet, [Runner, Root, SelectedSdk, "P2/P2.csproj", "--mappings", PathOf("mapping.json"), .. flags]);
-        Assert.True((result.Code == 0) == success, result.Stdout + result.Stderr);
-        return result.Stdout + result.Stderr;
+        Json("mapping.json", mappings);
+        return DotnetRun([Runner, Root, SelectedSdk, "P2/P2.csproj", "--mappings", PathOf("mapping.json"), .. flags]).Check(success);
     }
-    private static JsonNode Documents(string path, string xml, string target) => JsonSerializer.SerializeToNode(new Dictionary<string, object>
-    {
-        [path] = new { sha256 = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(xml))), targets = new[] { target }, tasks = Array.Empty<string>(), inputs = Array.Empty<string>() }
-    })!;
     private void Generator(int value) => Write("Generator/Code.cs", "using Microsoft.CodeAnalysis; [Generator] public class G : ISourceGenerator { public void Initialize(GeneratorInitializationContext c) {} public void Execute(GeneratorExecutionContext c) { c.AddSource(\"Generated.cs\", \"internal static class Generated { internal static int Value => " + value + "; }\"); }}");
     private void AddGenerator(string reference = "")
     {
@@ -71,7 +62,7 @@ public sealed class GraphReviewedDependencies : GraphFixture
         string current = Read("graph.generated.json");
         var legacy = Generated;
         legacy["Version"] = 2;
-        Write("graph.generated.json", legacy.ToJsonString());
+        Json("graph.generated.json", legacy);
         Assert.Contains("require graph contract version 3", Build("action", success: false, manifest: "graph.generated.json").GetValue<string>());
         Write("graph.generated.json", current);
         Check(22);
@@ -179,7 +170,7 @@ public sealed class GraphReviewedDependencies : GraphFixture
     {
         Write("probe/Program.cs", File.ReadAllText(Path.Combine(Repository, "tests/graph_build/ShortDirectory.cs.txt")));
         Write("probe/Probe.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net11.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><EnableDefaultCompileItems>false</EnableDefaultCompileItems><UseAppHost>false</UseAppHost></PropertyGroup><ItemGroup><Compile Include=\"Program.cs\" /><Compile Include=\"" + System.Security.SecurityElement.Escape(Path.Combine(Repository, "tools/ShortDirectory.cs")) + "\" /></ItemGroup></Project>");
-        Command("build", PathOf("probe/Probe.csproj"), "-c", "Release", "--disable-build-servers", "-p:UseSharedCompilation=false", "-p:NuGetAudit=false");
+        BuildDotnetProject(PathOf("probe/Probe.csproj"), ["--disable-build-servers", "-p:NuGetAudit=false"]);
         Command(PathOf("probe/bin/Release/net11.0/Probe.dll"), PathOf("owned"));
     }
 }

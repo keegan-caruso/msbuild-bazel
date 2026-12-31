@@ -5,29 +5,14 @@ load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//msbuild/testing:internal.bzl", "DOTNET_ISOLATED_ENV", "MSBuildSdkLayoutInfo")
 
-def dotnet_tool_check(name, project, srcs):
-    """Run -warnaserror Release build and dotnet format check inside Bazel.
-
-    Args:
-        name: Test target name.
-        project: Label of the .csproj file.
-        srcs: Label of the project's declared source filegroup.
-    """
+def dotnet_tool_check(name, tool):
+    project = "//tools/%s:%s.csproj" % (tool, tool)
     sh_test(
         name = name,
         size = "medium",
         srcs = ["check_dotnet_project.sh"],
-        args = [
-            "$(rootpath @test_dotnet//:dotnet)",
-            "$(rootpath %s)" % project,
-        ],
-        data = [
-            project,
-            srcs,
-            "@test_dotnet//:dotnet",
-            "@test_dotnet//:files",
-            "//:.editorconfig",
-        ],
+        args = ["$(rootpath @test_dotnet//:dotnet)", "$(rootpath %s)" % project],
+        data = [project, "//tools/%s:sources" % tool, "@test_dotnet//:dotnet", "@test_dotnet//:files", "//:.editorconfig"],
     )
 
 _METADATA = {
@@ -157,6 +142,7 @@ _TAR = dict(
     extension = "tar.gz",
     mtime = 0,
     portable_mtime = False,
+    mode = "0644",
     stamp = 0,
 )
 
@@ -264,15 +250,13 @@ def release_bundle(name, srcs, module_file, metadata, presubmit, tags = []):
     root = "rules_msbuild-" + version
     prefix = name + ".archives/" + root
     _source_files(name = name + "_files", srcs = srcs, tags = tags)
+    archive = dict(_TAR, create_parents = False, tags = tags)
     pkg_tar(
         name = name + "_source",
         srcs = [":" + name + "_files"],
         out = prefix + ".tar.gz",
         package_dir = root,
-        create_parents = False,
-        mode = "0644",
-        tags = tags,
-        **_TAR,
+        **archive,
     )
     _registry_files(
         name = name + "_registry_files",
@@ -287,10 +271,7 @@ def release_bundle(name, srcs, module_file, metadata, presubmit, tags = []):
         name = name + "_registry",
         srcs = [":" + name + "_registry_files"],
         out = prefix + "-bcr.tar.gz",
-        mode = "0644",
-        create_parents = False,
-        tags = tags,
-        **_TAR,
+        **archive,
     )
     _release_bundle(name = name, archives = [":" + name + "_source", ":" + name + "_registry"], tags = tags)
 
@@ -314,7 +295,6 @@ def native_tools_bundle(name, tags = [], **kwargs):
     pkg_tar(
         name = name + "_archive",
         srcs = [":" + name + "_publish"],
-        mode = "0644",
         modes = {".": "0755"},
         tags = tags,
         **_TAR,

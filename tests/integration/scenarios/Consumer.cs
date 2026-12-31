@@ -23,7 +23,7 @@ internal sealed partial class Scenario
         Check(!Read(report).Replace('\\', '/').Contains("/.editorconfig", StringComparison.Ordinal), "Leaked ancestor config");
     }
 
-    private void VisualBasic()
+    public void VisualBasic()
     {
         string[] options = ["--remote_cache=" + Env("SDK_CACHE_URL"), "--disk_cache=" + Scratch + "/action-cache",
             "--remote_upload_local_results=false", "--jobs=2"];
@@ -51,7 +51,7 @@ internal sealed partial class Scenario
         App("recovered-edit", 3);
     }
 
-    private void SourceGlobs()
+    public void SourceGlobs()
     {
         const string folder = "Library/LongDirectoryPrefix/";
         const string stale = "Source glob membership changed; rerun sync";

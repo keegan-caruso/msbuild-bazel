@@ -5,12 +5,11 @@ public sealed class GraphSync : GraphFixture
     private const string Entry = "P2/P2.csproj", Manifest = "graph.generated.json", Facade = "graph.generated.bzl";
     private void Generate(string? error = null, params string[] flags)
     {
-        var result = Run(Dotnet, [Runner, Root, SelectedSdk, Entry, .. flags]);
-        if (error == null) Assert.True(result.Code == 0, result.Stderr);
+        var result = DotnetRun([Runner, Root, SelectedSdk, Entry, .. flags]);
+        if (error == null) result.Check();
         else
         {
-            Assert.NotEqual(0, result.Code);
-            Assert.Contains(error, result.Stderr);
+            result.Reject(error);
         }
     }
 
@@ -20,9 +19,9 @@ public sealed class GraphSync : GraphFixture
         Write("restore.settings", "declared Restore setting");
         string[] args = ["--mappings", PathOf("mapping.json")];
         var mapping = JsonNode.Parse("""{"projectDefaults":{"preparedRestore":true,"restoreInputs":["restore.settings"]}}""")!;
-        Write("mapping.json", mapping.ToJsonString());
+        Json("mapping.json", mapping);
         Generate(null, args);
-        var graph = JsonNode.Parse(Read(Manifest))!;
+        var graph = ReadJson(Manifest);
         var restore = graph["Restore"]!;
         var inputs = restore["Inputs"]!.AsArray().Select(x => x!.ToString()).ToHashSet();
         Assert.True(inputs.IsSupersetOf(graph["DefinitionDigests"]!.AsObject().Select(p => p.Key)));
@@ -38,11 +37,11 @@ public sealed class GraphSync : GraphFixture
         Assert.DoesNotContain("Code.cs", section);
         Generate(null, [.. args, "--check"]);
         mapping["projects"] = JsonNode.Parse("""{"P0/P0.csproj":{"preparedRestore":false,"restoreInputs":[]}}""");
-        Write("mapping.json", mapping.ToJsonString());
+        Json("mapping.json", mapping);
         Generate("complete contract for every configuration", args);
         Write("mapping.json", "{}");
         Generate(null, args);
-        Assert.Null(JsonNode.Parse(Read(Manifest))!["Restore"]);
+        Assert.Null(ReadJson(Manifest)["Restore"]);
         Assert.DoesNotContain("prepared_restore", Read(Facade));
     }
 
@@ -57,7 +56,7 @@ public sealed class GraphSync : GraphFixture
         Write(props, inactive.Replace("false", "true"));
         Generate("inactive-item-must-not-expand");
         Write(props, inactive);
-        var graph = JsonNode.Parse(Read(Manifest))!;
+        var graph = ReadJson(Manifest);
         Assert.Equal(2, (int)graph["Version"]!);
         var projects = graph["Projects"]!.AsObject();
         Assert.Equal(3, projects.Count);
@@ -111,9 +110,8 @@ public sealed class GraphSync : GraphFixture
         foreach (var tfm in new[] { "net11.0", "net11.0-windows" })
             Assert.True(File.Exists(staged.At($"bin/Release/{tfm}/Library.dll")));
         File.Delete(PathOf("Helper.cs"));
-        var missing = Run(Dotnet, command);
-        Assert.NotEqual(0, missing.Code);
-        Assert.Contains("Helper.cs", missing.Stderr);
+        var missing = DotnetRun(command);
+        missing.Reject("Helper.cs");
         Assert.Contains("no project producer", missing.Stderr);
     }
 

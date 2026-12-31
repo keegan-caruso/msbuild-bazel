@@ -113,14 +113,15 @@ internal static class RuntimeVerifier
                 info.Environment["DOTNET_CLI_HOME"] = report;
             }
             using var process = Process.Start(info)!;
-            var stdout = process.StandardOutput.ReadToEndAsync();
-            var stderr = process.StandardError.ReadToEndAsync();
+            var capture = process.ReadAllTextAsync();
             if (!process.WaitForExit(TimeSpan.FromMinutes(1)))
             {
                 process.Kill(true);
+                process.WaitForExit();
                 throw new TimeoutException(info.FileName);
             }
-            var output = stdout.Result + stderr.Result;
+            var (stdout, stderr) = capture.GetAwaiter().GetResult();
+            var output = stdout + stderr;
             if (log != null) File.WriteAllText(Combine(report, "runtime." + log + ".log"), output);
             return (process.ExitCode, output);
         }

@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -8,18 +7,11 @@ public sealed class PackageExtraction : ArtifactFixture
     private JsonObject Package(string? extra = null)
     {
         var path = PathOf("example.nupkg");
-        using (var archive = new ZipArchive(File.Create(path), ZipArchiveMode.Create))
-        {
-            void Add(string name, string text)
-            {
-                using var writer = new StreamWriter(archive.CreateEntry(name).Open());
-                writer.Write(text);
-            }
-            Add("Example.nuspec", "<package><metadata><id>Example</id><version>1.0.0</version></metadata></package>");
-            Add("lib/net10.0/Example.dll", "fixture payload");
-            if (extra != null)
-                Add(extra, "escaped");
-        }
+        List<(string, string)> entries = [
+            ("Example.nuspec", "<package><metadata><id>Example</id><version>1.0.0</version></metadata></package>"),
+            ("lib/net10.0/Example.dll", "fixture payload")];
+        if (extra != null) entries.Add((extra, "escaped"));
+        WritePackage(path, [.. entries]);
         return new JsonObject
         {
             ["id"] = "Example",
@@ -47,7 +39,7 @@ public sealed class PackageExtraction : ArtifactFixture
             ["archiveSha256"] = request["archiveSha256"]!.DeepClone(),
             ["contentHash"] = request["contentHash"]!.DeepClone()
         });
-        Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(Read("inventory.json"))));
+        EqualJson(expected, ReadJson("inventory.json"));
         File.Delete(marker);
         (string, JsonNode, string)[] cases =
         [
@@ -89,8 +81,8 @@ public sealed class PackageExtraction : ArtifactFixture
     public void LockedPackageExtracts()
     {
         Invoke("extract", Package());
-        Assert.Equal("fixture payload"u8.ToArray(), File.ReadAllBytes(PathOf("package/lib/net10.0/Example.dll")));
-        Assert.Equal(File.ReadAllBytes(PathOf("example.nupkg")), File.ReadAllBytes(PathOf("package/example.1.0.0.nupkg")));
+        Assert.Equal("fixture payload"u8.ToArray(), Bytes("package/lib/net10.0/Example.dll"));
+        Assert.Equal(Bytes("example.nupkg"), Bytes("package/example.1.0.0.nupkg"));
         Assert.False(File.Exists(PathOf("package/.example.1.0.0.nupkg.stage")));
     }
 
@@ -138,9 +130,9 @@ public sealed class PackageExtraction : ArtifactFixture
         var marker = PathOf("validated.json");
         request["validationOutput"] = marker;
         Invoke("extract", request);
-        var validation = JsonNode.Parse(Read("validated.json"))!;
+        var validation = ReadJson("validated.json");
         foreach (var key in new[] { "archiveSha256", "contentHash" })
-            Assert.True(JsonNode.DeepEquals(request[key], validation[key]));
+            EqualJson(request[key], validation[key]);
         File.Delete(marker);
         request["id"] = "Other";
         Reject("extract", request);

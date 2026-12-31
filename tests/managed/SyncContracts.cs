@@ -69,11 +69,7 @@ public sealed class SyncContracts : ContractFixture
         Sync(flags: ["--check"]);
 
         using var scratch = new TemporaryFolder();
-        var payload = scratch.At(Contract);
-        File.Move(PathOf(Contract), payload);
-        Delete(Bzl);
-        var result = Run(Dotnet, [GraphRunner, "action", Root, payload, scratch.At("report.json")]);
-        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        GraphAction(MoveContract(scratch), scratch.At("report.json")).Check();
     }
 
     [Fact]
@@ -239,65 +235,19 @@ public sealed class SyncContracts : ContractFixture
     [Fact]
     public void ScopedGroupIgnoresProbeMentionsInXmlComments()
     {
-        Write("App.csproj", """
-            <Project Sdk="Microsoft.NET.Sdk">
-              <!-- Exists('ignored.props') and $([System.IO.File]::Exists('ignored.props')) -->
-              <PropertyGroup>
-                <TargetFramework>net11.0</TargetFramework>
-                <OutputType>Exe</OutputType>
-              </PropertyGroup>
-            </Project>
-            """);
         Write("group.json", """
-            {
-              "root": "//:app",
-              "groups": {
-                "//:app": {
-                  "projects": {
-                    "App.csproj": { "framework": "net11.0", "assembly": "App.dll", "kind": "Exe" }
-                  },
-                  "sources": ["App.csproj", "Program.cs"],
-                  "deps": []
-                }
-              }
-            }
+            {"root":"//:app","groups":{"//:app":{
+              "projects":{"App.csproj":{"framework":"net11.0","assembly":"App.dll","kind":"Exe"}},
+              "sources":["App.csproj","Program.cs"],"deps":[]}}}
             """);
-        Write("inputs.json", """{"Inputs":[],"Packages":[]}""");
-        Write("sources.txt", "App.csproj\nProgram.cs\n");
-        var plan = PathOf("group.json");
-        var manifest = PathOf("inputs.json");
-        var sources = PathOf("sources.txt");
-        string[] PrepareArgs(string output) => [
-            Tool("ProjectSync"), "prepare", sources, output, "-", manifest, "-", SelectedSdk,
-            "App.csproj", "--group-plan", plan, "--contract-only"
-        ];
-        var ok = Run(Dotnet, PrepareArgs(PathOf("out-ok")), Root);
-        Assert.True(ok.Code == 0, ok.Stdout + ok.Stderr);
-
-        Write("App.csproj", """
-            <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup>
-                <TargetFramework>net11.0</TargetFramework>
-                <OutputType>Exe</OutputType>
-                <Marker Condition="Exists('missing.props')">1</Marker>
-              </PropertyGroup>
-            </Project>
-            """);
-        var existsFailure = Run(Dotnet, PrepareArgs(PathOf("out-exists")), Root);
-        Assert.NotEqual(0, existsFailure.Code);
-        Assert.Contains("without filesystem probes", existsFailure.Stderr);
-
-        Write("App.csproj", """
-            <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup>
-                <TargetFramework>net11.0</TargetFramework>
-                <OutputType>Exe</OutputType>
-                <Marker>$([System.IO.Path]::GetTempPath())</Marker>
-              </PropertyGroup>
-            </Project>
-            """);
-        var functionFailure = Run(Dotnet, PrepareArgs(PathOf("out-fn")), Root);
-        Assert.NotEqual(0, functionFailure.Code);
-        Assert.Contains("without filesystem probes", functionFailure.Stderr);
+        ToolResult Probe(string directory, string marker, string before = "</PropertyGroup>")
+        {
+            Write(App, Project.Replace(before, marker + before));
+            return Prepare([App, "Program.cs"], PathOf(directory), bindings: """{"Inputs":[],"Packages":[]}""",
+                release: false, flags: ["--group-plan", PathOf("group.json"), "--contract-only"]);
+        }
+        Probe("out-ok", "<!-- Exists('ignored.props') and $([System.IO.File]::Exists('ignored.props')) -->", "<PropertyGroup>").Check();
+        Probe("out-exists", """<Marker Condition="Exists('missing.props')">1</Marker>""").Reject("without filesystem probes");
+        Probe("out-fn", "<Marker>$([System.IO.Path]::GetTempPath())</Marker>").Reject("without filesystem probes");
     }
 }

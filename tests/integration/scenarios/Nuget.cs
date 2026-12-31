@@ -69,7 +69,7 @@ internal sealed partial class Scenario
         Check(Hash(Contract) == before, "Failed sync changed contract");
     }
 
-    private void NugetConfigured()
+    public void NugetConfigured()
     {
         Write("NuGet.Config", FeedXml);
         Replace(LibraryProject, "<TargetFramework>net11.0</TargetFramework>", "<TargetFrameworks>netstandard2.1;net11.0</TargetFrameworks><LangVersion>latest</LangVersion>");
@@ -90,7 +90,7 @@ internal sealed partial class Scenario
         DeclarePackageSync(settings);
         PackageSync();
         DeclarePackageTest();
-        Bazel("test", "//:test", "--remote_cache=", "--disk_cache=", "--test_output=errors");
+        Bazel(["test", "//:test", .. CacheFlags(), "--test_output=errors"]);
         var entry = mappings["entryProperties"]!["Tests/Tests.csproj"]!;
         entry["PackageVersion"] = "12.0.3";
         Save("mappings.json", mappings);
@@ -100,7 +100,7 @@ internal sealed partial class Scenario
         RejectUpdate("Reserved, ambiguous or conflicting");
     }
 
-    private void NugetSharedProjects()
+    public void NugetSharedProjects()
     {
         Write("NuGet.Config", FeedXml);
         Write("Directory.Build.targets", """<Project><Target Name="CheckBoundSdk" BeforeTargets="BeforeBuild"><Error Condition="$([MSBuild]::NormalizeDirectory('$(NetCoreSdkRoot)')) != $([MSBuild]::NormalizeDirectory('$(MSBuildBinPath)'))" Text="Selected SDK directory was not bound"/></Target></Project>""");

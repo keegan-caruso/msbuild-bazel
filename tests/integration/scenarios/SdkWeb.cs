@@ -2,7 +2,7 @@ internal sealed partial class Scenario
 {
     private const string WebCache = "SDK_WEB_CACHE_URL";
 
-    private void SdkWeb()
+    public void SdkWeb()
     {
         Replace("App/App.csproj", "Microsoft.NET.Sdk\"", "Microsoft.NET.Sdk.Web\"");
         Copy(IntegrationDir + "/WebProgram.cs.txt", "App/Program.cs");
@@ -16,7 +16,7 @@ internal sealed partial class Scenario
             msbuild_graph_test(name="published_test", graph=":publish", project="App/App.csproj", env={"EXPECT_PUBLISHED_ASSETS":"1"})
 
             """;
-        var options = SdkOptions(WebCache);
+        var options = CacheFlags(Env(WebCache));
         void Content(int version)
         {
             Write("App/Pages/Index.cshtml", $"@page\n<p>page-v{version}</p>\n");
@@ -45,7 +45,7 @@ internal sealed partial class Scenario
         }, ["App", "Library", "Tests", "mappings.json"], ["PAGE: <p>page-v2</p>", "ASSET: asset-v2"]);
     }
 
-    private void CatalogWeb()
+    public void CatalogWeb()
     {
         var mappings = Json("mappings.json");
         mappings["projectDefaults"]!["preparedRestore"] = true;
@@ -55,7 +55,7 @@ internal sealed partial class Scenario
         var template = Read(IntegrationDir + "/catalog-web.bazel.in");
         int split = template.IndexOf("load(\":graph.generated.bzl\"", StringComparison.Ordinal);
         Write(BuildFile, template[..split]);
-        string[] options = ["--strategy=MSBuildGraph=linux-sandbox", ..SdkOptions(WebCache)];
+        string[] options = ["--strategy=MSBuildGraph=linux-sandbox", ..CacheFlags(Env(WebCache))];
         void Smoke(string app, string stage, string revision)
         {
             var log = $"{Temp}/{stage}.execution.json";
@@ -67,7 +67,7 @@ internal sealed partial class Scenario
             if (stage != "seed")
                 Check((int)Json("bazel-bin/build.graph/report.json")["evaluatedProjects"]! >= 5, stage);
             if (stage == "body")
-                Check(Actions(log).All(a => (string?)a["mnemonic"] != "MSBuildGraphRestore"), "Body edit ran restore");
+                new ExecutionTrace(log).Expect(("MSBuildGraphRestore", 0));
             var tests = Bazel(["test", "//:tests", "//:web_test", ..options, "--test_output=all"]);
             Write($"{Temp}/{stage}-test.log", tests);
             Contains(tests, "UNIT: " + revision);
@@ -191,8 +191,9 @@ internal sealed partial class Scenario
             else
             {
                 Check(edited.Inventory == recovered.Inventory, "Cache recovery must preserve all bytes, including timestamps");
-                RemoteHits(log, ("MSBuildGraph", 1));
-                if (catalog) RemoteHits(log, ("MSBuildGraphRestore", 1));
+                var trace = new ExecutionTrace(log);
+                trace.RemoteHits(("MSBuildGraph", 1));
+                if (catalog) trace.RemoteHits(("MSBuildGraphRestore", 1));
             }
         }, [..inputs, "graph.generated.json", "graph.generated.bzl"]);
     }

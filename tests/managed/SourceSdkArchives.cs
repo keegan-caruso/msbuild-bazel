@@ -1,13 +1,10 @@
 using System.Formats.Tar;
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
 public sealed class SourceSdkArchiveTests : ToolFixture
 {
-    private static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
-
     private void WriteArchive(string path, params (string Name, string Content)[] files)
     {
         using var gzip = new GZipStream(File.Create(PathOf(path)), CompressionLevel.Fastest);
@@ -23,9 +20,11 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         }
     }
 
-    private (int Code, string Stdout, string Stderr) Prepare() =>
-        Run(Dotnet, [ArtifactRunner, "prepare-sdk", "vmr.gz", "rc.gz", "raw.gz", "script", "pin.json",
-            "source.tar", "bootstrap.tar", "a.nupkg"], Root);
+    private ToolResult Artifact(params string[] arguments) => DotnetRun([ArtifactRunner, .. arguments], Root);
+
+    private ToolResult Prepare() =>
+        Artifact("prepare-sdk", "vmr.gz", "rc.gz", "raw.gz", "script", "pin.json",
+            "source.tar", "bootstrap.tar", "a.nupkg");
 
     public SourceSdkArchiveTests()
     {
@@ -34,15 +33,14 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         WriteArchive("raw.gz", ("a.nupkg", "old"), ("versions.props", "props"), ("nested/ignored.xml", "ignored"));
         Write("script", "build");
         Write("a.nupkg", "new");
-        var inventory = JsonSerializer.Serialize(new Dictionary<string, string> { ["a.nupkg"] = Hash("new"), ["versions.props"] = Hash("props") });
-        Write("pin.json", JsonSerializer.Serialize(new { portableBootstrap = new { inventorySha256 = Hash(inventory) } }));
+        var inventory = Serialize(new Dictionary<string, string> { ["a.nupkg"] = TextHash("new"), ["versions.props"] = TextHash("props") });
+        Json("pin.json", new { portableBootstrap = new { inventorySha256 = TextHash(inventory) } });
     }
 
     [Fact]
     public void PreparesNormalizedSourceAndReplacedBootstrap()
     {
-        var result = Prepare();
-        Assert.True(result.Code == 0, result.Stderr);
+        Prepare().Check();
         using var source = new TarReader(File.OpenRead(PathOf("source.tar")));
         var build = source.GetNextEntry()!;
         Assert.Equal("build.sh", build.Name);
@@ -63,11 +61,8 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         Assert.Null(nested.GetNextEntry());
     }
 
-    private void Package(params string[] arguments)
-    {
-        var result = Run(Dotnet, [ArtifactRunner, .. arguments], Root, new Dictionary<string, string?>() { ["PATH"] = "" });
-        Assert.True(result.Code == 0, result.Stderr);
-    }
+    private void Package(params string[] arguments) =>
+        DotnetRun([ArtifactRunner, .. arguments], Root, new Dictionary<string, string?> { ["PATH"] = "" }).Check();
 
     [Fact]
     public void InstallerUsesOriginalModesAndRelativeLinks()
@@ -82,7 +77,7 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         Package("sdk-archive", "sdk", "one.tar.gz", "modes");
         File.WriteAllLines(PathOf("modes"), entries.Reverse());
         Package("sdk-archive", "sdk", "two.tar.gz", "modes");
-        Assert.Equal(File.ReadAllBytes(PathOf("one.tar.gz")), File.ReadAllBytes(PathOf("two.tar.gz")));
+        Assert.Equal(Bytes("one.tar.gz"), Bytes("two.tar.gz"));
 
         Package("sdk-layout", "one.tar.gz", "unpacked", "full", "", "", "", "", "", "");
         Assert.Equal("binary", Read("unpacked/bin/tool"));
@@ -124,9 +119,7 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         if (OperatingSystem.IsWindows()) return;
         Write("sdk/tool", "binary");
         Write("modes", "tool\t744\t\tf\n" + entry + "\n");
-        var result = Run(Dotnet, [ArtifactRunner, "sdk-archive", "sdk", "out.tar.gz", "modes"], Root);
-        Assert.NotEqual(0, result.Code);
-        Assert.Contains(message, result.Stderr);
+        Artifact("sdk-archive", "sdk", "out.tar.gz", "modes").Reject(message);
     }
 
     [Fact]
@@ -140,7 +133,7 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         File.CreateSymbolicLink(PathOf("layout/dotnet"), PathOf("source"));
         Package("runtime-archive", "layout", "runtime.tar.gz");
         Package("runtime-inventory", "layout", "layout.inventory");
-        Assert.Equal($"644 shared/a file\n755 dotnet\n{Hash("host")}  ./dotnet\n{Hash("assembly")}  ./shared/a file\n", Read("layout.inventory"));
+        Assert.Equal($"644 shared/a file\n755 dotnet\n{TextHash("host")}  ./dotnet\n{TextHash("assembly")}  ./shared/a file\n", Read("layout.inventory"));
         using var tar = new TarReader(new GZipStream(File.OpenRead(PathOf("runtime.tar.gz")), CompressionMode.Decompress));
         Assert.Equal(".", tar.GetNextEntry()!.Name);
         var host = tar.GetNextEntry()!;
@@ -157,9 +150,7 @@ public sealed class SourceSdkArchiveTests : ToolFixture
     public void RejectsChangedPackage()
     {
         Write("a.nupkg", "tampered");
-        var result = Prepare();
-        Assert.NotEqual(0, result.Code);
-        Assert.Contains("identity mismatch", result.Stderr);
+        Prepare().Reject("identity mismatch");
     }
 
     [Theory]
@@ -169,9 +160,7 @@ public sealed class SourceSdkArchiveTests : ToolFixture
     public void RejectsInvalidSource(string member, string message)
     {
         WriteArchive("vmr.gz", ("vmr/file", "source"), (member, "invalid"));
-        var result = Prepare();
-        Assert.NotEqual(0, result.Code);
-        Assert.Contains(message, result.Stderr);
+        Prepare().Reject(message);
     }
 
     [Theory]
@@ -199,21 +188,19 @@ public sealed class SourceSdkArchiveTests : ToolFixture
             "compiler/packs/Microsoft.AspNetCore.App.Ref/web", "ref/core", "runtime/core", "source host" })
             Write(path, path);
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(PathOf("source host"), (UnixFileMode)0x1ed);
-        Write("request.json", JsonSerializer.Serialize(new { output = "apphost" }));
-        Write("params", JsonSerializer.Serialize(new { source = "source host", path = member }) + "\n");
-        var pack = Run(Dotnet, [ArtifactRunner, "layout", "request.json", "@params"], Root);
-        Assert.True(pack.Code == 0, pack.Stderr);
+        Json("request.json", new { output = "apphost" });
+        Write("params", Serialize(new { source = "source host", path = member }) + "\n");
+        Artifact("layout", "request.json", "@params").Check();
         foreach (var kind in new[] { "file", "tree" })
         {
-            var result = Run(Dotnet, [ArtifactRunner, "pack-sdk-layout", "compiler", kind, member, kind,
-                "ref", "runtime", kind == "file" ? "source host" : "apphost"], Root);
+            var result = Artifact("pack-sdk-layout", "compiler", kind, member, kind,
+                "ref", "runtime", kind == "file" ? "source host" : "apphost");
             if (!valid)
             {
-                Assert.NotEqual(0, result.Code);
-                Assert.Contains("NETCoreSdkRuntimeIdentifier", result.Stderr);
+                result.Reject("NETCoreSdkRuntimeIdentifier");
                 continue;
             }
-            Assert.True(result.Code == 0, result.Stderr);
+            result.Check();
             foreach (var name in new[] { "linux-arm64", rid })
             {
                 var file = PathOf(kind, host + name, "11.0.1/runtimes", name, "native/apphost");
@@ -235,17 +222,16 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         {
             Write(core, (error == core ? "wrong" : "revision") + "\n11.0.1\n");
             Write(web, "revision\n" + (error == web ? "11.0.0" : "11.0.1") + "\n");
-            var result = Run(Dotnet, [ArtifactRunner, "source-runtime-layout", error == "" ? "ok" : error == core ? "core" : "web",
-                "revision", "dotnet", "host", "shared", "LICENSE.txt", "ThirdPartyNotices.txt"], Root);
+            var result = Artifact("source-runtime-layout", error == "" ? "ok" : error == core ? "core" : "web",
+                "revision", "dotnet", "host", "shared", "LICENSE.txt", "ThirdPartyNotices.txt");
             if (error == "")
             {
-                Assert.True(result.Code == 0, result.Stderr);
+                result.Check();
                 Assert.Equal(Read(web), Read("ok/" + web));
             }
             else
             {
-                Assert.NotEqual(0, result.Code);
-                Assert.Contains("VMR commit revision", result.Stderr);
+                result.Reject("VMR commit revision");
             }
         }
     }
@@ -266,29 +252,27 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         {
             Package("sdk-zstd", tool, "sdk.tar.gz", name + ".tar.zst", name + ".json");
         }
-        var compressed = File.ReadAllBytes(PathOf("first.tar.zst"));
-        Assert.Equal(compressed, File.ReadAllBytes(PathOf("second.tar.zst")));
+        var compressed = Bytes("first.tar.zst");
+        Assert.Equal(compressed, Bytes("second.tar.zst"));
         Assert.Equal(Read("first.json"), Read("second.json"));
-        var decode = Run(tool, ["-d", "first.tar.zst", "-o", "decoded.tar"], Root);
-        Assert.True(decode.Code == 0, decode.Stderr);
+        Run(tool, ["-d", "first.tar.zst", "-o", "decoded.tar"], Root).Check();
         using var original = new GZipStream(File.OpenRead(PathOf("sdk.tar.gz")), CompressionMode.Decompress);
         using var tar = new MemoryStream();
         original.CopyTo(tar);
-        Assert.Equal(tar.ToArray(), File.ReadAllBytes(PathOf("decoded.tar")));
+        Assert.Equal(tar.ToArray(), Bytes("decoded.tar"));
         using var report = JsonDocument.Parse(Read("first.json"));
         foreach (var (key, file) in new[] { ("upstreamGzipSha256", "sdk.tar.gz"), ("tarSha256", "decoded.tar"), ("zstdSha256", "first.tar.zst") })
         {
-            Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(PathOf(file)))), report.RootElement.GetProperty(key).GetString());
+            Assert.Equal(FileHash(file), report.RootElement.GetProperty(key).GetString());
         }
         Assert.Equal("1.5.7", report.RootElement.GetProperty("zstdVersion").GetString());
         Assert.Equal(1, report.RootElement.GetProperty("compression").GetProperty("checksum_flag").GetInt32());
 
         File.CreateSymbolicLink(PathOf("input.tar.zst"), "first.tar.zst");
-        (int Code, string Stdout, string Stderr) Extract(string output) =>
-            Run(Dotnet, [ArtifactRunner, "sdk-layout", "input.tar.zst", output, "full", "", "", "", "", "", ""],
+        ToolResult Extract(string output) =>
+            DotnetRun([ArtifactRunner, "sdk-layout", "input.tar.zst", output, "full", "", "", "", "", "", ""],
                 Root, new Dictionary<string, string?> { ["SDK_ZSTD"] = tool, ["PATH"] = "" });
-        var result = Extract("layout");
-        Assert.True(result.Code == 0, result.Stderr);
+        Extract("layout").Check();
         Assert.Equal("host", Read("layout/sdk/link"));
         Assert.Equal("../dotnet", new FileInfo(PathOf("layout/sdk/link")).LinkTarget);
         Assert.Equal((UnixFileMode)0x1ed, File.GetUnixFileMode(PathOf("layout/dotnet")));
@@ -302,20 +286,18 @@ public sealed class SourceSdkArchiveTests : ToolFixture
     [Fact]
     public void ExtractsOverlayAndRejectsTraversal()
     {
-        using (var zip = ZipFile.Open(PathOf("pack.nupkg"), ZipArchiveMode.Create))
-        using (var writer = new StreamWriter(zip.CreateEntry("ref/demo").Open())) writer.Write("overlay");
+        WritePackage(PathOf("pack.nupkg"), ("ref/demo", "overlay"));
         foreach (var unsafePath in new[] { false, true })
         {
-            var result = Run(Dotnet, [ArtifactRunner, "sdk-layout", "rc.gz", unsafePath ? "bad" : "layout",
-                "full", "Ref", "", "", "", "", "", "pack.nupkg", unsafePath ? "../outside" : "packs/Ref"], Root);
+            var result = Artifact("sdk-layout", "rc.gz", unsafePath ? "bad" : "layout",
+                "full", "Ref", "", "", "", "", "", "pack.nupkg", unsafePath ? "../outside" : "packs/Ref");
             if (unsafePath)
             {
-                Assert.NotEqual(0, result.Code);
-                Assert.Contains("Unsafe logical path", result.Stderr);
+                result.Reject("Unsafe logical path");
             }
             else
             {
-                Assert.True(result.Code == 0, result.Stderr);
+                result.Check();
                 Assert.Equal("overlay", Read("layout/packs/Ref/ref/demo"));
             }
         }
@@ -340,15 +322,12 @@ public sealed class SourceSdkArchiveTests : ToolFixture
             (prefix + "src/native/BUILD", "nested"),
             (prefix + "src/coreclr/file", "coreclr"),
             (prefix + "src/unrelated", "skip"));
-        var mismatch = Run(Dotnet, [ArtifactRunner, "runtime-native-sources", "runtime.gz", revision, "11.0.2", "bad.tar"], Root);
-        Assert.NotEqual(0, mismatch.Code);
-        Assert.Contains("Native product version differs", mismatch.Stderr);
+        Artifact("runtime-native-sources", "runtime.gz", revision, "11.0.2", "bad.tar").Reject("Native product version differs");
         foreach (var dest in new[] { "first.tar", "second.tar" })
         {
-            var result = Run(Dotnet, [ArtifactRunner, "runtime-native-sources", "runtime.gz", revision, "11.0.1", dest], Root);
-            Assert.True(result.Code == 0, result.Stderr);
+            Artifact("runtime-native-sources", "runtime.gz", revision, "11.0.1", dest).Check();
         }
-        Assert.Equal(File.ReadAllBytes(PathOf("first.tar")), File.ReadAllBytes(PathOf("second.tar")));
+        Assert.Equal(Bytes("first.tar"), Bytes("second.tar"));
         using var reader = new TarReader(File.OpenRead(PathOf("first.tar")));
         Dictionary<string, string> contents = [];
         while (reader.GetNextEntry() is { } file)

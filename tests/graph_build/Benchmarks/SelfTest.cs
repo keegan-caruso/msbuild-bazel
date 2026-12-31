@@ -2,13 +2,6 @@ using System.IO.Compression;
 
 internal sealed partial class Qualification
 {
-    private static void Reject(Action action, string expected)
-    {
-        try { action(); }
-        catch (InvalidDataException error) when (error.Message.Contains(expected)) { return; }
-        throw new InvalidOperationException("Expected refusal containing " + expected);
-    }
-
     private void SelfTest() => Temporary(folder =>
     {
         Require(RuntimeVersion(SourceSdkVersion) == "11.0.1" && RuntimeVersion(RetainedArchiveSdkVersion) == "11.0.0",
@@ -32,7 +25,7 @@ internal sealed partial class Qualification
         Require(Cases([.. Enumerable.Repeat(8, 8)]).Select(x => x.Item2).SequenceEqual([80, 80, 81, 89, 89]), "Shared leaf value");
         Reject(() => ArchiveSdk(root, Combine(root, "global.json"), true), "pinned");
         Reject(() => Inside(root, "../unexpected"), "Outside workspace");
-        Reject(() => Replace("twice twice", "twice", "after", true), "Invalid edit anchor");
+        Reject(() => ReplaceAnchor("twice twice", "twice", "after", true), "Invalid edit anchor");
         var graph = JsonNode.Parse("""{"projects":[{"path":"Entry/Entry.csproj"}]}""")!;
         var original = Inputs(root, graph);
         string code = Combine(root, "Entry/Code.cs"), text = File.ReadAllText(code);
@@ -93,10 +86,12 @@ internal sealed partial class Qualification
 
     private void TestMeasurement(string folder)
     {
-        foreach (string command in new[] { "/sdk/csc", "/sdk/vbc", "/sdk/VBCSCompiler", "/sdk/dotnet\0/sdk/vbc.dll", "dotnet\0exec\0/sdk/VBCSCompiler.dll" })
-            Require(ProcessTree.Role(command) == "compiler", "Compiler attribution");
-        Require(ProcessTree.Role("/bin/cp\0/sdk/csc\0/sdk/vbc.dll") == "other" &&
-            ProcessTree.Role("dotnet\0GraphBuild.dll\0/sdk/csc.dll") == "graph", "Compiler inputs counted as processes");
+        foreach (var (role, commands) in new (string, string[])[]
+        {
+            ("compiler", ["/sdk/csc", "/sdk/vbc", "/sdk/VBCSCompiler", "/sdk/dotnet\0/sdk/vbc.dll", "dotnet\0exec\0/sdk/VBCSCompiler.dll"]),
+            ("other", ["/bin/cp\0/sdk/csc\0/sdk/vbc.dll"]), ("graph", ["dotnet\0GraphBuild.dll\0/sdk/csc.dll"])
+        })
+            foreach (string command in commands) Require(ProcessTree.Role(command) == role, $"Expected {role} for {command}");
 
         string proc = Combine(folder, "proc");
         void ProcessRow(int pid, int parent, long pages, string command)
@@ -126,8 +121,7 @@ internal sealed partial class Qualification
 
         Require(CheckVerity(0, () => 1) == "verified" && CheckVerity(95, () => throw new InvalidOperationException()) == "ENOTSUP",
             "Kernel write refusal or unsupported filesystem");
-        Reject(() => CheckVerity(0, () => 0), "fs-verity");
-        Reject(() => CheckVerity(0, () => 13), "fs-verity");
+        foreach (int verity in new[] { 0, 13 }) Reject(() => CheckVerity(0, () => verity), "fs-verity");
         if (!OperatingSystem.IsLinux()) return;
         string path = Combine(folder, "measurement.json");
         int RunSample(string command) => Run(folder, [typeof(Qualification).Assembly.Location, "--measure", path, "/bin/bash", "-c", command],

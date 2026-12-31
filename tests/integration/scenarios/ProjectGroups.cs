@@ -14,7 +14,7 @@ internal sealed partial class Scenario
         return control;
     }
 
-    private void ProjectGroups()
+    public void ProjectGroups()
     {
         Diamond();
         const string app = "App/App.csproj";
@@ -31,48 +31,11 @@ internal sealed partial class Scenario
         Write("Directory.Build.props", "<Project />");
         Write("mappings.json", """{"projectDefaults":{"properties":{"Flavor":"full"}}}""");
 
-        const string declarations = """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_project_group")
-            load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")
-
-            LEFT_DEPS = [":leaf"]
-
-            msbuild_project_group(
-                name = "leaf",
-                projects = ["Leaf/Leaf.csproj"],
-                srcs = glob(["Leaf/*"]),
-                framework = "net11.0",
-                shared_srcs = ["Directory.Build.props"],
-            )
-
-            msbuild_project_group(
-                name = "left",
-                projects = ["Left/Left.csproj"],
-                srcs = glob(["Left/*"]),
-                framework = "net11.0",
-                shared_srcs = ["Directory.Build.props"],
-                deps = LEFT_DEPS,
-            )
-
-            msbuild_project_group(
-                name = "right",
-                projects = ["Right/Right.csproj"],
-                srcs = glob(["Right/*"]),
-                framework = "net11.0",
-                shared_srcs = ["Directory.Build.props"],
-                deps = [":leaf"],
-            )
-
-            msbuild_project_group(
-                name = "app",
-                projects = ["App/App.csproj"],
-                srcs = glob(["App/*"]),
-                framework = "net11.0",
-                shared_srcs = ["Directory.Build.props", "GroupRefs.props"],
-                executable_projects = ["App/App.csproj"],
-                deps = [":left", ":right"],
-            )
-
+        var build = new BuildFileBuilder();
+        build.Load("graph", "project_group");
+        build.Add("""load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")""");
+        build.DiamondGroups(imports: true);
+        string declarations = build + """
             msbuild_contract(
                 name = "scoped",
                 group = ":app",
@@ -129,18 +92,10 @@ internal sealed partial class Scenario
         // A new disconnected declaration has no effect on the requested group contracts.
         Write("Independent/Independent.csproj", Read("Leaf/Leaf.csproj"));
         Write("Independent/Code.cs", "internal sealed class Independent {}");
-        Append(BuildFile, """
-            msbuild_project_group(
-                name = "independent",
-                projects = ["Independent/Independent.csproj"],
-                srcs = glob(["Independent/*"]),
-                shared_srcs = ["Directory.Build.props"],
-                framework = "net11.0",
-            )
-
-            msbuild_graph(name = "unrelated_build", contract = ":scoped", group = ":independent")
-
-            """);
+        var unrelated = new BuildFileBuilder();
+        unrelated.Group("independent", "Independent", """shared_srcs = ["Directory.Build.props"]""");
+        unrelated.Add("""msbuild_graph(name = "unrelated_build", contract = ":scoped", group = ":independent")""");
+        Append(BuildFile, unrelated.ToString());
         CheckGroupActions("//:scoped", "+group_contracts");
         Contains(Fails("build", "//:unrelated_build", "--jobs=1"), "outside the declared groups for Sync");
         Write("App/Extra.cs", "internal sealed class Extra {}");
@@ -210,18 +165,10 @@ internal sealed partial class Scenario
     {
         Delete("Directory.Build.props", "GroupRefs.props");
         Diamond();
-        Write(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract", "msbuild_graph", "msbuild_project_group")
-
-            msbuild_project_group(name = "leaf", projects = ["Leaf/Leaf.csproj"], framework = "net11.0",
-                srcs = glob(["Leaf/*"]))
-            msbuild_project_group(name = "left", projects = ["Left/Left.csproj"], framework = "net11.0",
-                srcs = glob(["Left/*"]), deps = [":leaf"])
-            msbuild_project_group(name = "right", projects = ["Right/Right.csproj"], framework = "net11.0",
-                srcs = glob(["Right/*"]), deps = [":leaf"])
-            msbuild_project_group(name = "app", projects = ["App/App.csproj"], framework = "net11.0",
-                srcs = glob(["App/*"]), deps = [":left", ":right"], executable_projects = ["App/App.csproj"])
-
+        var groups = new BuildFileBuilder();
+        groups.Load("graph", "project_group", "contract");
+        groups.DiamondGroups();
+        Write(BuildFile, groups + """
             msbuild_contract(name = "membership", group = ":app")
             msbuild_graph(name = "member_build", contract = ":membership", group = ":left")
             msbuild_graph(name = "member_publish", contract = ":membership", group = ":app", target = "Publish")
@@ -236,19 +183,14 @@ internal sealed partial class Scenario
 
         string leftContract = GroupContract("membership", "left");
         string digest = Hash(leftContract);
-        string trace = Path.Combine(Temp, "membership-build.json");
-        string[] build = ["build", "//:member_build", "--jobs=1", "--disk_cache=", "--remote_cache=", "--execution_log_json_file=" + trace];
-        Bazel(build);
+        ExecutionTrace Build() => Trace(Path.Combine(Temp, "membership-build.json"), ["build", "//:member_build", .. QualificationFlags]);
+        Build();
         Check(Json("bazel-bin/member_build.graph/report.json")["partitionRestore"]!.GetValue<bool>() == !OperatingSystem.IsWindows(),
             "Build chose the wrong Restore mode for this host");
         const string assembly = "bazel-bin/member_build.graph/workspace/Left/bin/Release/net11.0/Left.dll";
         string originalAssembly = Hash(assembly);
         Replace("Left/Code.cs", "Leaf.Value()", "Leaf.Value() + 1");
-        Bazel(build);
-        var actions = Actions(trace).Select(action => (string?)action["mnemonic"]).ToArray();
-        Check(actions.Count(mnemonic => mnemonic == "MSBuildGraph") == 1 &&
-            !actions.Any(mnemonic => mnemonic is "MSBuildSyncPrepare" or "MSBuildGraphRestore"),
-            "A C# body edit must keep the group contract and Restore cached while rebuilding the assembly");
+        Build().Expect(("MSBuildGraph", 1), ("MSBuildSyncPrepare", 0), ("MSBuildGraphRestore", 0));
         Check(Hash(assembly) != originalAssembly, "Build did not use the edited source bytes");
         CheckGroupActions("//:membership", "+group_contracts");
         Check(Hash(leftContract) == digest, "A C# body edit changed the membership contract");
@@ -256,14 +198,8 @@ internal sealed partial class Scenario
         CheckGroupActions("//:membership", "+group_contracts", "app", "left");
         Contains(Read(leftContract), "Left/Extra.cs");
 
-        Replace("Leaf/Leaf.csproj", "</PropertyGroup>", """
-            <RootNamespace>Demo</RootNamespace><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-            <DefineConstants>ONE;TWO</DefineConstants><Version>1.2.3</Version>
-            <PackageId>Demo.Lib</PackageId><IsPackable>true</IsPackable>
-            <SelfContained>false</SelfContained><PublishSingleFile>false</PublishSingleFile>
-            <Company>Demo</Company><CustomBuildLabel>leaf</CustomBuildLabel>
-            </PropertyGroup>
-            """);
+        const string leaf = "Leaf/Leaf.csproj";
+        Replace(leaf, "</PropertyGroup>", "<CustomBuildLabel>leaf</CustomBuildLabel></PropertyGroup>");
 
         // Both declarations use filegroups. Analysis must inspect the resolved
         // files before dropping source bodies from the Sync action.
@@ -278,16 +214,26 @@ internal sealed partial class Scenario
                 srcs = [":plain_files"], shared_srcs = ["Directory.Build.props"])
             msbuild_contract(name = "group_imports", group = ":with_props")
             """);
-        Bazel("build", "//:plain", "//:full", "//:imports", "//:group_imports", "--jobs=1", "--disk_cache=", "--remote_cache=", "--execution_log_json_file=" + trace);
-        var syncs = Actions(trace).Where(action => (string?)action["mnemonic"] == "MSBuildSyncPrepare")
+        var trace = Trace(Path.Combine(Temp, "membership-inputs.json"), ["build", "//:plain", "//:full", "//:imports", "//:group_imports", .. QualificationFlags]);
+        var syncs = trace.For("MSBuildSyncPrepare")
             .ToDictionary(action => action["targetLabel"]!.ToString().Split(':').Last());
         bool ReadsBody(string name) => syncs[name]["inputs"]!.AsArray().Any(input => (string?)input!["path"] == "Leaf/Code.cs");
         Check(!ReadsBody("plain") && ReadsBody("full") && ReadsBody("imports") && ReadsBody("group_imports"),
             "Only plain C# contracts should omit source bytes from Sync");
 
-        Replace("Leaf/Leaf.csproj", "</PropertyGroup>", $"<RuntimeIdentifier>{Rid}</RuntimeIdentifier></PropertyGroup>");
-        Bazel("build", "//:plain");
-        Replace("Leaf/Leaf.csproj", "</PropertyGroup>", "<PublishAot>true</PublishAot></PropertyGroup>");
+        string plain = Read(leaf);
+        foreach (string element in new[]
+        {
+            """<PropertyGroup Condition="false"><Label>inactive</Label></PropertyGroup>""",
+            """<ItemGroup><Compile Remove="$(Generated)/*.cs" /></ItemGroup>""",
+            """<Import Project="unused.props" Condition="false" />""",
+            """<UsingTask TaskName="Unused" AssemblyFile="Unused.dll" Condition="false" />""",
+        })
+        {
+            Write(leaf, plain.Replace("</Project>", element + "</Project>"));
+            Contains(Fails("build", "//:plain"), "Compile membership requires plain C# SDK projects");
+        }
+        Write(leaf, plain.Replace("</PropertyGroup>", "<PublishAot>true</PublishAot></PropertyGroup>"));
         Contains(Fails("build", "//:plain"), "Set full_sync = True on msbuild_contract and managed_sdk = False");
 
         const string webProject = "Web/Web.csproj";
@@ -307,15 +253,13 @@ internal sealed partial class Scenario
             msbuild_contract(name = "web_full", projects = ["Web/Web.csproj"], srcs = glob(["Web/*"]), full_sync = True)
             msbuild_graph(name = "web_full_build", contract = ":web_full")
             """);
-        string[] webBuild = ["build", "//:web_build", "--jobs=1", "--disk_cache=", "--remote_cache=", "--execution_log_json_file=" + trace];
+        ExecutionTrace WebBuild() => Trace(Path.Combine(Temp, "web-build.json"), ["build", "//:web_build", .. QualificationFlags]);
         const string webAssembly = "bazel-bin/web_build.graph/workspace/Web/bin/Release/net11.0/Web.dll";
-        Bazel(webBuild);
+        WebBuild();
         string originalWeb = Hash(webAssembly);
         Replace("Web/Program.cs", "42", "43");
-        Bazel(webBuild);
-        var webActions = Actions(trace).Select(action => (string?)action["mnemonic"]).ToArray();
-        Check(!webActions.Contains("MSBuildSyncPrepare") && webActions.Count(name => name == "MSBuildGraph") == 1 &&
-            Hash(webAssembly) != originalWeb, "Web body edit must rebuild the assembly without running Sync");
+        WebBuild().Expect(("MSBuildSyncPrepare", 0), ("MSBuildGraph", 1));
+        Check(Hash(webAssembly) != originalWeb, "Web body edit must rebuild the assembly without running Sync");
 
         Replace(webProject, ">literal<", ">$(Configuration)<");
         Contains(Fails("build", "//:web"), "Set full_sync = True on msbuild_contract");
@@ -327,10 +271,9 @@ internal sealed partial class Scenario
 
     private void CheckGroupActions(string target, string? outputGroup, params string[] expected)
     {
-        string trace = Path.Combine(Temp, "group-scope.json");
         string[] groupArgs = outputGroup != null ? ["--output_groups=" + outputGroup] : [];
-        Bazel(["build", target, "--jobs=1", "--execution_log_json_file=" + trace, .. groupArgs]);
-        var preparations = Actions(trace).Where(action => (string?)action["mnemonic"] == "MSBuildSyncPrepare").ToArray();
+        var trace = Trace(Path.Combine(Temp, "group-scope.json"), ["build", target, "--jobs=1", .. groupArgs]);
+        var preparations = trace.For("MSBuildSyncPrepare");
         Check(preparations.All(action => action["listedOutputs"]!.AsArray().Count == 1 &&
             action["listedOutputs"]![0]!.ToString().EndsWith("/graph.generated.json", StringComparison.Ordinal)), "Contract preparation declared a sidecar");
         var groups = preparations.Where(action => (bool?)action["cacheHit"] != true)

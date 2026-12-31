@@ -2,28 +2,17 @@ using System.IO.Compression;
 
 internal sealed partial class Qualification
 {
-    private static void Reject(Action run, string reason)
-    {
-        try { run(); }
-        catch (InvalidDataException error) when (error.Message.Contains(reason)) { return; }
-        throw new InvalidOperationException("Expected refusal containing " + reason);
-    }
-
     private static void SelfTest()
     {
-        var temp = Directory.CreateTempSubdirectory("sdk-qualification-");
-        try
-        {
-            string root = Resolved(temp.FullName);
-            TestLogs(root);
-            TestArchives(root);
-            TestPreparation(root);
-            TestLayouts(root);
-            TestRecovery(root);
-            TestScenarios(root);
-            Console.WriteLine("PASS source SDK qualification controls");
-        }
-        finally { temp.Delete(true); }
+        using var temp = new TemporaryDirectory("sdk-qualification-");
+        string root = Resolved(temp.FullName);
+        TestLogs(root);
+        TestArchives(root);
+        TestPreparation(root);
+        TestLayouts(root);
+        TestRecovery(root);
+        TestScenarios(root);
+        Console.WriteLine("PASS source SDK qualification controls");
     }
 
     private static void TestLogs(string root)
@@ -100,7 +89,13 @@ internal sealed partial class Qualification
         File.WriteAllText(Combine(seed, "App.cs"), "original");
         File.WriteAllText(Combine(seed, "BUILD.bazel"), "declarations");
         File.WriteAllText(Combine(seed, "MODULE.bazel.lock"), "{}");
-        foreach (var mode in new[] { "full", "locked", "smoke", "wrong", "cached", "missing", "no-build", "no-archive", "archive-miss" })
+        const string producerError = "cached SDK producer and archive";
+        foreach (var (mode, error) in new (string, string?)[]
+        {
+            ("full", null), ("locked", null), ("smoke", null), ("wrong", "digest differs"),
+            ("cached", "fresh test"), ("missing", "cached smoke graph"),
+            ("no-build", producerError), ("no-archive", producerError), ("archive-miss", producerError)
+        })
         {
             var folder = Combine(root, mode);
             var workspace = Combine(folder, "workspace");
@@ -151,10 +146,7 @@ internal sealed partial class Qualification
             if (mode == "locked") args.Add("--locked");
             if (mode == "full") args.Add("--seed-output-base=" + producer);
             void RunTest() => new Qualification { simulate = Simulate }.Recover(new([.. args]));
-            if (mode == "wrong") Reject(RunTest, "digest differs");
-            else if (mode == "cached") Reject(RunTest, "fresh test");
-            else if (mode == "missing") Reject(RunTest, "cached smoke graph");
-            else if (mode is "no-build" or "no-archive" or "archive-miss") Reject(RunTest, "cached SDK producer and archive");
+            if (error != null) Reject(RunTest, error);
             else
             {
                 RunTest();

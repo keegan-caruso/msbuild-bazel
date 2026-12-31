@@ -1,6 +1,6 @@
 internal sealed partial class Scenario
 {
-    private void Notargets()
+    public void Notargets()
     {
         const string proof = "Utility/out/proof.txt", copy = "Consumer/bin/Release/net10.0/proof.txt";
         const string utility = "Utility/Utility.proj", empty = "Empty/Empty.csproj";
@@ -78,7 +78,7 @@ internal sealed partial class Scenario
         Write("mappings.json", mappings);
         PackageSync();
         Bazel("clean");
-        options = [Sandbox, "--remote_cache=", "--disk_cache="];
+        options = WorkerFlags;
         Build("uncached", "43");
     }
 }

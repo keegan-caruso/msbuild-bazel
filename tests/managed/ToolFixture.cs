@@ -1,6 +1,10 @@
 using System.Diagnostics;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using RulesMSBuild;
 
 public abstract class ToolFixture : IDisposable
 {
@@ -56,25 +60,111 @@ public abstract class ToolFixture : IDisposable
 
     protected string Read(string relative) => File.ReadAllText(PathOf(relative));
 
+    protected JsonNode ReadJson(string path) => JsonNode.Parse(Read(path))!;
+    protected static string Serialize(object value) => JsonSerializer.Serialize(value);
+    protected void Json(string path, object value) => Write(path, Serialize(value));
+    protected byte[] Bytes(params string[] path) => File.ReadAllBytes(PathOf(path));
+    protected static string Digest(string file) => FileDigests.Sha256Lower(file);
+    protected string FileHash(string path) => Digest(PathOf(path));
+    protected static string TextHash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+
+    protected static object Document(string xml, string[] targets, string[]? inputs = null, string[]? tasks = null) =>
+        new { sha256 = TextHash(xml), targets, inputs = inputs ?? [], tasks = tasks ?? [] };
+
+    protected static JsonNode Documents(string path, string xml, string target) =>
+        JsonSerializer.SerializeToNode(new Dictionary<string, object> { [path] = Document(xml, [target]) })!;
+
+    protected static void WritePackage(Stream stream, params (string Name, string Content)[] entries)
+    {
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
+        foreach (var (name, content) in entries)
+        {
+            using var writer = new StreamWriter(archive.CreateEntry(name).Open());
+            writer.Write(content);
+        }
+    }
+
+    protected static void WritePackage(string path, params (string Name, string Content)[] entries)
+    {
+        using var stream = File.Create(path);
+        WritePackage(stream, entries);
+    }
+
+    protected static string Bindings(string entry, params (string Label, string Property)[] tools) =>
+        Serialize(new
+        {
+            inputs = Array.Empty<object>(),
+            packages = Array.Empty<object>(),
+            bindings = tools.Select(tool => new { label = tool.Label, property = tool.Property, runfiles = new[] { "tool" }, entry, closure = true })
+        });
+
+    protected string MoveContract(TemporaryFolder scratch)
+    {
+        var path = scratch.At("graph.generated.json");
+        File.Move(PathOf("graph.generated.json"), path);
+        File.Delete(PathOf("graph.generated.bzl"));
+        return path;
+    }
+
+    protected static void CopyTree(string source, string target)
+    {
+        Directory.CreateDirectory(target);
+        foreach (var file in Directory.EnumerateFiles(source))
+            File.Copy(file, Path.Combine(target, Path.GetFileName(file)));
+        foreach (var child in Directory.EnumerateDirectories(source))
+            CopyTree(child, Path.Combine(target, Path.GetFileName(child)));
+    }
+
+    protected void RemoveDirectories(params string[] directories)
+    {
+        foreach (string directory in directories)
+            if (Directory.Exists(PathOf(directory))) Directory.Delete(PathOf(directory), true);
+    }
+
+    protected static void EqualJson(JsonNode? expected, JsonNode? actual) =>
+        Assert.True(JsonNode.DeepEquals(expected, actual), $"Expected {expected}, got {actual}");
+
+    protected static void EqualJson(string expected, JsonNode? actual) => EqualJson(JsonNode.Parse(expected), actual);
+
+    protected readonly record struct ToolResult(int Code, string Stdout, string Stderr)
+    {
+        public string Output => Stdout + Stderr;
+
+        public string Check(bool success = true)
+        {
+            if ((Code == 0) != success) Assert.Fail($"Exit {Code}: {Output}");
+            return Output;
+        }
+
+        public void Reject(string error)
+        {
+            Check(false);
+            Assert.Contains(error, Stderr);
+        }
+    }
+
+    protected static ToolResult DotnetRun(IEnumerable<string> args, string? cwd = null, IDictionary<string, string?>? env = null) =>
+        Run(Dotnet, args, cwd, env);
+
     protected static string Command(params string[] args)
     {
-        var result = Run(Dotnet, args);
-        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        var result = DotnetRun(args);
+        result.Check();
         return result.Stdout.Trim();
     }
 
-    protected static (int Code, string Stdout, string Stderr) Run(
+    protected ToolResult GraphAction(string contract = "graph.generated.json", string report = "report.json",
+        IDictionary<string, string?>? env = null, string? cwd = null) =>
+        DotnetRun([GraphRunner, "action", Root, PathOf(contract), PathOf(report)], cwd, env);
+
+    protected static void BuildDotnetProject(string project, string[]? flags = null,
+        IDictionary<string, string?>? env = null, string? cwd = null) =>
+        DotnetRun(["build", project, "-c", "Release", "-p:UseSharedCompilation=false", .. flags ?? []], cwd, env).Check();
+
+    protected static ToolResult Run(
         string executable, IEnumerable<string> args, string? cwd = null, IDictionary<string, string?>? env = null)
     {
-        var info = new ProcessStartInfo(executable)
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            WorkingDirectory = cwd ?? Environment.CurrentDirectory
-        };
-        foreach (var arg in args)
-            info.ArgumentList.Add(arg);
+        var info = new ProcessStartInfo(executable, args) { WorkingDirectory = cwd ?? Environment.CurrentDirectory };
         info.Environment["DOTNET_ROOT"] = SDK;
         foreach (var key in new[] { "XML_OUTPUT_FILE", "TEST_UNDECLARED_OUTPUTS_DIR", "COVERAGE_OUTPUT_FILE" })
             info.Environment.Remove(key);
@@ -84,15 +174,9 @@ public abstract class ToolFixture : IDisposable
                     info.Environment.Remove(key);
                 else
                     info.Environment[key] = value;
-        using var process = Process.Start(info)!;
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(120000))
-        {
-            process.Kill(entireProcessTree: true);
-            throw new TimeoutException($"{info.FileName} exceeded two minutes");
-        }
-        return (process.ExitCode, stdout.GetAwaiter().GetResult(), stderr.GetAwaiter().GetResult());
+        var (code, stdout, stderr) = ProcessCapture.Run(info, TimeSpan.FromMinutes(2),
+            timeoutMessage: $"{info.FileName} exceeded two minutes");
+        return new(code, stdout, stderr);
     }
 
     public void Dispose() => Directory.Delete(parent ?? Root, recursive: true);
@@ -108,7 +192,7 @@ public abstract class SyncFixture : ToolFixture
         Write("Program.cs", "System.Console.WriteLine(1);");
     }
 
-    protected JsonNode Graph() => JsonNode.Parse(Read("graph.generated.json"))!;
+    protected JsonNode Graph() => ReadJson("graph.generated.json");
 
     protected string Sync(object? mappings = null, string[]? flags = null, bool success = true,
         string entry = "App.csproj", IDictionary<string, string?>? env = null)
@@ -116,14 +200,11 @@ public abstract class SyncFixture : ToolFixture
         List<string> args = [Runner, Root, SelectedSdk, entry];
         if (mappings != null)
         {
-            Write("mappings.json", mappings as string ?? JsonSerializer.Serialize(mappings));
+            Write("mappings.json", mappings as string ?? Serialize(mappings));
             args.AddRange(["--mappings", "mappings.json"]);
         }
         if (flags != null)
             args.AddRange(flags);
-        var result = Run(Dotnet, args, env: env);
-        string output = result.Stdout + result.Stderr;
-        Assert.True((result.Code == 0) == success, $"Exit {result.Code}: {output}");
-        return output;
+        return DotnetRun(args, env: env).Check(success);
     }
 }

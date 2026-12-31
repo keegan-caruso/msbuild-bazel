@@ -1,3 +1,6 @@
+global using static ExecutionLogs;
+global using static SafePaths;
+global using static Harness;
 using System.Runtime.InteropServices;
 
 internal static class Program
@@ -79,16 +82,12 @@ internal static class Program
 
     static int SelfTest()
     {
-        var folder = Directory.CreateTempSubdirectory();
-        try
-        {
-            CacheTests.Run(folder.FullName).GetAwaiter().GetResult();
-            Quick.Test(folder.CreateSubdirectory("quick").FullName);
-            Guard.Test(folder.CreateSubdirectory("guard").FullName);
-            if (!OperatingSystem.IsWindows()) Relay.Test(folder.CreateSubdirectory("relay").FullName);
-            Console.WriteLine("PASS cache recovery controls");
-            return 0;
-        }
-        finally { folder.Delete(true); }
+        using var folder = new TemporaryDirectory();
+        CacheTests.Run(folder.FullName).GetAwaiter().GetResult();
+        Quick.Test(folder.Subdirectory("quick"));
+        Guard.Test(folder.Subdirectory("guard"));
+        if (!OperatingSystem.IsWindows()) Relay.Test(folder.Subdirectory("relay"));
+        Console.WriteLine("PASS cache recovery controls");
+        return 0;
     }
 }

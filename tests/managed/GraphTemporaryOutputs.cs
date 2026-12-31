@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 
 public sealed class GraphTemporaryOutputs : ToolFixture
@@ -9,12 +8,7 @@ public sealed class GraphTemporaryOutputs : ToolFixture
         string workspace = PathOf("workspace");
         Directory.CreateDirectory(workspace);
         string At(string name) => Path.Combine(workspace, name);
-        void Put(string name, string text)
-        {
-            string file = At(name);
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllText(file, text);
-        }
+        void Put(string name, string text) => Write(At(name), text);
         const string scratch = "obj/Release/net11.0/temporary";
         const string original = """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup><Target Name="GenerateScratch" BeforeTargets="CoreCompile"><MakeDir Directories="$(IntermediateOutputPath)temporary"/><WriteLinesToFile File="$(IntermediateOutputPath)temporary/$([System.Guid]::NewGuid()).txt" Lines="temporary"/></Target></Project>""";
         Put("Library.csproj", original);
@@ -28,29 +22,26 @@ public sealed class GraphTemporaryOutputs : ToolFixture
         };
         JsonNode Build(string? failure = null, bool clean = true)
         {
-            if (clean)
-                foreach (string directory in new[] { "bin", "obj/Release" })
-                    if (Directory.Exists(At(directory))) Directory.Delete(At(directory), true);
-            Write("contract.json", contract.ToJsonString());
-            var result = Run(Dotnet, [GraphRunner, "action", workspace, PathOf("contract.json"), PathOf("report.json"), "Build"]);
-            Assert.True((result.Code == 0) == (failure is null), result.Stdout + result.Stderr);
+            if (clean) RemoveDirectories(At("bin"), At("obj/Release"));
+            Json("contract.json", contract);
+            var result = DotnetRun([GraphRunner, "action", workspace, PathOf("contract.json"), PathOf("report.json"), "Build"]);
+            result.Check(failure is null);
             if (failure is not null) { Assert.Contains(failure, result.Stderr); return JsonValue.Create(result.Stderr)!; }
             Assert.False(Path.Exists(At(scratch)));
-            return JsonNode.Parse(Read("report.json"))!;
+            return ReadJson("report.json");
         }
         Assert.Equal(1, Build()["temporaryDirectoriesRemoved"]!.GetValue<int>());
-        byte[] baseline = SHA256.HashData(File.ReadAllBytes(At("bin/Release/net11.0/Library.dll")));
+        var baseline = Digest(At("bin/Release/net11.0/Library.dll"));
         contract["TemporaryDirectories"]!.AsArray().Add("obj/Release/net11.0/other-temporary");
         Assert.Equal(1, Build()["temporaryDirectoriesRemoved"]!.GetValue<int>());
-        Assert.Equal(baseline, SHA256.HashData(File.ReadAllBytes(At("bin/Release/net11.0/Library.dll"))));
-        Write("mapping.json", new JsonObject { ["projectDefaults"] = new JsonObject
+        Assert.Equal(baseline, Digest(At("bin/Release/net11.0/Library.dll")));
+        Json("mapping.json", new { projectDefaults = new
         {
-            ["documents"] = new JsonObject { ["Library.csproj"] = new JsonObject { ["sha256"] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(At("Library.csproj")))), ["targets"] = new JsonArray("GenerateScratch"), ["tasks"] = new JsonArray(), ["inputs"] = new JsonArray() } },
-            ["temporaryDirectories"] = new JsonArray("$(IntermediateOutputPath)temporary"), ["inputDirectories"] = new JsonArray("empty-input")
-        } }.ToJsonString());
-        var sync = Run(Dotnet, [Runner, workspace, SelectedSdk, "Library.csproj", "--mappings", PathOf("mapping.json")]);
-        Assert.True(sync.Code == 0, sync.Stdout + sync.Stderr);
-        var generated = JsonNode.Parse(File.ReadAllText(At("graph.generated.json")))!;
+            documents = Documents("Library.csproj", original, "GenerateScratch"),
+            temporaryDirectories = new[] { "$(IntermediateOutputPath)temporary" }, inputDirectories = new[] { "empty-input" }
+        } });
+        Command(Runner, workspace, SelectedSdk, "Library.csproj", "--mappings", PathOf("mapping.json"));
+        var generated = ReadJson(At("graph.generated.json"));
         Assert.Equal(5, generated["Version"]!.GetValue<int>());
         Assert.Equal(new[] { scratch }, generated["TemporaryDirectories"]!.AsArray().Select(p => p!.GetValue<string>()));
         Assert.Equal(new[] { "empty-input" }, generated["InputDirectories"]!.AsArray().Select(p => p!.GetValue<string>()));

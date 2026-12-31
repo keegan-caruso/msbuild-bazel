@@ -9,6 +9,26 @@ using RulesMSBuild.ProjectSync;
 
 public sealed class RuntimeRecipes : ToolFixture
 {
+    private const string Revision = "fixture";
+    private const string Source = "runtime-" + Revision;
+
+    private void WriteResources(int count)
+    {
+        for (var index = 0; index < count; index++)
+            Write($"{Source}/src/managed/Resources/xlf/Strings.{index}.xlf", "<xliff/>");
+    }
+
+    private string Archive(string name)
+    {
+        var archive = PathOf(name + ".tar.gz");
+        using var gzip = new GZipStream(File.Create(archive), CompressionLevel.Fastest);
+        TarFile.CreateFromDirectory(PathOf(Source), gzip, includeBaseDirectory: true);
+        return archive;
+    }
+
+    private Dictionary<string, string> Trees(string root) =>
+        new[] { "restore/src", "restore/eng", "build/src", "build/eng" }.ToDictionary(stage => stage, stage => PathOf(root, stage));
+
     [Theory]
     [InlineData("ref", 176)]
     [InlineData("aspnet", 132)]
@@ -35,17 +55,17 @@ public sealed class RuntimeRecipes : ToolFixture
             WriteAssembly(bin + "Microsoft.Extensions.Options.SourceGeneration/Release/netstandard2.0/Microsoft.Extensions.Options.SourceGeneration.dll");
             Write("manifest", "Sample|${ProductVersion}");
         }
-        else Write("manifest", JsonSerializer.Serialize(new { members = names.ToDictionary(name => name, _ => new { token = "" }) }));
+        else Json("manifest", new { members = names.ToDictionary(name => name, _ => new { token = "" }) });
         foreach (string name in names)
             WriteAssembly(kind == "ref" ? bin + $"{name}/ref/Release/net11.0/{name}.dll" : $"framework/{name}/obj/Release/net11.0/ref/{name}.dll");
         foreach (string order in new[] { "forward", "reverse" })
         {
-            Write("selection.json", JsonSerializer.Serialize(names.ToDictionary(name => name + ".csproj", name => new[] { "", name + ".dll" })));
+            Json("selection.json", names.ToDictionary(name => name + ".csproj", name => new[] { "", name + ".dll" }));
             Command(packs, kind, PathOf(order), Root, PathOf("selection.json"), PathOf("manifest"));
             Array.Reverse(names);
         }
         foreach (string file in new[] { "FrameworkList.xml", "PlatformManifest.txt", "PackageOverrides.txt" })
-            Assert.Equal(File.ReadAllBytes(PathOf("forward", "11.0.1/data", file)), File.ReadAllBytes(PathOf("reverse", "11.0.1/data", file)));
+            Assert.Equal(Bytes("forward", "11.0.1/data", file), Bytes("reverse", "11.0.1/data", file));
     }
 
     [Theory]
@@ -60,7 +80,7 @@ public sealed class RuntimeRecipes : ToolFixture
         var common = Path.Combine(root, "mappings.json");
         var destination = PathOf("expanded.json");
         var projects = RuntimeMappings.Write(recipe, outputs, destination, common);
-        var mapping = JsonNode.Parse(Read("expanded.json"))!;
+        var mapping = ReadJson("expanded.json");
         var entries = mapping["entryProperties"]!.AsObject();
         Assert.Equal(count, projects.Length);
         Assert.Equal(projects, entries.Select(entry => entry.Key));
@@ -81,7 +101,7 @@ public sealed class RuntimeRecipes : ToolFixture
 
         // A stale product lock must fail before qualification.
         producers.Remove(producers.First(row => entries[row.Key.Split('|')[0]]!["TargetFramework"] != null).Key);
-        Write("missing.json", producers.ToJsonString());
+        Json("missing.json", producers);
         var error = Assert.Throws<InvalidDataException>(() => RuntimeMappings.Write(recipe, PathOf("missing.json"), destination, common));
         Assert.Contains("Missing multi-target producers", error.Message);
     }
@@ -95,25 +115,20 @@ public sealed class RuntimeRecipes : ToolFixture
     {
         const string project = "src/managed/Library.csproj";
         const string code = "src/managed/Library.cs";
-        const string revision = "fixture";
-        const string source = "runtime-" + revision;
-        Write(source + "/global.json", "{}");
-        Write(source + "/eng/Versions.props", "<Project/>");
-        Write(source + "/" + project, "<Project/>");
-        Write(source + "/" + code, "public class Library {}");
+        Write(Source + "/global.json", "{}");
+        Write(Source + "/eng/Versions.props", "<Project/>");
+        Write(Source + "/" + project, "<Project/>");
+        Write(Source + "/" + code, "public class Library {}");
         if (!OperatingSystem.IsWindows())
         {
-            File.SetUnixFileMode(PathOf(source + "/" + code),
+            File.SetUnixFileMode(PathOf(Source + "/" + code),
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
-        Write(source + "/src/native/library.c", "int old_value;");
+        Write(Source + "/src/native/library.c", "int old_value;");
         if (version == "11.0.1")
         {
-            for (var index = 0; index < 21; index++)
-            {
-                Write($"{source}/src/managed/Resources/xlf/Strings.{index}.xlf", "<xliff/>");
-            }
-            Write(source + "/src/managed/CompatibilitySuppressions.xml", "<Suppressions/>");
+            WriteResources(21);
+            Write(Source + "/src/managed/CompatibilitySuppressions.xml", "<Suppressions/>");
         }
 
         var contract = new GraphContract(10, project, sdkVersion,
@@ -122,16 +137,16 @@ public sealed class RuntimeRecipes : ToolFixture
             DefinitionDigests: new() { [project] = "project", ["eng/Versions.props"] = "eng" },
             Restore: new(["global.json", "eng/Versions.props", project], []));
         var baseline = Project("baseline");
-        Write(source + "/src/native/library.c", "int new_value;");
+        Write(Source + "/src/native/library.c", "int new_value;");
         var nativeEdit = Project("native-edit");
         Assert.NotEqual(FileDigests.Sha256Lower(PathOf("baseline.tar.gz")), FileDigests.Sha256Lower(PathOf("native-edit.tar.gz")));
         Assert.Equal(baseline, nativeEdit);
 
-        Write(source + "/src/native/untracked.marker", "new archive member");
+        Write(Source + "/src/native/untracked.marker", "new archive member");
         var addedNativeFile = Project("native-add");
         Assert.Equal(baseline, addedNativeFile);
 
-        Write(source + "/" + code, "public sealed class Library {}");
+        Write(Source + "/" + code, "public sealed class Library {}");
         var managedEdit = Project("managed-edit");
         Assert.Equal(baseline.Where(pair => pair.Key != "build/" + code),
             managedEdit.Where(pair => pair.Key != "build/" + code));
@@ -140,30 +155,20 @@ public sealed class RuntimeRecipes : ToolFixture
         {
             Assert.Contains("restore/src/managed/CompatibilitySuppressions.xml", baseline.Keys);
             Assert.Contains("build/src/managed/Resources/xlf/Strings.0.xlf", baseline.Keys);
-            File.Delete(PathOf(source + "/src/managed/Resources/xlf/Strings.0.xlf"));
-            Assert.Throws<InvalidDataException>(() => RuntimeProjection.Create(PathOf(source), version, contract));
+            File.Delete(PathOf(Source + "/src/managed/Resources/xlf/Strings.0.xlf"));
+            Assert.Throws<InvalidDataException>(() => RuntimeProjection.Create(PathOf(Source), version, contract));
         }
 
         SortedDictionary<string, string> Project(string destination)
         {
-            var archive = PathOf(destination + ".tar.gz");
-            using (var gzip = new GZipStream(File.Create(archive), CompressionLevel.Fastest))
-            {
-                TarFile.CreateFromDirectory(PathOf(source), gzip, includeBaseDirectory: true);
-            }
+            var archive = Archive(destination);
             var extraction = PathOf(destination + "-extract");
             Directory.CreateDirectory(extraction);
-            var extracted = RuntimeProjection.ExtractArchive(archive, revision, extraction);
+            var extracted = RuntimeProjection.ExtractArchive(archive, Revision, extraction);
             var projection = RuntimeProjection.Create(extracted, version, contract);
             projection.ValidateScope();
             projection.Stage(extracted, ["global.json"], ["global.json"],
-                new Dictionary<string, string>
-                {
-                    ["restore/src"] = PathOf(destination + "/restore/src"),
-                    ["restore/eng"] = PathOf(destination + "/restore/eng"),
-                    ["build/src"] = PathOf(destination + "/build/src"),
-                    ["build/eng"] = PathOf(destination + "/build/eng"),
-                },
+                Trees(destination),
                 new Dictionary<string, string> { ["global.json"] = PathOf(destination + "/root/global.json") });
             return new SortedDictionary<string, string>(Directory.EnumerateFiles(PathOf(destination), "*", SearchOption.AllDirectories)
                 .ToDictionary(path => Path.GetRelativePath(PathOf(destination), path).Replace('\\', '/'),
@@ -181,12 +186,10 @@ public sealed class RuntimeRecipes : ToolFixture
         }
 
         const string version = "11.0.1";
-        const string revision = "fixture";
-        const string source = "runtime-" + revision;
         const string name = "Microsoft.Extensions.ProjectionFixture";
         const string project = "src/managed/" + name + ".csproj";
-        Write(source + "/global.json", JsonSerializer.Serialize(new { sdk = new { version = SdkVersion } }));
-        Write(source + "/" + project, """
+        Json(Source + "/global.json", new { sdk = new { version = SdkVersion } });
+        Write(Source + "/" + project, """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
                 <TargetFramework>net11.0</TargetFramework>
@@ -194,11 +197,8 @@ public sealed class RuntimeRecipes : ToolFixture
               </PropertyGroup>
             </Project>
             """);
-        Write(source + "/src/managed/Library.cs", "public class Library {}");
-        for (var index = 0; index < 22; index++)
-        {
-            Write($"{source}/src/managed/Resources/xlf/Strings.{index}.xlf", "<xliff/>");
-        }
+        Write(Source + "/src/managed/Library.cs", "public class Library {}");
+        WriteResources(22);
         Write("NuGet.config", MSBuildPolicy.OfflineNuGetConfigXml);
         Write("recipe.json", """{"version":"11.0.1","evaluationItems":[],"documents":{},"multiTarget":[]}""");
         Write("common.json", """
@@ -210,39 +210,36 @@ public sealed class RuntimeRecipes : ToolFixture
               }
             }
             """);
-        Write("outputs.json", JsonSerializer.Serialize(new Dictionary<string, string[]>
+        Json("outputs.json", new Dictionary<string, string[]>
         {
             [project + "|net11.0"] = ["src/managed/bin/Release/net11.0", name + ".dll", "Library"]
-        }));
-        var archive = PathOf("source.tar.gz");
-        using (var output = new GZipStream(File.Create(archive), CompressionLevel.Fastest))
-        {
-            TarFile.CreateFromDirectory(PathOf(source), output, includeBaseDirectory: true);
-        }
-        var shared = new JsonObject
+        });
+        var archive = Archive("source");
+        JsonObject Request(string root, object trees, string global) => new()
         {
             ["Version"] = version,
             ["Recipe"] = PathOf("recipe.json"),
             ["Common"] = PathOf("common.json"),
             ["Outputs"] = PathOf("outputs.json"),
             ["Packages"] = new JsonArray(),
+            ["RootFiles"] = new JsonObject { ["global.json"] = PathOf(global) },
+            ["Config"] = PathOf(root, "root/NuGet.config"),
+            ["Inventory"] = PathOf(root, "inventory.json"),
+            ["Trees"] = JsonSerializer.SerializeToNode(trees),
         };
-        var projection = (JsonObject)shared.DeepClone();
-        projection["Archive"] = archive;
-        projection["Revision"] = revision;
-        projection["Overlay"] = new JsonObject { ["NuGet.config"] = PathOf("NuGet.config") };
-        projection["RestoreRoot"] = new JsonArray("global.json");
-        projection["BuildRoot"] = new JsonArray("global.json");
-        projection["RootFiles"] = new JsonObject { ["global.json"] = PathOf("projected/root/global.json") };
-        projection["Config"] = PathOf("projected/root/NuGet.config");
-        projection["Inventory"] = PathOf("projected/inventory.json");
-        projection["Trees"] = new JsonObject
+
+        JsonObject Projection(string root)
         {
-            ["restore/src"] = PathOf("projected/restore/src"),
-            ["restore/eng"] = PathOf("projected/restore/eng"),
-            ["build/src"] = PathOf("projected/build/src"),
-            ["build/eng"] = PathOf("projected/build/eng"),
-        };
+            var request = Request(root, Trees(root), root + "/root/global.json");
+            request["Archive"] = archive;
+            request["Revision"] = Revision;
+            request["Overlay"] = new JsonObject { ["NuGet.config"] = PathOf("NuGet.config") };
+            request["RestoreRoot"] = new JsonArray("global.json");
+            request["BuildRoot"] = new JsonArray("global.json");
+            return request;
+        }
+
+        var projection = Projection("projected");
         // A broken source must project successfully. Only qualification should compile it.
         const string invalid = "#error Projection must not compile";
         Write("invalid.cs", invalid);
@@ -259,34 +256,23 @@ public sealed class RuntimeRecipes : ToolFixture
         File.Move(PathOf("projected/build/src/managed/Library.cs"), PathOf("transport/Library.cs"));
         File.CreateSymbolicLink(PathOf("projected/build/src/managed/Library.cs"), PathOf("transport/Library.cs"));
 
-        var qualification = (JsonObject)shared.DeepClone();
-        qualification["Trees"] = new JsonObject { ["src"] = PathOf("transport/src"), ["eng"] = PathOf("projected/build/eng") };
-        qualification["RootFiles"] = new JsonObject { ["global.json"] = PathOf("transport/global.json") };
-        qualification["Config"] = projection["Config"]!.DeepClone();
-        qualification["Inventory"] = projection["Inventory"]!.DeepClone();
+        var qualification = Request("projected", new { src = PathOf("transport/src"), eng = PathOf("projected/build/eng") }, "transport/global.json");
         qualification["Contract"] = PathOf("scoped.json");
         Assert.Contains("qualification Build failed", Execute("runtime-qualify", qualification, success: false));
-        Write("transport/Library.cs", Read(source + "/src/managed/Library.cs"));
+        Write("transport/Library.cs", Read(Source + "/src/managed/Library.cs"));
         Execute("runtime-qualify", qualification);
-        Assert.True((bool)JsonNode.Parse(Read("scoped.json"))!["Projects"]![project]!["Configurations"]![0]!["CompilerReferencesComplete"]!);
+        Assert.True((bool)ReadJson("scoped.json")["Projects"]![project]!["Configurations"]![0]!["CompilerReferencesComplete"]!);
 
         // Compare transported inputs with a clean projection of the original source.
-        projection["RootFiles"]!["global.json"] = PathOf("control/root/global.json");
-        projection["Config"] = PathOf("control/root/NuGet.config");
-        projection["Inventory"] = PathOf("control/inventory.json");
-        foreach (var stage in projection["Trees"]!.AsObject().Select(pair => pair.Key).ToArray())
-            projection["Trees"]![stage] = PathOf("control/" + stage);
-        Execute("runtime-project", projection);
-        var control = (JsonObject)shared.DeepClone();
-        control["Trees"] = new JsonObject { ["src"] = PathOf("control/build/src"), ["eng"] = PathOf("control/build/eng") };
-        foreach (string field in new[] { "RootFiles", "Config", "Inventory" }) control[field] = projection[field]!.DeepClone();
+        Execute("runtime-project", Projection("control"));
+        var control = Request("control", new { src = PathOf("control/build/src"), eng = PathOf("control/build/eng") }, "control/root/global.json");
         control["Contract"] = PathOf("full.json");
         Execute("runtime-qualify", control);
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Read("full.json")), JsonNode.Parse(Read("scoped.json"))));
+        EqualJson(ReadJson("full.json"), ReadJson("scoped.json"));
 
-        var inventory = JsonNode.Parse(Read("projected/inventory.json"))!;
+        var inventory = ReadJson("projected/inventory.json");
         inventory["ScopeDigest"] = "stale";
-        Write("stale.json", inventory.ToJsonString());
+        Json("stale.json", inventory);
         qualification["Inventory"] = PathOf("stale.json");
         qualification["Contract"] = PathOf("rejected.json");
         // Reject stale scope before the private build can fail on the invalid body.
@@ -300,11 +286,8 @@ public sealed class RuntimeRecipes : ToolFixture
 
         string Execute(string command, JsonObject request, bool success = true)
         {
-            Write(command + ".json", request.ToJsonString());
-            var result = Run(Dotnet, [Runner, command, SelectedSdk, PathOf(command + ".json")]);
-            var log = result.Stdout + result.Stderr;
-            Assert.True((result.Code == 0) == success, log);
-            return log;
+            Json(command + ".json", request);
+            return DotnetRun([Runner, command, SelectedSdk, PathOf(command + ".json")]).Check(success);
         }
     }
 }

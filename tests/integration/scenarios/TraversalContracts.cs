@@ -15,7 +15,7 @@ internal sealed partial class Scenario
         DeclarePackageSync(entries);
     }
 
-    private void TraversalContracts()
+    public void TraversalContracts()
     {
         PrepareTraversalContracts();
         Append(BuildFile, """
@@ -28,10 +28,8 @@ internal sealed partial class Scenario
             msbuild_graph_binary(name="app", graph=":graph", project="src/App/App.csproj")
             msbuild_graph_binary(name="published_app", graph=":published", project="src/App/App.csproj")
             """);
-        string trace = Path.Combine(Temp, "traversal-actions.json");
-        Bazel("build", "//:graph", "//:fresh", "--jobs=1", "--disk_cache=", "--remote_cache=", "--execution_log_json_file=" + trace);
-        var actions = Actions(trace);
-        bool Managed(string name) => actions.Single(action => (string?)action["mnemonic"] == "MSBuildGraph" &&
+        var trace = Trace(Path.Combine(Temp, "traversal-actions.json"), ["build", "//:graph", "//:fresh", .. QualificationFlags]);
+        bool Managed(string name) => trace.For("MSBuildGraph").Single(action =>
             (string?)action["targetLabel"] == "//:" + name)["environmentVariables"]!.AsArray()
             .Any(variable => (string?)variable!["name"] == "RULES_MSBUILD_GRAPH_MANAGED_SDK");
         Check(Managed("graph") && !Managed("fresh"), "Unexpected Traversal SDK selection");

@@ -1,9 +1,8 @@
 internal sealed partial class Scenario
 {
-    private static readonly string[] QualificationFlags =
-        ["--jobs=1", "--remote_cache=", "--disk_cache="];
+    private static readonly string[] QualificationFlags = ["--jobs=1", .. CacheFlags()];
 
-    private void GroupQualification()
+    public void GroupQualification()
     {
         const string app = "App/App.csproj", use = "Use/Use.csproj", generator = "Generator/Generator.csproj";
         const string roots = """projects=["App/App.csproj","Use/Use.csproj"], mappings="mappings.json" """;
@@ -91,8 +90,7 @@ internal sealed partial class Scenario
         CompareQualification("use", useContract, "use_graph", "use_control", "\"value\"1");
         Bazel(["build", "//:app_prepared", .. QualificationFlags]);
         Check((bool?)Json("bazel-bin/app_prepared.graph/report.json")["cachedPackageRestore"] == true, "Inferred contract did not use its scoped Restore");
-        Check(JsonNode.DeepEquals(InventoryFiles("bazel-bin/app_prepared.graph/workspace"), InventoryFiles("bazel-bin/app_control.graph/workspace")),
-            "Prepared Restore output parity");
+        AssertTreeParity("bazel-bin/app_prepared.graph/workspace", "bazel-bin/app_control.graph/workspace", TreeComparison.BuildProducts);
         var appConfiguration = Json(appContract)["Projects"]![app]!["Configurations"]![0]!;
         Check((string?)appConfiguration["CompilerReferences"]![LibraryProject] == "Library/obj/Release/net11.0/ref/Library.dll", "Wrong compiler reference");
         Check((string?)appConfiguration["DependencyCopies"]!["App/bin/Release/net11.0/Newtonsoft.Json.dll"] == SelectedJson, "Wrong package copy");
@@ -188,7 +186,7 @@ internal sealed partial class Scenario
         Check(JsonNode.DeepEquals(scoped, ordinary), $"{group} contract parity");
         Bazel(["build", "//:" + graph, "//:" + control, .. QualificationFlags]);
         string workspace = $"bazel-bin/{graph}.graph/workspace";
-        Check(JsonNode.DeepEquals(InventoryFiles(workspace), InventoryFiles($"bazel-bin/{control}.graph/workspace")), $"{group} output parity");
+        AssertTreeParity(workspace, $"bazel-bin/{control}.graph/workspace", TreeComparison.BuildProducts);
         string project = group == "app" ? "App" : "Use";
         Check(Run(Path.GetFullPath(Env("INTEGRATION_HOST"), runfiles), $"{workspace}/{project}/bin/Release/net11.0/{project}.dll").Trim() == expected,
             $"{group} runtime output");
@@ -196,9 +194,8 @@ internal sealed partial class Scenario
 
     private void QualifyGroups(string[] targets, params string[] expected)
     {
-        string trace = Path.Combine(Temp, "group-qualification.json");
-        Bazel(["build", .. targets, .. QualificationFlags, "--execution_log_json_file=" + trace]);
-        var scopes = Actions(trace).Where(action => (string?)action["mnemonic"] == "MSBuildSyncPrepare" && (bool?)action["cacheHit"] != true)
+        var trace = Trace(Path.Combine(Temp, "group-qualification.json"), ["build", .. targets, .. QualificationFlags]);
+        var scopes = trace.Executed("MSBuildSyncPrepare")
             .Select(action =>
             {
                 string path = action["listedOutputs"]![0]!.ToString();
