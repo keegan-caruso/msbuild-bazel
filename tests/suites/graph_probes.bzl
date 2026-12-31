@@ -40,12 +40,12 @@ _fixture = rule(
     },
 )
 
-# Only these graphs need executable toolchains. Analysis controls keep their
+# Use the downloaded SDK for graph and source SDK execution fixtures. Analysis controls keep their
 # deliberately unusable SDK without an extra command-line flag on either suite.
 def _real_sdk_impl(_settings, _attr):
     return {"//command_line_option:extra_toolchains": [str(Label("@test_dotnet//:all"))]}
 
-_real_sdk = transition(
+real_sdk = transition(
     implementation = _real_sdk_impl,
     inputs = [],
     outputs = ["//command_line_option:extra_toolchains"],
@@ -58,7 +58,7 @@ def _outputs_impl(ctx):
 
 _outputs = rule(
     implementation = _outputs_impl,
-    cfg = _real_sdk,
+    cfg = real_sdk,
     attrs = {
         "srcs": attr.label_list(),
         "_allowlist_function_transition": attr.label(default = "@bazel_tools//tools/allowlists/function_transition_allowlist"),
