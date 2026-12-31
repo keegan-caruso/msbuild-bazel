@@ -69,7 +69,7 @@ internal static class WorkspaceUpdate
         {
             var originals = NuGetUpdate.Copy(root, stage);
             var files = new List<string> { "graph.generated.json", "graph.generated.bzl" };
-            if (WorkspaceInit.Refresh(stage, sdk, packages))
+            if (WorkspaceInit.Refresh(stage, sdk, packages, out var refreshGraph))
             {
                 files.Add("BUILD.bazel");
             }
@@ -94,7 +94,7 @@ internal static class WorkspaceUpdate
                     files.Add(relative);
                 }
             }
-            Bazel("run", "//:sync");
+            Bazel(refreshGraph ? ["run", "//:sync", "--", "--refresh-workspace"] : ["run", "//:sync"]);
             if (version is not null)
             {
                 using var graph = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(stage, "graph.generated.json")));
