@@ -90,15 +90,36 @@ use_repo(desktop, "desktop_sdk", "net_framework_48_ref_assemblies", "strawberry_
 starlark_tools = use_extension("//tests/suites:starlark_tools.bzl", "starlark_tools", dev_dependency = True)
 use_repo(starlark_tools, "starlark_tools")
 
+LLVM_VERSION = "22.1.8"
+
+LLVM_ARCHIVE = "LLVM-%s-Linux-ARM64.tar.xz" % LLVM_VERSION
+
 toolchain_pins = use_repo_rule("//tests/suites:toolchain_pins.bzl", "toolchain_pins")
 
 toolchain_pins(
-    name = "test_toolchain_pins",
+    name = "repo_toolchain_pins",
     dev_dependency = True,
     global_json = "//:global.json",
+    llvm_archive = LLVM_ARCHIVE,
     manifest = "//:scripts/toolchains.json",
     version_file = "//:.bazelversion",
 )
+
+bazel_dep(name = "jq.bzl", version = "0.1.0", dev_dependency = True)
+bazel_dep(name = "toolchains_llvm", version = "1.15.0", dev_dependency = True)
+
+# Image assembly runs on macOS too. Always fetch the Linux worker distribution.
+llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm", dev_dependency = True)
+llvm.toolchain(
+    name = "worker",
+    exec_arch = "aarch64",
+    exec_os = "linux",
+    llvm_version = LLVM_VERSION,
+)
+use_repo(llvm, "worker_llvm")
+
+distributions = use_extension("@toolchains_llvm//toolchain/extensions:distributions.bzl", "llvm_distributions", dev_dependency = True)
+use_repo(distributions, "llvm_distributions_data")
 
 bazel_dep(name = "rules_distroless", version = "0.11.2", dev_dependency = True)
 bazel_dep(name = "rules_oci", version = "2.3.5", dev_dependency = True)
@@ -111,8 +132,91 @@ archive_override(
     urls = ["https://github.com/bazel-contrib/rules_distroless/releases/download/v0.11.2/rules_distroless-v0.11.2.tar.gz"],
 )
 
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+http_file(
+    name = "llvm_license",
+    dev_dependency = True,
+    downloaded_file_path = "LICENSE.TXT",
+    sha256 = "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee",
+    urls = ["https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-%s/llvm/LICENSE.TXT" % LLVM_VERSION],
+)
+
+# Debian 13 archive key 04B54C3CDCA79751B16BC6B5225629DF75B188BD
+http_file(
+    name = "debian_key",
+    dev_dependency = True,
+    downloaded_file_path = "trixie.asc",
+    sha256 = "6f1d277429dd7ffedcc6f8688a7ad9a458859b1139ffa026d1eeaadcbffb0da7",
+    urls = ["https://ftp-master.debian.org/keys/archive-key-13.asc"],
+)
+
+apt = use_extension("@rules_distroless//apt:extensions.bzl", "apt", dev_dependency = True)
+apt.sources_list(
+    architectures = ["arm64"],
+    components = ["main"],
+    gpg_keys = ["@debian_key//file:trixie.asc"],
+    suites = ["trixie"],
+    types = ["deb"],
+    uris = ["https://snapshot.debian.org/archive/debian/20261215T000000Z"],
+)
+apt.install(
+    dependency_set = "debian_trixie",
+    packages = [
+        "base-files:arm64",
+        "bash:arm64",
+        "binutils:arm64",
+        "ca-certificates:arm64",
+        "cmake:arm64",
+        "coreutils:arm64",
+        "curl:arm64",
+        "diffutils:arm64",
+        "findutils:arm64",
+        "git:arm64",
+        "gpg:arm64 (>= 2.4)",
+        "gpgv:arm64 (>= 2.4)",
+        "grep:arm64",
+        "gzip:arm64",
+        "libarchive-tools:arm64",
+        "libbrotli-dev:arm64",
+        "libc-bin:arm64",
+        "libc6-dev:arm64",
+        "libcom-err2:arm64",
+        "libgssapi-krb5-2:arm64",
+        "libicu-dev:arm64",
+        "libicu76:arm64",
+        "libk5crypto3:arm64",
+        "libkeyutils1:arm64",
+        "libkrb5-3:arm64",
+        "libkrb5-dev:arm64",
+        "libkrb5support0:arm64",
+        "liblldb-22-dev:arm64",
+        "liblttng-ust-dev:arm64",
+        "libnuma-dev:arm64",
+        "libssl-dev:arm64",
+        "libssl3t64:arm64",
+        "libstdc++-14-dev:arm64",
+        "libstdc++6:arm64",
+        "libunwind-dev:arm64 (>= 1.8)",
+        "libxml2:arm64",
+        "libzstd1:arm64",
+        "ninja-build:arm64",
+        "pigz:arm64",
+        "pkgconf:arm64",
+        "python-is-python3:arm64",
+        "sed:arm64",
+        "tar:arm64",
+        "tzdata:arm64",
+        "xz-utils:arm64",
+        "zlib1g:arm64",
+        "zlib1g-dev:arm64",
+    ],
+    suites = ["trixie"],
+)
+use_repo(apt, "debian_trixie")
+
 images = use_extension("//containers:dependencies.bzl", "images", dev_dependency = True)
-use_repo(images, "container_bazelisk", "worker_packages")
+use_repo(images, "container_bazelisk")
 
 # Isolate qualification macro expansions from recursive main-repository builds.
 local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "local_repository")

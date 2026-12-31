@@ -1,7 +1,7 @@
 """Debian filesystem overlays for the graph, test, native and debugger layers."""
 
 load("@rules_distroless//distroless:defs.bzl", "cacerts")
-load("@rules_pkg//pkg:mappings.bzl", "pkg_files")
+load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_binary")
 
@@ -11,22 +11,66 @@ _MANAGED_DIRECTORIES = {
     "home/builder": "0755",
 }
 
-_LLVM_TOOLS = [
+_LLVM_BINARIES = [
     "clang",
-    "clang++",
-    "clang-cpp",
     "lld",
-    "ld.lld",
     "llvm-ar",
+    "llvm-config",
     "llvm-nm",
     "llvm-objcopy",
     "llvm-objdump",
-    "llvm-ranlib",
-    "llvm-readelf",
-    "llvm-strip",
-    "llvm-config",
     "llvm-profdata",
+    "llvm-readobj",
 ]
+
+# These LLVM drivers choose their behavior from argv[0].
+_LLVM_LINKS = {
+    "clang++": "clang",
+    "clang-cpp": "clang",
+    "ld.lld": "lld",
+    "llvm-ranlib": "llvm-ar",
+    "llvm-readelf": "llvm-readobj",
+    "llvm-strip": "llvm-objcopy",
+}
+
+def _llvm():
+    pkg_files(
+        name = "llvm_binaries",
+        srcs = ["@worker_llvm//:bin/" + tool for tool in _LLVM_BINARIES],
+        attributes = pkg_attributes(mode = "0755"),
+        prefix = "usr/lib/llvm-22/bin",
+        tags = ["manual"],
+    )
+    pkg_files(
+        name = "clang_resources",
+        srcs = [
+            "@worker_llvm//:include",
+            "@worker_llvm//:lib_legacy",
+        ],
+        excludes = ["@worker_llvm//:all_includes"],
+        prefix = "usr/lib/llvm-22",
+        strip_prefix = strip_prefix.from_root(),
+        tags = ["manual"],
+    )
+    pkg_files(
+        name = "llvm_license",
+        srcs = ["@llvm_license//file"],
+        prefix = "usr/share/doc/llvm",
+        tags = ["manual"],
+    )
+    pkg_tar(
+        name = "llvm",
+        extension = "tar.gz",
+        srcs = [":llvm_binaries", ":clang_resources", ":llvm_license"],
+        symlinks = {
+            "usr/lib/llvm-22/bin/" + link: tool
+            for link, tool in _LLVM_LINKS.items()
+        } | {
+            "usr/bin/" + tool + "-22": "../lib/llvm-22/bin/" + tool
+            for tool in _LLVM_BINARIES + _LLVM_LINKS.keys()
+        },
+        tags = ["manual"],
+    )
 
 def _configuration_tar(name, **kwargs):
     # Links use 0777. Files keep the 0644 mode from pkg_files.
@@ -50,7 +94,7 @@ def worker_configuration(name = "configuration"):
     cacerts(
         name = "certificates",
         tags = ["manual"],
-        package = "@worker_packages//:ca-certificates",
+        package = "@debian_trixie//ca-certificates/arm64:data",
     )
 
     pkg_files(
@@ -82,6 +126,7 @@ def worker_configuration(name = "configuration"):
         },
     )
 
+    _llvm()
     _native_configuration("native_" + name)
 
     _configuration_tar(
@@ -98,7 +143,7 @@ def _native_configuration(name):
 
     native.genrule(
         name = "linker_scripts",
-        srcs = ["@worker_packages//:libc6-dev"],
+        srcs = ["@debian_trixie//libc6-dev/arm64:data"],
         outs = ["linker_scripts.tar"],
         cmd = "$(execpath :glibc) $(SRCS) $@",
         tools = [":glibc"],
@@ -107,8 +152,8 @@ def _native_configuration(name):
 
     pkg_files(
         name = "toolchain_manifest",
-        srcs = ["debian-trixie.lock.json"],
-        renames = {"debian-trixie.lock.json": "etc/rules-msbuild-toolchain.json"},
+        srcs = ["worker-manifest.json"],
+        renames = {"worker-manifest.json": "etc/rules-msbuild-toolchain.json"},
     )
 
     _configuration_tar(
@@ -120,7 +165,7 @@ def _native_configuration(name):
             "usr/bin/c++": "clang++-22",
         } | {
             "usr/bin/" + tool: tool + "-22"
-            for tool in _LLVM_TOOLS
+            for tool in _LLVM_BINARIES + _LLVM_LINKS.keys()
         },
         deps = [":linker_scripts"],
     )

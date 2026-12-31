@@ -23,7 +23,7 @@ assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" 
     gpgv() { :; }
     clang-22() { :; }
     lld-22() { :; }
-    fixture_manifest="$PWD/containers/debian-trixie.lock.json"
+    fixture_manifest="$PWD/containers/worker-manifest.json"
     sha256sum() {
         [[ $1 == /etc/rules-msbuild-toolchain.json ]] || return 1
         if type -P sha256sum >/dev/null; then

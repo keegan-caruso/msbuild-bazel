@@ -1,7 +1,6 @@
 .tools
 .cache
 artifacts
-containers/apt
 examples/quickstart
 examples/catalog-web
 examples/source-runtime-app

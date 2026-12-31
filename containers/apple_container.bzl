@@ -1,19 +1,11 @@
 """Developer images and tagged OCI archives for Apple Container."""
 
-load("@rules_distroless//distroless:defs.bzl", "flatten")
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_image_index")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_binary")
 
 def apple_container_tools():
     """Declare the shared Bazelisk layer and OCI archive writer."""
-
-    # OCI layers cannot use the Debian package's XZ compression.
-    flatten(
-        name = "bsdtar",
-        tars = ["@worker_packages//:libarchive-tools"],
-        tags = ["manual"],
-    )
     pkg_tar(
         name = "bazelisk",
         srcs = ["@container_bazelisk//file"],
@@ -47,7 +39,7 @@ def apple_container_dev(name, base, tag, tars = []):
         },
         tags = ["manual"],
         tars = tars + [
-            ":bsdtar",
+            "@debian_trixie//libarchive-tools/arm64:data",
             ":bazelisk",
         ],
         visibility = ["//visibility:public"],

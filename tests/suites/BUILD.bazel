@@ -259,7 +259,7 @@ sh_test(
     size = "small",
     srcs = ["source_sdk_host.sh"],
     data = [
-        "//containers:debian-trixie.lock.json",
+        "//containers:worker-manifest.json",
         "//msbuild:debian-trixie.sha256",
         "//msbuild/source_sdk:build-native.sh",
         "//msbuild/source_sdk:preflight.sh",

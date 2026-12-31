@@ -1,6 +1,0 @@
-genrule(
-    name = "lock",
-    srcs = ["@debian_trixie//:lock.json"],
-    outs = ["debian-trixie.lock.json"],
-    cmd = "cp $< $@",
-)

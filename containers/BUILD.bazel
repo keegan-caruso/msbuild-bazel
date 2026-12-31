@@ -1,11 +1,23 @@
+load("@jq.bzl", "jq")
+load("@llvm_distributions_data//:data.bzl", "LLVM_DISTRIBUTIONS")
+load("@repo_toolchain_pins//:pins.bzl", "LLVM_ARCHIVE")
 load("@rules_oci//oci:defs.bzl", "oci_image")
 load(":apple_container.bzl", "apple_container_dev", "apple_container_tools")
 load(":configuration.bzl", "worker_configuration")
 load(":worker_layer.bzl", "worker_packages")
 
-exports_files([
-    "debian-trixie.lock.json",
-])
+# Keep the worker identity sensitive to both upstream pins. Reading the
+# catalogue avoids downloading the compiler just to check the manifest.
+jq(
+    name = "worker_inventory",
+    srcs = ["@debian_trixie//:lock.json"],
+    out = "worker-manifest.json",
+    filter = ".llvm = " + json.encode({
+        "archive": LLVM_ARCHIVE,
+        "sha256": LLVM_DISTRIBUTIONS[LLVM_ARCHIVE],
+    }),
+    visibility = ["//tests/suites:__pkg__"],
+)
 
 exports_files(
     [
@@ -57,6 +69,7 @@ oci_image(
     tars = [
         ":archive_packages",
         ":native_packages",
+        ":llvm",
         ":native_configuration",
     ],
     visibility = ["//visibility:public"],

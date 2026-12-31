@@ -4,13 +4,7 @@ import sys
 import tarfile
 
 
-_LLVM_TOOLS = ("llvm-exegesis", "llvm-tblgen", "obj2yaml", "yaml2obj")
-_OMIT = {
-    "usr/bin/cpack",
-    "usr/bin/ctest",
-    *("usr/lib/llvm-22/bin/" + tool for tool in _LLVM_TOOLS),
-    *("usr/bin/" + tool + "-22" for tool in _LLVM_TOOLS),
-}
+_OMIT = {"usr/bin/cpack", "usr/bin/ctest"}
 
 
 def keep(name):

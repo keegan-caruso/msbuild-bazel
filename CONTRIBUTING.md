@@ -66,19 +66,16 @@ bash scripts/run-apple-container.sh bash -ec '
 '
 ```
 
-Image builds use the checked-in Debian package lock. To change packages or update the snapshot, edit [the APT module](containers/apt/MODULE.bazel). Refresh the lock from the repository root on Linux with GnuPG (`gpg` and `gpgv`), `xz` and `gzip` installed.
+[MODULE.bazel](MODULE.bazel) pins a signed Debian snapshot for `rules_distroless` and Linux ARM64 LLVM for `toolchains_llvm`. Building a native or full image downloads the LLVM archive (1.7 GiB, about 11 GiB unpacked). The image includes selected tools and Clang resources. LLDB and its Python bindings come from Debian.
+
+To update the worker, change the pins in `MODULE.bazel` and the corresponding package selections in [containers](containers/). For LLVM updates, check the release license hash and the expected Clang version in the native build scripts. Resolving a new Debian snapshot requires `sqv` or GnuPG (`gpg` and `gpgv`), plus `xz` and `gzip`.
 
 ```sh
-(
-  set -e
-  cd containers/apt
-  USE_BAZEL_VERSION="$(cat ../../.bazelversion)" bazelisk build --lockfile_mode=off --symlink_prefix=.cache/bazel- //:lock
-  cat .cache/bazel-bin/debian-trixie.lock.json > ../debian-trixie.lock.json
-  sha256sum ../debian-trixie.lock.json | cut -d' ' -f1 > ../../msbuild/debian-trixie.sha256
-)
+bazelisk build //containers:worker_inventory &&
+  shasum -a 256 bazel-bin/containers/worker-manifest.json | cut -d' ' -f1 > msbuild/debian-trixie.sha256
 ```
 
-Review the package versions, URLs and hashes before rebuilding. The resolver verifies Debian and LLVM indices against pinned signing keys. If a key changes, verify its fingerprint with [Debian](https://ftp-master.debian.org/keys.html) or [LLVM](https://apt.llvm.org/) before updating its hash. Rebuild native and source workers after a lock change so their embedded manifest matches the action pin.
+Review the generated manifest and commit the updated `MODULE.bazel.lock` and worker digest. Rebuild native and source images so their embedded manifest matches the action pin.
 
 ## Pull requests and releases
 

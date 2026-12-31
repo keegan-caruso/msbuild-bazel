@@ -1,5 +1,5 @@
 * text=auto eol=lf
-containers/debian-trixie.lock.json linguist-generated=true
+/MODULE.bazel.lock linguist-generated=true
 msbuild/source_runtime/**/projects.lock.json linguist-generated=true
 nuget.lock.json linguist-generated=true
 packages.lock.json linguist-generated=true
