@@ -8,7 +8,10 @@ def apple_container_tools():
     """Declare the shared Bazelisk layer and OCI archive writer."""
     pkg_tar(
         name = "bazelisk",
-        srcs = ["@container_bazelisk//file"],
+        srcs = select({
+            "@platforms//cpu:aarch64": ["@container_bazelisk_arm64//file"],
+            "@platforms//cpu:x86_64": ["@container_bazelisk_amd64//file"],
+        }),
         mode = "0755",
         package_dir = "/usr/local/bin",
         tags = ["manual"],
@@ -39,7 +42,7 @@ def apple_container_dev(name, base, tag, tars = []):
         },
         tags = ["manual"],
         tars = tars + [
-            "@debian_trixie//libarchive-tools/arm64:data",
+            "@debian_trixie//libarchive-tools:data",
             ":bazelisk",
         ],
         visibility = ["//visibility:public"],
@@ -54,7 +57,7 @@ def apple_container_dev(name, base, tag, tars = []):
         name = name + "_tar",
         srcs = [":" + index],
         outs = [name + ".tar"],
-        cmd = "$(execpath :oci_archive) $(SRCS) %s $@" % tag,
+        cmd = "$(execpath :oci_archive) $(SRCS) " + tag + " $@",
         tags = ["manual"],
         tools = [":oci_archive"],
         visibility = ["//visibility:public"],

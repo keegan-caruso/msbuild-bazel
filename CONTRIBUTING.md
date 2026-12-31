@@ -41,7 +41,7 @@ For standalone Windows acceptance, set `RULES_MSBUILD_DOTNET_ROOT`, build Releas
 
 ## Linux on Apple silicon
 
-Build and run the Debian 13 ARM64 developer image via Apple Container:
+Apple Container defaults to Debian 13 ARM64. For x64 with Rosetta, export `RULES_MSBUILD_CONTAINER_ARCH=amd64` before running both scripts. Each architecture has its own image pin.
 
 ```sh
 bash scripts/build-apple-container-image.sh
@@ -66,7 +66,16 @@ bash scripts/run-apple-container.sh bash -ec '
 '
 ```
 
-After updating the Debian package snapshot or package list in `containers/`, run `bazelisk run @debian_trixie//:lock`, update `msbuild/debian-trixie.sha256` with the SHA-256 of `containers/debian-trixie.lock.json`, and rebuild the image.
+[MODULE.bazel](MODULE.bazel) pins a signed Debian snapshot for `rules_distroless` and Linux LLVM for `toolchains_llvm`. Building a native or full image downloads the selected architecture’s LLVM archive (roughly 2 GiB, over 10 GiB unpacked). The image includes selected tools and Clang resources. LLDB and its Python bindings come from Debian.
+
+To update the worker, change the pins in `MODULE.bazel` and the corresponding package selections in [containers](containers/). For LLVM updates, check the release license hash and the expected Clang version in the native build scripts. Resolving a new Debian snapshot requires `sqv` or GnuPG (`gpg` and `gpgv`), plus `xz` and `gzip`.
+
+```sh
+bazelisk build //containers:worker_inventory &&
+  shasum -a 256 bazel-bin/containers/worker-manifest.json | cut -d' ' -f1 > msbuild/debian-trixie.sha256
+```
+
+Review the generated manifest and commit the updated `MODULE.bazel.lock` and worker digest. Rebuild native and source images so their embedded manifest matches the action pin.
 
 ## Pull requests and releases
 

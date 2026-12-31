@@ -3,21 +3,30 @@ internal static partial class Preparation
     // Exercise the actual worker declarations against disposable copies.
     static void TestNativeEnvironment()
     {
-        var manifest = Combine(Root, "containers/debian-trixie.lock.json");
+        var manifest = Combine(Root, "containers/worker-manifest.json");
         Require(Digest(manifest) == WorkerPin, "Debian image and action pin differ");
-        var packages = Read(manifest)["packages"]!.AsArray().ToDictionary(p => p!["name"]!.ToString());
-        foreach (var name in new[] { "clang-22", "lld-22", "llvm-22", "libclang-rt-22-dev", "lldb-22", "liblldb-22-dev", "python3-lldb-22" })
+        var inventory = Read(manifest);
+        Require((int?)inventory["version"] == 2, "Expected a rules_distroless v2 package lock");
+        foreach (var (arch, cpu) in new[] { ("arm64", "ARM64"), ("amd64", "X64") })
         {
-            var package = packages[name]!;
-            Require((string?)package["arch"] == "arm64" && package["version"]!.ToString().StartsWith("1:22.1.8~", StringComparison.Ordinal),
-                "Expected LLVM 22.1.8 for ARM64 in " + name);
-        }
+            Require(inventory["llvm"]?[$"LLVM-22.1.8-Linux-{cpu}.tar.xz"]?.ToString().Length == 64,
+                "Missing worker LLVM distribution pin for " + arch);
+            var packages = inventory["packages"]!.AsObject()
+                .Where(p => p.Key.Contains($":{arch}=", StringComparison.Ordinal))
+                .ToDictionary(p => p.Value!["name"]!.ToString(), p => p.Value!);
+            foreach (var name in new[] { "lldb-22", "liblldb-22-dev", "python3-lldb-22" })
+            {
+                var package = packages[name]!;
+                Require((string?)package["architecture"] == arch && package["version"]!.ToString().StartsWith("1:22.1.8-", StringComparison.Ordinal),
+                    $"Expected LLVM 22.1.8 for {arch} in {name}");
+            }
 
-        // Clang still needs GCC's libraries, development headers and binutils.
-        foreach (var name in new[] { "libstdc++-14-dev", "libgcc-14-dev", "binutils", "libc6-dev", "mawk", "bash", "curl" })
-            Require(packages.ContainsKey(name), "Missing Debian worker dependency " + name);
-        foreach (var name in new[] { "gcc", "g++", "dpkg-dev", "make-guile", "locales", "dash" })
-            Require(!packages.ContainsKey(name), "Unexpected Debian worker dependency " + name);
+            // Clang still needs GCC's libraries, development headers and binutils.
+            foreach (var name in new[] { "libstdc++-14-dev", "libgcc-14-dev", "binutils", "libc6-dev", "mawk", "bash", "curl" })
+                Require(packages.ContainsKey(name), "Missing Debian worker dependency " + name);
+            foreach (var name in new[] { "clang-22", "lld-22", "llvm-22", "libclang-rt-22-dev", "gcc", "g++", "dpkg-dev", "make-guile", "locales", "dash" })
+                Require(!packages.ContainsKey(name), "Unexpected Debian worker dependency " + name);
+        }
 
         using var temporary = new TemporaryDirectory("runtime-environment-");
         string root = temporary.FullName;

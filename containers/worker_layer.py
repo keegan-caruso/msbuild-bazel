@@ -4,13 +4,7 @@ import sys
 import tarfile
 
 
-_LLVM_TOOLS = ("llvm-exegesis", "llvm-tblgen", "obj2yaml", "yaml2obj")
-_OMIT = {
-    "usr/bin/cpack",
-    "usr/bin/ctest",
-    *("usr/lib/llvm-22/bin/" + tool for tool in _LLVM_TOOLS),
-    *("usr/bin/" + tool + "-22" for tool in _LLVM_TOOLS),
-}
+_OMIT = {"usr/bin/cpack", "usr/bin/ctest"}
 
 
 def keep(name):
@@ -23,8 +17,8 @@ def keep(name):
             # Some packages symlink their entire doc directory to another package.
             return "/" not in rest or rest.endswith("/copyright")
         return section not in ("man", "info", "locale", "i18n")
-    if path.startswith("usr/lib/aarch64-linux-gnu/"):
-        library = path.removeprefix("usr/lib/aarch64-linux-gnu/")
+    if path.startswith(("usr/lib/aarch64-linux-gnu/", "usr/lib/x86_64-linux-gnu/")):
+        library = path.split("/", 3)[3]
         if library in ("libssl.a", "libcrypto.a") or (library.startswith("libicu") and library.endswith(".a")):
             return False
     return True

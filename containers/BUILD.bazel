@@ -1,12 +1,45 @@
+load("@jq.bzl", "jq")
+load("@llvm_distributions_data//:data.bzl", "LLVM_DISTRIBUTIONS")
+load("@platforms_contrib//os/linux/libc/glibc:glibc.bzl", "glibc_version_constraints")
+load("@repo_toolchain_pins//:pins.bzl", "LLVM_VERSION")
 load("@rules_oci//oci:defs.bzl", "oci_image")
 load(":apple_container.bzl", "apple_container_dev", "apple_container_tools")
 load(":configuration.bzl", "worker_configuration")
 load(":worker_layer.bzl", "worker_packages")
 
-exports_files([
-    "debian-trixie.lock.json",
-    "debian-trixie.yaml",
-])
+# Debian 13 ships glibc 2.41 on both architectures.
+[
+    platform(
+        name = "linux_" + arch,
+        constraint_values = [
+            "@platforms//os:linux",
+            "@platforms//cpu:" + cpu,
+        ] + glibc_version_constraints("2.41"),
+        visibility = ["//visibility:public"],
+    )
+    for arch, cpu in [
+        ("amd64", "x86_64"),
+        ("arm64", "aarch64"),
+    ]
+]
+
+LLVM_ARCHIVES = [
+    "LLVM-%s-Linux-ARM64.tar.xz" % LLVM_VERSION,
+    "LLVM-%s-Linux-X64.tar.xz" % LLVM_VERSION,
+]
+
+# Keep the worker identity sensitive to both upstream pins. Reading the
+# catalogue avoids downloading the compiler just to check the manifest.
+jq(
+    name = "worker_inventory",
+    srcs = ["@debian_trixie//:lock.json"],
+    out = "worker-manifest.json",
+    filter = ".llvm = " + json.encode({
+        archive: LLVM_DISTRIBUTIONS[archive]
+        for archive in LLVM_ARCHIVES
+    }),
+    visibility = ["//tests/suites:__pkg__"],
+)
 
 exports_files(
     [
@@ -20,10 +53,15 @@ worker_packages()
 
 worker_configuration()
 
+WORKER_ARCH = select({
+    "@platforms//cpu:aarch64": "arm64",
+    "@platforms//cpu:x86_64": "amd64",
+})
+
 # Each worker extends the previous tier.
 oci_image(
     name = "managed_graph_worker",
-    architecture = "arm64",
+    architecture = WORKER_ARCH,
     env = {
         "LANG": "C.UTF-8",
         "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
@@ -58,6 +96,7 @@ oci_image(
     tars = [
         ":archive_packages",
         ":native_packages",
+        ":llvm",
         ":native_configuration",
     ],
     visibility = ["//visibility:public"],
@@ -77,20 +116,20 @@ apple_container_tools()
 apple_container_dev(
     name = "apple_container_managed_dev",
     base = ":managed_test_worker",
-    tag = "rules_msbuild-debian13-managed-dev:arm64",
+    tag = "rules_msbuild-debian13-managed-dev:" + WORKER_ARCH,
     tars = [":archive_packages"],
 )
 
 apple_container_dev(
     name = "apple_container_native_dev",
     base = ":native_runtime_worker",
-    tag = "rules_msbuild-debian13-native-dev:arm64",
+    tag = "rules_msbuild-debian13-native-dev:" + WORKER_ARCH,
 )
 
 apple_container_dev(
     name = "apple_container_dev",
     base = ":source_build_worker",
-    tag = "rules_msbuild-debian13-dev:arm64",
+    tag = "rules_msbuild-debian13-dev:" + WORKER_ARCH,
     tars = [
         ":debug_packages",
         ":debug_configuration",

@@ -43,7 +43,7 @@ def contributor_tests(name = "contributor_tests"):
         data = ["//tests/analysis:sdk_commands", "@test_dotnet//:dotnet", "@test_dotnet//:files"],
     )
     preparation = _NATIVE + _PREPARATION + [
-        "//containers:debian-trixie.lock.json",
+        "//containers:worker-manifest.json",
         "//msbuild/source_runtime:10.0.16/source.json",
         "//msbuild/source_runtime:10.0.16/linux-arm64/nuget.lock.json",
         "//tests/graph_build:runtime_verifier",
@@ -53,7 +53,7 @@ def contributor_tests(name = "contributor_tests"):
         ".bazelversion",
         "global.json",
         "//msbuild:debian-trixie.sha256",
-        "//containers:debian-trixie.lock.json",
+        "//containers:worker-manifest.json",
         "examples/source-runtime-app/source.json",
         "scripts/toolchains.json",
         "scripts/setup-source-runtime.sh",

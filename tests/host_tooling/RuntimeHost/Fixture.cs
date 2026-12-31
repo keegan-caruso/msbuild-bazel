@@ -6,7 +6,7 @@ internal sealed partial class RuntimeSetup
         {
             return new RuntimeSetup(args, Env("FIXTURE_SYSTEM") == "Darwin")
             {
-                ManifestPath = Combine(Env("RULES_MSBUILD_TEST_ROOT")!, "containers/debian-trixie.lock.json"),
+                ManifestPath = Combine(Env("RULES_MSBUILD_TEST_ROOT")!, "containers/worker-manifest.json"),
                 MemoryPath = Combine(Env("FIXTURE")!, "meminfo"),
                 FreeSpace = _ => 128L << 30,
             }.Execute();
