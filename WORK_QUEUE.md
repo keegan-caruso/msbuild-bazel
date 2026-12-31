@@ -4,7 +4,7 @@ Authoritative work queue: update when assigning work, changing scope, finding bl
 
 ## Current status
 
-- Bazel owns graph and Restore cache reuse. See [support and qualification](docs/support.md).
+- Bazel owns graph and Restore cache reuse. See [reference](docs/reference.md), [concepts](docs/concepts.md), and [support and limits](docs/support.md).
 - Completed PR records (`#440`–`#531`) live in Git history and local `.cache/qualified-artifacts/`. Earlier checkpoints: [`81bfa632`](https://github.com/keegan-caruso/msbuild-bazel/blob/81bfa632/WORK_QUEUE.md), [`44268a02`](https://github.com/keegan-caruso/msbuild-bazel/blob/44268a02/WORK_QUEUE.md).
 
 ## Agreed release scope
@@ -28,6 +28,7 @@ Statuses: `queued`, `active`, `blocked`, `review`, `done`. Before marking `done`
 | --- | --- | --- |
 | MacBook Pro | Source edits, portable checks, producer builds, integration review | 18 GiB RAM (~241 GiB free at setup). Primary checkout is the integration point. |
 | Mac mini | Shared cache, native macOS independent consumers, portable checks | 16 GiB RAM (~279 GiB free). Tailscale HTTPS shared cache with zstd: 50 GiB eviction budget, 53 GiB hard cap. |
+| Azure VM | Linux/Windows-specific qualification only (deallocated) | 256 GiB XFS `/build` disk (~251 GiB free). User authorizes re-enabling when needed: prepare bounded jobs first, run one at a time, preserve reports on a Mac, clean owned state, and deallocate immediately. Does not replace Debian 13 ARM64 worker release gate. |
 
 Host addresses, service files, and client overrides stay outside Git (ignored `.cache/shared-cache/` on both Macs; user LaunchAgents require login). Linux guests require the optional host UNIX socket relay (direct guest Tailscale routing timed out). Cache retention does not replace active outputs or SDK/package acquisition.
 
@@ -35,11 +36,7 @@ Host addresses, service files, and client overrides stay outside Git (ignored `.
 
 ### Public Starlark API simplification
 
-Tier 1 ([#529](https://github.com/keegan-caruso/msbuild-bazel/pull/529), `464aee95`) and Tier 2 ([#531](https://github.com/keegan-caruso/msbuild-bazel/pull/531), `bf9f3fed`) merged.
-
-| Item | Status | Scope | Notes / acceptance |
-| --- | --- | --- | --- |
-| API03 · Phase 3: Sync, Restore, and Graph surface | `active` · lead, sync, graph · MacBook Pro · /private/tmp/msb-api03 · api03/graph · session:01a2ccc5-d58f-723a-859b-87e8bcd3b0a2 · d4757479 on bf9f3fed · Integration built, checks underway | Split `msbuild_sync` (runnable publisher) vs `msbuild_contract` (build-time JSON) and collapse `contract_only`/`package_build`/`resolve_references`/`infer_references`/`compile_membership` + retired cache kwargs into one `qualification` enum (`auto`, `none`, `restore`, `inferred`, `membership`). Collapse `share_restore` into `cache_restore` and make `msbuild_graph_restore` + `MSBuildGraphRestoreInfo` private. Retire manual `entry_projects` on `app_graph`/public `msbuild_graph` (keeping `partitions` and `msbuild_project_group`) and isolate ~22 ProjectSync codegen attrs behind a private `msbuild_graph_generated` helper. | Verify `//tests/suites:repo_checks`, `//tests/analysis:all`, `//tests/suites:fast_unit_tests`, and `//tests/integration:Integration` build; update `docs/support.md`. |
+All four phases merged: Tier 1 ([#529](https://github.com/keegan-caruso/msbuild-bazel/pull/529)), Tier 2 ([#531](https://github.com/keegan-caruso/msbuild-bazel/pull/531)), Phase 3 (`API03`, [#533](https://github.com/keegan-caruso/msbuild-bazel/pull/533)), and Phase 4 (`API04`, [#534](https://github.com/keegan-caruso/msbuild-bazel/pull/534)).
 
 ### Blocked follow-ups
 

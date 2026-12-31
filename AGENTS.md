@@ -6,7 +6,7 @@ Use a separate Git worktree per change.
 
 ## Goal and current state
 
-Sole build interface: `msbuild/defs.bzl` / `msbuild/graph.bzl` with `tools/GraphBuild` executing fresh MSBuild graphs. Bazel owns cache reuse. `ProjectSync` emits explicit graph contracts; `ArtifactTools` handles artifact extraction/composition and MTP/VSTest protocols. Baseline: Bazel 9.4.0. See `docs/support.md` for scope/limits.
+Sole build interface: `msbuild/defs.bzl` / `msbuild/graph.bzl` with `tools/GraphBuild` executing fresh MSBuild graphs. Bazel owns cache reuse. `ProjectSync` emits explicit graph contracts; `ArtifactTools` handles artifact extraction/composition and MTP/VSTest protocols. Baseline: Bazel 9.4.0. See `docs/reference.md` and `docs/support.md` for scope/limits.
 
 SDK toolchains consume verified archives or declared Bazel-produced artifacts; never add host-path SDK repositories. Historical commands require their recorded revisions (linked in `docs/support.md`). Only fast unit tests run automatically on PRs to main and pushes to main. Other GitHub CI requires explicit approval. Read `README.md` and `docs/support.md` before implementing changes.
 
@@ -15,7 +15,7 @@ SDK toolchains consume verified archives or declared Bazel-produced artifacts; n
 - Invoke Bazelisk directly. If it is outside PATH, use its absolute path and set `RULES_MSBUILD_BAZELISK` for scripts. CI and Linux images use 1.31.0.
 - Validate tracked Starlark, shell syntax, owned .NET style/warnings, unit/tooling tests, and analysis contracts: `bazelisk test //tests/suites:repo_checks //tests/analysis:all --jobs=2 --local_test_jobs=1 --test_output=errors`
 - Validate nested execution-requirement and SDK repository contracts: `bazelisk test //tests/integration:execution_requirements //tests/integration:sdk_repository --test_output=errors`
-- Run graph acceptance with `bazelisk test //tests/suites:acceptance --jobs=2 --local_test_jobs=1 --test_output=errors`. See [standalone tools](CONTRIBUTING.md#standalone-tools) for Windows.
+- Run graph acceptance with `bazelisk test //tests/suites:acceptance --jobs=2 --local_test_jobs=1 --test_output=errors`. See [running tests](CONTRIBUTING.md#running-tests) for Windows.
 - Run .NET / Bazel: `bazelisk run //tests/suites:dotnet -- <args>` / `bazelisk <args>`
 - Review changes: `git diff --check` and `git diff`
 
@@ -39,6 +39,6 @@ Keep experiments small and independently runnable. Report validation commands, o
 
 - Keep docs simple, concise, and user-focused (Kubernetes-style: thin `README.md`, small single-purpose files in `docs/`). Replace stale content rather than appending logs.
 - No running performance updates and no per-PR qualification records in docs; update `docs/support.md` only when platform support or major limits actually change. Keep raw reports out of Git and link pinned commits for history if needed.
-- Scope by file and cross-link rather than repeating (`README.md`, `docs/support.md`, and `CONTRIBUTING.md`).
+- Scope by file and cross-link rather than repeating (`README.md`, `docs/getting-started.md`, `docs/concepts.md`, `docs/reference.md`, `docs/advanced.md`, `docs/support.md`, and `CONTRIBUTING.md`).
 - Use tables for comparisons and code blocks for commands. Cut redundant caveats, chronology, and speculation; keep decision-relevant limits.
 - For docs-only changes, check local links/anchors, snippet syntax, and `git diff --check`; run builds only to validate changed instructions; do not manually dispatch CI.
