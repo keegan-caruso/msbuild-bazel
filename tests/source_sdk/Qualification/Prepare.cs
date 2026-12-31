@@ -45,6 +45,7 @@ internal sealed partial class Qualification
         module.Add($"local_path_override(module_name=\"rules_msbuild\",path={Literal(rules)})");
         module.Add("dotnet=use_extension(\"@rules_msbuild//msbuild:extensions.bzl\",\"dotnet\")");
         module.Add($"dotnet.source_sdk(name=\"producer\",version={Literal(sdk)},platforms=[\"linux-arm64\"])");
+        module.Add("""register_execution_platforms("@rules_msbuild//msbuild/source_native:source_build_platform")""");
         module.Add("use_repo(dotnet,\"producer\")");
         module.Add("register_toolchains(\"//:produced_managed_registered\",\"//:produced_managed_native_runtime_registered\",\"//:produced_runtime_registered\")");
         File.WriteAllLines(Combine(workspace, "MODULE.bazel"), module);

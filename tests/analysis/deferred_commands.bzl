@@ -179,4 +179,9 @@ def deferred_command_tests(name):
 
     _driver_rule(name = "command_driver", tags = ["manual"])
     source_sdk(name = "command_vmr", driver = ":command_driver", sources = ":command_archive", bootstrap = ":command_archive", split_fsharp = True, stages = [Label("//msbuild/source_sdk:runtime.sh"), Label("//msbuild/source_sdk:compiler.sh")], tags = ["manual"])
-    analysis_test(name = name + "_vmr", targets = {"sdk": ":command_vmr", "driver": ":command_driver", "archive": ":command_archive"}, impl = _vmr_args)
+    analysis_test(
+        name = name + "_vmr",
+        targets = {"sdk": ":command_vmr", "driver": ":command_driver", "archive": ":command_archive"},
+        config_settings = {"//command_line_option:extra_execution_platforms": [str(Label("//msbuild/source_native:source_build_platform"))]},
+        impl = _vmr_args,
+    )

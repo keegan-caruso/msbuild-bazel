@@ -11,6 +11,7 @@ internal sealed partial class Scenario
 
         Write(ModuleFile, """
             module(name = "execution_requirements_probe")
+            bazel_dep(name = "platforms", version = "1.1.0")
             bazel_dep(name = "rules_msbuild", version = "0.0.0")
             local_path_override(module_name = "rules_msbuild", path = "../msbuild-bazel")
             register_toolchains("//:toolchain")
@@ -30,6 +31,7 @@ internal sealed partial class Scenario
             load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "sdk_runtime")
             load("@rules_msbuild//msbuild/source_sdk:source_action.bzl", "native_driver", "source_sdk")
 
+            platform(name = "generic", constraint_values = ["@platforms//os:linux", "@platforms//cpu:aarch64"])
             filegroup(name = "sdk_files", srcs = ["sdk/dotnet", "sdk/sdk.txt"])
             filegroup(name = "runner_payload", srcs = ["Runner.dll"])
 
@@ -92,18 +94,28 @@ internal sealed partial class Scenario
             )
             """);
 
+        const string generic = "--extra_execution_platforms=//:generic";
+        foreach (var label in new[] { "//:native", "//:full" })
+            Contains(Fails("aquery", label, generic, "--lockfile_mode=off"), "While resolving toolchains for target " + label);
+
         var raw = BazelStdout("aquery", "mnemonic(\"MSBuild(Graph|GraphRestore|GraphBootstrap|Layout|NativeToolchainPackages|NativeToolchainArchive)|RuntimeNative|SourceSdk(Build|Component.*|Assemble)\", set(//:packages //:graph //:restore //:tool_layout //:bootstrap //:native //:full //:split))",
-            "--output=jsonproto", "--lockfile_mode=off");
+            "--output=jsonproto", "--lockfile_mode=off", generic + ",@rules_msbuild//msbuild/source_native:source_build_platform");
         var graph = JsonNode.Parse(raw)!;
         var labels = graph["targets"]!.AsArray().ToDictionary(
             row => row!["id"]!.GetValue<int>(),
             row => row!["label"]!.GetValue<string>());
+        var worker = new Dictionary<string, string>
+        {
+            ["block-network"] = "1",
+            ["rules-msbuild-worker"] = "source_build_worker",
+            ["rules-msbuild-lock"] = Read(Rules + "/msbuild/debian-trixie.sha256").Trim(),
+        };
         var expectedInfo = new Dictionary<string, Dictionary<string, string>>
         {
-            ["//:full"] = new() { ["block-network"] = "1" },
-            ["//:split"] = new() { ["block-network"] = "1" },
+            ["//:full"] = worker,
+            ["//:split"] = worker,
+            ["//:native"] = worker,
             ["//:packages"] = new() { ["block-network"] = "1" },
-            ["//:native"] = new() { ["block-network"] = "1" },
             ["//:tool_layout"] = [],
             ["//:bootstrap"] = new() { ["block-network"] = "1" },
             ["//:restore"] = new() { ["block-network"] = "1" },
@@ -120,6 +132,8 @@ internal sealed partial class Scenario
                 row => row!["value"]!.GetValue<string>());
             Check(actual.Count == want.Count && want.All(kv => actual.TryGetValue(kv.Key, out var v) && v == kv.Value),
                 $"Unexpected executionInfo for {label}: {JsonSerializer.Serialize(actual)}");
+            if (label is "//:native" or "//:full" or "//:split")
+                Contains(action["executionPlatform"]!.ToString(), "//msbuild/source_native:source_build_platform");
             if (label == "//:native")
             {
                 var args = action["arguments"]!.AsArray().Select(item => item!.GetValue<string>()).ToArray();

@@ -1,0 +1,16 @@
+"""Execution constraints for pinned source-build workers."""
+
+SOURCE_WORKER = [
+    str(Label("@platforms//os:linux")),
+    str(Label("@platforms//cpu:aarch64")),
+    str(Label("//msbuild:debian13_source_build")),
+]
+
+def _worker_lock(ctx):
+    digest = ctx.read(Label("//msbuild:debian-trixie.sha256")).strip()
+    if len(digest) != 64 or digest.strip("0123456789abcdef"):
+        fail("Expected a SHA-256 pin for the Debian worker")
+    ctx.file("BUILD.bazel", "")
+    ctx.file("lock.bzl", "LOCK_SHA256 = %s\n" % repr(digest))
+
+worker_lock = repository_rule(implementation = _worker_lock)

@@ -4,6 +4,7 @@ load("@rules_msbuild//msbuild:defs.bzl", "MSBuildRuntimeInfo")
 load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "NATIVE_TOOLS", "bootstrap_project", "build_launcher")
 load("@rules_msbuild//msbuild/private:sdk_layout_files.bzl", "sdk_layout_info")
 load("@rules_msbuild//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
+load("@rules_msbuild//msbuild/source_native:worker.bzl", "SOURCE_WORKER")
 
 NativeDriverInfo = provider("Compiled qualification driver and its execution SDK.", fields = ["runtime", "directory"])
 
@@ -125,6 +126,7 @@ def _source_sdk(ctx):
 
 source_sdk = rule(
     implementation = _source_sdk,
+    exec_compatible_with = SOURCE_WORKER,
     attrs = {
         "split_fsharp": attr.bool(),
         "stages": attr.label_list(allow_files = [".sh"]),
