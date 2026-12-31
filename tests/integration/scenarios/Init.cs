@@ -23,6 +23,8 @@ internal sealed partial class Scenario
         Check(!File.Exists(Contract), "Rejected init published a graph");
         Delete(build);
         Reject("safe relative input", "--project", "../Outside.csproj");
+        Reject("Use --traversal with a .proj", "--traversal", "App/App.csproj");
+        Reject("Usage:", "--traversal", "dirs.proj", "--solution", "sample.slnx");
         Reject("safe relative input", "--mappings", "../mappings.json");
         Reject("Specify --mappings once", "--mappings", "a.json", "--mappings", "b.json");
         Write(mappings, """{"entryProperties":{"Missing.csproj":{"TargetFrameworks":"net11.0"}}}""");
@@ -105,10 +107,14 @@ internal sealed partial class Scenario
         Write("sample.slnx", """<Solution><Project Path="App/App.csproj" /><Project Path="Worker/Worker.csproj" /></Solution>""");
         Bazel("run", init, "--", "--solution", "sample.slnx");
         Contains(Read(build), "Worker/Worker.csproj");
+        Contains(Read(build), """entry = "sample.slnx",""");
+        Contains(Read(build), """libraries = {"library":"Library/Library.csproj"}""");
         Check(!Read(build).Contains("Tests/Tests.csproj"), "Unselected project in solution");
+        VerifySync();
         Bazel("build", "//:workspace");
-        Delete("Worker");
         if (OperatingSystem.IsWindows()) return;
+        InitTraversal();
+        Delete("Worker");
 
         Delete(build, defs, Contract);
         const string versions = "Directory.Packages.props", targets = "Directory.Build.targets";
@@ -140,6 +146,46 @@ internal sealed partial class Scenario
         Bazel("run", "//:update");
         Contains(Read(LibraryLock), "13.0.2");
         VerifySync();
+    }
+
+    private void InitTraversal()
+    {
+        const string global = "global.json", module = "MODULE.bazel", app = "App/App.csproj";
+        var saved = new[] { global, module, app }.ToDictionary(path => path, Read);
+        Delete("BUILD.bazel", Contract, "graph.generated.bzl");
+        var config = Json(global);
+        config["msbuild-sdks"] = new JsonObject { ["Microsoft.Build.Traversal"] = "4.1.82" };
+        Save(global, config);
+        Write("NuGet.Config", FeedXml);
+        Write("dirs.proj", """
+            <Project Sdk="Microsoft.Build.Traversal">
+              <PropertyGroup><TraversalGlobalProperties>Flavor=Blue</TraversalGlobalProperties></PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="App/App.csproj" AdditionalProperties="Executable=true"/>
+                <ProjectReference Include="Tests/Tests.csproj" AdditionalProperties="Executable=true"/>
+                <ProjectReference Include="Worker/Worker.csproj" Condition="'$(Configuration)'=='Debug'" AdditionalProperties="Executable=true"/>
+              </ItemGroup>
+            </Project>
+            """);
+        Replace(app, "<OutputType>", """<OutputType Condition="'$(Flavor)'=='Blue' and '$(Executable)'=='true'">""");
+        Bazel("run", "@rules_msbuild//:init", "--", "--traversal", "dirs.proj");
+        var build = Read("BUILD.bazel");
+        Contains(build, """entry = "dirs.proj",""");
+        Contains(build, """apps = {"app":"App/App.csproj"}""");
+        Contains(build, """libraries = {"library":"Library/Library.csproj"}""");
+        Contains(build, """tests = {"project_tests":"Tests/Tests.csproj"}""");
+        Check(!build.Contains("Worker"), "Inactive Traversal reference");
+        Check(PackageVersions(Json(Inventory)).Contains("Microsoft.Build.Traversal/4.1.82"), Inventory);
+        Bazel("run", "//:sync", "--", "--check");
+        Replace("dirs.proj", "Debug", "Release");
+        Bazel("run", "//:update");
+        Contains(Read("BUILD.bazel"), "\"worker\":\"Worker/Worker.csproj\"");
+        Check(Json(Contract)["Entries"]!.AsArray().Single()!.GetValue<string>() == "dirs.proj", "Flattened Traversal entry");
+        Bazel("run", "//:sync", "--", "--check");
+        Bazel("build", "//:workspace");
+        foreach (var path in Json(Inventory)["lockFiles"]!.AsArray()) Delete(path!.GetValue<string>());
+        Delete(Inventory, "dirs.proj", "NuGet.Config");
+        foreach (var (path, content) in saved) Write(path, content);
     }
 
     private void InitMaintenance(string module)

@@ -48,7 +48,7 @@ bazel run @rules_msbuild//:init -- --solution Example.slnx
 
 `init` discovers local C#, F#, and VB projects, resolves NuGet packages online (when `PackageReference` is used with a root `NuGet.Config`), writes native lockfiles + `nuget.lock.json`, and generates `BUILD.bazel`, `graph.generated.json`, and `graph.generated.bzl` using `msbuild_workspace`.
 
-For a single app, Init names the aggregate build `workspace` and maps `app` to the selected project. With `--workspace` or `--solution`, check the [workspace dictionaries](reference.md#workspace-shortcut-msbuild_workspace) in `BUILD.bazel` for the generated names.
+For a single app, Init names the aggregate build `workspace` and maps `app` to the selected project. With `--workspace`, `--solution`, or `--traversal`, check the [workspace dictionaries](reference.md#workspace-shortcut-msbuild_workspace) in `BUILD.bazel` for the generated names.
 
 ```sh
 bazel build //:workspace
@@ -65,6 +65,36 @@ bazel run //:update                    # refresh NuGet locks + sync in a disposa
 bazel run //:upgrade -- --sdk 11.0.101 # upgrade an exact global.json SDK pin
 bazel run //:explain                   # compare changed inputs across incremental builds
 ```
+
+#### Initialize a Traversal workspace
+
+If your repository uses `Microsoft.Build.Traversal`, pin its SDK in the root `global.json` and add a root `NuGet.Config` with a source for that package.
+
+```json
+{
+  "sdk": { "version": "11.0.101" },
+  "msbuild-sdks": { "Microsoft.Build.Traversal": "4.1.82" }
+}
+```
+
+For example, a root `dirs.proj` can select two projects and their dependencies.
+
+```xml
+<Project Sdk="Microsoft.Build.Traversal">
+  <ItemGroup>
+    <ProjectReference Include="App/App.csproj" />
+    <ProjectReference Include="Tests/Tests.csproj" />
+  </ItemGroup>
+</Project>
+```
+
+```sh
+bazel run @rules_msbuild//:init -- --traversal dirs.proj
+bazel build //:workspace
+bazel test //:tests
+```
+
+Init locks the Traversal SDK even when no leaf project has a `PackageReference`. Commit the root and child `packages.lock.json` files with `nuget.lock.json`, the module and the generated declarations. After changing the selected projects, run `bazel run //:update` to refresh the locks, graph and [workspace targets](reference.md#workspace-shortcut-msbuild_workspace).
 
 ### Option B: Build-time contracts (no checked-in generated files)
 

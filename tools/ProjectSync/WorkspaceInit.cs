@@ -5,13 +5,14 @@ using Microsoft.Build.Evaluation;
 using Microsoft.Build.Evaluation.Context;
 using Microsoft.Build.Exceptions;
 using Microsoft.Build.Execution;
+using Microsoft.Build.Graph;
 
 namespace RulesMSBuild.ProjectSync;
 
 internal static class WorkspaceInit
 {
-    private sealed record Description(string Build, string[] Entries, bool HasPackages, string Command,
-        bool HasTests, string? MappingPath, GraphMappings Mappings);
+    private sealed record Description(string[] Entries, bool HasPackages, string Command, Targets Targets,
+        string? MappingPath, GraphMappings Mappings);
 
     // Bazel needs a root package to resolve dotnet.sdk(global_json = "//:global.json")
     // before Init can run. Only consume the exact export that Init emits itself.
@@ -32,14 +33,23 @@ internal static class WorkspaceInit
             }
         }
         var global = WorkspaceSdk.ValidateIfPresent(root, Path.GetFileName(sdk));
-        var description = Describe(root, global, args);
+        var selection = ParseSelection(args);
+        var description = Describe(root, selection);
         var stage = Directory.CreateTempSubdirectory("msbuild-init-");
         try
         {
-            File.WriteAllText(Path.Combine(stage.FullName, "BUILD.bazel"), description.Build);
+            void WriteBuild(EvaluatedGraph evaluated)
+            {
+                if (selection.Entry is not null)
+                {
+                    DiscoverGraph(evaluated, description.Targets);
+                }
+                var build = RenderBuild(global, selection, description.Targets, description.HasPackages);
+                File.WriteAllText(Path.Combine(stage.FullName, "BUILD.bazel"), build);
+            }
             if (description.HasPackages)
             {
-                await PreparePackages(root, sdk, outputs, stage.FullName, description);
+                await PreparePackages(root, sdk, outputs, stage.FullName, description, WriteBuild);
             }
             else
             {
@@ -52,7 +62,7 @@ internal static class WorkspaceInit
                     OutputRoot: root,
                     View: view,
                     Mappings: description.Mappings,
-                    PublicationRoot: stage.FullName));
+                    PublicationRoot: stage.FullName), WriteBuild);
                 foreach (var name in outputs)
                 {
                     var target = Path.Combine(root, name);
@@ -66,7 +76,7 @@ internal static class WorkspaceInit
         }
         Console.WriteLine($"Created {string.Join(", ", outputs)} for {description.Entries[0]}.");
         Console.WriteLine(description.Command);
-        if (description.HasTests)
+        if (description.Targets.Tests.Count != 0)
         {
             Console.WriteLine("bazel test //:tests");
         }
@@ -80,18 +90,17 @@ internal static class WorkspaceInit
         return Marker + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(data))) + " " + data;
     }
 
-    internal static bool Refresh(string root, string sdk, bool packages)
+    private static Selection? ReadSelection(string root, bool stageUpdate = false)
     {
-        var global = WorkspaceSdk.ValidateIfPresent(root, Path.GetFileName(sdk));
         var path = Path.Combine(root, "BUILD.bazel");
         if (!File.Exists(path))
         {
-            return false;
+            return null;
         }
         var original = File.ReadAllText(path);
         if (!original.StartsWith(Marker, StringComparison.Ordinal))
         {
-            return false;
+            return null;
         }
         var lines = original.Split('\n', 2);
         var header = lines[0][Marker.Length..].Split(' ', 2);
@@ -100,21 +109,58 @@ internal static class WorkspaceInit
         {
             throw new InvalidDataException("Edited BUILD.bazel. Remove the ProjectSync selection comment to maintain targets manually.");
         }
-        var description = Describe(root, global, selection);
+        var parsed = ParseSelection(selection);
+        // Older stamped solution workspaces used their listed projects as roots.
+        // Upgrade the disposable copy before either NuGet or Sync reads its BUILD.
+        if (stageUpdate && parsed.Entry is { } entry && !lines[1].Contains("\n    entry = ", StringComparison.Ordinal))
+        {
+            var call = lines[1].Replace("msbuild_workspace(\n", $"msbuild_workspace(\n    entry = {StarlarkLiteral.Serialize(entry)},\n", StringComparison.Ordinal);
+            File.WriteAllText(path, Stamp(call, selection));
+        }
+        return parsed;
+    }
+
+    internal static bool Refresh(string root, string sdk, bool packages, out bool refreshGraph)
+    {
+        var global = WorkspaceSdk.ValidateIfPresent(root, Path.GetFileName(sdk));
+        var selection = ReadSelection(root, stageUpdate: true);
+        refreshGraph = selection?.Entry is not null;
+        if (selection is null)
+        {
+            return false;
+        }
+        if (refreshGraph)
+        {
+            // Sync evaluates the selected graph with the updated SDK and locked packages.
+            return true;
+        }
+        var description = Describe(root, selection);
         if (description.HasPackages != packages)
         {
             throw new InvalidDataException("Changing between a package-free workspace and NuGet requires an explicit package registration change.");
         }
-        File.WriteAllText(path, description.Build);
+        var build = RenderBuild(global, selection, description.Targets, packages);
+        File.WriteAllText(Path.Combine(root, "BUILD.bazel"), build);
         return true;
     }
 
-    private static Description Describe(string root, bool global, string[] args)
+    internal static void RefreshGraph(string root, EvaluatedGraph evaluated)
     {
-        var selection = args;
-        var (mappingPath, workspace, solutionValue, projectValue, testValues) = ParseSelection(args);
+        var selection = ReadSelection(root);
+        if (selection?.Entry is null || !evaluated.Entries.SequenceEqual([selection.Entry]))
+        {
+            throw new InvalidDataException("Expected Sync for the selected solution or Traversal entry");
+        }
+        var targets = new Targets();
+        DiscoverGraph(evaluated, targets);
+        var build = RenderBuild(File.Exists(Path.Combine(root, "global.json")), selection, targets, evaluated.PackageBuild);
+        File.WriteAllText(Path.Combine(root, "BUILD.bazel"), build);
+    }
+
+    private static Description Describe(string root, Selection selection)
+    {
+        var (_, mappingPath, workspace, entry, projectValue, testValues) = selection;
         var mappings = new GraphMappings(mappingPath is null ? null : Path.Combine(root, mappingPath));
-        var solution = solutionValue is null ? null : WorkspaceView.Safe(solutionValue);
         var entries = new List<string>();
         if (projectValue is not null)
         {
@@ -132,9 +178,17 @@ internal static class WorkspaceInit
         };
         using var collection = new ProjectCollection();
         var evaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared);
-        var loadedProjects = new Dictionary<string, Project>(StringComparer.Ordinal);
+        var loadedProjects = new Dictionary<string, ProjectInstance>(StringComparer.Ordinal);
+        if (entry is not null)
+        {
+            GraphEntryProperties.Validate([entry], mappings.EntryProperties, []);
+            // Traversal itself is a package SDK. Resolve it before the first ProjectGraph evaluation.
+            var packages = !GraphSolutions.Validate(root, [entry], properties.Keys) ||
+                HasPackages(root, [entry], properties, mappings, collection, evaluationContext, loadedProjects);
+            return new Description([entry], packages, "bazel build //:workspace", new Targets(), mappingPath, mappings);
+        }
         var explicitSelection = entries.Count != 0;
-        var candidates = explicitSelection ? entries.ToArray() : (solution is null ? Discover(root) : SolutionEntries(root, solution)).Order(StringComparer.Ordinal).ToArray();
+        var candidates = explicitSelection ? entries.ToArray() : Discover(root).Order(StringComparer.Ordinal).ToArray();
         var unsupported = candidates.Where(path => Path.GetExtension(path) is not (".csproj" or ".fsproj" or ".vbproj")).ToArray();
         if (unsupported.Length != 0)
         {
@@ -142,14 +196,12 @@ internal static class WorkspaceInit
                 "Use --project to select a workspace-relative .csproj, .fsproj or .vbproj with supported dependencies.");
         }
         GraphEntryProperties.Validate(candidates, mappings.EntryProperties, []);
-        var applications = new List<string>();
-        var tests = new List<string>();
-        var options = new Dictionary<string, Dictionary<string, string>>();
+        var targets = new Targets();
         foreach (var path in candidates)
         {
             var fullPath = Path.Combine(root, path);
             var entryGlobals = GraphEntryProperties.For(path, properties, mappings.EntryProperties);
-            var project = Project.FromFile(fullPath, new ProjectOptions
+            var project = ProjectInstance.FromFile(fullPath, new ProjectOptions
             {
                 GlobalProperties = entryGlobals,
                 ProjectCollection = collection,
@@ -157,18 +209,91 @@ internal static class WorkspaceInit
                 EvaluationContext = evaluationContext
             });
             loadedProjects[ConfiguredProjectKey.Create(fullPath, entryGlobals)] = project;
-            var executable = project.GetPropertyValue("OutputType") is "Exe" or "WinExe";
+            targets.Add(path, Kind(project, path), explicitSelection ? path != entries[0] : null);
+        }
+        if (workspace)
+        {
+            entries.AddRange(targets.Apps);
+            entries.AddRange(targets.Libraries);
+            entries.AddRange(targets.Tests);
+            if (entries.Count == 0)
+            {
+                throw new InvalidDataException("No supported projects in workspace");
+            }
+        }
+        else if (!explicitSelection)
+        {
+            if (targets.Apps.Count == 1)
+            {
+                entries.Add(targets.Apps[0]);
+                entries.AddRange(targets.Tests);
+                targets.Libraries.Clear();
+            }
+            else if (candidates.Length == 1 && targets.Tests.Count == 0)
+            {
+                entries.Add(candidates[0]);
+            }
+            else
+            {
+                throw new InvalidDataException($"Found {targets.Apps.Count} apps among {candidates.Length} projects. Select an entry with --project App/App.csproj and optional --test Tests/Tests.csproj.");
+            }
+        }
+        if (entries.Distinct(StringComparer.Ordinal).Count() != entries.Count)
+        {
+            throw new ArgumentException("Each project can be selected only once");
+        }
+        var hasPackages = HasPackages(root, entries, properties, mappings, collection, evaluationContext, loadedProjects);
+        var command = workspace ? "bazel build //:workspace" : targets.Apps.Count == 0 ? "bazel build //:app" : "bazel run //:app";
+        return new Description(entries.ToArray(), hasPackages, command, targets, mappingPath, mappings);
+    }
+
+    private static void DiscoverGraph(EvaluatedGraph evaluated, Targets targets)
+    {
+        // Classify only configured outputs. Nested coordinators and multi-target
+        // outer builds do not represent additional public targets.
+        var projects = evaluated.Graph.ProjectNodes.Select(node => node.ProjectInstance)
+            .Where(GraphProjectKind.HasAssembly)
+            .GroupBy(project => evaluated.Relative(project.FullPath), StringComparer.Ordinal)
+            .OrderBy(group => group.Key, StringComparer.Ordinal);
+        foreach (var group in projects)
+        {
+            var path = group.Key;
+            var kinds = group.Select(project => Kind(project, path)).Distinct().ToArray();
+            if (kinds.Length != 1)
+            {
+                throw new InvalidDataException("Inconsistent output types or test protocols across configurations of " + path);
+            }
+            targets.Add(path, kinds[0], null);
+        }
+        if (targets.Apps.Count + targets.Libraries.Count + targets.Tests.Count == 0)
+        {
+            throw new InvalidDataException("No supported projects in workspace");
+        }
+    }
+
+    private static (bool Executable, string? Protocol) Kind(ProjectInstance project, string path) =>
+        (project.GetPropertyValue("OutputType") is "Exe" or "WinExe", TestProtocol(project, path));
+
+    private sealed class Targets
+    {
+        internal List<string> Apps { get; } = [];
+        internal List<string> Libraries { get; } = [];
+        internal List<string> Tests { get; } = [];
+        internal Dictionary<string, Dictionary<string, string>> Options { get; } = [];
+
+        internal void Add(string path, (bool Executable, string? Protocol) kind, bool? explicitTest)
+        {
+            var (executable, protocol) = kind;
             var name = Path.GetFileNameWithoutExtension(path);
-            var test = explicitSelection ? path != entries[0] : name == "Tests" || name.EndsWith(".Tests", StringComparison.Ordinal);
-            var protocol = TestProtocol(project, path);
+            var test = explicitTest ?? (name == "Tests" || name.EndsWith(".Tests", StringComparison.Ordinal));
             if (protocol is not null)
             {
-                if (explicitSelection && !test)
+                if (explicitTest == false)
                 {
                     throw new InvalidDataException($"Select {path} using --test or --workspace.");
                 }
                 test = true;
-                options.Add(path, new()
+                Options.Add(path, new()
                 {
                     ["test_protocol"] = protocol
                 });
@@ -179,56 +304,20 @@ internal static class WorkspaceInit
             }
             if (test)
             {
-                tests.Add(path);
+                Tests.Add(path);
             }
             else if (executable)
             {
-                applications.Add(path);
-            }
-        }
-        var libraries = new List<string>();
-        if (workspace)
-        {
-            libraries.AddRange(candidates.Except(applications).Except(tests));
-            entries.AddRange(applications);
-            entries.AddRange(libraries);
-            entries.AddRange(tests);
-            if (entries.Count == 0)
-            {
-                throw new InvalidDataException("No supported projects in workspace");
-            }
-        }
-        else if (!explicitSelection)
-        {
-            if (applications.Count == 1)
-            {
-                entries.Add(applications[0]);
-                entries.AddRange(tests);
-            }
-            else if (candidates.Length == 1 && tests.Count == 0)
-            {
-                entries.Add(candidates[0]);
+                Apps.Add(path);
             }
             else
             {
-                throw new InvalidDataException($"Found {applications.Count} apps among {candidates.Length} projects. Select an entry with --project App/App.csproj and optional --test Tests/Tests.csproj.");
+                Libraries.Add(path);
             }
         }
-        if (entries.Distinct(StringComparer.Ordinal).Count() != entries.Count)
-        {
-            throw new ArgumentException("Each project can be selected only once");
-        }
-        if (!workspace && applications.Count == 0)
-        {
-            libraries.Add(entries[0]);
-        }
-        var hasPackages = HasPackages(root, entries, properties, mappings, collection, evaluationContext, loadedProjects);
-        var build = RenderBuild(global, workspace, applications, libraries, tests, mappingPath, options, hasPackages);
-        var command = workspace ? "bazel build //:workspace" : applications.Count == 0 ? "bazel build //:app" : "bazel run //:app";
-        return new Description(Stamp(build, selection), entries.ToArray(), hasPackages, command, tests.Count != 0, mappingPath, mappings);
     }
 
-    private sealed record Selection(string? MappingPath, bool Workspace, string? Solution, string? Project, string[] Tests);
+    private sealed record Selection(string[] Args, string? MappingPath, bool Workspace, string? Entry, string? Project, string[] Tests);
 
     private static Selection ParseSelection(string[] args)
     {
@@ -236,18 +325,21 @@ internal static class WorkspaceInit
         var mappingsOption = new Option<string[]>("--mappings") { DefaultValueFactory = _ => [] };
         var workspaceOption = new Option<bool>("--workspace");
         var solutionOption = new Option<string?>("--solution");
+        var traversalOption = new Option<string?>("--traversal");
         var projectOption = new Option<string?>("--project");
         var testOption = new Option<string[]>("--test") { DefaultValueFactory = _ => [] };
         initCommand.Add(mappingsOption);
         initCommand.Add(workspaceOption);
         initCommand.Add(solutionOption);
+        initCommand.Add(traversalOption);
         initCommand.Add(projectOption);
         initCommand.Add(testOption);
 
+        const string usage = "Usage: bazel run @rules_msbuild//:init -- [--mappings mappings.json] [--workspace | --solution Example.slnx | --traversal dirs.proj | --project App/App.csproj [--test Tests/Tests.csproj ...]]";
         var parsed = initCommand.Parse(args, CliHost.Parser);
         if (parsed.Errors.Count > 0)
         {
-            throw new ArgumentException("Usage: bazel run @rules_msbuild//:init -- [--mappings mappings.json] [--workspace | --solution Example.slnx | --project App/App.csproj [--test Tests/Tests.csproj ...]]");
+            throw new ArgumentException(usage);
         }
 
         var mappingValues = parsed.GetValue(mappingsOption) ?? [];
@@ -267,20 +359,29 @@ internal static class WorkspaceInit
 
         var workspaceFlag = parsed.GetValue(workspaceOption);
         var solutionValue = parsed.GetValue(solutionOption);
+        var traversalValue = parsed.GetValue(traversalOption);
         var projectValue = parsed.GetValue(projectOption);
         var testValues = parsed.GetValue(testOption) ?? [];
-        var modeCount = (workspaceFlag ? 1 : 0) + (solutionValue is not null ? 1 : 0) + (projectValue is not null ? 1 : 0);
+        var modeCount = (workspaceFlag ? 1 : 0) + (solutionValue is not null ? 1 : 0) + (traversalValue is not null ? 1 : 0) + (projectValue is not null ? 1 : 0);
         if (modeCount > 1 || (testValues.Length > 0 && projectValue is null))
         {
-            throw new ArgumentException("Usage: bazel run @rules_msbuild//:init -- [--mappings mappings.json] [--workspace | --solution Example.slnx | --project App/App.csproj [--test Tests/Tests.csproj ...]]");
+            throw new ArgumentException(usage);
         }
-        var workspace = workspaceFlag || solutionValue is not null;
-        return new(mappingPath, workspace, solutionValue, projectValue, testValues);
+        if (solutionValue is not null && !GraphSolutions.IsSolution(solutionValue))
+        {
+            throw new ArgumentException("Use --solution with a .sln or .slnx file");
+        }
+        if (traversalValue is not null && !traversalValue.EndsWith(".proj", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("Use --traversal with a .proj file");
+        }
+        var entry = (solutionValue ?? traversalValue) is { } path ? WorkspaceView.Safe(path) : null;
+        return new(args, mappingPath, workspaceFlag || entry is not null, entry, projectValue, testValues);
     }
 
-    private static string RenderBuild(bool global, bool workspace, List<string> applications, List<string> libraries,
-        List<string> tests, string? mappingPath, Dictionary<string, Dictionary<string, string>> options, bool hasPackages)
+    private static string RenderBuild(bool global, Selection selection, Targets targets, bool hasPackages)
     {
+        var (_, mappingPath, workspace, entry, _, _) = selection;
         var build = """
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_workspace")
             load(":graph.generated.bzl", "app_graph")
@@ -293,7 +394,7 @@ internal static class WorkspaceInit
         build += "msbuild_workspace(\n    name = \"workspace\",\n    graph = app_graph,\n";
         var used = new HashSet<string>(["workspace", "sync", "graph", "graph_runner", "graph_restore", "graph_sources",
             "graph_partition_restore", "tests", "explain", "update", "update_packages", "upgrade"]);
-        if (applications.Count != 0)
+        if (targets.Apps.Count != 0)
         {
             used.UnionWith(["publish_graph", "publish_graph_runner", "publish_graph_restore", "publish_graph_sources"]);
         }
@@ -304,9 +405,9 @@ internal static class WorkspaceInit
                 throw new InvalidDataException($"Conflicting target {label} for {path}. Use explicit msbuild_workspace labels.");
             }
         }
-        foreach (var (kind, paths) in new[] { ("apps", applications), ("libraries", libraries), ("tests", tests) })
+        foreach (var (kind, paths) in new[] { ("apps", targets.Apps), ("libraries", targets.Libraries), ("tests", targets.Tests) })
         {
-            var targets = new Dictionary<string, string>();
+            var labels = new Dictionary<string, string>();
             foreach (var path in paths)
             {
                 var label = !workspace && kind != "tests" ? "app" : TargetName(path);
@@ -315,27 +416,31 @@ internal static class WorkspaceInit
                 {
                     Reserve(label + "_publish", path);
                 }
-                targets.Add(label, path);
+                labels.Add(label, path);
             }
-            if (targets.Count > 0)
+            if (labels.Count > 0)
             {
-                build += $"    {kind} = {StarlarkLiteral.Serialize(targets)},\n";
+                build += $"    {kind} = {StarlarkLiteral.Serialize(labels)},\n";
             }
+        }
+        if (entry is not null)
+        {
+            build += $"    entry = {StarlarkLiteral.Serialize(entry)},\n";
         }
         if (mappingPath is not null)
         {
             build += $"    mappings = {StarlarkLiteral.Serialize(mappingPath)},\n";
         }
-        if (options.Count > 0)
+        if (targets.Options.Count > 0)
         {
-            build += $"    test_options = {StarlarkLiteral.Serialize(options)},\n";
+            build += $"    test_options = {StarlarkLiteral.Serialize(targets.Options)},\n";
         }
         if (hasPackages)
         {
             build += "    package_lock = \"@nuget//:packages\",\n";
         }
         build += ")\n";
-        return build;
+        return Stamp(build, selection.Args);
     }
 
     private static string TargetName(string path)
@@ -344,7 +449,7 @@ internal static class WorkspaceInit
         return stem == "tests" ? "project_tests" : stem;
     }
 
-    private static string? TestProtocol(Project project, string path)
+    private static string? TestProtocol(ProjectInstance project, string path)
     {
         bool Enabled(string name) => project.GetPropertyValue(name).Equals("true", StringComparison.OrdinalIgnoreCase);
         var packages = project.GetItems("PackageReference").Select(item => item.EvaluatedInclude).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -374,7 +479,7 @@ internal static class WorkspaceInit
         GraphMappings mappings,
         ProjectCollection collection,
         EvaluationContext evaluationContext,
-        Dictionary<string, Project> loadedProjects)
+        Dictionary<string, ProjectInstance> loadedProjects)
     {
         var needsGraph = false;
         foreach (var entry in entries)
@@ -404,13 +509,13 @@ internal static class WorkspaceInit
         {
             return false;
         }
-        var graph = new Microsoft.Build.Graph.ProjectGraph(entries.Select(path =>
-            new Microsoft.Build.Graph.ProjectGraphEntryPoint(Path.Combine(root, path),
+        var graph = new ProjectGraph(entries.Select(path =>
+            new ProjectGraphEntryPoint(Path.Combine(root, path),
                 GraphEntryProperties.For(path, properties, mappings.EntryProperties))), collection, (path, globals, projCollection) =>
             {
                 if (loadedProjects.TryGetValue(ConfiguredProjectKey.Create(path, globals), out var existing))
                 {
-                    return existing.CreateProjectInstance();
+                    return existing;
                 }
                 try
                 {
@@ -432,7 +537,7 @@ internal static class WorkspaceInit
         return graph.ProjectNodes.Any(node => node.ProjectInstance.GetItems("PackageReference").Count != 0);
     }
 
-    private static async Task PreparePackages(string root, string sdk, string[] outputs, string stage, Description description)
+    private static async Task PreparePackages(string root, string sdk, string[] outputs, string stage, Description description, Action<EvaluatedGraph> writeBuild)
     {
         const string registration = """
 
@@ -474,7 +579,7 @@ internal static class WorkspaceInit
                     PackageBuild: true,
                     Mappings: description.Mappings,
                     ResolveReferences: true,
-                    PublicationRoot: stage));
+                    PublicationRoot: stage), writeBuild);
                 foreach (var name in outputs)
                 {
                     products.Add(Path.Combine(root, name), File.ReadAllText(Path.Combine(stage, name)));
@@ -488,23 +593,6 @@ internal static class WorkspaceInit
                 }
                 products.Add(module, original + "\n" + registration + "\n");
             });
-    }
-
-    private static IEnumerable<string> SolutionEntries(string root, string solution)
-    {
-        GraphSolutions.Validate(root, [solution], []);
-        if (!GraphSolutions.IsSolution(solution))
-        {
-            throw new ArgumentException("Use --solution with a .sln or .slnx file");
-        }
-        var model = Microsoft.Build.Construction.SolutionFile.Parse(Path.Combine(root, solution));
-        foreach (var item in model.ProjectsInOrder)
-        {
-            if (item.ProjectType != Microsoft.Build.Construction.SolutionProjectType.SolutionFolder)
-            {
-                yield return WorkspaceView.Safe(Path.GetRelativePath(root, item.AbsolutePath).Replace('\\', '/'));
-            }
-        }
     }
 
     private static IEnumerable<string> Discover(string root)
