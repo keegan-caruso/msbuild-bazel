@@ -1,0 +1,162 @@
+# API reference
+
+Load all BUILD rules and providers from `@rules_msbuild//msbuild:defs.bzl`, and all Bzlmod extensions from `@rules_msbuild//msbuild:extensions.bzl`.
+
+## Bzlmod extensions (`extensions.bzl`)
+
+### `dotnet.sdk`
+
+Registers a .NET SDK toolchain (and optional standalone app runtime).
+
+| Attribute | Default | Description |
+| --- | --- | --- |
+| `name` | *(required)* | Repository name (register with `register_toolchains("@<name>//:all")`) |
+| `version` / `global_json` | — | Specify exactly one: exact SDK version or `//:global.json` label (supports `disable`, `patch`, `latestPatch`, `latestFeature`, `allowPrerelease`) |
+| `platforms` | `["auto"]` | Downloaded: `linux-arm64`, `linux-x64`, `osx-arm64`, `osx-x64` (add `win-x64`/`win-arm64` for Windows). Source: `["linux-arm64"]` |
+| `source` | `False` | Build SDK 11.0.101 from signed VMR source on the Debian 13 ARM64 worker |
+| `components`, `split_fsharp` | `False` | With `source = True`, split VMR build into separate runtime, compiler, F#, and assembly actions |
+| `runtime` | `"bundled"` | `"bundled"` or `"standalone"` (pairs compiler with source-built CoreCLR 11.0.1 packs) |
+| `metadata_urls` | `[]` | Optional `releases.json` mirrors for downloaded SDKs |
+
+Exposes `@<name>//:doctor` (environment & `--storage` check) and, for `global_json` roll-forward pins in the root module, `@<name>//:update`.
+
+### `dotnet.runtime`
+
+Registers an execution runtime host independently of the compiler SDK (pass as `runtime_host = "@<name>//:runtime"` to binaries and tests).
+
+| Attribute | Default | Description |
+| --- | --- | --- |
+| `name`, `version` | *(required)* | Repository name and runtime version |
+| `kind` | `""` | `"coreclr"`, `"aspnetcore"`, or (with `source = True`) `"aspnetcore-standalone"` |
+| `source` | `False` | Build runtime from source on the Debian 13 ARM64 worker (`10.0.16` or `11.0.1`) |
+| `platforms` | `["auto"]` | Target RIDs (`["linux-arm64"]` when `source = True`) |
+| `metadata_urls` | `[]` | Optional mirrors for downloaded runtimes |
+
+### `nuget.lock` and `native_tools_archive`
+
+```starlark
+nuget = use_extension("@rules_msbuild//msbuild:extensions.bzl", "nuget")
+nuget.lock(name = "nuget", lockfile = "//:nuget.lock.json", extract = {"my_assets": "Pkg/1.0.0"})
+use_repo(nuget, "nuget", "my_assets")
+```
+
+- `@nuget//:packages` provides `MSBuildPackageLockInfo` for `msbuild_contract` / `msbuild_sync` / `msbuild_graph`; `@nuget//:archives` exposes `.nupkg` files.
+- `native_tools_archive(name, runtime_identifier, urls, sha256)` registers custom Native AOT helper binaries (`@<name>//:tools` and `@<name>//:tools_target`).
+
+## Workspace shortcut (`msbuild_workspace`)
+
+Declares `sync`, `update`, `explain`, `graph`, `publish`, `update_packages` (when `package_lock` is set), and app/library/test targets in one macro call in the root `BUILD.bazel`:
+
+```starlark
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_workspace")
+load(":graph.generated.bzl", "app_graph")
+
+msbuild_workspace(
+    name = "app",
+    graph = app_graph,            # omit before first `bazel run //:sync`
+    project = "App/App.csproj",   # or apps = {...}, libraries = {...}
+    library = False,              # True for a library layout with `project`
+    tests = ["Tests/Tests.csproj"],  # or {"unit": "Tests/Tests.csproj"}
+    package_lock = "@nuget//:packages",
+    mappings = "mappings.json",
+    test_options = {"Tests/Tests.csproj": {"test_protocol": "mtp"}},
+)
+```
+
+## Contracts, Sync, and Project Groups
+
+| Rule | Purpose |
+| --- | --- |
+| `msbuild_contract` | Build-time JSON contract (`projects` + `srcs`, or `group`). Non-executable. |
+| `msbuild_sync` | Runnable workspace publisher (`bazel run //:sync`) emitting `graph.generated.json` and `graph.generated.bzl`. |
+| `msbuild_project_group` | Declares owned C# `projects`, single `framework`, `srcs`, `shared_srcs`, direct `deps`, optional `assembly_names`, and `executable_projects`. |
+| `msbuild_nuget_update` | Runnable online NuGet lock updater (`bazel run //:update_packages`), writing native `packages.lock.json` and `nuget.lock.json`. |
+| `msbuild_init` / `msbuild_update` / `msbuild_explain` | Workspace initialization, disposable refresh, and incremental input diffing. |
+
+### `qualification` modes (`msbuild_contract` and `msbuild_sync`)
+
+| Value | Behavior |
+| --- | --- |
+| `"auto"` | Offline Restore + reference qualification (auto-infers on eligible POSIX groups) when `package_lock`, `srcs`, or `group` is set; evaluation-only otherwise. Default for `msbuild_contract`. |
+| `"none"` | Evaluation only (no offline Restore or qualification Build). |
+| `"restore"` | Offline Restore without qualification Build. |
+| `"inferred"` | Strict reference inference keyed on `.cs` membership (requires declared sources and locked SDK projects). |
+| `"membership"` | Package-free `.cs` path-membership contract (`msbuild_contract` only; body edits skip Sync). |
+
+Common sync/contract attributes: `configuration` (default `"Release"`), `framework`, `package_lock`, `package_locks`, `package_inputs`, `mappings`, `inputs`, `build_inputs`, `bindings`.
+
+With `msbuild_contract(name = "contract", group = ":app")`, build `//:contract` for the root group, `--output_groups=group_contract_<name>` for one group, or `--output_groups=+group_contracts` for all reachable groups.
+
+## Graph builds, launchers, tests, and outputs
+
+### `msbuild_graph`
+
+```starlark
+msbuild_graph(
+    name = "app_build",
+    contract = ":contract",       # JSON file or msbuild_contract target
+    group = ":app",               # optional group from a grouped msbuild_contract
+    srcs = SOURCES,               # omit when contract is a grouped msbuild_contract
+    target = "Build",             # "Build" | "Pack" | "Publish" | "DesignTimeBuild"
+    package_lock = "@nuget//:packages",
+    external_projects = [":lib_build"],
+    cache_restore = True,
+    split_outputs = True,
+    output_layouts = ["App/App.csproj"],  # optional subset on split grouped builds
+    bindings = [":my_tool"],
+    input_paths = {":gen": "App/Generated.cs"},
+    env = {"MY_VAR": "1"},        # supports select()
+    args = ["-p:MyProp=1"],       # MSBuild property args; supports select()
+)
+```
+
+Output groups: `+diagnostics` (`report.json`, plus `report.binlog` when `debug_binlog = True`), `+intermediates` (with `retain_intermediates = True`), `+workspace` (on split graphs), `+runner`.
+
+### `msbuild_graph_binary` and `msbuild_graph_test`
+
+Run or test a `project` (+ optional `framework`) or explicit `assembly` path from a `graph`:
+
+```starlark
+msbuild_graph_binary(name = "app", graph = ":graph", project = "App/App.csproj")
+
+msbuild_graph_test(
+    name = "tests",
+    graph = ":graph",
+    project = "Tests/Tests.csproj",
+    test_protocol = "vstest",     # "executable" (default) | "mtp" | "vstest"
+    test_adapters = {"@nuget//:xunit.runner.visualstudio": "build/net8.0"},
+    test_coverage = "coverlet",
+    test_coverage_collector = {"@nuget//:coverlet.collector": "build/netstandard2.0"},
+    shard_count = 3,
+)
+```
+
+- **VSTest runner:** omit `test_runner` to use the registered SDK's `vstest.console.dll` automatically, or pass `{package_label: "relative/path/vstest.console.dll"}`.
+- **Test options:** `expected_exit_code` (0–255, `executable` only), `test_settings` / `test_settings_output`, `test_working_directory`, `test_output_dirs`, `test_filter_argument` (MTP), `allow_empty_tests`, `data_paths`, `env`, `runtime_host`, `native_runfiles` (`True`/`False`, default automatic read-only runfiles on eligible POSIX binaries/executable tests).
+- **Coverage:** run `bazel coverage //:tests --combined_report=lcov` (`bazel-out/_coverage/_coverage_report.dat`).
+
+### Layouts, outputs, packages, and tools
+
+| Rule | Purpose |
+| --- | --- |
+| `msbuild_graph_layout` | Export one project's runtime directory (`project` + optional `framework`) or merge multiple (`projects = {"App/App.csproj|net11.0": "."}`). |
+| `msbuild_graph_output` | Export a single file/directory by `path` (or `project` + `artifact = "implementation" \| "reference" \| "symbols"`, or `intermediate = True`). |
+| `msbuild_nuget_package` | Validate/extract a source `.nupkg` (requires `archive_sha256` & `content_hash`) or Pack-generated `.nupkg` (auto-detected). |
+| `msbuild_package_lock` | Assemble a closed `MSBuildPackageLockInfo` from `msbuild_nuget_package` targets. |
+| `msbuild_tool` | Bind a `layout` + `entry_point` directly to an MSBuild `property_name` (`MSBuildBindingInfo`) for `bindings = [...]`. |
+| `msbuild_layout`, `msbuild_runtime`, `msbuild_runtime_layout` | Compose custom file/runtime layouts and declare execution hosts (`runtime_host`). |
+| `msbuild_sdk`, `msbuild_native_tools` | Wrap custom SDK layouts or Native AOT helper binaries as Bazel toolchains. |
+
+### Providers
+
+`MSBuildGraphInfo`, `MSBuildLayoutInfo`, `MSBuildBindingInfo`, `MSBuildPackageInfo`, `MSBuildPackageLockInfo`, `MSBuildRuntimeInfo`, `MSBuildProductInfo`.
+
+## Build flags
+
+| Flag | Type / Default | Purpose |
+| --- | --- | --- |
+| `--@rules_msbuild//msbuild:native_helpers` | `bool` (`true`) | Use released Native AOT helpers; set `false` to fall back to managed tools (e.g. musl / older glibc). |
+| `--@rules_msbuild//msbuild:sandbox_inputs` | `bool` (`false`) | Enable direct local Bazel symlink-sandbox reads for eligible partitioned builds. |
+| `--@rules_msbuild//msbuild:single_node` | `bool` (`false`) | Restrict MSBuild to one in-process node (`-m:1`); also auto-enabled by platform constraint `@rules_msbuild//msbuild:restricted_ipc`. |
+| `--@rules_msbuild//msbuild:env` | repeatable `K=V` | Pass environment variables to graph Build and Restore actions (rejects reserved isolation/determinism keys such as `DOTNET_ROOT`, `TZ`, `LANG`, `Deterministic`). |
+| `--@rules_msbuild//msbuild:args` | repeatable string | Pass MSBuild property arguments (e.g. `-p:Foo=Bar`) to graph Build and Restore actions. |

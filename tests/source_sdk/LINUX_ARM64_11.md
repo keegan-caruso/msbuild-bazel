@@ -1,152 +1,45 @@
-# Build the .NET 11 VMR on Linux ARM64
+# Source SDK 11.0.101 on Debian 13 ARM64
 
-See [qualification prerequisites](README.md) for the managed driver SDK and offline setup.
-
-Targets SDK **11.0.101** with `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` **11.0.1** (VMR commit `d203efbcc95e6e682202de9bfe890a1bfd20a3f9`, build ID `20261119.4`). Use the build-produced source archive from the [upstream release](https://github.com/dotnet/dotnet/releases/tag/v11.0.101) (release signature covers its ownership metadata).
-
-Use the [Debian 13 ARM64 example](../../examples/source-sdk-app/README.md) for normal builds and [compare full and component builds](#compare-the-full-and-component-sdk-builds). For manual bootstrap reproduction, use the [earlier checkout](https://github.com/keegan-caruso/msbuild-bazel/blob/e798193bf4c18fdbcac70492c1c6138f156bb8bf/tests/source_sdk/LINUX_ARM64_11.md#prepare-the-bootstrap-on-linux-arm64).
-
-## Check SOS with LLDB 22
-
-In a fresh [Debian worker](../../docs/support.md#debian-13-arm64-worker-image), set `archive` to the absolute path of the [pinned source archive](../../msbuild/source_sdk/pin-linux-arm64-11.json). Run this separate check from the repository root to build the diagnostics libraries and verify plugin registration.
-
-```bash
-set -euo pipefail
-pin=msbuild/source_sdk/pin-linux-arm64-11.json
-printf '%s  %s\n' "$(python3 -c 'import json,sys; print(json.load(sys.stdin)["sourceArchive"]["sha256"])' < "$pin")" "$archive" | sha256sum -c -
-work=$(mktemp -d)
-tar -C "$work" -xzf "$archive" --strip-components=2 dotnet-11.0.101/src/diagnostics
-cd "$work/diagnostics"
-export CC=clang-22 CXX=clang++-22 LLVM_HOME=/usr/lib/llvm-22
-export LLDB_LIB="$LLVM_HOME/lib/liblldb.so"
-mkdir -p artifacts/obj
-bash eng/native/version/copy_version_files.sh
-cmake -S . -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DCLR_CMAKE_TARGET_ARCH=arm64 -DREQUIRE_LLDBPLUGIN=ON
-cmake --build "$work/build" --target sosplugin sos --parallel 4
-plugin="$work/build/src/SOS/lldbplugin/libsosplugin.so"
-ldd "$plugin" | grep liblldb-22
-lldb-22 --batch -o "plugin load $plugin" -o "help sos"
-```
+Pin file: [msbuild/source_sdk/pin-linux-arm64-11.json](../../msbuild/source_sdk/pin-linux-arm64-11.json) (signed VMR `d203efbc`, bootstrap SDK 11.0.100, controller SDK 10.0.405). Use the [Debian 13 ARM64 worker](../../docs/support.md#debian-13-arm64-worker-images) (4 CPUs, 12 GiB RAM, ≥60 GiB free disk).
 
 ## Run the Bazel producer
 
-This fixture builds the full SDK and exercises extraction of its distribution archive. Run it from the repository root in the [Debian 13 ARM64 worker](../../docs/support.md#debian-13-arm64-worker-image). Use a fresh directory with room for the VMR build, archive and extracted SDK.
-
 ```bash
-rules="$PWD"
-export USE_BAZEL_VERSION="$(cat "$rules/.bazelversion")"
-work=$(mktemp -d)
-bash scripts/managed.sh tests/source_sdk/Qualification/Qualification.csproj prepare "$work/workspace"
-(
-  cd "$work/workspace"
-  bazelisk --batch --output_base="$work/base" \
-    --ignore_all_rc_files test //:smoke --jobs=1 --lockfile_mode=update \
-    --test_output=all --execution_log_json_file="$work/producer.execution.json"
-)
-```
-
-`//:smoke` consumes the SDK as a Bazel toolchain, builds a `net11.0` executable, and verifies its runtime version. The smoke test uses `//:stripped_console_runtime`, built with the Linux C++ toolchain’s ELF strip tool. The strip action reads the declared Core host and framework files directly from the compiler’s execution layout. Request `//:console_runtime` separately for native debugging with the original symbols.
-
-The fixture aliases `//:sdk` to `@producer//:archive`. Bazel verifies the signed VMR and prepares its pinned 11.0.100 bootstrap SDK. The Debian worker supplies the compiler. The generated `acquisition.json` records expected input identities before any downloads. The [direct SDK qualification](../../docs/support.md#net-11-vmr-on-linux-arm64) covers the installer tree and omits this archive round trip.
-
-## Run an app with the runtime alone
-
-Use the [source runtime example](../../examples/source-runtime-11/README.md) for a declared runtime-only projection, app and smoke test. Request `@dotnet//:runtime_package` to export it separately. The [earlier tarball comparison](https://github.com/keegan-caruso/msbuild-bazel/blob/a623f952/tests/source_sdk/LINUX_ARM64_11.md#run-an-app-with-the-runtime-alone) requires its recorded revision.
-
-## Recover the SDK and exercise consumers
-
-For cache recovery, add `--remote_cache="$cache" --remote_upload_local_results=true --remote_cache_async=false --remote_download_outputs=all` to the producer test (`cache` = shared HTTP cache). With original workspace and output symlinks available:
-
-```bash
-bash "$rules/scripts/managed.sh" tests/source_sdk/Qualification/Qualification.csproj recover \
-  "$work/workspace" "$work/recovery" --cache="$cache" --seed-output-base="$work/base"
-bash "$rules/scripts/managed.sh" tests/source_sdk/Qualification/Qualification.csproj scenarios "$work/scenarios" \
-  --workspace="$work/recovery/workspace" --output-base="$work/recovery/base" \
-  --batch --bazel-startup-option="--output_user_root=$work/recovery/user" \
-  --require-source-reuse --bazel-option="--remote_cache=$cache" \
-  --bazel-option=--remote_upload_local_results=false \
-  --bazel-option=--remote_download_outputs=all
-```
-
-For a fresh consumer that only runs the app (producer stopped, actions cached), download only top-level outputs and force test execution (SDK archive and expanded layouts stay remote):
-
-```bash
+driver=(bash scripts/managed.sh tests/source_sdk/Qualification/Qualification.csproj)
+"${driver[@]}" prepare "$work"
 cd "$work/workspace"
-bazelisk --batch --output_base="$work/smoke-base" \
-  --output_user_root="$work/smoke-user" --ignore_all_rc_files test //:smoke \
-  --lockfile_mode=error --disk_cache= --remote_cache="$cache" \
-  --remote_upload_local_results=false --remote_download_outputs=toplevel \
-  --nocache_test_results --test_output=all
+bazelisk --output_base="$work/base" build //:sdk //:layout
 ```
 
-Verify this mode with the qualification driver (seed workspace and output symlinks available):
+- Pass `--sdk-zstd` to `prepare` to also build `//:sdk_zstd`, `//:sdk_zstd_provenance`, and `//:layout_zstd`.
+- Pass `--managed-only` to skip writing Native AOT / ILCompiler / CrossGen2 payloads during extraction.
+- For normal consumer usage, declare `dotnet.sdk(name = "dotnet", version = "11.0.101", source = True)` directly (see [Advanced workflows](../../docs/advanced.md#source-built-sdks-and-standalone-runtimes)).
+
+## Compare full and component SDK builds
+
+From `examples/source-sdk-app`, run with default `dotnet.sdk(source = True, ...)` (`mode=full`) and with `components = True, split_fsharp = True` (`mode=components`):
 
 ```bash
-bash "$rules/scripts/managed.sh" tests/source_sdk/Qualification/Qualification.csproj recover \
-  "$work/workspace" "$work/smoke-recovery" --cache="$cache" --smoke-only --locked
+cd "$rules/examples/source-sdk-app"
+bazelisk --batch --ignore_all_rc_files --output_base="$work/$mode-base" build @dotnet//:layout \
+  --output_groups=+profile,+modes --jobs=1 --lockfile_mode=off --disk_cache= \
+  --spawn_strategy=linux-sandbox --execution_log_json_file="$work/$mode.json"
 ```
 
-`--locked` copies the producer’s `MODULE.bazel.lock` and requires Bazel to accept it. Omit this flag for older seeds created with lockfiles disabled.
+## Larger end-to-end test
 
-`--smoke-only` checks the SDK digest in Bazel's execution log against the seed archive and verifies the printed runtime version. Use full recovery above to download and hash SDK bytes locally. Full recovery checks a fresh output base, exact SDK archive digest, and smoke execution after body and API edits. The `scenarios` command packs/consumes a NuGet package, renders Razor, publishes an app, and checks its runtime.
-
-### C# compiler inputs and the full SDK
-
-The default C# compiler toolchain (`produced_managed_registered`) omits the SDK’s `DotnetTools` and `FSharp` directories and the NativeAOT runtime and ILCompiler packs. The full toolchain preserves all four at their original paths. Select it for F#, bundled CLI tools, or NativeAOT Publish:
-
-```bash
-bazelisk build //:YOUR_NATIVE_AOT_GRAPH \
-  --extra_toolchains=//:produced_registered
-```
-
-`YOUR_NATIVE_AOT_GRAPH` is an authored graph with `PublishAot=true` and declared native compiler inputs (not in the smoke fixture). Switching toolchains changes compiler inputs without rebuilding the SDK archive; extraction verifies the exact pinned pack inventory.
-
-Pass `--managed-only` to the managed `prepare` command to skip writing those four payloads during extraction. The layout still checks their directory entries. The archive stays complete, and selecting `//:produced_registered` requests a separate full extraction. Workloads that routinely need both should keep the default shared layout.
-
-### Larger end-to-end test
-
-After preparation, use the same rules checkout and its pinned controller tools. The `sdk` benchmark adds 73 projects to a disposable workspace, links the prepared fixture files and registers the generated toolchains. Keep the prepared directory available throughout. The application build depends on `//:sdk` through `//:layout`. A fresh action cache can therefore trigger the full SDK build. ProjectSync runs separately with the pinned local SDK.
+Runs the 73-project `sdk` benchmark against a prepared source SDK workspace:
 
 ```bash
 cd "$rules"
-RULES_MSBUILD_DOTNET_ROOT="$(bazelisk run //tests/suites:dotnet -- --print-sdk-root)"
-export RULES_MSBUILD_DOTNET_ROOT
+export RULES_MSBUILD_DOTNET_ROOT="$(bazelisk run //tests/suites:dotnet -- --print-sdk-root)"
 "$RULES_MSBUILD_DOTNET_ROOT/dotnet" build tools/ProjectSync -c Release
 bash scripts/managed.sh tests/graph_build/Benchmarks/Benchmarks.csproj sdk "$work/large" \
   --source-workspace "$work/workspace" --plan auto
 ```
 
-On Linux, each case records `processTree.peakSummedRssBytes`, the simultaneous breakdown in `bytesByRoleAtPeak`, and each role's independent maximum in `peakBytesByRole`. Start with the largest role at the concurrent peak. The seed can include SDK production. Use the archive control to isolate consumer memory. Shared pages can count more than once.
+## Check SOS with LLDB 22
 
-Use a fresh output directory per run. To exercise only the compiler and app with the retained, SHA-256-pinned VMR archive, replace `--source-workspace "$work/workspace"` with `--archive "$sdk_archive" --managed-only`. This skips source production. Keep local outputs materialized so the probe can execute the app.
+Inside the `source_build_worker` image (with `lldb-22` installed), build SOS from the pinned VMR and verify LLDB loads the plugin and registers the `sos` command.
 
-### Smaller transfers
-
-For a complete SDK handoff, pass `--sdk-zstd` during preparation. Bazel builds the pinned zstd 1.5.7 CLI with the worker C/C++ toolchain. Fetch its dependencies before going offline. The bootstrap SDK streams the original tar bytes through this tool for compression and extraction. Run the following command in the generated workspace.
-
-```bash
-bazelisk build //:sdk_zstd //:sdk_zstd_provenance
-```
-
-Distribute `bazel-bin/sdk_zstd.tar.zst`. Its sibling `sdk_zstd.provenance.json` records SHA-256 for the original gzip archive, the tar stream, and the zstd archive. The experimental `//:layout_zstd` target extracts the archive locally. For new consumers, [register the source SDK directly](../../docs/api.md#migrating-archive-declarations).
-
-## Compare the full and component SDK builds
-
-Use the [source SDK example](../../examples/source-sdk-app/README.md#what-bazel-builds) on Debian 13 ARM64. In the example directory, run the following commands first with the example’s `dotnet.sdk(source = True, ...)` declaration and then with [`components = True, split_fsharp = True`](../../docs/api.md#cache-sdk-components-separately). Set `mode=full` for the first run and `mode=components` for the second. Set `rules` to the absolute checkout path and use an absolute, writable `work` directory outside the checkout.
-
-```bash
-base="$work/$mode-base"
-bazelisk --output_base="$base" build @dotnet//:archive
-archive="$(bazelisk --output_base="$base" cquery @dotnet//:archive --output=files)"
-cp "$archive" "$work/$mode.tar.gz"
-```
-
-Compare the file hashes, modes and links after both runs. Archive timestamps and directory entries are ignored. Inspect the JSON report for added, changed and removed files.
-
-```bash
-bash "$rules/scripts/managed.sh" tests/source_sdk/Qualification/Qualification.csproj compare \
-  "$work/full.tar.gz" "$work/components.tar.gz" "$work/payloads.json"
-```
-
-The earlier per-repository experiment only ran with a fixture controller. Use the [pinned checkout and instructions](https://github.com/keegan-caruso/msbuild-bazel/blob/d72b3ecfd7e335b522e6abbb92aa91fe7cc92cd6/tests/source_sdk/LINUX_ARM64_11.md#experimental-component-producer) to reproduce it.
+For historical bootstrap preparation and per-repository experiments, see [`e798193b`](https://github.com/keegan-caruso/msbuild-bazel/blob/e798193bf4c18fdbcac70492c1c6138f156bb8bf/tests/source_sdk/LINUX_ARM64_11.md) and [`d72b3ecf`](https://github.com/keegan-caruso/msbuild-bazel/blob/d72b3ecfd7e335b522e6abbb92aa91fe7cc92cd6/tests/source_sdk/LINUX_ARM64_11.md).
