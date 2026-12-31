@@ -39,7 +39,7 @@ internal sealed partial class Scenario
         UpdatePackages(roots);
         DeclarePackageSync(roots);
         Append(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_group_contract", "msbuild_project_group")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_project_group")
 
             COMMON = ["global.json", "NuGet.Config"]
             LIBRARY = glob(["Library/*"])
@@ -62,9 +62,7 @@ internal sealed partial class Scenario
                     ("qualified", ":app", False), ("with_analyzer", ":use", False),
                     ("strict", ":app", True), ("strict_analyzer", ":use", True),
                 ]]
-            msbuild_group_contract(name="qualified_app", sync=":qualified", group=":app")
-            msbuild_group_contract(name="qualified_library", sync=":qualified", group=":library")
-            msbuild_graph(name="app_prepared", contract=":qualified_app", cache_restore=True)
+            msbuild_graph(name="app_prepared", contract=":qualified", cache_restore=True)
 
             msbuild_sync(name="full_app", projects=["App/App.csproj"], srcs=APP+LIBRARY+COMMON,
                 mappings="mappings.json", package_lock=LOCK, contract_only=True)
@@ -82,7 +80,7 @@ internal sealed partial class Scenario
         const string appContract = "bazel-bin/qualified.sync-groups/app/graph.generated.json";
         const string useContract = "bazel-bin/with_analyzer.sync-groups/use/graph.generated.json";
         QualifyGroups(["//:qualified"], "app");
-        QualifyGroups(["//:qualified_library"], "library");
+        QualifyGroups(["//:qualified", "--output_groups=group_contract_library"], "library");
         QualifyGroups(["//:strict"], "app");
         QualifyGroups(["//:with_analyzer"], "use");
         Contains(Fails("build", "//:strict_analyzer", "--jobs=1"), "Reference inference requires reviewed SDK projects without custom build logic");
@@ -101,15 +99,17 @@ internal sealed partial class Scenario
         Check(useConfiguration["ImplementationDependencies"]!.AsArray().Any(node => (string?)node == generator), "Missing analyzer implementation dependency");
 
         Replace("Generator/Code.cs", "Value = 1", "Value = 2");
-        QualifyGroups(["//:qualified", "//:qualified_library", "//:with_analyzer"], "use");
+        QualifyGroups(["//:qualified", "--output_groups=+group_contract_library"]);
+        QualifyGroups(["//:with_analyzer"], "use");
         QualifyGroups(["//:full_use"], "full_use");
         CompareQualification("use", useContract, "use_graph", "use_control", "\"value\"2");
 
         Append("App/packages.lock.json", "\n");
-        QualifyGroups(["//:qualified", "//:qualified_library", "//:with_analyzer"], "app");
+        QualifyGroups(["//:qualified", "--output_groups=+group_contract_library"], "app");
+        QualifyGroups(["//:with_analyzer"]);
         Append("mappings.json", "\n");
-        QualifyGroups(["//:qualified", "//:qualified_library", "//:with_analyzer"],
-            "app", "library", "use");
+        QualifyGroups(["//:qualified", "--output_groups=+group_contract_library"], "app", "library");
+        QualifyGroups(["//:with_analyzer"], "use");
 
         Write("Independent/Independent.csproj", Read(LibraryProject));
         Write("Independent/Code.cs", "internal static class Independent { }");
@@ -121,8 +121,8 @@ internal sealed partial class Scenario
                 package_lock=LOCK, mappings="mappings.json")
 
             """);
-        QualifyGroups(["//:qualified", "//:qualified_library", "//:with_analyzer", "//:independent_sync"],
-            "independent");
+        QualifyGroups(["//:qualified", "--output_groups=+group_contract_library"]);
+        QualifyGroups(["//:with_analyzer", "//:independent_sync"], "independent");
 
         // Extending the shared Bazel package inventory changes its consumers'
         // inputs even though only the independent project's native lock needs the new package.
@@ -130,8 +130,8 @@ internal sealed partial class Scenario
         string declarations = Read(BuildFile);
         UpdatePackages("""projects=["App/App.csproj","Use/Use.csproj","Independent/Independent.csproj"], mappings="mappings.json" """);
         Write(BuildFile, declarations);
-        QualifyGroups(["//:qualified", "//:qualified_library", "//:with_analyzer", "//:independent_sync"],
-            "app", "independent", "library", "use");
+        QualifyGroups(["//:qualified", "--output_groups=+group_contract_library"], "app", "library");
+        QualifyGroups(["//:with_analyzer", "//:independent_sync"], "independent", "use");
 
         QualifyEmptyLockedGroups();
     }
@@ -162,12 +162,9 @@ internal sealed partial class Scenario
             msbuild_sync(name="mixed_auto", group=":mixed", mappings="mappings.json", package_lock=LOCK, contract_only=True)
             msbuild_sync(name="mixed_strict", group=":mixed", mappings="mappings.json", package_lock=LOCK,
                 contract_only=True, infer_references=True)
-            msbuild_group_contract(name="plain_auto", sync=":mixed_auto", group=":plain")
-            msbuild_group_contract(name="plain_strict", sync=":mixed_strict", group=":plain")
-            msbuild_group_contract(name="empty_strict", sync=":mixed_strict", group=":empty")
             """);
-        QualifyGroups(["//:mixed_auto", "//:plain_auto"], "mixed", "plain");
-        QualifyGroups(["//:mixed_strict", "//:plain_strict", "//:empty_strict"],
+        QualifyGroups(["//:mixed_auto", "--output_groups=+group_contract_plain"], "mixed", "plain");
+        QualifyGroups(["//:mixed_strict", "--output_groups=+group_contract_plain,+group_contract_empty"],
             "mixed", "plain", "empty");
         const string plain = "bazel-bin/mixed_strict.sync-groups/plain/graph.generated.json";
         var contract = Json(plain);
@@ -177,7 +174,7 @@ internal sealed partial class Scenario
         Check(Hash(plain) == Hash("bazel-bin/mixed_auto.sync-groups/plain/graph.generated.json"), "Strict empty branch contract differs");
 
         Delete("Empty/packages.lock.json");
-        Contains(Fails("build", "//:empty_strict", "--jobs=1"), "Reference inference requires declared, locked SDK projects");
+        Contains(Fails("build", "//:mixed_strict", "--output_groups=group_contract_empty", "--jobs=1"), "Reference inference requires declared, locked SDK projects");
     }
 
     private void CompareQualification(string group, string contract, string graph, string control, string expected)

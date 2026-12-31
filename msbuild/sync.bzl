@@ -217,7 +217,7 @@ def msbuild_sync(name, projects = None, mappings = None, inputs = {}, package_lo
         name: Target name, conventionally sync for a publisher or contract for a build input.
         contract_only: Return a single JSON artifact for msbuild_graph instead of a runnable publisher. Requires srcs or group.
         projects: Workspace-relative project paths or a single .sln/.slnx. Omit with group.
-        group: Root msbuild_project_group supplying the default contract. Reachable group contracts are available through msbuild_group_contract or the group_contracts output group. Requires contract_only.
+        group: Root msbuild_project_group supplying the default contract. Reachable group contracts can be selected directly via msbuild_graph(contract = ..., group = ...) or the group_contract_<name> / group_contracts output groups. Requires contract_only.
         srcs: Optional complete authored workspace snapshot. Bazel caches preparation; use inputs for generated producers. Exclude generated declarations and build outputs.
         configuration: Graph configuration, default Release.
         framework: Optional graph target framework; empty builds declared frameworks.

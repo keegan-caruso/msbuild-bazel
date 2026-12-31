@@ -1,6 +1,6 @@
 """MSBuild traversal graph actions with explicit project contracts."""
 
-load("//msbuild:groups.bzl", "ProjectGroupContractInfo")
+load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 load("//msbuild/private:closure.bzl", "visit_closure")
 load("//msbuild/private:coverage.bzl", "merge_coverage_sources")
 load(
@@ -18,7 +18,7 @@ load(
 load("//msbuild/private:external_projects.bzl", "PartitionContractsInfo", "ProjectReferencesInfo", "declare_project_references", "partition_contracts", "project_boundary", "select_projects")
 load("//msbuild/private:graph_artifacts.bzl", "compose_workspace", "declare_artifacts", "merge_artifacts")
 load("//msbuild/private:graph_execution.bzl", "run_direct_graph", "run_staged_graph")
-load("//msbuild/private:graph_outputs.bzl", _graph_test_rule = "graph_test_rule", _msbuild_graph_binary = "msbuild_graph_binary", _msbuild_graph_layout = "msbuild_graph_layout", _msbuild_graph_layouts = "msbuild_graph_layouts", _msbuild_graph_output = "msbuild_graph_output", _msbuild_graph_test = "msbuild_graph_test")
+load("//msbuild/private:graph_outputs.bzl", _graph_test_rule = "graph_test_rule", _msbuild_graph_binary = "msbuild_graph_binary", _msbuild_graph_layout = "msbuild_graph_layout", _msbuild_graph_output = "msbuild_graph_output", _msbuild_graph_test = "msbuild_graph_test")
 load("//msbuild/private:macro.bzl", "require_static")
 
 load("//msbuild/private:packages.bzl", "package_archive_staging")
@@ -32,7 +32,6 @@ MSBuildGraphInfo = _MSBuildGraphInfo
 MSBuildGraphRestoreInfo = _MSBuildGraphRestoreInfo
 graph_test_rule = _graph_test_rule
 msbuild_graph_layout = _msbuild_graph_layout
-msbuild_graph_layouts = _msbuild_graph_layouts
 msbuild_graph_output = _msbuild_graph_output
 
 def msbuild_graph_test(name, native_runfiles = None, **kwargs):
@@ -126,11 +125,31 @@ def _restore_outputs(ctx):
     return struct(root = root, marker = marker, projects = projects, outputs = outputs)
 
 def _group_contract(ctx, tc):
-    if ProjectGroupContractInfo not in ctx.attr.contract:
+    if ProjectGroupContractsInfo not in ctx.attr.contract:
+        if ctx.attr.group:
+            fail("group requires a grouped Sync contract")
         if ctx.attr.srcs_from_contract:
-            fail("msbuild_graph requires srcs or a selected group contract")
+            fail("msbuild_graph requires srcs or a grouped Sync contract")
         return None
-    contract = ctx.attr.contract[ProjectGroupContractInfo]
+    sync = ctx.attr.contract[ProjectGroupContractsInfo]
+    selected = ctx.attr.group[ProjectGroupInfo] if ctx.attr.group else sync.group
+    if sync.plans.get(selected.label) != selected.plan:
+        fail("Group %s is outside the declared groups for Sync %s" % (selected.label, sync.label))
+    contract = struct(
+        sync = sync.label,
+        group = selected,
+        contract_file = sync.contracts[selected.label],
+        selection_error = sync.selection_errors.get(selected.label),
+        configuration = sync.configuration,
+        framework = sync.framework,
+        dotnet = sync.dotnet,
+        sdk = sync.sdk,
+        sdk_identity = sync.sdk_identity,
+        sdk_version = sync.sdk_version,
+        package_lock = sync.package_lock,
+        restore_sources_only = sync.restore_sources_only,
+        compile_placeholders = sync.compile_placeholders,
+    )
     if contract.dotnet != tc.dotnet or contract.sdk_version != tc.sdk_version or not same_sdk(contract, tc):
         fail("Group Build and Restore require the SDK selected by Sync")
     if ctx.attr.source_root:
@@ -187,8 +206,9 @@ def _resolve_restore_plan(ctx, tc, runner, prepare, group):
         return struct(skip_prepare = True)
     if prepare and (ctx.attr.external_projects or (ctx.attr.entry_projects and not ctx.attr.restore_partition)):
         fail("Project selection does not support prepared Restore")
-    selection = None if prepare and group else select_projects(ctx, [dep[MSBuildGraphInfo] for dep in ctx.attr.external_projects], tc)
-    contract = selection.contract if selection else ctx.file.contract
+    base_contract = group.contract_file if group else ctx.file.contract
+    selection = None if prepare and group else select_projects(ctx, [dep[MSBuildGraphInfo] for dep in ctx.attr.external_projects], tc, group = group)
+    contract = selection.contract if selection else base_contract
     scope = _restore_outputs(ctx) if prepare and not group_cached and (cached and ctx.attr.project_packages or shared and not selection) else None
     restore = (None if prepare else ctx.attr.partition_assets) if shared or cached else ctx.attr.restore
     prepared = restore[MSBuildGraphRestoreInfo] if restore else None
@@ -216,7 +236,7 @@ def _resolve_restore_plan(ctx, tc, runner, prepare, group):
         fail("debug_source_root requires an ordinary fresh Build")
     if prepare and prepared:
         fail("Restore preparation cannot consume another Restore artifact")
-    if prepared and (prepared.contract != ctx.file.contract or prepared.runner != runner or not same_sdk(prepared, tc)):
+    if prepared and (prepared.contract != base_contract or prepared.runner != runner or not same_sdk(prepared, tc)):
         fail("Prepared Restore must use the graph's contract, runner and SDK")
     return struct(
         skip_prepare = False,
@@ -224,6 +244,7 @@ def _resolve_restore_plan(ctx, tc, runner, prepare, group):
         cached = cached,
         group_cached = group_cached,
         selection = selection,
+        base_contract = base_contract,
         contract = contract,
         scope = scope,
         prepared = prepared,
@@ -471,9 +492,10 @@ def _register_graph(ctx, prepare):
 
 def _restore_action(ctx):
     action = _register_graph(ctx, prepare = True)
+    base_contract = action.plan.base_contract if hasattr(action.plan, "base_contract") else ctx.file.contract
     if action.plan.skip_prepare:
-        return [DefaultInfo(), MSBuildGraphRestoreInfo(directory = None, contract = ctx.file.contract, runner = action.runner[0], sdk = action.tc.sdk, sdk_identity = action.tc.sdk_identity)]
-    return [DefaultInfo(files = depset(action.layout.outputs)), OutputGroupInfo(runner = depset(action.runner)), MSBuildGraphRestoreInfo(directory = action.layout.output, scope = action.plan.scope, contract = ctx.file.contract, runner = action.runner[0], sdk = action.tc.sdk, sdk_identity = action.tc.sdk_identity)]
+        return [DefaultInfo(), MSBuildGraphRestoreInfo(directory = None, contract = base_contract, runner = action.runner[0], sdk = action.tc.sdk, sdk_identity = action.tc.sdk_identity)]
+    return [DefaultInfo(files = depset(action.layout.outputs)), OutputGroupInfo(runner = depset(action.runner)), MSBuildGraphRestoreInfo(directory = action.layout.output, scope = action.plan.scope, contract = base_contract, runner = action.runner[0], sdk = action.tc.sdk, sdk_identity = action.tc.sdk_identity)]
 
 def _build_action(ctx):
     action = _register_graph(ctx, prepare = False)
@@ -485,8 +507,8 @@ def _build_action(ctx):
     return [
         DefaultInfo(files = depset(artifacts.outputs if artifacts else (layout.outputs if ctx.attr.target == "DesignTimeBuild" else [output]))),
         OutputGroupInfo(runner = depset(action.runner), workspace = depset([output] if output else []), diagnostics = depset(layout.diagnostics), intermediates = depset([intermediates] if intermediates else [])),
-        MSBuildGraphInfo(target = ctx.attr.target, directory = output, boundary = project_boundary(ctx, selection, artifacts), artifacts = artifacts, intermediates = intermediates, contract = action.plan.contract, dotnet = action.tc.dotnet, sdk = action.tc.sdk, sdk_identity = action.tc.sdk_identity, projects = ctx.attr.publish_outputs if ctx.attr.target == "Publish" else (selection.outputs if selection else ctx.attr.project_outputs), coverage_sources = action.coverage_sources),
-        coverage_common.instrumented_files_info(ctx, source_attributes = ["srcs", "input_paths"], dependency_attributes = ["contract", "external_projects"], extensions = ["cs"]),
+        MSBuildGraphInfo(target = ctx.attr.target, directory = output, boundary = project_boundary(ctx, selection, artifacts, action.plan.base_contract), artifacts = artifacts, intermediates = intermediates, contract = action.plan.contract, dotnet = action.tc.dotnet, sdk = action.tc.sdk, sdk_identity = action.tc.sdk_identity, projects = ctx.attr.publish_outputs if ctx.attr.target == "Publish" else (selection.outputs if selection else ctx.attr.project_outputs), coverage_sources = action.coverage_sources),
+        coverage_common.instrumented_files_info(ctx, source_attributes = ["srcs", "input_paths"], dependency_attributes = ["contract", "group", "external_projects"], extensions = ["cs"]),
     ]
 
 _COMMON_GRAPH_ATTRS = {
@@ -495,6 +517,7 @@ _COMMON_GRAPH_ATTRS = {
     "share_restore": attr.bool(),
     "restore": attr.label(providers = [MSBuildGraphRestoreInfo]),
     "contract": attr.label(allow_single_file = [".json"], mandatory = True),
+    "group": attr.label(providers = [ProjectGroupInfo], doc = "Group to select from a grouped Sync contract; defaults to the Sync target's root group."),
     "contract_json": attr.string(),
     "runner": attr.label(default = Label("//tools/GraphBuild:runner"), cfg = "exec"),
     "managed_sdk": attr.bool(),

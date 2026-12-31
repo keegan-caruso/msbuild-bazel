@@ -104,7 +104,7 @@ def deferred_launcher_tests(name, windows, posix, cross):
         targets[key] = ":" + target
         protocols[key] = "mtp"
     target = name + "_vstest"
-    msbuild_graph_test(name = target, test_protocol = "vstest", test_runner = ":executable_test_tool", **common)
+    msbuild_graph_test(name = target, test_protocol = "vstest", test_runner = {":package": "Runner.dll"}, **common)
     targets["vstest"] = ":" + target
     protocols["vstest"] = "vstest"
     analysis_test(

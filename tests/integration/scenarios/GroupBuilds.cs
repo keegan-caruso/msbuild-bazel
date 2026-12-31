@@ -2,7 +2,7 @@ internal sealed partial class Scenario
 {
     private const string GroupBuildDeclarations = """
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout",
-                 "msbuild_group_contract", "msbuild_project_group")
+                 "msbuild_project_group")
             load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
 
             msbuild_project_group(name = "leaf", projects = ["Leaf/Leaf.csproj"], framework = "net11.0",
@@ -16,17 +16,13 @@ internal sealed partial class Scenario
 
             msbuild_sync(name = "scoped", group = ":app", contract_only = True,
                 package_build = False, compile_membership = True)
-            msbuild_group_contract(name = "leaf_contract", sync = ":scoped", group = ":leaf")
-            msbuild_group_contract(name = "left_contract", sync = ":scoped", group = ":left")
-            msbuild_group_contract(name = "right_contract", sync = ":scoped", group = ":right")
-            msbuild_group_contract(name = "app_contract", sync = ":scoped", group = ":app")
 
-            msbuild_graph(name = "leaf_build", contract = ":leaf_contract", split_outputs = True)
-            msbuild_graph(name = "left_build", contract = ":left_contract", split_outputs = True,
+            msbuild_graph(name = "leaf_build", contract = ":scoped", group = ":leaf", split_outputs = True)
+            msbuild_graph(name = "left_build", contract = ":scoped", group = ":left", split_outputs = True,
                 external_projects = [":leaf_build"])
-            msbuild_graph(name = "right_build", contract = ":right_contract", split_outputs = True,
+            msbuild_graph(name = "right_build", contract = ":scoped", group = ":right", split_outputs = True,
                 external_projects = [":leaf_build"])
-            msbuild_graph(name = "app_build", contract = ":app_contract", split_outputs = True,
+            msbuild_graph(name = "app_build", contract = ":scoped", group = ":app", split_outputs = True,
                 external_projects = [":left_build", ":right_build"])
 
             SOURCES = glob(["App/*", "Leaf/*", "Left/*", "Right/*"])
@@ -38,12 +34,11 @@ internal sealed partial class Scenario
             msbuild_graph_layout(name = "delivery", graph = ":app_build", project = "App/App.csproj")
             msbuild_graph_binary(name = "program", graph = ":app_build", project = "App/App.csproj")
 
-            msbuild_graph(name = "missing", contract = ":app_contract", split_outputs = True,
+            msbuild_graph(name = "missing", contract = ":scoped", group = ":app", split_outputs = True,
                 external_projects = [":left_build"])
             msbuild_sync(name = "other_sync", group = ":left", contract_only = True, package_build = False)
-            msbuild_group_contract(name = "other_contract", sync = ":other_sync", group = ":leaf")
-            msbuild_graph(name = "other_leaf", contract = ":other_contract", split_outputs = True)
-            msbuild_graph(name = "mismatch", contract = ":left_contract", split_outputs = True,
+            msbuild_graph(name = "other_leaf", contract = ":other_sync", group = ":leaf", split_outputs = True)
+            msbuild_graph(name = "mismatch", contract = ":scoped", group = ":left", split_outputs = True,
                 external_projects = [":other_leaf"])
 
             """;
@@ -123,7 +118,7 @@ internal sealed partial class Scenario
         Copy("App/App.csproj", "App2/App2.csproj");
         Write("App2/Code.cs", "System.Console.WriteLine(Left.Value() + Right.Value());");
         string declarations = SelectGroupLayouts(GroupBuildDeclarations)
-            .Replace("\"msbuild_group_contract\", \"msbuild_project_group\")", "\"msbuild_group_contract\", \"msbuild_project_group\", \"msbuild_graph_output\")")
+            .Replace("\"msbuild_project_group\")", "\"msbuild_project_group\", \"msbuild_graph_output\")")
             .Replace("projects = [\"App/App.csproj\"], framework", "projects = [\"App/App.csproj\", \"App2/App2.csproj\"], framework")
             .Replace("glob([\"App/*\"])", "glob([\"App/*\", \"App2/*\"])")
             .Replace("executable_projects = [\"App/App.csproj\"]", "executable_projects = [\"App/App.csproj\", \"App2/App2.csproj\"]")
@@ -194,7 +189,7 @@ internal sealed partial class Scenario
         Write("Extra/Extra.csproj", """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>""");
         Write("Extra/Code.cs", "public static class Extra { public static int Value() => 7; }");
         string declarations = SelectGroupLayouts(GroupBuildDeclarations)
-            .Replace("\"msbuild_group_contract\", \"msbuild_project_group\")", "\"msbuild_group_contract\", \"msbuild_project_group\", \"msbuild_graph_output\")")
+            .Replace("\"msbuild_project_group\")", "\"msbuild_project_group\", \"msbuild_graph_output\")")
             .Replace("projects = [\"App/App.csproj\"], framework", "projects = [\"App/App.csproj\", \"Extra/Extra.csproj\"], framework")
             .Replace("glob([\"App/*\"])", "glob([\"App/*\", \"Extra/*\"])")
             .Replace(", compile_membership = True", "");

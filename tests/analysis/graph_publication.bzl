@@ -4,7 +4,7 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "MSBuildPackageLockInfo", "msbuild_graph")
 load("//msbuild:graph.bzl", "MSBuildGraphInfo")
-load("//msbuild:groups.bzl", "ProjectGroupContractInfo", "ProjectGroupInfo")
+load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 
 # Exercise the production metadata factory and the Sync boundary directly.
 # buildifier: disable=bzl-visibility
@@ -20,19 +20,22 @@ def _group_contract_impl(ctx):
     # source fixtures. The production selector validates these same providers.
     tc = ctx.toolchains["//msbuild:toolchain_type"]
     sources = ctx.files.srcs
-    dependencies = [dep[ProjectGroupContractInfo].group for dep in ctx.attr.deps]
+    dependencies = [dep[ProjectGroupInfo] for dep in ctx.attr.deps]
     metadata = {
         path: struct(framework = "net11.0", assembly = path.split("/")[-1].removesuffix(".csproj") + ".dll", kind = "Exe" if path.startswith("App/") else "Library")
         for path in ctx.attr.projects
     }
     group = ProjectGroupInfo(**declare_group(ctx, metadata, sources, ctx.files.shared_srcs, [file.path for file in ctx.files.srcs], [file.path for file in ctx.files.shared_srcs], dependencies))
+    scopes = group_scopes(group)
     return [
         DefaultInfo(files = depset([ctx.file.contract])),
         group,
-        ProjectGroupContractInfo(
-            sync = ctx.attr.sync,
+        ProjectGroupContractsInfo(
+            label = ctx.attr.sync,
             group = group,
-            selection_error = group_selection_errors(group_scopes(group)).get(group.label),
+            contracts = {label: ctx.file.contract for label in scopes},
+            plans = {label: scope.plan for label, scope in scopes.items()},
+            selection_errors = group_selection_errors(scopes),
             configuration = "Release",
             framework = "",
             dotnet = tc.dotnet,
@@ -54,7 +57,7 @@ _group_contract = rule(
         "compile_placeholders": attr.bool(),
         "package_lock": attr.label(providers = [MSBuildPackageLockInfo]),
         "projects": attr.string_list(default = _PROJECTS),
-        "deps": attr.label_list(providers = [ProjectGroupContractInfo]),
+        "deps": attr.label_list(providers = [ProjectGroupInfo]),
         "sync": attr.string(default = "publication_sync"),
     },
     toolchains = ["//msbuild:toolchain_type"],

@@ -74,9 +74,12 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
             label: _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope)
             for label, scope in scopes.items()
         }
+        output_groups = {"group_contracts": depset(contracts.values())}
+        for label, scope in scopes.items():
+            output_groups["group_contract_" + scope.name] = depset([contracts[label]])
         providers = [
             DefaultInfo(files = depset([contracts[group.label]])),
-            OutputGroupInfo(group_contracts = depset(contracts.values())),
+            OutputGroupInfo(**output_groups),
             coverage_common.instrumented_files_info(ctx, dependency_attributes = ["group"]),
             ProjectGroupContractsInfo(
                 label = ctx.label,

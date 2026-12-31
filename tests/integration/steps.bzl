@@ -7,11 +7,11 @@ def write(path, text):
     return struct(write = path, text = text + "\n")
 
 def _app(graph = False, library = False):
-    loads = ['load("@rules_msbuild//msbuild:defs.bzl", "msbuild_app")']
+    loads = ['load("@rules_msbuild//msbuild:defs.bzl", "msbuild_workspace")']
     if graph:
         loads.append('load(":graph.generated.bzl", "app_graph")')
     targets = 'name = "lib", project = "Library/Library.csproj", library = True, tests = ["Tests/Tests.csproj", "App/App.csproj"]' if library else 'name = "app", project = "App/App.csproj", tests = ["Tests/Tests.csproj"], mappings = "sources.json"'
-    return write("BUILD.bazel", "\n".join(loads + ['exports_files(["global.json"])', "msbuild_app(%s%s)" % (targets, ", graph = app_graph" if graph else "")]))
+    return write("BUILD.bazel", "\n".join(loads + ['exports_files(["global.json"])', "msbuild_workspace(%s%s)" % (targets, ", graph = app_graph" if graph else "")]))
 
 _SYNC = command("run", "//:sync")
 _CHECK = command("run", "//:sync", "--", "--check")

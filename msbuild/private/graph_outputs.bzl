@@ -198,6 +198,28 @@ msbuild_graph_test = graph_test_rule()
 
 def _layout(ctx):
     graph = ctx.attr.graph[MSBuildGraphInfo]
+    if bool(ctx.attr.project) == bool(ctx.attr.projects):
+        fail("Graph layout requires exactly one of project or projects")
+    if ctx.attr.projects:
+        if ctx.attr.framework:
+            fail("framework cannot be combined with projects")
+        selections = []
+        for key, destination in sorted(ctx.attr.projects.items()):
+            if key not in graph.projects:
+                fail("Unknown configured graph layout project: " + key)
+            directory, assembly, _kind = graph.projects[key]
+            for path in [directory, assembly]:
+                if not safe_relative_path(path):
+                    fail("Graph layout requires safe workspace-relative outputs")
+            if destination != "." and not safe_relative_path(destination):
+                fail("Graph layout destination must be a safe relative path")
+            selections.append((directory + "/", assembly, destination))
+        output = ctx.actions.declare_directory(ctx.label.name + ".layout")
+        if graph.artifacts:
+            compose_runtime(ctx, output, graph.artifacts, [(prefix[:-1], destination) for prefix, _assembly, destination in selections], "MSBuildGraphLayout")
+        else:
+            _workspace_layout(ctx, graph.directory, output, selections, "MSBuildGraphLayout")
+        return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output)]
     directory, assembly, _kind = _project_output(graph, ctx.attr.project, ctx.attr.framework)
     for path in [directory, assembly]:
         if not safe_relative_path(path):
@@ -205,46 +227,15 @@ def _layout(ctx):
     output = _copy_project_output(ctx, graph, directory, assembly, ".layout", "MSBuildGraphLayout")
     return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output)]
 
-def _combined_layout(ctx):
-    graph = ctx.attr.graph[MSBuildGraphInfo]
-    if not ctx.attr.projects:
-        fail("Graph layout batch requires at least one configured project")
-    selections = []
-    for key, destination in sorted(ctx.attr.projects.items()):
-        if key not in graph.projects:
-            fail("Unknown configured graph layout project: " + key)
-        directory, assembly, _kind = graph.projects[key]
-        for path in [directory, assembly]:
-            if not safe_relative_path(path):
-                fail("Graph layout requires safe workspace-relative outputs")
-        if destination != "." and not safe_relative_path(destination):
-            fail("Graph layout destination must be a safe relative path")
-        selections.append((directory + "/", assembly, destination))
-
-    output = ctx.actions.declare_directory(ctx.label.name + ".layout")
-    if graph.artifacts:
-        compose_runtime(ctx, output, graph.artifacts, [(prefix[:-1], destination) for prefix, _assembly, destination in selections], "MSBuildGraphLayout")
-    else:
-        _workspace_layout(ctx, graph.directory, output, selections, "MSBuildGraphLayout")
-    return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output)]
-
 msbuild_graph_layout = rule(
     implementation = _layout,
     toolchains = ARTIFACT_TOOLCHAINS,
     attrs = {
         "graph": attr.label(providers = [MSBuildGraphInfo], mandatory = True),
-        "project": attr.string(mandatory = True),
+        "project": attr.string(),
         "framework": attr.string(),
+        "projects": attr.string_dict(doc = "Configured project|framework keys mapped to layout directories; merge all selections in one action, rejecting conflicting file contents."),
     },
-)
-
-msbuild_graph_layouts = rule(
-    implementation = _combined_layout,
-    attrs = {
-        "graph": attr.label(providers = [MSBuildGraphInfo], mandatory = True),
-        "projects": attr.string_dict(mandatory = True, doc = "Configured project|framework keys mapped to layout directories; merge all selections in one action, rejecting conflicting file contents."),
-    },
-    toolchains = ARTIFACT_TOOLCHAINS,
 )
 
 def _output(ctx):

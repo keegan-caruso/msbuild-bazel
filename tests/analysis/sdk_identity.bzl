@@ -3,7 +3,7 @@
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "msbuild_graph")
 load("//msbuild:graph.bzl", "MSBuildGraphInfo", "MSBuildGraphRestoreInfo")
-load("//msbuild:groups.bzl", "ProjectGroupContractInfo", "ProjectGroupContractsInfo", "msbuild_group_contract")
+load("//msbuild:groups.bzl", "ProjectGroupContractsInfo")
 load("//msbuild/testing:defs.bzl", "RunnerSdkInfo")
 load(":helpers.bzl", "action", "failure_test")
 
@@ -11,14 +11,14 @@ def _payload(ctx):
     return {"sdk": ctx.attr.payload[DefaultInfo].files, "sdk_identity": {file: True for file in ctx.files.payload}}
 
 def _sync_view_impl(ctx):
-    original = ctx.attr.original[ProjectGroupContractInfo]
+    original = ctx.attr.original[ProjectGroupContractsInfo]
     contract = ctx.attr.original[DefaultInfo].files.to_list()[0]
     return [DefaultInfo(files = depset([contract])), ProjectGroupContractsInfo(
         label = ctx.label,
         group = original.group,
-        contracts = {original.group.label: contract},
-        plans = {original.group.label: original.group.plan},
-        selection_errors = {original.group.label: original.selection_error} if original.selection_error else {},
+        contracts = original.contracts,
+        plans = original.plans,
+        selection_errors = original.selection_errors,
         configuration = original.configuration,
         framework = original.framework,
         dotnet = original.dotnet,
@@ -30,7 +30,7 @@ def _sync_view_impl(ctx):
     )]
 
 _sync_view = rule(implementation = _sync_view_impl, attrs = {
-    "original": attr.label(providers = [ProjectGroupContractInfo], default = ":product_leaf_contract"),
+    "original": attr.label(providers = [ProjectGroupContractsInfo], default = ":product_leaf_contract"),
     "payload": attr.label(mandatory = True, cfg = "exec"),
 })
 
@@ -98,12 +98,11 @@ def sdk_identity_tests(name):
         payload = ":" + name + "_" + variant
         prefix = name + "_" + variant
         _sync_view(name = prefix + "_sync", payload = payload, tags = ["manual"])
-        msbuild_group_contract(name = prefix + "_contract", sync = ":" + prefix + "_sync", group = ":product_leaf_contract", tags = ["manual"])
         _graph_view(name = prefix + "_external", payload = payload, tags = ["manual"])
         _restore_view(name = prefix + "_restore", payload = payload, tags = ["manual"])
         _runner_view(name = prefix + "_runner", payload = payload, tags = ["manual"])
         common = {"runner": ":runner_payload", "split_outputs": True, "tags": ["manual"]}
-        msbuild_graph(name = prefix + "_group", contract = ":" + prefix + "_contract", **common)
+        msbuild_graph(name = prefix + "_group", contract = ":" + prefix + "_sync", group = ":product_leaf_contract", **common)
         msbuild_graph(name = prefix + "_group_external", contract = ":product_left_contract", external_projects = [":" + prefix + "_external"], **common)
         msbuild_graph(name = prefix + "_prepared", contract = "contract.json", srcs = ["App.csproj", "Source.cs"], restore = ":" + prefix + "_restore", **dict(common, split_outputs = False))
         msbuild_graph(name = prefix + "_direct", contract = ":product_leaf_contract", runner = ":" + prefix + "_runner", sandbox_inputs = True, split_outputs = True, tags = ["manual"])

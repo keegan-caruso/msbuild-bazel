@@ -330,22 +330,21 @@ using (var build = File.CreateText(Combine(root, "BUILD.bazel")))
     if (full)
         build.WriteLine("""load("@rules_msbuild//tests/desktop/packs:defs.bzl","wpf_pack_targets")""");
     build.WriteLine("""
-        load("@rules_msbuild//msbuild:defs.bzl","msbuild_tool","msbuild_file_binding","msbuild_layout","msbuild_nuget_package")
+        load("@rules_msbuild//msbuild:defs.bzl","msbuild_tool","msbuild_layout","msbuild_nuget_package")
         load("@rules_msbuild//msbuild:nuget.bzl","nuget_inventory")
         load(":graph.generated.bzl","app_graph")
         """);
     foreach (var (i, p) in packages.Index())
         build.WriteLine($"""msbuild_nuget_package(name="pkg{i}",package_id="{p.Id}",version="{p.Version}",archive="inputs/{p.Runfile}",archive_sha256="{p.Hash}",content_hash="{p.Content}")""");
     build.WriteLine($"""nuget_inventory(name="packages",packages={JsonSerializer.Serialize(packages.Select((_, i) => ":pkg" + i))})""");
-    foreach (var (name, _, marker) in tools)
+    foreach (var (name, _, _) in tools)
     {
         if (name != Layout(name)) continue;
         var prefix = $"inputs/{name}/";
         build.WriteLine($$"""msbuild_layout(name="{{name}}_files",paths={p:p[{{prefix.Length}}:] for p in glob(["{{prefix}}**"])})""");
-        build.WriteLine($"""msbuild_tool(name="{name}_tool",layout=":{name}_files",entry_point="{marker}")""");
     }
-    foreach (var (name, property, _) in tools)
-        build.WriteLine($"""msbuild_file_binding(name="{name}",tool=":{Layout(name)}_tool",property_name="{property}")""");
+    foreach (var (name, property, marker) in tools)
+        build.WriteLine($"""msbuild_tool(name="{name}",layout=":{Layout(name)}_files",entry_point="{marker}",property_name="{property}")""");
     build.WriteLine("""app_graph(name="graph",partitions=None,retain_intermediates=True)""");
     if (full)
         build.WriteLine("""

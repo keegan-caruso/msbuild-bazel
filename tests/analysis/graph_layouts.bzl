@@ -3,7 +3,7 @@
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
-load("//msbuild:defs.bzl", "MSBuildProductInfo", "MSBuildRuntimeInfo", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_layouts", "msbuild_graph_output", "msbuild_graph_test", "msbuild_layout", "msbuild_runtime", "msbuild_runtime_layout", "msbuild_test_tool")
+load("//msbuild:defs.bzl", "MSBuildProductInfo", "MSBuildRuntimeInfo", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_output", "msbuild_graph_test", "msbuild_layout", "msbuild_runtime", "msbuild_runtime_layout")
 load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "failure_test", "paths", "request")
 
 def _publication(env, targets):
@@ -271,19 +271,18 @@ def layouts_tests(name, common):
         msbuild_runtime(name = layout + "_host", layout = ":" + layout, entry_point = "dotnet", tags = ["manual"])
         msbuild_graph_test(name = layout + "_test_app", graph = ":graph", project = "App.csproj", runtime_host = ":" + layout + "_host", tags = ["manual"])
         analysis_test(name = name + "_" + layout, targets = {"host": ":" + layout + "_host", "app": ":" + layout + "_test_app"}, impl = lambda env, targets: _executable_launch(env, targets, direct_expected = False))
-    msbuild_test_tool(name = "executable_test_tool", package = ":package", path = "Runner.dll", tags = ["manual"])
     for case, attrs, message in [
         ("sharding", {"shard_count": 2}, "Executable tests do not yet support sharding"),
         ("diagnostics", {"test_diagnostics": True}, "test_diagnostics currently requires VSTest"),
         ("allow_empty", {"allow_empty_tests": True}, "Executable tests do not support"),
         ("filter", {"test_filter_argument": "--filter"}, "Executable tests do not support"),
-        ("runner", {"test_runner": ":executable_test_tool"}, "test_runner and test_adapters are only supported by VSTest"),
-        ("adapters", {"test_adapters": [":executable_test_tool"]}, "test_runner and test_adapters are only supported by VSTest"),
+        ("runner", {"test_runner": {":package": "Runner.dll"}}, "test_runner and test_adapters are only supported by VSTest"),
+        ("adapters", {"test_adapters": {":package": "Runner.dll"}}, "test_runner and test_adapters are only supported by VSTest"),
     ]:
         msbuild_graph_test(name = "invalid_executable_" + case, **dict({"graph": ":graph", "project": "App.csproj", "runtime_host": ":smoke_host", "tags": ["manual"]}, **attrs))
         failure_test(name + "_executable_" + case, ":invalid_executable_" + case, message)
     msbuild_graph_layout(name = "export", graph = ":graph", project = "App.csproj", tags = ["manual"])
-    msbuild_graph_layouts(name = "combined_export", graph = ":graph", projects = {"App.csproj|net10.0": "app"}, tags = ["manual"])
+    msbuild_graph_layout(name = "combined_export", graph = ":graph", projects = {"App.csproj|net10.0": "app"}, tags = ["manual"])
     analysis_test(name = name + "_combined_layout", target = ":combined_export", impl = _combined_layout)
     msbuild_graph(name = "framework_graph", project_outputs = {"App.csproj|net10.0": ["bin/Release/net10.0", "App.dll", "Library"]}, **common)
     runtime_attrs = {"graph": ":framework_graph", "projects": ["App.csproj|net10.0"], "native": {"dotnet": "dotnet"}, "version": "10.0.0", "target_framework": "net10.0", "target_framework_moniker": ".NETCoreApp,Version=v10.0", "runtime_identifier": "linux-arm64", "tags": ["manual"]}
@@ -320,11 +319,12 @@ def layouts_tests(name, common):
         msbuild_runtime_layout(name = case, **dict(runtime_attrs, **attrs))
         failure_test(name + "_" + case, ":" + case, message)
     for case, attrs, message in [
-        ("layout_empty", {"projects": {}}, "Graph layout batch requires at least one"),
+        ("layout_empty", {"projects": {}}, "Graph layout requires exactly one of project or projects"),
+        ("layout_both", {"project": "App.csproj", "projects": {"App.csproj|net10.0": "."}}, "Graph layout requires exactly one of project or projects"),
         ("layout_missing", {"projects": {"Missing.csproj|net10.0": "."}}, "Unknown configured graph layout project"),
         ("layout_escape", {"projects": {"App.csproj|net10.0": "../outside"}}, "Graph layout destination must be a safe"),
     ]:
-        msbuild_graph_layouts(name = case, graph = ":graph", tags = ["manual"], **attrs)
+        msbuild_graph_layout(name = case, graph = ":graph", tags = ["manual"], **attrs)
         failure_test(name + "_" + case, ":" + case, message)
     msbuild_graph_output(name = "file", graph = ":graph", path = "bin/Release/net10.0/App.dll", tags = ["manual"])
     msbuild_graph(
@@ -368,7 +368,7 @@ def layouts_tests(name, common):
     msbuild_graph_output(name = "artifact_copy", path = "app/Lib.dll", **selected)
     msbuild_graph_output(name = "artifact_directory", path = "app", directory = True, **selected)
     msbuild_graph_layout(name = "artifact_layout", project = "App.csproj", **selected)
-    msbuild_graph_layouts(name = "artifact_combined", projects = {"App.csproj|net10.0": "dest"}, **selected)
+    msbuild_graph_layout(name = "artifact_combined", projects = {"App.csproj|net10.0": "dest"}, **selected)
     msbuild_graph_binary(name = "artifact_app", project = "App.csproj", **selected)
     msbuild_graph_test(name = "artifact_test", project = "App.csproj", **selected)
     analysis_test(name = name + "_artifact_consumers", targets = {kind: ":artifact_" + kind for kind in ["reference", "implementation", "symbols", "file", "dll", "pdb", "copy", "directory", "app", "test", "layout", "combined", "framework"]}, impl = _artifact_consumers)
@@ -417,12 +417,12 @@ def layouts_tests(name, common):
     failure_test(name + "_unsafe_binary", ":unsafe_binary", "Runtime outputs must be safe workspace-relative paths")
     msbuild_graph_layout(name = "unsafe_layout", graph = ":unsafe_project_output", project = "App.csproj", tags = ["manual"])
     failure_test(name + "_unsafe_layout", ":unsafe_layout", "Graph layout requires safe workspace-relative outputs")
-    msbuild_graph_layouts(name = "unsafe_combined_layout", graph = ":unsafe_project_output", projects = {"App.csproj|net10.0": "."}, tags = ["manual"])
+    msbuild_graph_layout(name = "unsafe_combined_layout", graph = ":unsafe_project_output", projects = {"App.csproj|net10.0": "."}, tags = ["manual"])
     failure_test(name + "_unsafe_combined_layout", ":unsafe_combined_layout", "Graph layout requires safe workspace-relative outputs")
     for case, attrs, message in [
         ("coverage_executable", {"test_coverage": "coverlet"}, "test_coverage requires the mtp or vstest test protocol"),
-        ("coverage_collector_protocol", {"test_protocol": "mtp", "test_coverage": "coverlet", "test_coverage_collector": ":executable_test_tool"}, "test_coverage_collector requires VSTest Coverlet coverage"),
-        ("coverage_collector_missing", {"test_protocol": "vstest", "test_coverage": "coverlet", "test_runner": ":executable_test_tool"}, "VSTest Coverlet coverage requires test_coverage_collector"),
+        ("coverage_collector_protocol", {"test_protocol": "mtp", "test_coverage": "coverlet", "test_coverage_collector": {":package": "Runner.dll"}}, "test_coverage_collector requires VSTest Coverlet coverage"),
+        ("coverage_collector_missing", {"test_protocol": "vstest", "test_coverage": "coverlet", "test_runner": {":package": "Runner.dll"}}, "VSTest Coverlet coverage requires test_coverage_collector"),
         ("exit_range", {"expected_exit_code": 256}, "expected_exit_code must be between"),
         ("exit_protocol", {"expected_exit_code": 100, "test_protocol": "mtp"}, "expected_exit_code requires"),
         ("settings", {"test_settings": "settings.xml", "test_settings_output": "generated.xml"}, "Declare either test_settings or test_settings_output"),
@@ -431,7 +431,7 @@ def layouts_tests(name, common):
         ("duplicate_test_outputs", {"test_protocol": "mtp", "test_output_dirs": ["logs", "logs"]}, "test_output_dirs requires distinct directories"),
         ("nested_test_outputs", {"test_protocol": "mtp", "test_output_dirs": ["logs/result", "logs"]}, "test_output_dirs cannot contain nested directories"),
         ("runner", {"test_protocol": "vstest"}, "VSTest requires an explicit test_runner"),
-        ("two_runners", {"test_protocol": "vstest", "test_runner": ":executable_test_tool", "test_sdk_runner": True}, "VSTest requires an explicit test_runner"),
+        ("two_runners", {"test_protocol": "vstest", "test_runner": {":package": "Runner.dll"}, "test_sdk_runner": True}, "VSTest requires an explicit test_runner"),
         ("mtp_runner", {"test_protocol": "mtp", "test_sdk_runner": True}, "only supported by VSTest"),
         ("sharding", {"shard_count": 2}, "Executable tests do not yet support sharding"),
     ]:

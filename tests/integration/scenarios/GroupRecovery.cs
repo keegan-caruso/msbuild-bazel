@@ -51,8 +51,7 @@ internal sealed partial class Scenario
                 srcs = glob(["Independent/*"]))
             msbuild_sync(name = "standalone", group = ":independent", contract_only = True, compile_membership = True,
                 package_build = False)
-            msbuild_group_contract(name = "independent_contract", sync = ":standalone", group = ":independent")
-            msbuild_graph(name = "independent_build", contract = ":independent_contract", split_outputs = True)
+            msbuild_graph(name = "independent_build", contract = ":standalone", split_outputs = True)
             msbuild_graph_layout(name = "independent_delivery", graph = ":independent_build", project = "Independent/Independent.csproj")
             msbuild_graph_layout(name = "independent_control", graph = ":whole", project = "Independent/Independent.csproj")
 
@@ -71,8 +70,7 @@ internal sealed partial class Scenario
         Append(BuildFile, """
             msbuild_project_group(name = "extra", projects = ["Extra/Extra.csproj"], framework = "net11.0",
                 srcs = glob(["Extra/*"]))
-            msbuild_group_contract(name = "extra_contract", sync = ":scoped", group = ":extra")
-            msbuild_graph(name = "extra_build", contract = ":extra_contract", split_outputs = True, output_layouts = [])
+            msbuild_graph(name = "extra_build", contract = ":scoped", group = ":extra", split_outputs = True, output_layouts = [])
 
             """);
         Replace(BuildFile, """deps = [":left", ":right"]""", """deps = [":left", ":right", ":extra"]""");

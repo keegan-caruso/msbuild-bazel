@@ -111,12 +111,11 @@ internal sealed partial class Scenario
             })
         });
         GenerateApp($$"""
-            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_layout","msbuild_tool","msbuild_file_binding","msbuild_nuget_package")
+            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_layout","msbuild_tool","msbuild_nuget_package")
             {{NugetArchive("number", "Number", "1.0.0", "Number.1.0.0.nupkg")}}
             msbuild_graph(name="tasks",contract="tool-contract.json",srcs=["global.json","Helper/Helper.csproj","Helper/Code.cs","Tasks/Tasks.csproj","Tasks/Code.cs","delta.txt"],packages=["Number.1.0.0.nupkg"],project_outputs={"Tasks/Tasks.csproj|net11.0":["Tasks/bin/Release/net11.0","Tasks.dll","Library"]})
             msbuild_graph_layout(name="task_layout",graph=":tasks",project="Tasks/Tasks.csproj")
-            msbuild_tool(name="tool",layout=":task_layout",entry_point="Tasks.dll")
-            msbuild_file_binding(name="binding",tool=":tool",property_name="TaskLocation")
+            msbuild_tool(name="binding",layout=":task_layout",entry_point="Tasks.dll",property_name="TaskLocation")
             {{ToolSync}}
             """, "GenerateCode", "Generate", "task_layout");
         Check(JsonNode.DeepEquals(Json(Contract)["ToolProperties"], JsonNode.Parse("""{"TaskLocation":".graph-tools/0/Tasks.dll"}""")), "Tool binding");
@@ -169,10 +168,9 @@ internal sealed partial class Scenario
             </Target>
             """));
         GenerateApp($$"""
-            load("@rules_msbuild//msbuild:defs.bzl","msbuild_layout","msbuild_tool","msbuild_file_binding")
+            load("@rules_msbuild//msbuild:defs.bzl","msbuild_layout","msbuild_tool")
             msbuild_layout(name="layout",paths={"{{exe}}":"bin/{{exe}}","{{data}}":"bin/{{data}}"})
-            msbuild_tool(name="tool",layout=":layout",entry_point="bin/{{exe}}")
-            msbuild_file_binding(name="binding",tool=":tool",property_name="GeneratorPath")
+            msbuild_tool(name="binding",layout=":layout",entry_point="bin/{{exe}}",property_name="GeneratorPath")
             {{ToolSync}}
             """, "Generate", null, "layout");
         Write(data, "42");
