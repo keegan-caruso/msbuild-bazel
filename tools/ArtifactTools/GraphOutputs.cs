@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace RulesMSBuild.ArtifactTools;
 
-internal sealed record ProjectSelection(string Project, string Framework, string? Entry = null, JsonObject? Launch = null);
+internal sealed record ProjectSelection(string Project, string? Framework = null, string? Entry = null, JsonObject? Launch = null);
 internal sealed record GraphOutputRequest(string Contract, string Workspace, string Path, string Output, bool Directory = false, bool BazelInputs = false, bool Restore = false, string Target = "Build", ProjectSelection? Selection = null);
 internal sealed record OutputContract(Dictionary<string, OutputDeclaration> Projects, RestoreOutputDeclaration? Restore = null,
     Dictionary<string, string[]>? ProjectOutputs = null, Dictionary<string, string[]>? PublishOutputs = null);
@@ -68,7 +68,7 @@ internal static class GraphOutputs
         };
         var prefix = Staging.Safe(selection.Project) + "|";
         var matches = outputs?.Where(pair => pair.Key.StartsWith(prefix, StringComparison.Ordinal) &&
-            (selection.Framework.Length == 0 || pair.Key == prefix + selection.Framework)).Take(2).ToArray();
+            (string.IsNullOrEmpty(selection.Framework) || pair.Key == prefix + selection.Framework)).Take(2).ToArray();
         if (matches is not [{ Value: [var directory, var assembly, var kind] }] || !contract.Projects.ContainsKey(selection.Project))
         {
             throw new InvalidDataException($"Select one {request.Target} project/framework with project and framework: {prefix}{selection.Framework}");

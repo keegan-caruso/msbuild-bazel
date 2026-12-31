@@ -120,15 +120,20 @@ internal sealed partial class Scenario
                 qualification="restore", package_lock=":lock_tests")
             msbuild_graph(name="inherited_graph", contract=":locked")
             msbuild_graph(name="explicit_graph", contract=":locked", srcs=COMMON+TEST_FILES,
-                package_lock=":lock_tests", cache_restore=False)
+                package_lock=":lock_tests", cache_restore=False, managed_sdk=False)
+            msbuild_contract(name="with_inputs", projects=["Tests/Tests.csproj"], srcs=TEST_FILES+COMMON,
+                qualification="restore", package_lock=":lock_tests", package_inputs=["global.json"])
+            msbuild_graph(name="custom_graph", contract=":with_inputs")
+            msbuild_graph(name="forced_custom", contract=":with_inputs", cache_restore=True)
             msbuild_graph(name="wrong_sources", contract=":locked", srcs=TEST_FILES)
             msbuild_graph(name="extra_sources", contract=":locked", srcs=TEST_FILES+COMMON+["App/Program.cs"])
             msbuild_graph(name="other_lock", contract=":locked", package_lock=":lock_app")
             msbuild_graph(name="wrong_root", contract=":locked", source_root="Tests")
 
             """);
-        Bazel("build", "//:inherited_graph", "//:explicit_graph", "--jobs=1");
-        Check(Cached("inherited") && !Cached("explicit"), "Expected cached and fresh ordinary Restore");
+        Bazel("build", "//:inherited_graph", "//:explicit_graph", "//:custom_graph", "--jobs=1");
+        Check(Cached("inherited") && !Cached("explicit") && !Cached("custom"), "Expected cached and fresh ordinary Restore");
+        Contains(Fails("build", "//:forced_custom", "--jobs=1"), "cache_restore requires a contract with only authored sources");
         Check(JsonNode.DeepEquals(InventoryFiles("bazel-bin/inherited_graph.graph/workspace"),
             InventoryFiles("bazel-bin/explicit_graph.graph/workspace")), "Inherited locked graph output parity");
         foreach (string invalid in new[] { "wrong_sources", "extra_sources" })

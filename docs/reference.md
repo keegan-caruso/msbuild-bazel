@@ -83,7 +83,9 @@ When migrating to dictionaries, give the aggregate build a separate name, move `
 
 ### Automatic qualification
 
-A plain package-free C# contract with only `.csproj`, `.cs` and optional `global.json` sources tracks `.cs` paths during Sync. Build, Pack and Publish consume the source contents. Authored imports such as `Directory.Build.props` trigger full qualification. ProjectSync checks authored XML and rejects unsupported custom logic. Supply explicit `mappings` to qualify projects with custom logic.
+A plain package-free C# contract with only `.csproj`, `.cs` and optional `global.json` sources tracks `.cs` paths during Sync. Build, Pack and Publish consume the source contents. Authored imports such as `Directory.Build.props` trigger full qualification.
+
+Set `full_sync = True` on `msbuild_contract` for Web SDK projects or other projects that need source contents during evaluation. This runs offline Restore and qualifies references even when the snapshot contains only C# sources and project files. NativeAOT also requires `managed_sdk = False` on `msbuild_graph` and any required packages in the lock. Custom build logic still requires explicit `mappings`.
 
 Other contracts and Sync targets with a source snapshot or package inventory run offline Restore and qualify references. Without either input, `msbuild_sync` evaluates the projects only.
 

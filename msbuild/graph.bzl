@@ -196,8 +196,10 @@ def _resolve_restore_plan(ctx, tc, runner, prepare, sync, group, package_lock):
             return struct(skip_prepare = True)
     if ctx.attr.debug_source_root and prepare:
         fail("debug_source_root requires an ordinary fresh Build")
+    if cache_restore and sync and not sync.restore_sources_only:
+        fail("cache_restore requires a contract with only authored sources and at most one default package lock")
     group_cached = cache_restore and group != None
-    if group_cached and not (supported and group.restore_sources_only):
+    if group_cached and not supported:
         fail("cache_restore requires a POSIX group Build without custom inputs or intermediate outputs")
     if group_cached:
         if _RunnerSdkInfo not in ctx.attr.runner:
@@ -217,10 +219,10 @@ def _resolve_restore_plan(ctx, tc, runner, prepare, sync, group, package_lock):
                                         ctx.attr.bindings or ctx.attr.packages or ctx.attr.input_paths or ctx.attr.restore or
                                         ctx.attr.retain_intermediates):
         fail("cache_restore requires an ordinary POSIX Build with a synchronized package lock")
-    if shared and prepare and not ctx.attr.partition_contracts and not ctx.attr.project_inputs:
-        fail("cache_restore requires a partition plan for plain SDK projects")
     if shared and (tc.is_windows or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.target != "Build" or ctx.attr.retain_intermediates):
         fail("cache_restore requires ordinary POSIX partitions with plain synchronized SDK projects")
+    if shared and prepare and not ctx.attr.partition_contracts and not ctx.attr.project_inputs:
+        fail("cache_restore requires a partition plan for plain SDK projects")
     if prepare and (per_partition or (tc.is_windows and ctx.attr.optional_restore)):
         return struct(skip_prepare = True)
     if prepare and (ctx.attr.external_projects or (ctx.attr.entry_projects and not ctx.attr.restore_partition)):

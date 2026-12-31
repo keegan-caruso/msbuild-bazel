@@ -256,6 +256,14 @@ internal sealed partial class Scenario
         CheckGroupActions("//:membership", "+group_contracts", "app", "left");
         Contains(Read(leftContract), "Left/Extra.cs");
 
+        Replace("Leaf/Leaf.csproj", "</PropertyGroup>", """
+            <RootNamespace>Demo</RootNamespace><AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+            <DefineConstants>ONE;TWO</DefineConstants><Version>1.2.3</Version>
+            <PackageId>Demo.Lib</PackageId><IsPackable>true</IsPackable>
+            <SelfContained>false</SelfContained><PublishSingleFile>false</PublishSingleFile>
+            </PropertyGroup>
+            """);
+
         // Both declarations use filegroups. Analysis must inspect the resolved
         // files before dropping source bodies from the Sync action.
         Write("Directory.Build.props", "<Project />");
@@ -263,17 +271,37 @@ internal sealed partial class Scenario
             filegroup(name = "plain_files", srcs = glob(["Leaf/*"]))
             filegroup(name = "import_files", srcs = [":plain_files", "Directory.Build.props"])
             msbuild_contract(name = "plain", projects = ["Leaf/Leaf.csproj"], srcs = [":plain_files"])
+            msbuild_contract(name = "full", projects = ["Leaf/Leaf.csproj"], srcs = [":plain_files"], full_sync = True)
             msbuild_contract(name = "imports", projects = ["Leaf/Leaf.csproj"], srcs = [":import_files"])
             msbuild_project_group(name = "with_props", projects = ["Leaf/Leaf.csproj"], framework = "net11.0",
                 srcs = [":plain_files"], shared_srcs = ["Directory.Build.props"])
             msbuild_contract(name = "group_imports", group = ":with_props")
             """);
-        Bazel("build", "//:plain", "//:imports", "//:group_imports", "--jobs=1", "--disk_cache=", "--remote_cache=", "--execution_log_json_file=" + trace);
+        Bazel("build", "//:plain", "//:full", "//:imports", "//:group_imports", "--jobs=1", "--disk_cache=", "--remote_cache=", "--execution_log_json_file=" + trace);
         var syncs = Actions(trace).Where(action => (string?)action["mnemonic"] == "MSBuildSyncPrepare")
             .ToDictionary(action => action["targetLabel"]!.ToString().Split(':').Last());
         bool ReadsBody(string name) => syncs[name]["inputs"]!.AsArray().Any(input => (string?)input!["path"] == "Leaf/Code.cs");
-        Check(!ReadsBody("plain") && ReadsBody("imports") && ReadsBody("group_imports"),
+        Check(!ReadsBody("plain") && ReadsBody("full") && ReadsBody("imports") && ReadsBody("group_imports"),
             "Only plain C# contracts should omit source bytes from Sync");
+
+        Replace("Leaf/Leaf.csproj", "</PropertyGroup>", $"<RuntimeIdentifier>{Rid}</RuntimeIdentifier></PropertyGroup>");
+        Bazel("build", "//:plain");
+        Replace("Leaf/Leaf.csproj", "</PropertyGroup>", "<PublishAot>true</PublishAot></PropertyGroup>");
+        Contains(Fails("build", "//:plain"), "Set full_sync = True on msbuild_contract and managed_sdk = False");
+
+        Write("Web/Web.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        Write("Web/Program.cs", "System.Console.WriteLine(42);");
+        Append(BuildFile, """
+
+            msbuild_contract(name = "web", projects = ["Web/Web.csproj"], srcs = glob(["Web/*"]), full_sync = True)
+            msbuild_graph(name = "web_build", contract = ":web")
+            """);
+        Bazel("build", "//:web_build", "--jobs=1");
+        Check(File.Exists("bazel-bin/web_build.graph/workspace/Web/bin/Release/net11.0/Web.dll"), "Full Sync Web build failed");
     }
 
     private static string GroupContract(string sync, string group) => $"bazel-bin/{sync}.sync-groups/{group}/graph.generated.json";
