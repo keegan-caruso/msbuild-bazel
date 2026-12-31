@@ -1,4 +1,4 @@
-"""Expose the checkout's JSON pins and running Bazel version to contributor tests."""
+"""Expose checkout pins to contributor tests."""
 
 def _pins(ctx):
     ctx.file("BUILD.bazel", "")
