@@ -14,6 +14,7 @@ filegroup(
     name = "starlark_sources",
     srcs = [
         "BUILD.bazel",
+        "worker_pins.bzl",
     ],
     visibility = ["//:__pkg__"],
 )
