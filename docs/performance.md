@@ -194,6 +194,8 @@ Same-guest read-only recovery took 101.64 and 102.78 s with seven cache hits per
 
 ## Graph benchmark controls
 
+On macOS ARM64 with SDK 11.0.101, `bash scripts/managed.sh tests/graph_build/Benchmarks/Benchmarks.csproj self-test` verified the [SDK 10.0.405 fixture](../benchmarks/README.md#synthetic-controls), alternating runner order and rejection of mismatched declarations using simulated processes. This control generated inputs without running benchmark builds.
+
 On macOS ARM64 with SDK 11.0.100, the [managed driver](../benchmarks/README.md#managed-graph-benchmarks) passed `synthetic --projects 3 --samples 1` with authored and generated conservative contracts. In `lanes`, two edits each with warm and clean MSBuild matched graph outputs by path and SHA-256. Restore was timed separately. The `publish --width 3 --kib 3 --split` fixture matched the previous generator at `aa338c15` across 104 files, comparing parsed JSON and Starlark and all other bytes directly. These controls check the harness and leave full SDK production and HTTP recovery timings at their recorded revisions.
 
 ## Build-time contracts and scoped groups

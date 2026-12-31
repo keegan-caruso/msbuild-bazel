@@ -80,10 +80,46 @@ internal sealed partial class Qualification
         using var server = CacheServer.Local(Combine(folder, "cache"), 1L << 30);
         Require((long)Phase(server, false)["cacheBytes"]! == 0 &&
             (int)Phase(server, true)["uploads"]! == 0, "Cache phase statistics");
+        TestSynthetic(folder);
         TestIncrementalLayouts(Combine(folder, "incremental"));
         TestProducer(Combine(folder, "current"));
         Console.WriteLine("PASS graph benchmark controls");
     });
+
+    private static void TestSynthetic(string folder)
+    {
+        string root = Combine(folder, "chain");
+        Reject(() => SyntheticFixture(root, 1), "at least two");
+        SyntheticFixture(root, 4);
+        Reject(() => SyntheticFixture(root, 4), "new directory");
+        var contract = Read(Combine(root, "contract.json"));
+        Require((string?)contract["Entry"] == "P3/P3.csproj" && (string?)contract["SdkVersion"] == "10.0.405" &&
+            (string?)Read(Combine(root, "global.json"))["sdk"]!["version"] == "10.0.405" &&
+            contract["Projects"]!.AsObject().Count == 4 &&
+            contract["Projects"]!["P0/P0.csproj"]!["Inputs"]!.Deserialize<string[]>()!.Contains("P0/Message.txt"),
+            "Synthetic edit fixture");
+
+        var order = new List<string>();
+        bool mismatch = false;
+        var driver = new Qualification
+        {
+            simulate = start =>
+            {
+                string workspace = start.ArgumentList[1];
+                order.Add(GetFileName(start.ArgumentList[0]));
+                Require(!File.Exists(Combine(workspace, "graph.generated.json")), "Stale declarations");
+                File.WriteAllText(Combine(workspace, "graph.generated.json"), "{}");
+                File.WriteAllText(Combine(workspace, "graph.generated.bzl"), mismatch ? order[^1] : "same");
+                return new Result(0, "");
+            }
+        };
+        void Pairs(string name) => driver.CompareRunners(new(["--baseline-runner", "a", "--candidate-runner", "b",
+            "--samples", "2", "--width", "2", "--depth", "1", Combine(folder, name)]));
+        Pairs("equal");
+        Require(order is ["a", "b", "b", "a"], "Paired runner order");
+        mismatch = true;
+        Reject(() => Pairs("mismatch"), "declarations differ");
+    }
 
     private void TestIncrementalLayouts(string folder)
     {

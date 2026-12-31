@@ -33,7 +33,7 @@ Run these commands from the repository root on the qualified Linux ARM64 worker.
 project=tests/graph_build/upstream/Qualification/Qualification.csproj
 bash scripts/managed.sh "$project" qualify "$WORKSPACE" "$RESULTS/qualify" --output-base "$BASE"
 bash scripts/managed.sh "$project" full-source "$SOURCE_ARCHIVE" "$WORKSPACE" "$RESULTS/raw"
-python3 benchmarks/scenarios.py runtime "$WORKSPACE" "$RESULTS/paired" --output-base "$FRESH_BASE" --samples 3
+bash scripts/managed.sh "$project" benchmark "$WORKSPACE" "$RESULTS/paired" --output-base "$FRESH_BASE" --samples 3
 ```
 
 The benchmark records the actual raw workspace and SDK paths. Reference inventories use logical paths for comparisons across workers. For a multi-root run interrupted after the body edits, use `--continue-api-from RESULTS` with a new results directory and the retained Bazel output base. The harness copies the prior raw workspace, forces offline Restore to refresh absolute paths, then checks the baseline before timing API edits. The Restore and baseline times are excluded from the edit medians.
@@ -54,7 +54,7 @@ For current checks use `complete-remote` for Bazel Restore and graph hits, `http
 
 For the standalone cold scorecard, suite compatibility and edit controls, linker ownership, downloaded DLL smoke test, managed and native input mutations, preparation cache and synthetic test settings, use the [complete qualification checkout](https://github.com/keegan-caruso/msbuild-bazel/tree/d72b3ecfd7e335b522e6abbb92aa91fe7cc92cd6/tests/graph_build/upstream). Run the scripts with `--help` there. These experiments use the workspace layout and tool pins from that checkout.
 
-For current paired cold builds, use `python3 benchmarks/scenarios.py runtime --cold-build` with a qualified workspace and the output paths listed by `--help`.
+For current paired cold builds, use the [managed driver](../../../benchmarks/README.md#managed-graph-benchmarks) command `runtime --cold-build` with a qualified workspace and the output paths listed by `--help`.
 
 ## Archived JIT qualification
 
