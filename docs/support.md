@@ -243,6 +243,8 @@ On Debian 13 ARM64, the [managed `vb` and `fsharp` checks](../tests/source_sdk/R
 
 ### Standalone CoreCLR with Bazel
 
+Runtime layouts use Bazel-written dependency, runtime configuration and version files. The in-tree managed layout helper hashes the declared graph contract at execution so `graphContractSha256` also covers generated contracts. On macOS ARM64 with SDK 11.0.101, `bash scripts/test-managed.sh -class RuntimeLayouts` checked changed contract bytes, conflicting outputs and escaping receipt paths. Run `bazelisk test //tests/integration:graph_layouts` for the three-project CoreCLR and ASP.NET Core metadata fixture. These checks omit native compilation.
+
 On macOS ARM64 with Bazel 9.4.0, `bazelisk test //tests/suites:runtime_preparation //tests/integration:execution_requirements --jobs=1` ran a synthetic native driver, checked scratch cleanup, rejected a changed worker manifest and verified that `RuntimeNative` requests only `block-network`. This control excludes Debian compilation, two-output-base parity and HTTP recovery.
 
 On the [Debian 13 ARM64 worker](#debian-13-arm64-worker-image) with Clang 22.1.8 and Bazel 9.4.0, two independent output bases built CoreCLR, libraries and the host in `linux-sandbox`. A third base required read-only HTTP hits. All 16 native files matched by SHA-256 and mode across all three bases for each version. Clang command recording is disabled to keep local paths out of debug information. CoreCLR assembly uses DWARF 4 line tables to avoid checksums of temporary preprocessed sources.
