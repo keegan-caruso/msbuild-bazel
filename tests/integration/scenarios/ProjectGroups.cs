@@ -261,6 +261,7 @@ internal sealed partial class Scenario
             <DefineConstants>ONE;TWO</DefineConstants><Version>1.2.3</Version>
             <PackageId>Demo.Lib</PackageId><IsPackable>true</IsPackable>
             <SelfContained>false</SelfContained><PublishSingleFile>false</PublishSingleFile>
+            <Company>Demo</Company><CustomBuildLabel>leaf</CustomBuildLabel>
             </PropertyGroup>
             """);
 
@@ -289,19 +290,37 @@ internal sealed partial class Scenario
         Replace("Leaf/Leaf.csproj", "</PropertyGroup>", "<PublishAot>true</PublishAot></PropertyGroup>");
         Contains(Fails("build", "//:plain"), "Set full_sync = True on msbuild_contract and managed_sdk = False");
 
-        Write("Web/Web.csproj", """
+        const string webProject = "Web/Web.csproj";
+        Write(webProject, """
             <Project Sdk="Microsoft.NET.Sdk.Web">
-              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <CustomBuildLabel>literal</CustomBuildLabel>
+              </PropertyGroup>
             </Project>
             """);
         Write("Web/Program.cs", "System.Console.WriteLine(42);");
         Append(BuildFile, """
 
-            msbuild_contract(name = "web", projects = ["Web/Web.csproj"], srcs = glob(["Web/*"]), full_sync = True)
+            msbuild_contract(name = "web", projects = ["Web/Web.csproj"], srcs = glob(["Web/*"]))
             msbuild_graph(name = "web_build", contract = ":web")
+            msbuild_contract(name = "web_full", projects = ["Web/Web.csproj"], srcs = glob(["Web/*"]), full_sync = True)
+            msbuild_graph(name = "web_full_build", contract = ":web_full")
             """);
-        Bazel("build", "//:web_build", "--jobs=1");
-        Check(File.Exists("bazel-bin/web_build.graph/workspace/Web/bin/Release/net11.0/Web.dll"), "Full Sync Web build failed");
+        string[] webBuild = ["build", "//:web_build", "--jobs=1", "--disk_cache=", "--remote_cache=", "--execution_log_json_file=" + trace];
+        const string webAssembly = "bazel-bin/web_build.graph/workspace/Web/bin/Release/net11.0/Web.dll";
+        Bazel(webBuild);
+        string originalWeb = Hash(webAssembly);
+        Replace("Web/Program.cs", "42", "43");
+        Bazel(webBuild);
+        var webActions = Actions(trace).Select(action => (string?)action["mnemonic"]).ToArray();
+        Check(!webActions.Contains("MSBuildSyncPrepare") && webActions.Count(name => name == "MSBuildGraph") == 1 &&
+            Hash(webAssembly) != originalWeb, "Web body edit must rebuild the assembly without running Sync");
+
+        Replace(webProject, ">literal<", ">$(Configuration)<");
+        Contains(Fails("build", "//:web"), "Set full_sync = True on msbuild_contract");
+        Bazel("build", "//:web_full_build", "--jobs=1");
+        Check(File.Exists("bazel-bin/web_full_build.graph/workspace/Web/bin/Release/net11.0/Web.dll"), "Full Sync Web build failed");
     }
 
     private static string GroupContract(string sync, string group) => $"bazel-bin/{sync}.sync-groups/{group}/graph.generated.json";

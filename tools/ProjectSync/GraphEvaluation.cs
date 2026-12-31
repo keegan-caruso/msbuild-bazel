@@ -425,7 +425,8 @@ internal static class GraphEvaluation
 
     private static bool SupportsCompileMembership(Project project, string relativePath, ProjectRootElement[] documents)
     {
-        if (documents.Length != 1 || project.Xml.Sdk != "Microsoft.NET.Sdk" || !relativePath.EndsWith(".csproj", StringComparison.Ordinal))
+        if (documents.Length != 1 || project.Xml.Sdk is not ("Microsoft.NET.Sdk" or "Microsoft.NET.Sdk.Web") ||
+            !relativePath.EndsWith(".csproj", StringComparison.Ordinal))
         {
             return false;
         }
@@ -437,11 +438,8 @@ internal static class GraphEvaluation
         return xml.Attributes().All(attribute => attribute.IsNamespaceDeclaration || attribute.Name == "Sdk") &&
             xml.Elements().All(group => !group.HasAttributes && (group.Name.LocalName switch
             {
-                "PropertyGroup" => group.Elements().All(property => !property.HasElements && !property.HasAttributes &&
-                    IsLiteral(property.Value) && property.Name.LocalName is "TargetFramework" or "TargetFrameworks" or "AssemblyName" or "OutputType" or "UseAppHost" or
-                        "Nullable" or "ImplicitUsings" or "LangVersion" or "EnableDefaultCompileItems" or "NoWarn" or "TreatWarningsAsErrors" or
-                        "RootNamespace" or "AllowUnsafeBlocks" or "DefineConstants" or "Version" or "PackageId" or "IsPackable" or
-                        "SelfContained" or "RuntimeIdentifier" or "PublishSingleFile"),
+                "PropertyGroup" => group.Elements().All(property =>
+                    !property.HasElements && !property.HasAttributes && IsLiteral(property.Value)),
                 "ItemGroup" => group.Elements().All(item => !item.HasElements && string.IsNullOrWhiteSpace(item.Value) &&
                     item.Name.LocalName is "Compile" or "ProjectReference" && item.Attributes().All(attribute =>
                         IsLiteral(attribute.Value) && (attribute.Name == "Include" || item.Name.LocalName == "Compile" &&

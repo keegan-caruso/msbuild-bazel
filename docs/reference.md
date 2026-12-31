@@ -75,9 +75,9 @@ msbuild_workspace(
 
 ### Automatic qualification
 
-A plain package-free C# contract with only `.csproj`, `.cs` and optional `global.json` sources tracks `.cs` paths during Sync. Build, Pack and Publish consume the source contents. Authored imports such as `Directory.Build.props` trigger full qualification.
+For package-free C# projects using `Microsoft.NET.Sdk` or `Microsoft.NET.Sdk.Web`, an ordinary `msbuild_contract` tracks `.cs` paths without reading source contents during Sync. Build, Pack and Publish still read the contents. This optimization applies to snapshots containing only `.csproj`, `.cs` and optional `global.json` files. Project files may declare literal properties of any name and simple `Compile` and `ProjectReference` items. Conditions, expressions, authored imports, tasks and targets are excluded.
 
-Set `full_sync = True` on `msbuild_contract` for Web SDK projects or other projects that need source contents during evaluation. This runs offline Restore and qualifies references even when the snapshot contains only C# sources and project files. NativeAOT also requires `managed_sdk = False` on `msbuild_graph` and any required packages in the lock. Custom build logic still requires explicit `mappings`.
+Declaring imports such as `Directory.Build.props` in the snapshot triggers full qualification. Set `full_sync = True` on `msbuild_contract` to read source contents and run offline Restore and reference qualification for other project shapes. NativeAOT also requires `managed_sdk = False` on `msbuild_graph` and any required packages in the lock. Custom build logic still requires explicit `mappings`.
 
 Other contracts and Sync targets with a source snapshot or package inventory run offline Restore and qualify references. Without either input, `msbuild_sync` evaluates the projects only.
 
