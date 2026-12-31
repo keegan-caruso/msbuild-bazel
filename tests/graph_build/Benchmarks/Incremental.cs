@@ -53,8 +53,7 @@ internal sealed partial class Qualification
     private static string[] WholeIncrementalGraph(string root, bool locked, string projectPrefix)
     {
         File.WriteAllText(Combine(root, "BUILD.bazel"), $$"""
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph")
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_contract")
 
             SOURCES = ["global.json"] + glob(["{{projectPrefix}}*/*.cs", "{{projectPrefix}}*/*.csproj", "{{projectPrefix}}*/*.bin", "{{projectPrefix}}*/packages.lock.json"], allow_empty=True)
             msbuild_contract(name="contract", projects=["{{projectPrefix + Entry}}"], srcs=SOURCES, mappings="mappings.json"{{(locked ? ", package_lock=\"@nuget//:packages\"" : "")}})

@@ -133,7 +133,7 @@ internal sealed partial class Qualification
             {
                 File.AppendAllText(module, $"""
 
-                    native_tools_archive = use_repo_rule("@rules_msbuild//msbuild:native_tools.bzl", "native_tools_archive")
+                    native_tools_archive = use_repo_rule("@rules_msbuild//msbuild:extensions.bzl", "native_tools_archive")
                     native_tools_archive(name="native", runtime_identifier={Literal(rid)}, urls=[{Literal(new Uri(Resolved(archive)).AbsoluteUri)}], sha256="{Digest(archive)}")
                     register_toolchains("@native//:tools", "@native//:tools_target")
                     """);
@@ -142,7 +142,7 @@ internal sealed partial class Qualification
             {
                 string name = Binary("ArtifactTools");
                 File.Copy(Combine(tools, name), Combine(workspace, name));
-                File.WriteAllText(build, "load(\"@rules_msbuild//msbuild:native_tools.bzl\", \"msbuild_native_tools\")\n" +
+                File.WriteAllText(build, "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_native_tools\")\n" +
                     File.ReadAllText(build) + $"\nmsbuild_native_tools(name=\"tools\", runtime_identifier={Literal(rid)}, artifact_tools={Literal(name)})\n");
                 File.AppendAllText(module, "\nregister_toolchains(\"//:tools\", \"//:tools_target\")\n");
             }

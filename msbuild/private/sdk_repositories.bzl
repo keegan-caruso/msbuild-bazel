@@ -54,7 +54,7 @@ sdk_archive = repository_rule(
         "integrity": attr.string(mandatory = True),
         "version": attr.string(mandatory = True),
         "runtime_version": attr.string(mandatory = True),
-        "_declarations": attr.label(default = Label("//msbuild:sdk.bzl")),
+        "_declarations": attr.label(default = Label("//msbuild:defs.bzl")),
         "_layout_files": attr.label(default = Label("//msbuild/private:sdk_layout_files.bzl")),
         "platform": attr.string(mandatory = True),
     },

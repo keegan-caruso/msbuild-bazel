@@ -18,7 +18,7 @@ internal sealed partial class Scenario
     {
         Diamond();
         const string authored = """
-            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
             msbuild_sync(name="sync",projects=["App/App.csproj"],mappings="mappings.json")
 
             """;

@@ -56,7 +56,7 @@ internal sealed partial class Qualification
                 """ + "\n");
             File.WriteAllText(Combine(producer, "P1/Code.cs"), "namespace Middle; public static class Relay { public static object Value => Shared.Api.Value; }\n");
             File.WriteAllText(Combine(producer, "P2/Code.cs"), "using Shared;\nvar answer = Api.Value;\nSystem.Console.WriteLine(answer);\n");
-            File.WriteAllText(Module(producer), "load(\"@rules_msbuild//msbuild:sync.bzl\",\"msbuild_sync\")\nmsbuild_sync(name=\"sync\",projects=[\"P2/P2.csproj\"])\n");
+            File.WriteAllText(Module(producer), "load(\"@rules_msbuild//msbuild:defs.bzl\",\"msbuild_sync\")\nmsbuild_sync(name=\"sync\",projects=[\"P2/P2.csproj\"])\n");
         }
         else Require(File.Exists(Combine(root, "cold-receipt.json")), "Prepare the cold snapshot first");
         File.WriteAllText(Combine(producer, "Directory.Build.props"), "<Project><PropertyGroup><LangVersion>latest</LangVersion>" +

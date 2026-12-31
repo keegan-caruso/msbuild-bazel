@@ -57,7 +57,7 @@ internal sealed partial class Qualification
         string files = core ? ":core" : ":layout";
         using var build = File.AppendText(Combine(root, "BUILD.bazel"));
         build.WriteLine("""load(":source_action.bzl","sdk_layout")""");
-        build.WriteLine("""load("@rules_msbuild//msbuild:sdk.bzl","msbuild_sdk")""");
+        build.WriteLine("""load("@rules_msbuild//msbuild:defs.bzl","msbuild_sdk")""");
         build.WriteLine($"""msbuild_sdk(name="bootstrap",dotnet="@controller//:dotnet",files=["@controller//:files"],sdk_version="{ReleaseSdkVersion}",runtime_version="{RuntimeVersion(ReleaseSdkVersion)}",runtime_identifier="{rid}")""");
         build.WriteLine($"""sdk_layout(name="layout",controller=":bootstrap_toolchain",exec_compatible_with=["@platforms//os:{os}","@platforms//cpu:aarch64"],archive="sdk.tar.gz"{options})""");
         build.WriteLine("""filegroup(name="dotnet",srcs=[":layout"],output_group="dotnet")""");

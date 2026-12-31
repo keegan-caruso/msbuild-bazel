@@ -9,7 +9,7 @@ internal static partial class Preparation
 {
     const string SyncSources = "srcs=glob([\"**\"],exclude=['BUILD.bazel', 'MODULE.bazel', 'MODULE.bazel.lock', 'graph.generated.json', 'graph.generated.bzl', '.git/**', '.tools/**', '.cache/**', '.nuget/**', '.package-source/**', '.cli/**', 'bazel-*/**', '**/bin/**', '**/obj/**', 'artifacts/**', 'jit-public.json', 'source-products.tar.gz'],allow_empty=False)";
     const string Nuget = """
-        nuget=use_extension("@rules_msbuild//msbuild:nuget.bzl","nuget")
+        nuget=use_extension("@rules_msbuild//msbuild:extensions.bzl","nuget")
         nuget.lock(name="nuget",lockfile="//:nuget.lock.json")
         use_repo(nuget,"nuget")
 
@@ -76,7 +76,7 @@ internal static partial class Preparation
 
         string module = Module(architecture);
         string update = $"""
-            load("@rules_msbuild//msbuild:sync.bzl","msbuild_nuget_update","msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl","msbuild_nuget_update","msbuild_sync")
             entries=[{string.Join(", ", entries.Select(entry => Serialize(entry)))}]
             msbuild_nuget_update(name="update_packages",projects=entries,framework="net10.0",mappings="mappings.json")
 

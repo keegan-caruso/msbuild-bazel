@@ -258,7 +258,7 @@ Both Sync rules accept one `qualification` mode. The default is `"auto"` for con
 | `"inferred"` | Require [reference inference](#reference-inference) with a default lock and declared sources on POSIX |
 | `"membership"` | Key [package-free C# contracts](#build-time-contracts) on source paths, without Restore. Only available on `msbuild_contract` |
 
-When upgrading, replace `msbuild_sync(contract_only = True)` with `msbuild_contract`. Replace `package_build = False` with `"none"`, Restore with `resolve_references = False` with `"restore"`, and explicit full qualification with `"auto"`. Use `"inferred"` for `infer_references` and `"membership"` for `compile_membership`. Remove the retired qualification and seeding cache options.
+When upgrading, replace `msbuild_sync(contract_only = True)` with `msbuild_contract`. Use `"none"` for `package_build = False`, `"restore"` for offline Restore with `resolve_references = False`, and `"auto"` for full qualification. Use `"inferred"` for `infer_references` and `"membership"` for `compile_membership`. Remove the retired qualification and seeding cache options.
 
 **Solutions & globs:** One `.sln`/`.slnx` per target preserves config mappings, exclusions, and solution-only deps (`.slnf` and custom solution hooks unsupported). Flat C# globs stay membership-checked; to add/remove `.cs` files without resync, declare reviewed `compileGlobs` (`*.cs`, `**/*.cs`, `dir/*.cs`, `dir/**/*.cs`) in `mappings.json` (Compile-only; excludes `bin`, `obj`, `bazel-*`, hidden dirs; no symlinks, generated inputs, or nested Bazel packages; root projects need `NuGet.Config` and must exclude `bazel-*/**/*.cs`). Assembly `Reference` items must resolve inside the SDK, restored packages, or declared `inputs`.
 
@@ -394,6 +394,33 @@ msbuild_runtime_layout(
 
 Handwritten graphs pass `contract`, `srcs`, and `project_outputs` (`project|framework → [dir, assembly, output_type]`). See [msbuild/graph.bzl](../msbuild/graph.bzl).
 
+### Graph environment and properties
+
+Set `env` and `args` on `msbuild_graph` or a newly synchronized `app_graph`. Both accept `select()`. Graph Build and Restore actions use the same settings, including generated partitions. These settings do not change Sync, launcher arguments or the test environment.
+
+```starlark
+msbuild_graph(
+    name = "graph",
+    contract = ":contract",
+    srcs = SOURCES,
+    env = {"DOTNET_PROCESSOR_COUNT": "2"},
+    args = select({"//conditions:default": ["-p:BuildLabel=local"]}),
+)
+```
+
+Repeat either flag to supply more entries. Bazel passes each value as one string, including commas, spaces and additional equals signs. Flags follow target settings, and the last value for a name wins.
+
+```sh
+bazelisk build //:graph \
+    --@rules_msbuild//msbuild:env=DOTNET_PROCESSOR_COUNT=1 \
+    --@rules_msbuild//msbuild:env=NUGET_XMLDOC_MODE=skip \
+    '--@rules_msbuild//msbuild:args=-p:BuildLabel=local check'
+```
+
+Use `NAME=value` for environment entries. Keep the same casing for each name. The rules reserve the SDK, profile, path, locale, Restore and deterministic build settings they control. The two environment flags above replace `dotnet_processor_count` and `nuget_xmldoc_mode` and apply to all graph actions in the invocation.
+
+GraphBuild uses the MSBuild graph API. It accepts one global property per argument (`-p:Name=value`, `/p:`, `-property:` or `/property:`). Other switches and overrides of runner-owned properties, tool bindings or synchronized configuration are rejected. Keep properties that change project selection, inputs or output layout in the Sync mappings and regenerate the contract. Values enter Bazel action keys and may appear in logs. Keep secrets out of both settings.
+
 ### Configured assembly outputs
 
 Set `app_graph(name = "graph", split_outputs = True)` (Build only, unique non-nested output dirs) to publish implementation DLLs, SDK reference assemblies, and PDBs as individual files under `files/`, remaining dir contents under `extras/`, deduplicated copy-local indexes under `copies/`, and other products under `other/`. Export individual files with zero extraction via `msbuild_graph_output(name = "lib_ref", graph = ":graph", project = "Library/Library.csproj", framework = "net11.0", artifact = "reference")` (`implementation`, `reference`, or `symbols`), or use `path` for a symlinked `bazel-bin/NAME/BASENAME` path.
@@ -427,7 +454,7 @@ Partitions stage inputs by default so Bazel can schedule them remotely. On a loc
 
 Direct execution requires a local symlink sandbox, disjoint project folders (including siblings such as `src/App` and `src/Lib`) and standard `bin`/`obj` directories. Custom targets, remote execution and Windows remain outside its scope. For package-free partitions with `cache_restore = True`, `input_paths` can map a generated `.cs` file to a synchronized compiler input that is neither shared nor used as a definition. The runner creates verified links at mapped paths and groups boundary files when the SDK needs adjacent assemblies. Partitions still exclude directory mappings, authored file remaps and remapped project definitions.
 
-The runner verifies input links and post-build digests. It uses one MSBuild node (1 CPU / 1 GiB estimate) and honors `--@rules_msbuild//msbuild:dotnet_processor_count=1`.
+The runner verifies input links and post-build digests. It uses one MSBuild node (1 CPU / 1 GiB estimate) and honors `--@rules_msbuild//msbuild:env=DOTNET_PROCESSOR_COUNT=1`.
 
 ### Automatic and planned partitions
 
@@ -444,7 +471,7 @@ When upgrading, remove the old `linux_stable_paths` argument from BUILD files an
 
 ### Cache locked package Restore
 
-For plain POSIX single-config C# graphs with a package lock, set `app_graph(name = "app", cache_restore = True)` to run offline Restore once in `//:app_restore`. Restore sees empty `.cs` placeholders—only opt in if Restore/package targets never read Compile file contents (declare exceptions in `package_inputs`). Plain managed libraries project only selected `lib`/`ref` payloads and symlink read-only files into Build (pass `--@rules_msbuild//msbuild:nuget_xmldoc_mode=skip` on locked partitions to omit package XML docs; set `GeneratePathProperty="true"` if a project needs the full package tree).
+For plain POSIX single-config C# graphs with a package lock, set `app_graph(name = "app", cache_restore = True)` to run offline Restore once in `//:app_restore`. Restore sees empty `.cs` placeholders—only opt in if Restore/package targets never read Compile file contents (declare exceptions in `package_inputs`). Plain managed libraries project only selected `lib`/`ref` payloads and symlink read-only files into Build (pass `--@rules_msbuild//msbuild:env=NUGET_XMLDOC_MODE=skip` on locked partitions to omit package XML docs; set `GeneratePathProperty="true"` if a project needs the full package tree).
 
 For partitioned Restore with per-project package lists, give each project a separate `obj` tree. Trees cannot nest or overlap the reserved `.nuget` and `managed-libraries` paths. Bazel checks these paths case-insensitively during analysis.
 
@@ -553,7 +580,7 @@ Adds source-built `Microsoft.AspNetCore.App` and `:aspnet_targeting_pack` on top
 
 `msbuild_sdk` wraps a downloaded or Bazel-produced layout beside its declared `dotnet`/`dotnet.exe` (register `<name>_registered` and `<name>_runtime_registered`; host-path SDK repos are unsupported). Adapters require C# 12, .NET 10+, and MSBuild 18+ (SDK 8/9 unsupported). Optional flags: `share_native_runtime = True` (register `<name>_native_runtime_registered` first for configuration-independent layouts) and `reuse_sdk_assemblies = True` (loads MSBuild from the SDK in Sync/GraphBuild; qualified on macOS ARM64). Execution toolchains expose `components.{host,runtime,compiler,targets,nuget,packs,optional,other}`, `tc.runtime`, `tc.managed`, `tc.restore`, and `tc.sdk`.
 
-When the worker and target differ, include both platforms in `dotnet.sdk(platforms = [...])` and register `@dotnet//:all`. For example, use `["linux-arm64", "osx-arm64"]` for a Linux ARM64 worker and a Mac ARM64 target. The worker SDK builds the managed tools. The target SDK supplies `dotnet` and the SDK files for runnable Sync and `test_sdk_runner`. The managed test adapter and Explain run with a target runtime. Both SDKs must have the same version. An application `runtime_host` does not provide a complete SDK. For a managed launcher built on a different OS or CPU, the rules set `DOTNET_ReadyToRun=0` so the target runtime compiles the portable IL in the worker SDK dependencies. See [cross-OS execution](support.md#macos-client-with-debian-arm64-workers) and [launcher limits](support.md#native-aot-tools).
+When the worker and target differ, include both platforms in `dotnet.sdk(platforms = [...])` and register `@dotnet//:all`. For example, use `["linux-arm64", "osx-arm64"]` for a Linux ARM64 worker and a Mac ARM64 target. The worker SDK builds the managed tools. The target SDK supplies `dotnet` and the SDK files for runnable Sync and the default VSTest runner. The managed test adapter and Explain run with a target runtime. Both SDKs must have the same version. An application `runtime_host` does not provide a complete SDK. For a managed launcher built on a different OS or CPU, the rules set `DOTNET_ReadyToRun=0` so the target runtime compiles the portable IL in the worker SDK dependencies. See [cross-OS execution](support.md#macos-client-with-debian-arm64-workers) and [launcher limits](support.md#native-aot-tools).
 
 ## Runtimes
 
@@ -589,7 +616,7 @@ Register `<name>` for actions and `<name>_target` for launchers. Register both w
 
 ## Tests
 
-- **Protocols (`test_protocol`):** `executable` (default; `expected_exit_code` 0–255), `mtp` (direct execution; requires TRX reporter), or `vstest` (`test_sdk_runner = True` or locked `test_runner` + optional `test_adapters`). Init auto-detects `Microsoft.NET.Test.Sdk` + xUnit/NUnit/MSTest adapters and MTP (`UseMicrosoftTestingPlatformRunner`, `EnableMSTestRunner`, `xunit.v3.mtp-v2`).
+- **Protocols (`test_protocol`):** `executable` (default; `expected_exit_code` 0–255), `mtp` (direct execution; requires TRX reporter), or `vstest` (SDK runner by default, or a locked `test_runner` with optional `test_adapters`). Init auto-detects `Microsoft.NET.Test.Sdk` + xUnit/NUnit/MSTest adapters and MTP (`UseMicrosoftTestingPlatformRunner`, `EnableMSTestRunner`, `xunit.v3.mtp-v2`).
 - **Options:** `data_paths`, `env`, `test_working_directory`, `test_output_dirs`, `test_settings`/`test_settings_output`, `--test_filter` (`test_filter_argument` for MTP), and `allow_empty_tests` (MTP and VSTest). Use distinct relative output directories with no nesting. See [test_options.bzl](../msbuild/private/test_options.bzl).
 - **Read-only runfiles** are automatic for split POSIX binaries and executable tests when Sync identifies a fixed set of outputs, `UseAppHost=false` and the dotnet host has no custom environment. Set `native_runfiles = False` for writable files or dynamic copies, or `True` to require read-only execution. A custom test working directory, output directories or a nonzero expected exit code selects writable staging by default. Each `data_paths` destination must be a distinct relative file and avoid collisions with runtime files, including case-only differences.
 - **MTP and VSTest** consume eligible split outputs directly through a launch manifest, skipping the intermediate runtime tree. Each invocation still needs private writable files for test outputs, VSTest adapter discovery beside the assembly and coverage instrumentation. Keep `native_runfiles` unset for these protocols.

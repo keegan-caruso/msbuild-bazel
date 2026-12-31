@@ -1,6 +1,6 @@
 """Expose the execution SDK host for the published app without requesting another SDK build."""
 
-load("@rules_msbuild//msbuild:graph.bzl", "MSBuildGraphInfo")
+load("@rules_msbuild//msbuild:defs.bzl", "MSBuildGraphInfo")
 
 def _publish_host(ctx):
     graph = ctx.attr.graph[MSBuildGraphInfo]

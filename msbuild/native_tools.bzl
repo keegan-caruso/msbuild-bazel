@@ -97,7 +97,7 @@ native_tools_archive = repository_rule(
         "runtime_identifier": attr.string(mandatory = True, values = SDK_PLATFORMS.keys()),
         "urls": attr.string_list(mandatory = True, allow_empty = False),
         "sha256": attr.string(mandatory = True),
-        "_rules": attr.label(default = Label("//msbuild:native_tools.bzl")),
+        "_rules": attr.label(default = Label("//msbuild:defs.bzl")),
     },
 )
 

@@ -117,7 +117,7 @@ internal sealed partial class Scenario
         Bazel("run", "//:update_packages");
         Append(ModuleFile, """
 
-            nuget = use_extension("@rules_msbuild//msbuild:nuget.bzl", "nuget")
+            nuget = use_extension("@rules_msbuild//msbuild:extensions.bzl", "nuget")
             nuget.lock(name="nuget", lockfile="//:nuget.lock.json")
             use_repo(nuget, "nuget")
             """);

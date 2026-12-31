@@ -101,8 +101,7 @@ internal sealed partial class Scenario
             """);
         Write("mapping.json", """{"projectDefaults":{"referenceBoundary":true}}""");
         Write(BuildFile, $"""
-            load("@rules_msbuild//msbuild:sync.bzl","msbuild_sync")
-            load("@rules_msbuild//msbuild:defs.bzl","msbuild_package_lock","msbuild_graph_test")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync", "msbuild_package_lock","msbuild_graph_test")
             msbuild_package_lock(name="packages",packages={JsonSerializer.Serialize(packages.Keys.Select(k => "//packages:" + k.ToLowerInvariant()))})
             msbuild_sync(name="sync",qualification="auto",mappings="mapping.json",package_lock=":packages",projects=["{project}"])
 

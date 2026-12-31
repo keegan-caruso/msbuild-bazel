@@ -97,7 +97,7 @@ internal sealed partial class Scenario
         Write("Other/Other.csproj", SdkProject("<OutputType>Exe</OutputType>"));
         Write("Other/Code.cs", other);
         const string sync = """
-            load("@rules_msbuild//msbuild:sync.bzl","msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl","msbuild_sync")
             msbuild_sync(name="sync",projects=["P2/P2.csproj","Other/Other.csproj"])
 
             """;

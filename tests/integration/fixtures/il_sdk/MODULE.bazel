@@ -15,7 +15,7 @@ use_repo(dotnet, "dotnet")
 
 register_toolchains("@dotnet//:all")
 
-nuget = use_extension("@rules_msbuild//msbuild:nuget.bzl", "nuget")
+nuget = use_extension("@rules_msbuild//msbuild:extensions.bzl", "nuget")
 nuget.lock(
     name = "packages",
     lockfile = "//:nuget.lock.json",
