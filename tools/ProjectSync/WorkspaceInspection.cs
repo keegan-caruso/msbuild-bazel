@@ -192,21 +192,42 @@ internal sealed class WorkspaceInspection
         var directory = RelativePathComponents.LogicalParent(path);
         var prefix = directory is null ? "" : directory + "/";
         var sources = new SortedSet<string>(StringComparer.Ordinal) { path };
+        static bool Allowed(string relative) =>
+            !relative.Equals("NuGet.Config", StringComparison.OrdinalIgnoreCase) && RelativePathComponents.IsSafeRelative(relative) &&
+            !relative.Split('/').Any(part => MSBuildPolicy.IsIgnoredWorkspaceEntry(part, isDirectory: true)) &&
+            Path.GetFileName(relative) is not ("BUILD" or "BUILD.bazel" or "MODULE.bazel" or "MODULE.bazel.lock" or
+                "nuget.lock.json" or "graph.generated.json" or "graph.generated.bzl");
+
         void AddSource(string fullPath)
         {
             var relative = Relative(fullPath);
-            if (!relative.Equals("NuGet.Config", StringComparison.OrdinalIgnoreCase) && RelativePathComponents.IsSafeRelative(relative) &&
-                !relative.Split('/').Any(part => MSBuildPolicy.IsIgnoredWorkspaceEntry(part, isDirectory: true)) &&
-                Path.GetFileName(relative) is not ("BUILD" or "BUILD.bazel" or "MODULE.bazel" or "MODULE.bazel.lock" or
-                    "nuget.lock.json" or "graph.generated.json" or "graph.generated.bzl") && File.Exists(fullPath))
+            if (Allowed(relative) && File.Exists(fullPath))
             {
                 sources.Add(relative);
             }
         }
 
-        foreach (var import in project.Imports)
+        // Project files belong to their own groups and cannot be shared marker inputs.
+        bool AllowedProbe(string source) => Allowed(source) && (source == path || !source.EndsWith(".csproj", StringComparison.Ordinal));
+
+        // Conditions may read files that never appear as MSBuild items. Only inspect
+        // authored documents, excluding imports supplied by the SDK or package feed.
+        foreach (var document in project.Imports.Select(import => import.ImportedProject).Append(project.Xml))
         {
-            AddSource(import.ImportedProject.FullPath);
+            var source = Relative(document.FullPath);
+            if (!Allowed(source))
+            {
+                continue;
+            }
+            sources.Add(source);
+            try
+            {
+                ProjectGroupPlan.CollectProbes(project, document, Relative, AllowedProbe, sources, inspection: true);
+            }
+            catch (InvalidDataException error)
+            {
+                Diagnostics.Add(new(path, "unsupported-probe", error.Message));
+            }
         }
         foreach (var item in MSBuildPolicy.TrackedFileItemKinds.SelectMany(project.GetItems))
         {

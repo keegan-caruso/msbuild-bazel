@@ -255,6 +255,8 @@ A generator can invoke the same executable with `<workspace> --output <file>` us
 
 The JSON `directories` map groups projects by workspace-relative directory (`""` for the root). Entries include evaluated direct `projectReferences`, `ownedSources`, `sharedSources`, output metadata and locked test adapter labels. Check `diagnostics` before generating rules. Individual project errors leave other entries available. Evaluation covers the outer build of multi-targeted projects.
 
+The source lists include files found by supported `Exists` and `GetPathOfFileAbove` probes in projects and imported files. An `unsupported-probe` diagnostic identifies a probe that cannot be represented as a group input, including a missing or excluded marker file.
+
 For Traversal, pass `--sdk-archive /absolute/path/to/microsoft.build.traversal.4.1.82.nupkg` or load `msbuild_inspect` from `@rules_msbuild//msbuild:defs.bzl` and set `sdk_packages = ["@nuget//:microsoft.build.traversal__4.1.82"]` to supply the locked SDK offline. Traversal entries report the references selected by MSBuild, including conditions and exclusions.
 
 ## Build flags
