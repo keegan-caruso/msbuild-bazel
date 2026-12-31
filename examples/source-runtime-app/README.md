@@ -19,21 +19,22 @@ The app loads all 172 framework assemblies and checks globalization, compression
 
 ## Provision an Apple guest or refresh the graph
 
-The setup workflow provisions an Apple guest, generates a fresh graph and exercises independent producer checks. Start at the root of the rules checkout.
+Start at the root of a Git checkout with Bash, Bazelisk and download access. The managed setup launcher uses Bazel to fetch SDK 11.0.101 unless `RULES_MSBUILD_DOTNET_ROOT` points to that SDK. Set `RULES_MSBUILD_BAZELISK` to the executable if Bazelisk is outside `PATH`.
 
-On Apple silicon (Apple Container + 32 GiB free):
+On Apple silicon, install Apple Container and allow 32 GiB free disk space. The default [Debian 13 ARM64 image](../../docs/support.md#debian-13-arm64-worker-image) import uses Python 3 on the Mac. To use an existing image, pass `--image` with its immutable `@sha256:` reference.
 
 ```sh
 container system start
-python3 scripts/setup-source-runtime.py "$HOME/source-runtime" --worker-memory-gib 12
+bash scripts/setup-source-runtime.sh "$HOME/source-runtime" --worker-memory-gib 12
 bash "$HOME/source-runtime/run.sh" --describe-runtime --verify-product
+bash scripts/setup-source-runtime.sh "$HOME/source-runtime" --test
 ```
 
-Use Git, Python, Bazelisk and download access. Setup builds the [Debian 13 ARM64 image](../../docs/support.md#debian-13-arm64-worker-image), creates an owned worker, updates and checks packages, runs graph sync and checks the app and runtime archive. Choose 12 GiB for SDK 11. The 8 GiB default previously exhausted guest memory. Changing the budget requires a fresh directory.
+Setup creates a worker, updates and checks packages, runs graph sync and verifies the app and runtime archive. Choose 12 GiB for SDK 11. The 8 GiB default previously exhausted guest memory. Changing the budget requires a fresh directory.
 
 Inside the same Debian worker image on Linux ARM64, omit `--worker-memory-gib`. The driver verifies the worker manifest before compiling. For historical Ubuntu x64 qualification, see [the pinned results](../../docs/support.md#complete-source-runtime-product).
 
-Rerun the same command (or `--resume`) to resume an owned setup with matching inputs. Retain the setup directory (Linux also depends on this rules checkout); reports/timings stay inside it.
+Choose a new output path and keep it for later runs. Repeat the setup command to resume with matching inputs, or pass `--resume` to require an existing setup. On the Mac, `run.sh` keeps its own controller and .NET runtime in the setup directory. Keep the worker as well. On Linux, retain the rules checkout and SDK.
 
 In the prepared Linux workspace, Bazel owns remaining builds/tests (use the recorded launcher and cache options):
 
