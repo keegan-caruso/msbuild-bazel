@@ -38,6 +38,7 @@ _RUNTIME_HOST = _NATIVE + [
 _INPUTS = {
     "benchmarks/measure": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/snapshot.py"],
     "benchmarks/sustained": [_FIXTURE_HOST, ".bazelversion", "benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
+    "source_sdk/worker_layer": ["//containers:worker_layer.py"],
     "source_sdk/runtime_strip": [_SDK + "runtime_strip.bzl", _SDK + "starlark_fixture.py"],
     "source_sdk/process_memory": _BENCH,
     "source_sdk/sdk_zstd": [_SDK + "test_sdk_pack_layout.py", _SDK + "starlark_fixture.py", _SDK + "sdk_zstd.py", "//msbuild/source_sdk:source_action.bzl", "//msbuild/private:sdk_layout_files.bzl"],

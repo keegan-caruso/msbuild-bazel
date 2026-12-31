@@ -1,20 +1,30 @@
-load("@rules_distroless//distroless:defs.bzl", "cacerts", "flatten")
+load("@rules_distroless//distroless:defs.bzl", "cacerts")
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_image_index")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_binary")
 load("@worker_packages//:packages.bzl", "PACKAGES")
+load(":worker_layer.bzl", "worker_layer")
 
 exports_files([
     "debian-trixie.lock.json",
     "debian-trixie.yaml",
 ])
 
+exports_files(
+    ["worker_layer.py"],
+    visibility = ["//tests/suites:__pkg__"],
+)
+
+py_binary(
+    name = "worker_layer",
+    srcs = ["worker_layer.py"],
+    legacy_create_init = False,
+)
+
 # Use explicit architecture labels so macOS can assemble a Linux rootfs.
 # CMake already requires the library dependencies of libarchive-tools.
-flatten(
+worker_layer(
     name = "packages",
-    deduplicate = True,
-    tags = ["manual"],
     tars = [
         "@debian_trixie//%s/arm64:data" % name
         for name in PACKAGES
@@ -118,6 +128,7 @@ filegroup(
     srcs = [
         "BUILD.bazel",
         "dependencies.bzl",
+        "worker_layer.bzl",
     ],
     visibility = ["//:__pkg__"],
 )
