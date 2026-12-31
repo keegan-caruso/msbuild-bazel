@@ -6,26 +6,7 @@ load("//msbuild:graph.bzl", "msbuild_graph_runner")
 load("//msbuild:sync.bzl", "msbuild_sync_runner")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 load("//msbuild/testing:defs.bzl", "sdk_components_for_target", "sdk_components_target", "sdk_files", "sdk_runner", "sdk_runtime")
-load(":helpers.bzl", "action", "failure_test", "paths")
-
-def _generated_sdk_impl(ctx):
-    root = ctx.label.name + "/"
-    dotnet = ctx.actions.declare_file(root + "dotnet")
-    ctx.actions.write(dotnet, "#!/bin/sh\n", is_executable = True)
-    files = [dotnet]
-    host_runtime = [dotnet]
-    for relative in ["host/fxr/mock", "shared/Microsoft.NETCore.App/mock", "sdk/11.0.101/mock.targets", "LICENSE.txt"]:
-        file = ctx.actions.declare_file(root + relative)
-        ctx.actions.write(file, "")
-        files.append(file)
-        if relative.startswith("host/") or relative.startswith("shared/"):
-            host_runtime.append(file)
-    return [
-        DefaultInfo(files = depset(files), executable = dotnet),
-        OutputGroupInfo(dotnet = depset([dotnet]), host_runtime = depset(host_runtime)),
-    ]
-
-_generated_sdk = rule(implementation = _generated_sdk_impl, executable = True)
+load(":helpers.bzl", "action", "assert_env", "assert_inputs", "expose_output_groups", "failure_cases", "failure_test", "paths", "platform_config", "synthetic_sdk")
 
 def _classified_sdk(env, targets):
     files = targets.raw[DefaultInfo].files
@@ -40,8 +21,7 @@ def _classified_sdk(env, targets):
         env.expect.that_collection(paths(getattr(shared.parts, field))).contains_exactly(paths(getattr(direct.parts, field)))
 
 def _deterministic_bootstrap(env, bootstrap):
-    for key, value in {"TZ": "UTC", "LANG": "C.UTF-8", "Deterministic": "true"}.items():
-        env.expect.that_str(bootstrap.env.get(key)).equals(value)
+    assert_env(env, bootstrap, {"TZ": "UTC", "LANG": "C.UTF-8", "Deterministic": "true"})
     args = bootstrap.argv
     env.expect.that_str(args[1]).equals("exec")
     env.expect.that_bool(args[2].endswith("/MSBuild.dll")).equals(True)
@@ -61,47 +41,25 @@ def _sdk_host_runfiles_host(env, target):
 
 def _bootstrap_inputs(env, targets, mnemonic):
     expected = paths(targets.sources[DefaultInfo].files) + paths(targets.sdk[DefaultInfo].files)
-    bootstrap = action(targets.runner, mnemonic)
-    _deterministic_bootstrap(env, bootstrap)
-    env.expect.that_collection(paths(bootstrap.inputs)).contains_at_least(expected)
-
-def _graph_bootstrap_inputs(env, targets):
-    _bootstrap_inputs(env, targets, "MSBuildGraphBootstrap")
-
-def _sync_bootstrap_inputs(env, targets):
-    _bootstrap_inputs(env, targets, "MSBuildSyncBootstrap")
+    _deterministic_bootstrap(env, assert_inputs(env, targets.runner, expected, mnemonic = mnemonic))
 
 def _runtime_membership(env, target, runtime_only):
     root = "tests/analysis/generated_sdk/"
     expected = [root + path for path in ["dotnet", "host/fxr/mock", "shared/Microsoft.NETCore.App/mock"]]
-    sdk_file = root + "sdk/11.0.101/mock.targets"
-    license_file = root + "LICENSE.txt"
+    extra = [root + "sdk/11.0.101/mock.targets", root + "LICENSE.txt"]
     if not runtime_only:
-        expected.extend([sdk_file, license_file])
+        expected.extend(extra)
     env.expect.that_collection(paths(target[MSBuildRuntimeInfo].runfiles_host.files)).contains_exactly(expected)
-    inputs = paths(action(target, "DotnetSdkRuntime").inputs)
-    env.expect.that_collection(inputs).contains_at_least(expected)
-    if runtime_only:
-        env.expect.that_collection(inputs).not_contains(sdk_file)
-        env.expect.that_collection(inputs).not_contains(license_file)
-
-def _runtime_filtered(env, target):
-    _runtime_membership(env, target, True)
-
-def _runtime_unfiltered(env, target):
-    _runtime_membership(env, target, False)
+    assert_inputs(env, target, expected, extra if runtime_only else [], "DotnetSdkRuntime")
 
 
-def _adapter_flags(env, target):
-    args = action(target, "MSBuildGraphBootstrap").argv
-    command = " ".join(args)
-    env.expect.that_str(command).contains("-p:RulesMSBuildCopyEngine=false")
-    env.expect.that_str(command).contains("-p:UseAppHost=false")
-
-def _adapter_defaults(env, target):
-    args = action(target, "MSBuildGraphBootstrap").argv
-    command = " ".join(args)
-    env.expect.that_bool("RulesMSBuildCopyEngine" in command).equals(False)
+def _adapter_flags(env, target, reuse):
+    command = " ".join(action(target, "MSBuildGraphBootstrap").argv)
+    if reuse:
+        env.expect.that_str(command).contains("-p:RulesMSBuildCopyEngine=false")
+        env.expect.that_str(command).contains("-p:UseAppHost=false")
+    else:
+        env.expect.that_bool("RulesMSBuildCopyEngine" in command).equals(False)
 
 def sdk_tests(name):
     """Register SDK checks with the supplied test name prefix.
@@ -110,143 +68,69 @@ def sdk_tests(name):
         name: Test name prefix.
     """
 
-    _generated_sdk(name = "generated_sdk", tags = ["manual"])
-    native.filegroup(name = "generated_sdk_dotnet", srcs = [":generated_sdk"], output_group = "dotnet", tags = ["manual"])
-    sdk_components_target(
-        name = "generated_sdk_components",
-        dotnet = ":generated_sdk_dotnet",
-        sdk = ":generated_sdk",
-        sdk_version = "11.0.101",
-        tags = ["manual"],
-    )
+    synthetic_sdk(name = "generated_sdk", tags = ["manual"])
+    expose_output_groups("generated_sdk", ["dotnet", "host_runtime"])
+    common = dict(dotnet = ":generated_sdk_dotnet", sdk_version = "11.0.101", tags = ["manual"])
+    sdk_components_target(name = "generated_sdk_components", sdk = ":generated_sdk", **common)
+    for kind, sdk in [("generated", ":generated_sdk"), ("classified", ":generated_sdk_components")]:
+        sdk_runner(name = kind + "_sdk_runner", sdk = sdk, project = "App.csproj", sources = ":sdk_files", **common)
     analysis_test(
         name = name + "_classified_sdk_membership",
         targets = {"raw": ":generated_sdk", "classified": ":generated_sdk_components"},
         impl = _classified_sdk,
-    )
-    sdk_runner(
-        name = "classified_sdk_runner",
-        dotnet = ":generated_sdk_dotnet",
-        sdk = ":generated_sdk_components",
-        sdk_version = "11.0.101",
-        project = "App.csproj",
-        sources = ":sdk_files",
-        tags = ["manual"],
     )
     analysis_test(
         name = name + "_classified_sdk_runner",
         target = ":classified_sdk_runner",
         impl = lambda env, target: env.expect.that_collection(paths(action(target, "MSBuildRunnerBootstrap").inputs)).contains_at_least(["tests/analysis/generated_sdk/dotnet", "tests/analysis/generated_sdk/sdk/11.0.101/mock.targets", "tests/analysis/sdk.txt"]),
     )
-    for mismatch in ["version", "dotnet"]:
-        msbuild_toolchain(
-            name = "classified_sdk_bad_" + mismatch,
-            dotnet = "dotnet" if mismatch == "dotnet" else ":generated_sdk_dotnet",
-            sdk = ":generated_sdk_components",
-            sdk_version = "11.0.100" if mismatch == "version" else "11.0.101",
-            runner = "Runner.dll",
-            tags = ["manual"],
-        )
-        failure_test(name + "_classified_sdk_bad_" + mismatch, ":classified_sdk_bad_" + mismatch, "SDK classification must match the declared dotnet and SDK version")
-    sdk_runner(
-        name = "generated_sdk_runner",
-        dotnet = ":generated_sdk_dotnet",
-        sdk = ":generated_sdk",
-        sdk_version = "11.0.101",
-        project = "App.csproj",
-        sources = ":sdk_files",
-        tags = ["manual"],
-    )
+    failure_cases(name + "_classified_sdk_bad", msbuild_toolchain, dict(common, sdk = ":generated_sdk_components", runner = "Runner.dll"), [
+        (case, overrides, "SDK classification must match the declared dotnet and SDK version")
+        for case, overrides in [("version", {"sdk_version": "11.0.100"}), ("dotnet", {"dotnet": "dotnet"})]
+    ], prefix = "classified_sdk_bad_")
     analysis_test(
         name = name + "_sdk_runner_exec_alignment",
         target = ":generated_sdk_runner",
         config_settings = {"//command_line_option:compilation_mode": "opt"},
         impl = _sdk_runner_exec_alignment,
     )
-    sdk_runtime(
-        name = "fake_sdk_host",
-        dotnet = "dotnet",
-        files = ":sdk_files",
-        runtime_identifier = "linux-arm64",
-        runtime_only = False,
-        sdk_version = "11.0.101",
-        tags = ["manual"],
-        version = "11.0.0",
-    )
-    analysis_test(
-        name = name + "_sdk_host_runfiles_host",
-        target = ":fake_sdk_host",
-        impl = _sdk_host_runfiles_host,
-    )
-    native.filegroup(name = "generated_sdk_host_runtime", srcs = [":generated_sdk"], output_group = "host_runtime", tags = ["manual"])
-    sdk_files(
-        name = "generated_sdk_declared",
-        srcs = [":generated_sdk"],
-        dotnet = ":generated_sdk_dotnet",
-        declared_subsets = True,
-        host_runtime = [":generated_sdk_host_runtime"],
-        tags = ["manual"],
-    )
-    sdk_files(
-        name = "generated_sdk_declared_forwarded",
-        srcs = [":generated_sdk_declared"],
-        dotnet = ":generated_sdk_dotnet",
-        tags = ["manual"],
-    )
-    for runtime_only in [False, True]:
-        suffix = "filtered" if runtime_only else "unfiltered"
-        sdk_runtime(
-            name = "generated_sdk_" + suffix,
-            dotnet = ":generated_sdk_dotnet",
-            files = ":generated_sdk",
-            runtime_identifier = "linux-arm64",
-            runtime_only = runtime_only,
-            tags = ["manual"],
-            version = "11.0.1",
-        )
-        analysis_test(
-            name = name + "_runtime_" + suffix,
-            target = ":generated_sdk_" + suffix,
-            impl = _runtime_filtered if runtime_only else _runtime_unfiltered,
-        )
-        sdk_runtime(
-            name = "generated_sdk_declared_" + suffix,
-            dotnet = ":generated_sdk_dotnet",
-            files = ":generated_sdk_declared_forwarded",
-            runtime_identifier = "linux-arm64",
-            runtime_only = runtime_only,
-            tags = ["manual"],
-            version = "11.0.1",
-        )
-        analysis_test(
-            name = name + "_runtime_declared_" + suffix,
-            target = ":generated_sdk_declared_" + suffix,
-            impl = _runtime_filtered if runtime_only else _runtime_unfiltered,
-        )
+    sdk_runtime(name = "fake_sdk_host", dotnet = "dotnet", files = ":sdk_files", runtime_identifier = "linux-arm64", runtime_only = False, sdk_version = "11.0.101", tags = ["manual"], version = "11.0.0")
+    analysis_test(name = name + "_sdk_host_runfiles_host", target = ":fake_sdk_host", impl = _sdk_host_runfiles_host)
+    for target, source, attrs in [
+        ("generated_sdk_declared", ":generated_sdk", {"declared_subsets": True, "host_runtime": [":generated_sdk_host_runtime"]}),
+        ("generated_sdk_declared_forwarded", ":generated_sdk_declared", {}),
+    ]:
+        sdk_files(name = target, srcs = [source], dotnet = ":generated_sdk_dotnet", tags = ["manual"], **attrs)
+    runtime = dict(dotnet = ":generated_sdk_dotnet", runtime_identifier = "linux-arm64", tags = ["manual"], version = "11.0.1")
+    for kind, files in [("", ":generated_sdk"), ("declared_", ":generated_sdk_declared_forwarded")]:
+        for runtime_only in [False, True]:
+            suffix = kind + ("filtered" if runtime_only else "unfiltered")
+            sdk_runtime(name = "generated_sdk_" + suffix, files = files, runtime_only = runtime_only, **runtime)
+            analysis_test(
+                name = name + "_runtime_" + suffix,
+                target = ":generated_sdk_" + suffix,
+                impl = lambda env, target, filtered = runtime_only: _runtime_membership(env, target, filtered),
+            )
     native.filegroup(name = "generated_sdk_off_root", srcs = [":generated_sdk", "sdk.txt"], tags = ["manual"])
-    sdk_runtime(
-        name = "generated_sdk_invalid_runtime",
-        dotnet = ":generated_sdk_dotnet",
-        files = ":generated_sdk_off_root",
-        runtime_identifier = "linux-arm64",
-        runtime_only = True,
-        tags = ["manual"],
-        version = "11.0.1",
-    )
+    sdk_runtime(name = "generated_sdk_invalid_runtime", files = ":generated_sdk_off_root", runtime_only = True, **runtime)
     failure_test(name + "_runtime_excluded_root_guard", ":generated_sdk_invalid_runtime", "SDK artifacts must be rooted beside dotnet:")
     msbuild_toolchain(name = "adapter_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":sdk_files", reuse_sdk_assemblies = True, tags = ["manual"])
     native.toolchain(name = "adapter_toolchain", toolchain = ":adapter_sdk", toolchain_type = "//msbuild:toolchain_type", tags = ["manual"])
     msbuild_graph_runner(name = "adapter_runner", tags = ["manual"])
     msbuild_sync_runner(name = "sdk_sync_runner", tags = ["manual"])
-    analysis_test(
-        name = name + "_graph_bootstrap_inputs",
-        targets = {"runner": ":adapter_runner", "sources": "//tools/GraphBuild:sources", "sdk": ":sdk_files"},
-        impl = _graph_bootstrap_inputs,
-    )
-    analysis_test(
-        name = name + "_sync_bootstrap_inputs",
-        targets = {"runner": ":sdk_sync_runner", "sources": "//tools/ProjectSync:sources", "sdk": ":sdk_files"},
-        impl = _sync_bootstrap_inputs,
-    )
-    analysis_test(name = name + "_adapter_defaults", target = ":adapter_runner", impl = _adapter_defaults)
-    analysis_test(name = name + "_adapter_reuse", target = ":adapter_runner", config_settings = {"//command_line_option:extra_toolchains": [str(Label(":adapter_toolchain"))]}, impl = _adapter_flags)
+    for kind, runner, tool, mnemonic in [
+        ("graph", ":adapter_runner", "GraphBuild", "MSBuildGraphBootstrap"),
+        ("sync", ":sdk_sync_runner", "ProjectSync", "MSBuildSyncBootstrap"),
+    ]:
+        analysis_test(
+            name = name + "_" + kind + "_bootstrap_inputs",
+            targets = {"runner": runner, "sources": "//tools/" + tool + ":sources", "sdk": ":sdk_files"},
+            impl = lambda env, targets, step = mnemonic: _bootstrap_inputs(env, targets, step),
+        )
+    for mode, settings in [("defaults", {}), ("reuse", platform_config(toolchains = [":adapter_toolchain"]))]:
+        analysis_test(
+            name = name + "_adapter_" + mode,
+            target = ":adapter_runner",
+            config_settings = settings,
+            impl = lambda env, target, reuse = (mode == "reuse"): _adapter_flags(env, target, reuse),
+        )
