@@ -197,7 +197,6 @@ exports_files(
     glob(
         [
             "benchmarks/*.py",
-            "scripts/source_runtime/*.py",
             "scripts/source_runtime/*.sh",
         ],
         allow_empty = True,
@@ -209,11 +208,9 @@ exports_files(
         "scripts/managed.sh",
         "scripts/release-native-tools.sh",
         "scripts/run-apple-container.sh",
-        "scripts/setup-source-runtime.py",
         "scripts/setup-source-runtime.sh",
         "scripts/setup-runtime-demo.sh",
         "scripts/starlark-tools.json",
-        "scripts/setup-runtime-demo.py",
         "scripts/toolchains.json",
     ] + _RUNTIME_APP,
     visibility = ["//tests/suites:__pkg__"],

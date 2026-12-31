@@ -22,21 +22,10 @@ _NATIVE = [
     "//tests/runtime:native_preparation_sources",
 ]
 
-_RUNTIME_HOST = _NATIVE + [
-    "tests/runtime/native_driver.py",
-    ".bazelversion",
-    _FIXTURE_HOST,
-    "scripts/setup-source-runtime.py",
-    "scripts/toolchains.json",
-    "examples/source-runtime-app/source.json",
-    "examples/source-runtime-app/source-x64.json",
-] + ["scripts/source_runtime/" + f + ".py" for f in ["__init__", "acquisition", "apple", "common", "containers", "linux", "native", "recipes", "state", "validation"]] + ["scripts/source_runtime/" + f + ".sh" for f in ["extract-rules", "relay", "bazel-options"]]
-
 _INPUTS = {
     "benchmarks/measure": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/snapshot.py"],
     "benchmarks/sustained": [_FIXTURE_HOST, ".bazelversion", "benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
     "source_sdk/worker_layer": ["//containers:glibc.py", "//containers:worker_layer.py"],
-    "host_tooling/source_runtime": _RUNTIME_HOST,
 }
 
 _PREPARATION = [".bazelversion", "//:runtime_preparation_fixtures", "//tests/runtime:subset_slices.json", "//tests/graph_build:runtime_fixtures"]
@@ -98,10 +87,18 @@ def contributor_tests(name = "contributor_tests"):
     fixture_test(
         name = "runtime_host",
         project = "tests/host_tooling/RuntimeHost/RuntimeHost.csproj",
-        data = _RUNTIME_HOST + [
+        data = [
+            ".bazelversion",
+            "global.json",
+            "//msbuild:debian-trixie.sha256",
             "//containers:debian-trixie.lock.json",
+            "examples/source-runtime-app/source.json",
+            "scripts/toolchains.json",
             "scripts/setup-source-runtime.sh",
             "scripts/setup-runtime-demo.sh",
+            "scripts/source_runtime/bazel-options.sh",
+            "scripts/source_runtime/extract-rules.sh",
+            "scripts/source_runtime/relay.sh",
             "tests/host_tooling/RuntimeHost/container.sh",
         ],
     )
@@ -117,7 +114,7 @@ def contributor_tests(name = "contributor_tests"):
     )
     runtime_strip_test(name = "source_sdk_runtime_strip")
     suites = {
-        "host_tooling": [":cache_recovery"],
+        "host_tooling": [":cache_recovery", ":runtime_host"],
         "applications": [":application_qualification"],
         "runtime": [":runtime_host", ":runtime_measurement", ":runtime_preparation", ":runtime_qualification"],
         "source_sdk": [":source_sdk_runtime_strip", ":source_sdk_qualification", ":source_sdk_sdk_benchmark", ":managed_SourceSdkArchiveTests", "//tests/analysis:sdk_declarations", "//tests/analysis:sdk_layouts"],

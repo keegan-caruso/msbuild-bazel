@@ -6,11 +6,7 @@ exports_files(
 )
 
 exports_files(
-    glob([
-        "RuntimeHost/*.py",
-        "RuntimeHost/*.sh",
-        "test_*.py",
-    ]),
+    ["RuntimeHost/container.sh"],
     visibility = ["//tests/suites:__pkg__"],
 )
 
