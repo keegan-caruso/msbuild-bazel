@@ -9,14 +9,30 @@ internal sealed partial class Qualification
     private static string Tool(string name) => GetFullPath(Env("RULES_MSBUILD_" + name.ToUpperInvariant(),
         Combine(Rules, $"tools/{name}/bin/Release/net11.0/{name}.dll")));
 
-    private static void Main(string[] args)
+    private static int Main(string[] args)
     {
         Environment.SetEnvironmentVariable("DOTNET_ROOT", Sdk);
         Environment.SetEnvironmentVariable("DOTNET_HOST_PATH", Dotnet);
+        if (args is ["runtime" or "avalonia", ..])
+        {
+            bool runtime = args[0] == "runtime";
+            string[] adapter = runtime
+                ? [Combine(Rules, "scripts/managed.sh"), "tests/graph_build/upstream/Qualification/Qualification.csproj", "benchmark"]
+                : [Combine(Here, "upstream/avalonia_worker.py")];
+            using var process = Process.Start(new ProcessStartInfo(runtime ? "bash" : Python, adapter.Concat(args.Skip(1))))!;
+            process.WaitForExit();
+            return process.ExitCode;
+        }
         var suite = new Qualification();
         var options = new Options(args.Skip(1).ToArray());
         switch (args.FirstOrDefault())
         {
+            case "synthetic-fixture":
+                int count = options.Positive("projects") ?? 8;
+                SyntheticFixture(options.Paths(1)[0], count);
+                break;
+            case "synthetic-edits": suite.SyntheticEdits(options.Paths(1)[0]); break;
+            case "qualification": suite.CompareRunners(options); break;
             case "synthetic": suite.Synthetic(options); break;
             case "lanes" when args.Length == 1: suite.Lanes(); break;
             case "edits": suite.Edits(options); break;
@@ -29,8 +45,9 @@ internal sealed partial class Qualification
             case "verify-sdk": suite.VerifySdk(options); break;
             case "verify-packages": suite.VerifyPackages(options); break;
             case "self-test" when args.Length == 1: suite.SelfTest(); break;
-            default: throw new ArgumentException("Expected synthetic, lanes, edits, publish, locked, incremental, partitions, sdk, recovery, verify-sdk, verify-packages or self-test. See benchmarks/README.md.");
+            default: throw new ArgumentException("Expected runtime, avalonia, synthetic, synthetic-fixture, synthetic-edits, qualification, lanes, edits, publish, locked, incremental, partitions, sdk, recovery, verify-sdk, verify-packages or self-test. See benchmarks/README.md.");
         }
+        return 0;
     }
 
     private static string Required(Options options, string key) =>

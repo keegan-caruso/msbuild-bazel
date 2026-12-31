@@ -78,11 +78,8 @@ internal sealed partial class Qualification
         foreach (string edit in new[] { "body", "api" })
         {
             for (int i = 0; i < samples; i++) foreach (string engine in engines) Build(engine, edit, i);
-            medians[edit] = engines.ToDictionary(e => e, e =>
-            {
-                var values = runs.Where(r => (string)r["engine"]! == e && (string)r["edit"]! == edit).Select(r => (double)r["wallSeconds"]!).Order().ToArray();
-                return (values[(samples - 1) / 2] + values[samples / 2]) / 2;
-            });
+            medians[edit] = engines.ToDictionary(e => e, e => Median(runs.Where(r => (string)r["engine"]! == e &&
+                (string)r["edit"]! == edit).Select(r => (double)r["wallSeconds"]!).ToList()));
         }
         Print(new { generated, conservative, restoreIncluded = false, projects, samples, medians, runs });
     });

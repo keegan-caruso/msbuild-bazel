@@ -4,13 +4,11 @@ Current methods remain separate from historical benchmark results:
 
 | Entry point | Scope |
 | --- | --- |
-| `scenarios.py` | Runtime, Avalonia and synthetic workload adapters |
-| `qualification.py` | Paired private compiler qualification against explicit runner paths |
-| `synthetic.py`, `synthetic_edits.py` | SDK 10.0.405 graph fixture and raw/Bazel edit parity |
+| [Managed driver](#managed-graph-benchmarks) | Runtime, Avalonia, synthetic graphs, edit controls and paired qualification |
 | `sustained.py` | Repeated catalog-app edits, HTTP/tests and Publish on qualified Linux ARM64 |
 | `measure.py`, `resources.py`, `snapshot.py` | Timing and failure records, resource sampling and owned input snapshots |
 
-Use each entry point's `--help` and record its revision, tool pins, inputs and
+Run benchmarks on Linux. Record the revision, tool pins, inputs and
 cache state. Current measured results and their limits are in
 [performance](../docs/performance.md).
 
@@ -29,6 +27,11 @@ Use a fresh `DIR` and disposable workspaces. Keep the generated profiles and JSO
 
 | Arguments after the project | Scope |
 | --- | --- |
+| `runtime WORKSPACE RESULTS --output-base BASE [--samples N]` | [Runtime benchmark](../tests/graph_build/upstream/README.md#graph-qualification). Use `runtime --help` for all options |
+| `avalonia WORKSPACE RESULTS --output-base BASE` | Forward arguments to the Python SimpleTheme worker. Use `avalonia --help` for edit selection |
+| `synthetic-fixture DIR [--projects N]` | Generate a package-free SDK 10.0.405 chain with `//:benchmark`. Defaults to eight projects |
+| `synthetic-edits DIR` | Check cold, no-op, body, resource and API builds on a four-project chain with Bazel and raw MSBuild |
+| `qualification DIR --baseline-runner DLL --candidate-runner DLL [--width N] [--depth N] [--samples N]` | Compare private ProjectSync builds on the same graph. Defaults to three alternating pairs, width and depth four |
 | `synthetic [--generated] [--conservative]` | Paired body/API edits with Restore outside both timers |
 | `lanes` | Check warm and clean MSBuild, fresh packages and separately reported Restore |
 | `edits WORKSPACE CONTRACT EDITS DIR [--only NAME ...] [--samples N] [--raw-state warm\|clean] [--raw-restore] [--package-state retained\|fresh] [--runner DLL]` | Run reviewed edits, restore source bytes and compare outputs. Repeated edits require a `sampleAfter` template with `${sample}` |
@@ -40,6 +43,20 @@ Use a fresh `DIR` and disposable workspaces. Keep the generated profiles and JSO
 | `recovery WORKSPACE DIR [--defaults]` | Compare [HTTP recovery](../docs/performance.md#bazel-only-recovery-after-project-cache-retirement) and edits on the width-eight locked fixture. Use inferred references for defaults |
 | `verify-sdk DIR --sdk SDK [--copy]` | Measure the production tree digest and mutation controls |
 | `verify-packages DIR --workspace ROOT --contract FILE --sdk SDK --prepared TREE [--samples N]` | Verify production payload digests and restore keys. Linux `--apply` supports repeated `--compare-runner DLL` and `--cold`. Only use `--cold` as root in a disposable guest because it drops system page caches |
+
+### Synthetic controls
+
+`synthetic-edits` runs Bazel first with an empty output base and no disk or
+remote action cache. It then uses the same downloaded SDK for raw builds with
+build servers disabled. Each engine must preserve the reference assembly until
+the API edit and change the implementation on each edit. The Bazel no-op must
+skip graph execution. Compare changes within each engine, since the roots differ.
+Keep `results.json`, execution logs and `*.measurement.json` together.
+
+For `qualification`, build both ProjectSync DLLs with the pinned SDK. Each run
+starts a new process and must regenerate identical JSON and Starlark declarations
+without writing `bin` or `obj` into the authored projects. Read per-run durations
+from `results.json` and medians from stdout.
 
 ### Build-time graph controls
 
