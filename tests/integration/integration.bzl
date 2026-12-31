@@ -61,6 +61,7 @@ GRAPH_ACCEPTANCE_CASES = [
     "graph_protocols",
     "graph_tools",
     "package_sdks",
+    "providers",
 ]
 
 # These consumers have private workspaces, servers and output bases. Account
@@ -155,6 +156,7 @@ UNIX_CASES = {
     "package_locks": {},
     "package_sdks": {},
     "project_groups": {},
+    "providers": dict(data = ["fixtures/providers/consumer.bzl"]),
     "solutions": dict(platforms = UNIX),
     "source_globs": {},
     "source_sdk": dict(helpers = ["source_sdk_progress.sh", "sdk_doctor_fixture.sh"]),
