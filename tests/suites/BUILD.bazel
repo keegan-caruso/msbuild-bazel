@@ -6,11 +6,13 @@ load(":managed.bzl", "direct_probe", "managed_tests")
 load(":repo_checks.bzl", "dotnet_tool_check", "release_bundle")
 load(":toolchain_tests.bzl", "toolchain_tests")
 
-test_adapter(name = "GraphBuild")
+TOOLS = [
+    "ArtifactTools",
+    "GraphBuild",
+    "ProjectSync",
+]
 
-test_adapter(name = "ArtifactTools")
-
-test_adapter(name = "ProjectSync")
+[test_adapter(name = tool) for tool in TOOLS]
 
 toolchain_tests(name = "toolchain_checks")
 
@@ -87,44 +89,29 @@ sh_binary(
     visibility = ["//visibility:public"],
 )
 
-sh_binary(
-    name = "buildifier",
-    srcs = ["run_starlark_tool.sh"],
-    args = ["$(rootpath @starlark_tools//:buildifier)"],
-    data = ["@starlark_tools//:buildifier"],
-    tags = ["manual"],
-    visibility = ["//visibility:public"],
-)
-
-sh_binary(
-    name = "buildozer",
-    srcs = ["run_starlark_tool.sh"],
-    args = ["$(rootpath @starlark_tools//:buildozer)"],
-    data = ["@starlark_tools//:buildozer"],
-    tags = ["manual"],
-    visibility = ["//visibility:public"],
-)
-
 [
-    dotnet_tool_check(
-        name = "dotnet_check_" + tool,
-        srcs = "//tools/%s:sources" % tool,
-        project = "//tools/%s:%s.csproj" % (tool, tool),
+    sh_binary(
+        name = tool,
+        srcs = ["run_starlark_tool.sh"],
+        args = ["$(rootpath @starlark_tools//:" + tool + ")"],
+        data = ["@starlark_tools//:" + tool],
+        tags = ["manual"],
+        visibility = ["//visibility:public"],
     )
     for tool in [
-        "ArtifactTools",
-        "GraphBuild",
-        "ProjectSync",
+        "buildifier",
+        "buildozer",
     ]
 ]
 
+[dotnet_tool_check(
+    name = "dotnet_check_" + tool,
+    tool = tool,
+) for tool in TOOLS]
+
 test_suite(
     name = "dotnet_checks",
-    tests = [
-        ":dotnet_check_ArtifactTools",
-        ":dotnet_check_GraphBuild",
-        ":dotnet_check_ProjectSync",
-    ],
+    tests = [":dotnet_check_" + tool for tool in TOOLS],
 )
 
 filegroup(
@@ -174,12 +161,22 @@ release_bundle(
 ]
 
 test_suite(
+    name = "integration_smoke",
+    tags = ["manual"],
+    tests = [
+        ":design_time",
+        ":graph_executable_launcher",
+        ":graph_executable_probe",
+        ":quickstart_app",
+        ":quickstart_tests",
+    ],
+)
+
+test_suite(
     name = "acceptance",
     tags = ["manual"],
     tests = [
         ":graph_design_time",
-        ":graph_executable_launcher",
-        ":graph_executable_probe",
         ":graph_output_ownership",
         ":graph_packaging_outputs",
         ":graph_private_assets",
@@ -189,22 +186,23 @@ test_suite(
         ":graph_sandbox_inputs",
         ":graph_signing",
         ":graph_source_groups",
+        ":integration_smoke",
         "//tests/integration:graph_acceptance",
     ],
 )
 
-direct_probe(
-    name = "graph_framework",
-    graph_tools = True,
-    inherit = ["GRAPH_FRAMEWORK_PACKAGES"],
-)
-
-direct_probe(
-    name = "graph_paths",
-    arm_linux = True,
-    graph_tools = True,
-    inherit = ["GRAPH_PROJECT_COUNT"],
-)
+[
+    direct_probe(
+        name = name,
+        arm_linux = arm_linux,
+        graph_tools = True,
+        inherit = [variable],
+    )
+    for name, variable, arm_linux in [
+        ("graph_framework", "GRAPH_FRAMEWORK_PACKAGES", False),
+        ("graph_paths", "GRAPH_PROJECT_COUNT", True),
+    ]
+]
 
 [
     direct_probe(

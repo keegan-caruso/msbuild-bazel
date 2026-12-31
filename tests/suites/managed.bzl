@@ -70,15 +70,13 @@ _GRAPH_CASES = {
 _RAW_GRAPH = ["//tests/graph_build:upstream/RuntimeRawGraph.cs.txt", "//tests/graph_build:upstream/RuntimeRawGraph.csproj.txt"]
 
 _DATA = {
-    "GraphInputIntegrity": ["//tools/GraphBuild:sources"],
     "GraphEntryProperties": _RAW_GRAPH,
     "GraphMeasurements": _RAW_GRAPH,
     "GraphManagedInputs": _RAW_GRAPH + ["//tests/runtime:Inventory.csproj.txt", "//tests/runtime:RawTimingLog.cs.txt"],
-    "GraphEvaluationReuse": ["//tools/GraphBuild:sources"],
     "GraphReviewedDependencies": ["//tests/graph_build:ShortDirectory.cs.txt", "//tools:ShortDirectory.cs"],
     "LauncherStaging": ["//msbuild/private:defaults.bzl"],
     "CodeStyle": ["//:.editorconfig", "//tools:Directory.Build.props"],
-    "DesktopInputs": ["//tools:AnalyzerConfigs.cs", "//tools/DesktopGraphHost:Program.cs"],
+    "DesktopInputs": ["//tools/DesktopGraphHost:Program.cs"],
     "ToolChecks": ["//:scripts/managed.sh", "check_toolchain.sh"],
 }
 
