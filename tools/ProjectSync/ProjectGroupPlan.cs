@@ -52,7 +52,7 @@ internal sealed class ProjectGroupPlan
         var group = plan.Groups[owner];
         foreach (var document in documents)
         {
-            ValidateProbes(project, document, group, relative, definitions);
+            CollectProbes(project, document, relative, group.SourcePaths.Contains, definitions);
             if (document.Imports.Any(import => HasWildcard(project.ExpandString(import.Project))) ||
                 document.Items.Any(item => item.ItemType.Equals("ProjectReference", StringComparison.OrdinalIgnoreCase) &&
                     HasWildcard(project.ExpandString(item.Include))))
@@ -75,14 +75,16 @@ internal sealed class ProjectGroupPlan
         }
     }
 
-    // Keep every successful probe in the evaluation inputs, even if it only
-    // affects a condition. Ignore comments and reject any calls outside the
-    // supported MSBuild elements, including calls in inactive branches.
-    private static void ValidateProbes(Project project, ProjectRootElement document, Group group,
-        Func<string, string> relative, HashSet<string> definitions)
+    // Keep successful probes even if they only affect a condition. Group
+    // validation rejects all unmodeled static calls. Inspection also serves
+    // whole graphs, where unrelated property functions remain valid.
+    internal static void CollectProbes(Project project, ProjectRootElement document, Func<string, string> relative,
+        Func<string, bool> allowed, ISet<string> definitions, bool inspection = false)
     {
         const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
-        const string probe = @"\bExists\s*\(|\$\(\s*\[";
+        const string staticCall = @"\$\(\s*\[";
+        const string fileCall = staticCall + @"\s*(?:MSBuild\s*\]\s*::\s*Get(?:Path|DirectoryName)OfFileAbove|System\.IO\.(?:File|Directory))";
+        var probe = @"\bExists\s*\(|" + (inspection ? fileCall : staticCall);
         const string argument = @"(?:[^()$]|\$\([\w.-]+\))+";
         const string above = @"\$\(\[MSBuild\]::GetPathOfFileAbove\((" + argument + @")\)\)";
         const string exists = @"\bExists\s*\((" + argument + @")\)";
@@ -131,7 +133,7 @@ internal sealed class ProjectGroupPlan
                 }
                 return RequireSource(Expand("$([MSBuild]::GetPathOfFileAbove(" + args + "))"));
             }, options);
-            if (text.Contains("$([", StringComparison.Ordinal))
+            if (Regex.IsMatch(text, inspection ? fileCall : staticCall, options))
             {
                 throw Unsupported();
             }
@@ -184,9 +186,9 @@ internal sealed class ProjectGroupPlan
         string RequireSource(string file)
         {
             var source = file.Length != 0 ? relative(file) : "";
-            if (!group.SourcePaths.Contains(source) || !File.Exists(file))
+            if (!allowed(source) || !File.Exists(file))
             {
-                throw Unsupported();
+                throw Unsupported(source);
             }
             if (source.EndsWith(".cs", StringComparison.Ordinal))
             {
@@ -196,8 +198,9 @@ internal sealed class ProjectGroupPlan
             return file;
         }
 
-        InvalidDataException Unsupported() => new("Scoped project groups require paths without filesystem probes " +
-            "unless Exists or GetPathOfFileAbove resolves to a file in srcs or shared_srcs: " + relative(document.FullPath));
+        InvalidDataException Unsupported(string? source = null) => new("Scoped project groups require paths without filesystem probes " +
+            "unless Exists or GetPathOfFileAbove resolves to a file in srcs or shared_srcs: " + relative(document.FullPath) +
+            (string.IsNullOrEmpty(source) ? "" : " -> " + source));
     }
 
     internal void ValidateGraph(EvaluatedGraph evaluated, SyncOptions options)

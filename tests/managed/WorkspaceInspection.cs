@@ -72,6 +72,95 @@ public sealed class WorkspaceInspection : ToolFixture
     }
 
     [Fact]
+    public void InspectedProbeSourcesReproduceTheGroupContract()
+    {
+        Write("Custom.props", """
+            <Project>
+              <PropertyGroup Condition="Exists('$(MSBuildThisFileDirectory)$(MSBuildThisFileName).tag')">
+                <AssemblyName>ProbeMatched</AssemblyName>
+              </PropertyGroup>
+            </Project>
+            """);
+        Write("Custom.tag", "shared");
+        Write("App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <Import Project="$([MSBuild]::GetPathOfFileAbove('Custom.props'))" />
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <OutputPath Condition="Exists('feature.tag')">../custom/</OutputPath>
+              </PropertyGroup>
+              <ItemGroup><None Remove="feature.tag" /></ItemGroup>
+            </Project>
+            """);
+        Write("App/feature.tag", "local");
+        Write("App/Code.cs", "public class Code {}");
+        var report = Inspect();
+        Assert.Empty(report["diagnostics"]!.AsArray());
+        var app = Assert.Single(report["directories"]!["App"]!.AsArray())!;
+        EqualJson("""["App/App.csproj","App/Code.cs","App/feature.tag"]""", app["ownedSources"]);
+        EqualJson("""["Custom.props","Custom.tag"]""", app["sharedSources"]);
+        Assert.Equal("ProbeMatched", app["assemblyName"]!.GetValue<string>());
+        Assert.Equal("custom/net11.0", app["outputPath"]!.GetValue<string>());
+
+        var sources = app["ownedSources"]!.AsArray().Concat(app["sharedSources"]!.AsArray())
+            .Select(file => file!.GetValue<string>()).ToArray();
+        Write("paths.params", string.Join('\n', sources) + "\n");
+        Write("inputs.json", """{"Inputs":[],"Packages":[]}""");
+        Write("groups.json", $$$$"""
+            {"root":"//:app","groups":{"//:app":{
+              "projects":{"App/App.csproj":{"framework":"net11.0","assembly":"ProbeMatched.dll","kind":"Library","output":"custom/net11.0"}},
+              "sources":{{{{Serialize(sources)}}}},"deps":[]}}}
+            """);
+        DotnetRun([Runner, "prepare", PathOf("paths.params"), PathOf("out"), "-", PathOf("inputs.json"), "-", SelectedSdk,
+            "App/App.csproj", "--configuration", "Release", "--group-plan", PathOf("groups.json"), "--contract-only"], Root).Check();
+        var digests = ReadJson("out/graph.generated.json")["DefinitionDigests"]!;
+        foreach (var marker in new[] { "Custom.tag", "App/feature.tag" })
+            Assert.Equal(FileHash(marker), digests[marker]!.GetValue<string>());
+
+        var excluded = Inspect("--exclude", "Custom.tag");
+        var diagnostic = Assert.Single(excluded["diagnostics"]!.AsArray())!;
+        Assert.Equal("unsupported-probe", diagnostic["code"]!.GetValue<string>());
+        Assert.Contains("Custom.tag", diagnostic["message"]!.GetValue<string>());
+        var filtered = Assert.Single(excluded["directories"]!["App"]!.AsArray())!;
+        EqualJson("""["Custom.props"]""", filtered["sharedSources"]);
+        Assert.Equal("App", filtered["assemblyName"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("Exists('missing.tag')")]
+    [InlineData("Exists('*.tag')")]
+    [InlineData("Exists('Code.cs')")]
+    [InlineData("Exists('../Lib/Lib.csproj')")]
+    [InlineData("$([System.IO.File]::Exists('Code.cs'))")]
+    public void DiagnosesUnsupportedProbesWithoutLosingProjects(string condition)
+    {
+        Write("App/App.csproj", Library.Replace("</PropertyGroup>", $"""<Marked Condition="{condition}">1</Marked></PropertyGroup>"""));
+        Write("App/Code.cs", "");
+        Write("Lib/Lib.csproj", Library);
+        var report = Inspect();
+        var diagnostic = Assert.Single(report["diagnostics"]!.AsArray())!;
+        Assert.Equal("unsupported-probe", diagnostic["code"]!.GetValue<string>());
+        Assert.Equal("App/App.csproj", diagnostic["path"]!.GetValue<string>());
+        Assert.Equal(2, report["directories"]!.AsObject().Count);
+        EqualJson("""["Lib/Lib.csproj"]""", report["directories"]!["Lib"]![0]!["ownedSources"]);
+    }
+
+    [Fact]
+    public void InspectsConditionsAlongsideOrdinaryPropertyFunctions()
+    {
+        Write("App/App.csproj", Library.Replace("</PropertyGroup>", """
+            <AssemblyName Condition="Exists('../version.tag')">$([System.String]::Copy('FromProps'))</AssemblyName>
+            </PropertyGroup>
+            """));
+        Write("version.tag", "");
+        var report = Inspect();
+        Assert.Empty(report["diagnostics"]!.AsArray());
+        var app = Assert.Single(report["directories"]!["App"]!.AsArray())!;
+        Assert.Equal("FromProps", app["assemblyName"]!.GetValue<string>());
+        EqualJson("""["version.tag"]""", app["sharedSources"]);
+    }
+
+    [Fact]
     public void ClassifiesOverlappingRootSourcesAndSkipsTemporaryResolverFiles()
     {
         Write("Tests.csproj", Library.Replace("<PropertyGroup>", "<PropertyGroup><OutputType>Exe</OutputType>"));
