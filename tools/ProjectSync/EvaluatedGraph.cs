@@ -56,6 +56,7 @@ internal sealed class EvaluatedGraph(
     internal ProjectAssetsCache AssetsCache => inventory.AssetsCache;
     internal bool StandardSdkRestore => eligibility.StandardSdkRestore;
     internal bool PlainReferences => eligibility.PlainReferences;
+    internal bool Grouped => settings.Options.GroupPlan is not null;
     internal bool GroupRestore => eligibility.GroupRestore;
 
     internal string Key(ProjectGraphNode node) => nodeKeys[node];

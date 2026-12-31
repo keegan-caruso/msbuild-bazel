@@ -97,18 +97,19 @@ def declare_group(ctx, projects, srcs, shared, source_paths, shared_paths, depen
         plan = plan,
     )
 
-def group_scopes(group):
+def group_scopes(groups):
     """Validate and index scope records once at the grouped Sync boundary.
 
     Args:
-      group: Root ProjectGroupInfo.
+      groups: Root ProjectGroupInfo providers.
 
     Returns:
       Local scope records keyed by label, without copying their source closures.
     """
     scopes = {}
     owners = {}
-    for record in group.records.to_list():
+    records = depset(transitive = [group.records for group in groups])
+    for record in records.to_list():
         if record.label in scopes and scopes[record.label].plan != record.plan:
             fail("Conflicting declarations for project group: " + record.label)
         scopes[record.label] = record

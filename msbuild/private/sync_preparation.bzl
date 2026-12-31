@@ -55,14 +55,13 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
 
     # Filegroups and group dependencies hide authored imports from the macro.
     # The resolved source classification is shared by Sync, Restore and Build.
-    group = ctx.attr.group[ProjectGroupInfo] if ctx.attr.group else None
+    groups = [target[ProjectGroupInfo] for target in ctx.attr.groups]
     files = ctx.files.srcs
-    if group:
-        sources = group.source_set
-    else:
+    if not groups:
         _validate_sources(ctx, files)
-        sources = source_sets(files)
-    qualification = "membership" if ctx.attr.infer_membership and sources.plain_cs else ctx.attr.qualification
+    sources = None if groups else source_sets(files)
+    plain_cs = all([group.source_set.plain_cs for group in groups]) if groups else sources.plain_cs
+    qualification = "membership" if ctx.attr.infer_membership and plain_cs else ctx.attr.qualification
     if qualification == "inferred" and tc.is_windows:
         fail("Inferred qualification requires direct POSIX Sync preparation")
     stage = None
@@ -92,8 +91,8 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
         restore_sources_only = not (ctx.attr.inputs or ctx.attr.build_inputs or ctx.attr.bindings or ctx.attr.package_inputs or ctx.attr.package_locks),
         compile_placeholders = qualification in ["membership", "inferred"],
     )
-    if group:
-        scopes = group_scopes(group)
+    if groups:
+        scopes = group_scopes(groups)
         contracts = {
             label: _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope, qualification)
             for label, scope in scopes.items()
@@ -102,12 +101,13 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
         for label, scope in scopes.items():
             output_groups["group_contract_" + scope.name] = depset([contracts[label]])
         providers = [
-            DefaultInfo(files = depset([contracts[group.label]])),
+            DefaultInfo(files = depset([contracts[group.label] for group in groups])),
             OutputGroupInfo(**output_groups),
-            coverage_common.instrumented_files_info(ctx, dependency_attributes = ["group"]),
+            coverage_common.instrumented_files_info(ctx, dependency_attributes = ["groups"]),
             ProjectGroupContractsInfo(
                 label = ctx.label,
-                group = group,
+                group = groups[0] if len(groups) == 1 else None,
+                groups = tuple(groups),
                 contracts = contracts,
                 plans = {label: scope.plan for label, scope in scopes.items()},
                 selection_errors = group_selection_errors(scopes),
@@ -155,7 +155,7 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope,
     source_inputs = scope.source_set.content if qualification in ["membership", "inferred"] else scope.srcs
 
     # Build-time consumers need only JSON; runnable publishers retain both files.
-    if ctx.attr.group:
+    if ctx.attr.groups:
         group_name = scope.name.replace("%", "%25").replace("/", "%2F")
         directory = ctx.label.name + ".sync-groups/" + group_name
     else:
@@ -176,7 +176,7 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope,
     if restricted:
         environment[SINGLE_NODE_ENV] = "1"
     inputs = [manifest]
-    if ctx.attr.group:
+    if ctx.attr.groups:
         inputs.append(scope.plan)
         flags.extend(["--group-plan", scope.plan])
     if stage:
@@ -191,7 +191,7 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope,
         resource_set = (single_node_resources if restricted else graph_resources) if "--resolve-references" in QUALIFICATION_FLAGS[qualification] else None,
         execution_requirements = {"block-network": "1"},
         mnemonic = "MSBuildSyncPrepare",
-        progress_message = "Qualifying MSBuild group %s" % scope.name if ctx.attr.group else "Qualifying declared MSBuild graph %s" % ctx.label,
+        progress_message = "Qualifying MSBuild group %s" % scope.name if ctx.attr.groups else "Qualifying declared MSBuild graph %s" % ctx.label,
     )
 
     # Let Bazel expand the declared file list, including on standalone
