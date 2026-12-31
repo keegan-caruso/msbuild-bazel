@@ -1,8 +1,9 @@
 """Overlapping consumers of one deferred grouped runtime closure."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_test")
+load("//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test")
 load("//msbuild:graph.bzl", "msbuild_graph_generated")
+load("//msbuild/testing:defs.bzl", "msbuild_graph")
 load(":helpers.bzl", "action_names", "failure_test", "paths", "request", "runfile_paths")
 
 _APP = "App/bin/Release/net11.0"

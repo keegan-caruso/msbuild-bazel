@@ -50,8 +50,7 @@ internal sealed partial class Qualification
         byte[] before = File.ReadAllBytes(build), original = File.ReadAllBytes(source);
         string body = ReplaceAnchor(Encoding.UTF8.GetString(original), "=> 1;", "=> 42;");
         string api = ReplaceAnchor(body, " }", " public static int Extra() => 123; }");
-        string staging = lane == "staged" ? "sandbox_inputs=False, " : "sandbox_inputs=True, ";
-        string extra = lane == "default" ? "" : $", cache_restore=True, {staging}partitions={Literal(groups)}";
+        string extra = lane == "default" ? "" : $", cache_restore=True, partitions={Literal(groups)}";
         try
         {
             File.AppendAllText(build, $"\napp_graph(name=\"recovery\"{extra})\n");
@@ -67,6 +66,7 @@ internal sealed partial class Qualification
                     "--jobs=4", "--local_resources=cpu=4", "--extra_execution_platforms=//:restricted", "--disk_cache=",
                     "--remote_cache=" + url, "--remote_cache_async=false", "--remote_max_connections=8", "--remote_download_outputs=all",
                     "--remote_upload_local_results=" + (readOnly ? "false" : "true"), "--execution_log_json_file=" + trace];
+                if (lane is not ("staged" or "default")) command.Add("--@rules_msbuild//msbuild:sandbox_inputs=true");
                 if (OperatingSystem.IsLinux()) command.Add("--strategy=MSBuildGraph=linux-sandbox");
                 string log = Combine(folder, name + ".log");
                 double seconds = Math.Round(Timed(() => Run(root, [.. command], log)), 3);
@@ -158,7 +158,7 @@ internal sealed partial class Qualification
                 app_graph(name="no_plan", partitions=None)
                 app_graph(name="no_cache", cache_restore=False)
                 app_graph(name="retained", retain_intermediates=True)
-                app_graph(name="staged_default", sandbox_inputs=False)
+                app_graph(name="staged_default")
 
                 """);
             var labels = Run(root, ["--batch", "query", "//:*"]).Lines;

@@ -5,7 +5,7 @@ internal sealed partial class Scenario
     public void RestoreInputs()
     {
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_sync")
             msbuild_sync(name="sync",projects=["P0/P0.csproj"],mappings="producer.json",qualification="auto")
             """ + "\n");
         Write("producer.json", """{"projectDefaults":{"preparedRestore":true}}""");
@@ -16,7 +16,8 @@ internal sealed partial class Scenario
         Write("producer.generated.bzl", Read(GraphDefs).Replace(Contract, "producer.generated.json"));
         Delete(GraphDefs);
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync", "msbuild_graph_binary", "msbuild_graph_output")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_output")
+            load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_sync")
             load(":producer.generated.bzl", producer_graph="app_graph")
             producer_graph(name="producer")
             msbuild_graph_output(name="references",graph=":producer",path="P0/bin/Release/net10.0",directory=True)
@@ -103,7 +104,7 @@ internal sealed partial class Scenario
                 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_package","msbuild_package_lock", "msbuild_sync")
                 {{NugetArchive("package", "Fixture.Copy", "1.0.0", archive)}}
                 msbuild_package_lock(name="packages",packages=[":package"])
-                msbuild_sync(name="sync",qualification="auto",package_lock=":packages",projects=["P2/P2.csproj"],mappings="copies.json")
+                msbuild_sync(name="sync",package_lock=":packages",projects=["P2/P2.csproj"],mappings="copies.json")
                 """ + "\n");
             const string root = ".nuget/fixture.copy/1.0.0/";
             var bindings = new JsonObject();

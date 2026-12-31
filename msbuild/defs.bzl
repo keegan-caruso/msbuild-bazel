@@ -64,7 +64,7 @@ def _declare_workspace_common(name, projects, graph, test_projects, mappings, pa
     graph(name = "graph")
     _msbuild_explain(name = "explain", target = "//:" + name, tags = ["manual"])
     if publish:
-        graph(name = "publish_graph", target = "Publish", runner = ":graph_runner")
+        graph(name = "publish_graph", target = "Publish")
     return True
 
 def msbuild_workspace(name, graph = None, project = None, library = False, apps = {}, libraries = {}, tests = None, mappings = None, package_lock = None, test_options = {}):

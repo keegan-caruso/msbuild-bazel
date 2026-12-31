@@ -133,7 +133,11 @@ internal static class GraphGenerator
             InputTrees: view?.InputTrees is { Count: > 0 } trees ? trees : null,
             CppCliHelpers: cppCliHelpers,
             GeneratedBy: "ProjectSync",
-            GroupRestoreEligible: qualified.GroupRestoreEligible);
+            GroupRestoreEligible: qualified.GroupRestoreEligible)
+        {
+            NativeAot = evaluated.Graph.ProjectNodes.Any(node =>
+                node.ProjectInstance.GetPropertyValue("PublishAot").Equals("true", StringComparison.OrdinalIgnoreCase))
+        };
     }
 
     private static int ComputeContractVersion(

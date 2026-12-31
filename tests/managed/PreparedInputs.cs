@@ -107,6 +107,23 @@ public sealed class PreparedInputs : ContractFixture
     }
 
     [Fact]
+    public void OrdinaryLockFallbackIsIndependentOfStarlarkEmission()
+    {
+        const string inputs = """{"inputs":[],"packages":[],"packageLock":"//:empty"}""";
+        using var scratch = new TemporaryFolder();
+        byte[] Generate(string name, params string[] flags)
+        {
+            string output = scratch.At(name);
+            var result = Prepare([App, "Program.cs"], output, bindings: inputs, flags: flags);
+            Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+            return File.ReadAllBytes(Path.Combine(output, Contract));
+        }
+        var full = Generate("full");
+        Assert.False(JsonNode.Parse(full)!["GroupRestoreEligible"]!.GetValue<bool>());
+        Assert.Equal(full, Generate("contract-only", "--contract-only"));
+    }
+
+    [Fact]
     public void PreparedSourcesRejectInvalidLists()
     {
         string output = PathOf("prepared");

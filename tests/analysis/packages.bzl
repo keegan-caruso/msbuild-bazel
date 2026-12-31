@@ -1,8 +1,9 @@
 """Shared NuGet closures, lock selection and deferred archive staging."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "MSBuildPackageInfo", "MSBuildPackageLockInfo", "msbuild_graph", "msbuild_nuget_package", "msbuild_package_lock")
+load("//msbuild:defs.bzl", "MSBuildPackageInfo", "MSBuildPackageLockInfo", "msbuild_nuget_package", "msbuild_package_lock")
 load("//msbuild:nuget.bzl", "nuget_inventory")
+load("//msbuild/testing:defs.bzl", "msbuild_graph")
 load(":helpers.bzl", "action", "dual_mode_test", "failure_test", "paths", "request")
 
 def _closures(env, targets):

@@ -7,11 +7,14 @@ def _cases():
     projects = ["App.csproj"]
     contract = "contract.json"
     cases = {
+        "contract_qualification": (msbuild_contract, dict(qualification = "membership"), "selects qualification automatically"),
+        "graph_runner": (msbuild_graph, dict(contract = contract, runner = None), "selects the graph runner automatically"),
+        "graph_sandbox_inputs": (msbuild_graph, dict(contract = contract, sandbox_inputs = False), "sandbox_inputs build flag"),
+        "sync_qualification": (msbuild_sync, dict(qualification = "auto"), "selects qualification automatically"),
         "missing_srcs": (msbuild_contract, dict(projects = projects), "msbuild_contract requires a complete srcs workspace snapshot"),
     }
     for option, macro, value, attrs in [
         ("cache_restore", msbuild_graph, False, dict(contract = contract)),
-        ("qualification", msbuild_sync, "auto", {}),
         ("tests", msbuild_workspace, [], dict(project = "App.csproj")),
     ]:
         attrs[option] = select({"//conditions:default": value})

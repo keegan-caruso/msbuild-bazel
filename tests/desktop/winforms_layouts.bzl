@@ -1,7 +1,7 @@
 """Checked reference/runtime trees for the WinForms source fixture."""
 
 load("//msbuild:defs.bzl", "msbuild_layout")
-load("//msbuild/testing:defs.bzl", "bootstrap_project")
+load("//msbuild/testing:internal.bzl", "bootstrap_project")
 load("//tests/desktop/packs:defs.bzl", _winforms_packs = "winforms_packs")
 
 winforms_packs = _winforms_packs

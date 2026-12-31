@@ -26,7 +26,7 @@ internal sealed partial class Scenario
                 projectDefaults = new { documents = Document(AppProject, [target], task == null ? [] : [task]) }
             });
         }
-        Write(BuildFile, "load(\"@rules_msbuild//msbuild:defs.bzl\",\"msbuild_sync\")\n" + declarations + "\n");
+        Write(BuildFile, "load(\"@rules_msbuild//msbuild/testing:defs.bzl\",\"msbuild_sync\")\n" + declarations + "\n");
         PackageSync();
         BuildFileBuilder.AppendApp(AppProject);
         WorkerRun(41, flags: []);

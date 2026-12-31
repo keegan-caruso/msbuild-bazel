@@ -12,6 +12,12 @@ internal static class GraphRunner
         var rawContract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(request.Contract))
             ?? throw new InvalidDataException("Missing graph contract");
         rawContract = options.ApplyArguments(rawContract);
+        if (options.ManagedSdk && (rawContract.NativeAot ||
+            rawContract.Properties.Any(pair => pair.Key.Equals("PublishAot", StringComparison.OrdinalIgnoreCase) && pair.Value.Equals("true", StringComparison.OrdinalIgnoreCase)) ||
+            rawContract.Projects.Keys.Any(path => !path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))))
+        {
+            throw new InvalidDataException("managed_sdk requires C# projects without NativeAOT. Set managed_sdk = False for a full SDK.");
+        }
         var declaredSdk = Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? throw new InvalidDataException("DOTNET_ROOT is required");
         using var selectedSdk = new SdkDirectory(Path.Combine(declaredSdk, "sdk", rawContract.SdkVersion));
         MSBuildContext.Bind(selectedSdk.Path);
@@ -69,7 +75,7 @@ internal static class GraphRunner
         GraphDirectories.Prepare(contract, contractFiles, create: request.Mode is "action" or "prepare" or "partition-restore");
         if (request.Mode == "partition-restore")
         {
-            PartitionRestore.Create(contract, root, sdkRoot, destination ?? throw new InvalidDataException("Missing restore destination"), options.SingleNode, options.ScopedRestore);
+            PartitionRestore.Create(contract, root, sdkRoot, destination ?? throw new InvalidDataException("Missing restore destination"), options.SingleNode, options.ScopedRestore, options.RequirePortableRestore);
             return 0;
         }
         if (request.Mode == "prepare")
@@ -108,6 +114,11 @@ internal static class GraphRunner
             Links: links,
             VerifiedDigests: verifiedDigests,
             CaptureInputDigests: request.Mode != "inspect"));
+        if (options.ManagedSdk && inputs.Graph.ProjectNodes.Any(node =>
+            node.ProjectInstance.GetPropertyValue("PublishAot").Equals("true", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidDataException("NativeAOT requires the full SDK. Set managed_sdk = False.");
+        }
         if (designTime)
         {
             return DesignTimeBuild.Run(inputs, root, report);

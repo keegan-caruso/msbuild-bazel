@@ -1,11 +1,12 @@
 """Coverage metadata stays shared until the requesting test launcher."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "MSBuildGraphInfo", "msbuild_graph", "msbuild_graph_test")
+load("//msbuild:defs.bzl", "MSBuildGraphInfo", "msbuild_graph_test")
 
 # Exercise the precedence helper with real File identities and an overlapping DAG.
 # buildifier: disable=bzl-visibility
 load("//msbuild/private:coverage.bzl", "merge_coverage_sources")
+load("//msbuild/testing:defs.bzl", "msbuild_graph")
 load(":helpers.bzl", "FAKE_SDK_PLATFORM", "request", "runfile_paths")
 
 def _coverage_view_impl(ctx):

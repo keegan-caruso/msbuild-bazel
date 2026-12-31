@@ -104,7 +104,7 @@ internal static partial class Preparation
             msbuild_layout(name="app_source_runtime", paths={{Serialize(paths)}})
             msbuild_runtime(name="app_host", layout=":app_source_runtime", entry_point="dotnet", runtime_identifier="linux-arm64", version="{{RuntimeVersion}}", env={"RUNTIME_PROVIDER":"source"})
             msbuild_package_lock(name="app_reference_packs", packages={{Serialize(labels)}})
-            msbuild_graph(name="app_build", runner=":graph_runner", package_lock=":app_reference_packs", contract="app/contract.json", source_root="app", srcs=["app/App.csproj","app/Program.cs"])
+            msbuild_graph(name="app_build", package_lock=":app_reference_packs", contract="app/contract.json", source_root="app", srcs=["app/App.csproj","app/Program.cs"])
             msbuild_graph_binary(name="app", graph=":app_build", assembly="bin/Release/net10.0/App.dll", runtime_host=":app_host")
             msbuild_graph_test(name="app_test", graph=":app_build", assembly="bin/Release/net10.0/App.dll", runtime_host=":app_host")
 
