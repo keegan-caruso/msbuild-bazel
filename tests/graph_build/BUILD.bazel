@@ -25,6 +25,15 @@ exports_files(
     visibility = ["//tests/integration:__pkg__"],
 )
 
+qualification_sources(
+    name = "cache_recovery",
+    directory = "Cache",
+    shared = [
+        "//tests/support:harness_sources",
+        "RecoveryTools.cs",
+    ],
+)
+
 _APP = [
     "//tests/managed:GraphChain.cs",
     "//tests/support:harness_sources",
