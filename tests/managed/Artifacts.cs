@@ -250,6 +250,7 @@ public sealed class Artifacts : ArtifactFixture
             test "$PATH" = "$DOTNET_ROOT"
             # Use the POSIX utility search path only in this recording shim.
             test -z "${RULES_MSBUILD_PARTITION_ASSETS:-}"
+            test "$RULES_MSBUILD_GRAPH_ARGS" = '["-p:One=first","/property:TWO=a = b"]'
             case "$3" in
                 prepare)
                     command -p mkdir -p "$7"
@@ -276,6 +277,7 @@ public sealed class Artifacts : ArtifactFixture
                 target = "Build",
                 prepare,
                 prepared = prepare ? null : PathOf("restore tree"),
+                args = new[] { "-p:One=first", "/property:TWO=a = b" },
                 inputs = new[] { new { source = PathOf("source.txt"), destination = "source.txt" } }
             });
         }

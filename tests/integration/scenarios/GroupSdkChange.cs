@@ -25,8 +25,7 @@ internal sealed partial class Scenario
         Write("SdkProbe/packages.lock.json", """{"version":1,"dependencies":{".NETStandard,Version=v2.1":{}}}""");
         Write("mappings.json", """{"projectDefaults":{"preparedRestore":false}}""");
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_project_group")
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_package", "msbuild_package_lock")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_project_group", "msbuild_nuget_package", "msbuild_package_lock")
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract")
             exports_files(["global.json"])
             msbuild_nuget_package(name = "netstandard_pack", package_id = "NETStandard.Library.Ref", version = "2.1.0",

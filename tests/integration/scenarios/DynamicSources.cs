@@ -162,7 +162,7 @@ internal sealed partial class Scenario
         Write("Program.cs", "System.Console.WriteLine(RootValue.Value());\n");
         Write("mappings.json", """{"projects":{"App.csproj":{"compileGlobs":["**/*.cs"]}}}""");
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
             msbuild_sync(name = "sync", projects = ["App.csproj"], mappings = "mappings.json")
 
             """);

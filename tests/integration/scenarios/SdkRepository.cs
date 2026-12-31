@@ -129,7 +129,7 @@ internal sealed partial class Scenario
         const string core = "dotnet.runtime(name=\"runtime\",version=\"42.0.7\",platforms=[\"linux-arm64\"],metadata_urls=[METADATA])";
         QueryCase(core);
         QueryCase(core + "\n" + core.Replace("name=\"runtime\"", "name=\"runtime_linux_arm64\""),
-            error: "Duplicate runtime repository name: runtime_linux_arm64");
+            error: "Duplicate SDK/runtime repository name: runtime_linux_arm64");
         QueryCase(core, error: "Checksum", digest: new string('0', 128));
         QueryCase(core, error: "missing declared layout component", version: "42.0.6");
         QueryCase(core, error: "hash must be SHA-512 hex", digest: "");

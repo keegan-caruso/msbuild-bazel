@@ -44,7 +44,7 @@ internal sealed partial class Scenario
         Contains(Remote("edit", "run", ["//:app"], graph), Greeting);
         Append(BuildFile, """
 
-            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_explain")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_explain")
             msbuild_explain(name="explain", target="//:graph")
             """);
         Contains(Remote("explain", "run", ["//:explain", "--", Log("app"), Log("edit")]), "changed Library/Message.cs");
@@ -66,7 +66,7 @@ internal sealed partial class Scenario
         VerifyDelivery(2);
 
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
             msbuild_sync(name="sync", projects=["App/App.csproj"])
 
             """);
@@ -81,8 +81,7 @@ internal sealed partial class Scenario
         Write(LeafProject, SdkProject(items: """<ItemGroup><PackageReference Include="Number" Version="1.0.0" /></ItemGroup>"""));
         Write(LeafCode, "public static class Leaf { public static int Value() => Number.Value; }");
         Write(BuildFile, $$"""
-            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_package", "msbuild_package_lock")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync", "msbuild_nuget_package", "msbuild_package_lock")
             {{NugetArchive("number", "Number", "1.0.0", "Number.1.0.0.nupkg")}}
             msbuild_package_lock(name="lock", packages=[":number"])
             msbuild_sync(name="sync", projects=["App/App.csproj"], qualification="auto", mappings="mapping.json", package_lock=":lock")

@@ -30,6 +30,7 @@ def _graph_command(ctx):
     run_staged_graph(ctx, struct(shared = False, cached = False, scope = None, selection = None), struct(
         tc = tc,
         args = args,
+        graph_args = [],
         inputs = depset([source, tree]),
         tools = depset([tc.dotnet]),
         outputs = [output],

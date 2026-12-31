@@ -11,6 +11,7 @@ internal static class GraphRunner
         published = null;
         var rawContract = JsonSerializer.Deserialize<GraphContract>(File.ReadAllText(request.Contract))
             ?? throw new InvalidDataException("Missing graph contract");
+        rawContract = options.ApplyArguments(rawContract);
         var declaredSdk = Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? throw new InvalidDataException("DOTNET_ROOT is required");
         using var selectedSdk = new SdkDirectory(Path.Combine(declaredSdk, "sdk", rawContract.SdkVersion));
         MSBuildContext.Bind(selectedSdk.Path);

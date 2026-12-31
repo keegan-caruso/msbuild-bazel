@@ -37,6 +37,15 @@ def _generated_restore(env, targets):
     env.expect.that_collection(paths(build.inputs)).contains("tests/analysis/generated_restore.restore")
     env.expect.that_collection(paths(debug.inputs)).not_contains("tests/analysis/debug_restore.restore")
 
+def _options(env, targets):
+    for target, mnemonic in [(targets.public, "MSBuildGraph"), (targets.build, "MSBuildGraph"), (targets.restore, "MSBuildGraphRestore")]:
+        step = action(target, mnemonic)
+        env.expect.that_str(step.env["TARGET"]).equals("value")
+        env.expect.that_str(step.env["OVERRIDE"]).equals("last=one,two")
+        env.expect.that_str(step.env["BLANK"]).equals("")
+        args = request(target, ".graph-request.json")["args"] if step.argv[-1].endswith(".graph-request.json") else json.decode(step.env["RULES_MSBUILD_GRAPH_ARGS"])
+        env.expect.that_str(json.encode(args)).equals(json.encode(["-p:TargetArg=a b", "-p:Flag=one", "-p:Flag=two"]))
+
 def _node_policy(env, targets, restricted):
     build = action(targets.prepared, "MSBuildGraph")
     restore = action(targets.restore, "MSBuildGraphRestore")
@@ -90,6 +99,26 @@ def graph_tests(name):
         targets = {"build": ":generated", "restore": ":generated_restore", "debug": ":debug"},
         impl = _generated_restore,
     )
+    options = dict(
+        common,
+        env = select({"//conditions:default": {"TARGET": "value", "OVERRIDE": "initial"}}),
+        args = select({"//conditions:default": ["-p:TargetArg=a b"]}),
+    )
+    msbuild_graph(name = "options", **options)
+    msbuild_graph_generated(name = "options_generated", prepared_restore = prepared, **options)
+    analysis_test(
+        name = name + "_options",
+        targets = {"public": ":options", "build": ":options_generated", "restore": ":options_generated_restore"},
+        config_settings = {
+            str(Label("//msbuild:env")): ["BLANK=", "OVERRIDE=first", "OVERRIDE=last=one,two"],
+            str(Label("//msbuild:args")): ["-p:Flag=one", "-p:Flag=two"],
+        },
+        impl = _options,
+    )
+    for key in ["Home", "PATH", "DOTNET_ROOT", "RULES_MSBUILD_GRAPH_ARGS", "NuGet_Packages", "RestoreSources", "MSBuildSDKsPath", "pathMap", "Deterministic", "tz"]:
+        case = "reserved_env_" + key.lower()
+        msbuild_graph(name = case, env = {key: "invalid"}, **common)
+        failure_test(name + "_" + case, ":" + case, "Reserved graph environment name: " + key)
     native.platform(name = "restricted_exec", parents = ["@platforms//host"], constraint_values = ["//msbuild:restricted_ipc"])
     node_targets = {"graph": ":graph", "restore": ":safe_restore", "prepared": ":prepared"}
     analysis_test(

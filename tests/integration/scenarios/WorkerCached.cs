@@ -21,7 +21,7 @@ internal sealed partial class Scenario
             source_tree = rule(implementation=_tree, attrs={"src": attr.label(allow_single_file=True)})
             """ + "\n");
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
             load(":producer.bzl", "source_tree")
             source_tree(name="extra", src="Extra.input")
             msbuild_sync(name="baseline", projects=["P2/P2.csproj"], mappings="mappings.json", inputs={":extra":"inputs"}, qualification="auto")
@@ -100,12 +100,12 @@ internal sealed partial class Scenario
         Write(W0, project);
         WorkerNode(W0, """<ItemGroup><PackageReference Include="Newtonsoft.Json" Version="13.0.3" /></ItemGroup>""");
         Append(BuildFile, """
-            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_nuget_update")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_update")
             msbuild_nuget_update(name="update_packages", projects=["P2/P2.csproj"], mappings="mappings.json")
             """ + "\n");
         Bazel("run", "//:update_packages");
         Append("MODULE.bazel", """
-            packages=use_extension("@rules_msbuild//msbuild:nuget.bzl", "nuget")
+            packages=use_extension("@rules_msbuild//msbuild:extensions.bzl", "nuget")
             packages.lock(name="packages", lockfile="//:nuget.lock.json")
             use_repo(packages,"packages")
             """ + "\n");

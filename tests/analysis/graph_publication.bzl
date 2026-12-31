@@ -2,8 +2,8 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
-load("//msbuild:defs.bzl", "MSBuildPackageLockInfo", "msbuild_graph")
-load("//msbuild:graph.bzl", "MSBuildGraphInfo", "msbuild_graph_generated")
+load("//msbuild:defs.bzl", "MSBuildGraphInfo", "MSBuildPackageLockInfo", "msbuild_graph")
+load("//msbuild:graph.bzl", "msbuild_graph_generated")
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 
 # Exercise the production metadata factory and the Sync boundary directly.

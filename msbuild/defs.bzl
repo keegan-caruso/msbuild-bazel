@@ -44,11 +44,7 @@ msbuild_graph_output = _msbuild_graph_output
 
 def _project_test(name, project, options):
     require_static(test_options = options.get(project))
-    kwargs = dict(options.get(project, {}))
-    require_static(test_protocol = kwargs.get("test_protocol"), test_runner = kwargs.get("test_runner"))
-    if kwargs.get("test_protocol") == "vstest" and not kwargs.get("test_runner"):
-        kwargs.setdefault("test_sdk_runner", True)
-    msbuild_graph_test(name = name, graph = ":graph", project = project, **kwargs)
+    msbuild_graph_test(name = name, graph = ":graph", project = project, **options.get(project, {}))
 
 def _declare_workspace_common(name, projects, graph, test_projects, mappings, package_lock, test_options, publish):
     require_static(graph = graph, package_lock = package_lock, test_options = test_options)

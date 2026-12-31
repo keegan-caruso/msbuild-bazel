@@ -101,7 +101,12 @@ def _sdk_pin(ctx, declaration, policies, facts, updating = False):
     policies[key] = version
     return (version, metadata)
 
-def _selection(ctx, declaration, version, facts, kind, metadata = None):
+def _platforms(tag):
+    if tag.platforms != ["auto"]:
+        return tag.platforms
+    return ["linux-arm64", "linux-x64", "osx-arm64", "osx-x64"]
+
+def _selection(ctx, declaration, version, platforms, facts, kind, metadata = None):
     urls = _metadata_urls(declaration, version)
     key = json.encode([version, urls])
 
@@ -110,7 +115,7 @@ def _selection(ctx, declaration, version, facts, kind, metadata = None):
         key = json.encode([version, urls, kind])
     validate = sdk_selection if kind == "sdk" else runtime_selection
     selected = validate(facts[key]) if key in facts else None
-    missing = [platform for platform in declaration.platforms if selected == None or platform not in selected["platforms"]]
+    missing = [platform for platform in platforms if selected == None or platform not in selected["platforms"]]
     if missing:
         path = "%s-metadata-%s.json" % (kind, len(facts))
         if metadata == None:
@@ -150,10 +155,10 @@ def _runtimes(ctx):
                 fail("Specify exactly one of sdk.version or sdk.global_json")
             updating = mod.is_root and sdk.name == update
             version, metadata = _sdk_pin(ctx, sdk, policies, facts, updating)
-            platforms = ["linux-arm64", "linux-x64", "osx-arm64", "osx-x64"] if sdk.platforms == ["auto"] else sdk.platforms
+            platforms = _platforms(sdk)
             sdk_version(version)
             sdk_platforms(platforms)
-            locked = _selection(ctx, struct(platforms = platforms, metadata_urls = sdk.metadata_urls), version, facts, "sdk", metadata)
+            locked = _selection(ctx, sdk, version, platforms, facts, "sdk", metadata)
             repositories = {}
             for platform in platforms:
                 name = sdk.name + "_" + platform.replace("-", "_")
@@ -162,23 +167,22 @@ def _runtimes(ctx):
                 sdk_archive(name = name, version = version, runtime_version = locked["runtime"], platform = platform, **locked["platforms"][platform])
             sdk_toolchains(name = sdk.name, repositories = repositories, update_name = sdk.name if mod.is_root else "", version = version, runtime_version = locked["runtime"])
         for runtime in mod.tags.runtime:
-            if runtime.name in names:
-                fail("Duplicate runtime repository name: " + runtime.name)
-            names[runtime.name] = True
+            _reserve(names, runtime.name)
+            platforms = _platforms(runtime)
             sdk_version(runtime.version)
-            if not runtime.platforms or len(runtime.platforms) != len({p: True for p in runtime.platforms}):
+            if not platforms or len(platforms) != len({p: True for p in platforms}):
                 fail("Runtime platforms must be nonempty and unique")
-            for platform in runtime.platforms:
+            for platform in platforms:
                 if platform not in SDK_PLATFORMS:
                     fail("Unsupported runtime platform: " + platform)
             kind = "aspnetcore" if runtime.kind == "aspnetcore" else "runtime"
-            locked = _selection(ctx, runtime, runtime.version, runtime_facts, kind)
+            locked = _selection(ctx, runtime, runtime.version, platforms, runtime_facts, kind)
             repositories = {}
-            for platform in runtime.platforms:
+            for platform in platforms:
                 name = runtime.name + "_" + platform.replace("-", "_")
                 _reserve(names, name)
                 repositories[platform] = name
-                _runtime_archive(name = name, version = runtime.version, platform = platform, kind = runtime.kind, **locked["platforms"][platform])
+                _runtime_archive(name = name, version = runtime.version, platform = platform, kind = runtime.kind or "coreclr", **locked["platforms"][platform])
             _runtime_aliases(name = runtime.name, repositories = repositories)
 
     return ctx.extension_metadata(
@@ -191,9 +195,9 @@ def _runtimes(ctx):
 _dotnet_runtime = tag_class(attrs = {
     "name": attr.string(mandatory = True),
     "version": attr.string(mandatory = True),
-    "kind": attr.string(default = "coreclr", values = ["coreclr", "aspnetcore"]),
+    "kind": attr.string(values = ["", "coreclr", "aspnetcore"]),
     "metadata_urls": attr.string_list(),
-    "platforms": attr.string_list(default = ["linux-arm64", "linux-x64", "osx-arm64", "osx-x64"]),
+    "platforms": attr.string_list(default = ["auto"]),
 })
 
 _dotnet_sdk = tag_class(attrs = {

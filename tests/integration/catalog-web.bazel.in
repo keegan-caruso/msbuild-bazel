@@ -1,5 +1,4 @@
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test")
-load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test", "msbuild_sync")
 
 exports_files(["global.json"])
 

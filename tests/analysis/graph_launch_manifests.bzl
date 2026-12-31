@@ -3,7 +3,7 @@
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_test")
-load("//msbuild:graph.bzl", "msbuild_graph_generated", _graph_binary = "msbuild_graph_binary", _graph_test = "msbuild_graph_test")
+load("//msbuild:graph.bzl", "msbuild_graph_generated")
 load(":helpers.bzl", "failure_test", "paths", "request")
 
 _APP = "App/bin/Release/net11.0"
@@ -30,6 +30,8 @@ def _manifests(env, targets, protocols, root):
         env.expect.that_str(launch["entry"]).equals("")
         env.expect.that_str(launch["assembly"]).equals("App")
         env.expect.that_str(launch["testOptions"]["protocol"]).equals(protocols[name])
+        if protocols[name] == "vstest":
+            env.expect.that_str(launch["testOptions"]["runner"]).equals("_main/tests/analysis/package.package/Runner.dll")
         env.expect.that_collection([
             (entry["source"], entry["path"], entry["directory"], entry.get("copies", ""))
             for entry in launch["runtimeLayout"]
@@ -48,7 +50,7 @@ def _manifests(env, targets, protocols, root):
         env.expect.that_collection(actions).not_contains("MSBuildRunfilesMetadata")
 
 def _posix_defaults(env, targets):
-    for target in [targets.binary, targets.test, targets.graph_binary, targets.graph_test]:
+    for target in [targets.binary, targets.test, targets.native_binary, targets.native_test]:
         actions = [action.mnemonic for action in target[TestingAspectInfo].actions]
         env.expect.that_collection(actions).contains("MSBuildRunfilesMetadata")
         env.expect.that_collection(actions).not_contains("MSBuildGraphRuntime")
@@ -57,7 +59,7 @@ def _posix_defaults(env, targets):
         env.expect.that_collection(paths(target[DefaultInfo].files)).contains_at_least(data + [root + "App.dll", root + "App.deps.json"])
         entries = target[DefaultInfo].default_runfiles.symlinks.to_list()
         env.expect.that_collection([(link.path, link.target_file.short_path) for link in entries if link.path.startswith(root)]).contains_exactly([(path, path) for path in data])
-    for target in [targets.opt_out, targets.writable]:
+    for target in [targets.opt_out, targets.opt_out_test, targets.writable]:
         actions = [action.mnemonic for action in target[TestingAspectInfo].actions]
         env.expect.that_collection(actions).contains("MSBuildGraphRuntime")
         env.expect.that_collection(actions).not_contains("MSBuildRunfilesMetadata")
@@ -124,9 +126,10 @@ def deferred_launcher_tests(name, windows, posix, cross):
     defaults = {"binary": ":" + target}
     for suffix, launcher, attrs in [
         ("test", msbuild_graph_test, {}),
-        ("graph_binary", _graph_binary, {}),
-        ("graph_test", _graph_test, {}),
-        ("opt_out", _graph_binary, {"native_runfiles": False}),
+        ("native_binary", msbuild_graph_binary, {"native_runfiles": True}),
+        ("native_test", msbuild_graph_test, {"native_runfiles": True}),
+        ("opt_out", msbuild_graph_binary, {"native_runfiles": False}),
+        ("opt_out_test", msbuild_graph_test, {"native_runfiles": False}),
         ("writable", msbuild_graph_test, {"test_output_dirs": ["logs"]}),
     ]:
         label = name + "_" + suffix
@@ -142,7 +145,7 @@ def deferred_launcher_tests(name, windows, posix, cross):
     )
     singleton = name + "_singleton_graph"
     msbuild_graph(name = singleton, contract = ":product_leaf_contract", runner = ":runner_payload", split_outputs = True, output_layouts = ["Leaf/Leaf.csproj"], tags = ["manual"])
-    msbuild_graph_test(name = name + "_singleton", graph = ":" + singleton, project = "Leaf/Leaf.csproj", test_protocol = "vstest", test_sdk_runner = True, tags = ["manual"])
+    msbuild_graph_test(name = name + "_singleton", graph = ":" + singleton, project = "Leaf/Leaf.csproj", test_protocol = "vstest", tags = ["manual"])
     analysis_test(name = name + "_empty_candidates", target = ":" + name + "_singleton", config_settings = cross, impl = _empty_manifest)
     for suffix, data, message in [
         ("conflicting_data", {":payload.txt": "App.dll"}, "Unsafe or conflicting runfile: App.dll"),

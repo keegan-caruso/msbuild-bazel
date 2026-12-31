@@ -11,7 +11,7 @@ internal static class GraphStarlarkEmitter
     internal const string ContractName = "graph.generated.json";
     internal const string BuildName = "graph.generated.bzl";
     internal const string AppGraphSignature =
-        "def app_graph(name = \"app\", target = \"Build\", debug_binlog = False, *, debug_source_root = \"\", retain_intermediates = False, split_outputs = False, partitions = \"default\", cache_restore = None, sandbox_inputs = None, runner = None):\n";
+        "def app_graph(name = \"app\", target = \"Build\", debug_binlog = False, *, debug_source_root = \"\", retain_intermediates = False, split_outputs = False, partitions = \"default\", cache_restore = None, sandbox_inputs = None, runner = None, env = {}, args = []):\n";
 
     internal static StarlarkEmission Emit(
         EvaluatedGraph evaluated,
@@ -64,6 +64,8 @@ internal static class GraphStarlarkEmitter
             sourceGlobs.Declaration +
             "    msbuild_graph_generated(\n" +
             "        name = name,\n" +
+            "        env = env,\n" +
+            "        args = args,\n" +
             (managedSdk ? "        managed_sdk = True,\n" : "") +
             "        debug_source_root = debug_source_root,\n" +
             "        retain_intermediates = retain_intermediates,\n" +

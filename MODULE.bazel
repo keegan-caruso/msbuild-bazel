@@ -55,7 +55,7 @@ test_sdk.sdk(
 )
 use_repo(test_sdk, "test_dotnet", "worker_dotnet")
 
-managed_nuget = use_extension("//msbuild:nuget.bzl", "nuget", dev_dependency = True)
+managed_nuget = use_extension("//msbuild:extensions.bzl", "nuget", dev_dependency = True)
 managed_nuget.lock(
     name = "managed_test_packages",
     lockfile = "//tests/managed:nuget.lock.json",

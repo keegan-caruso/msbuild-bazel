@@ -126,7 +126,7 @@ internal sealed partial class Scenario
 
     private void PartitionedPackages(bool initial)
     {
-        var actions = PackageActions("parts", initial ? "parts-initial" : "parts-edit", initial ? 1 : 0, "--@rules_msbuild//msbuild:nuget_xmldoc_mode=skip", "--output_groups=+workspace");
+        var actions = PackageActions("parts", initial ? "parts-initial" : "parts-edit", initial ? 1 : 0, "--@rules_msbuild//msbuild:env=NUGET_XMLDOC_MODE=skip", "--output_groups=+workspace");
         List<string> labels = [];
         foreach (var a in actions.Where(a => (string?)a["mnemonic"] == "MSBuildGraph"))
         {

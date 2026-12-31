@@ -1,12 +1,13 @@
 using System.CommandLine;
 using System.Diagnostics;
+using System.Text.Json;
 
 namespace RulesMSBuild.ArtifactTools;
 
 internal sealed record GraphInput(string Source, string Destination);
 internal sealed record GraphRequest(string Dotnet, string Runner, string Output, string Contract, string Target,
     bool Prepare, string? Prepared, bool Retain, string? Plan,
-    GraphInput[] Inputs, string? PartitionRestore, bool SingleNode, bool ScopedRestore);
+    GraphInput[] Inputs, string? PartitionRestore, bool SingleNode, bool ScopedRestore, string[]? Args = null);
 
 internal static class GraphDispatch
 {
@@ -97,6 +98,8 @@ internal static class GraphDispatch
         env["PATH"] = IsolatedDotnet.SearchPath(env["DOTNET_ROOT"]!);
         env["RULES_MSBUILD_SCOPED_RESTORE"] = request.ScopedRestore ? "1" : null;
         env["RULES_MSBUILD_GRAPH_SINGLE_NODE"] = request.SingleNode ? "1" : null;
+        env["RULES_MSBUILD_GRAPH_ARGS"] = request.Args is { Length: > 0 } args
+            ? JsonSerializer.Serialize(args, ArtifactJson.Default.StringArray) : null;
         if (request.SingleNode)
         {
             env["TMPDIR"] = scratch.Root;

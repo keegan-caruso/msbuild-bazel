@@ -1,4 +1,4 @@
-load("//msbuild:sync.bzl", "msbuild_init")
+load("//msbuild:defs.bzl", "msbuild_init")
 
 msbuild_init(
     name = "init",

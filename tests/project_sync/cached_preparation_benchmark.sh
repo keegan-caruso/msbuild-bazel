@@ -63,7 +63,7 @@ MODULE
     done
     projects=$(IFS=,; echo "${entries[*]}")
     cat > "$workspace/BUILD.bazel" <<BUILD
-load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
 msbuild_sync(name="baseline", projects=[$projects], qualification="auto")
 msbuild_sync(name="sync", projects=[$projects], srcs=glob(["Root*/**", "Shared*/**", "global.json"]), qualification="auto")
 BUILD

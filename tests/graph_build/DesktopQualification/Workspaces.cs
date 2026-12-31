@@ -3,7 +3,7 @@ internal static partial class Desktop
     const string SdkRc = "11.0.100-rc.1.26425.128";
     const string SupportVersion = "11.0.0-rc.2.26461.115";
     const string Ref = "ref/net11.0/", Rid = "runtimes/win-x64/", Lib = Rid + "lib/net11.0/", Native = Rid + "native/";
-    const string Sync = "load(\"@rules_msbuild//msbuild:sync.bzl\",\"msbuild_sync\")\n";
+    const string Sync = "load(\"@rules_msbuild//msbuild:defs.bzl\",\"msbuild_sync\")\n";
     const string FormsSync = """
         msbuild_sync(name="sync",projects=["Consumer.csproj"],mappings="mappings.json",inputs={":forms_references":"assets/ref",":forms_runtime":"assets/runtime"})
         """;
