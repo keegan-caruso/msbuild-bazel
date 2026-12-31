@@ -91,13 +91,13 @@ def msbuild_workspace(name, graph = None, *, apps = {}, libraries = {}, tests = 
     if kwargs:
         fail("msbuild_workspace does not accept %s. Use apps, libraries and tests dictionaries." % ", ".join(kwargs.keys()))
     require_static(apps = apps, libraries = libraries, tests = tests, entry = entry, graph = graph, package_lock = package_lock, test_options = test_options)
-    if native.package_name():
-        fail("msbuild_workspace must be called from the workspace root")
     projects = _workspace_projects(name, apps, libraries, tests)
     if entry != None:
         if type(entry) != "string" or not entry.lower().endswith((".proj", ".sln", ".slnx")):
             fail("msbuild_workspace entry must be a Traversal project (.proj) or solution (.sln or .slnx)")
         projects = [entry]
+    if native.package_name():
+        fail("msbuild_workspace must be called from the workspace root")
     if type(test_options) != "dict":
         fail("msbuild_workspace test_options must map test project paths to dictionaries")
     test_projects = {path: True for path in tests.values()}

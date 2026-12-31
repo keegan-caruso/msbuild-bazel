@@ -15,6 +15,7 @@ load(":sdk_layout_subsets.bzl", "sdk_subset_tests")
 load(":sdk_layouts.bzl", "sdk_layout_tests")
 load(":sdk_selection.bzl", "sdk_selection_tests")
 load(":worker_layers.bzl", "worker_layer_test")
+load(":workspace_entries.bzl", "workspace_entry_tests")
 
 # Deliberately unusable at execution: analysis tests must not compile .NET.
 msbuild_toolchain(
@@ -106,6 +107,8 @@ test_suite(
 )
 
 worker_layer_test(name = "worker_layers")
+
+workspace_entry_tests(name = "workspace_entries")
 
 filegroup(
     name = "starlark_sources",
