@@ -1,6 +1,7 @@
 """Compose the standalone runtime from matching native and managed products."""
 
-load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_restore", "msbuild_package_lock", "msbuild_runtime", "msbuild_runtime_layout")
+load("//msbuild:defs.bzl", "msbuild_package_lock", "msbuild_runtime", "msbuild_runtime_layout")
+load("//msbuild:graph.bzl", "graph_restore_rule", "msbuild_graph_generated")
 load("//msbuild/private:sdk_bootstrap.bzl", "sdk_native_runtime_toolchain")
 load(":bootstrap.bzl", "bootstrap_product")
 load(":check.bzl", "runtime_package_check")
@@ -29,7 +30,7 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, overl
     framework = ".".join(version.split(".")[:-1])
     packages = "@" + prefix + "_packages//:"
     inputs = runtime_sync("sync", prefix, source, platform, overlay, packages + "packages", constraints)
-    msbuild_graph_restore(
+    graph_restore_rule(
         name = "restore",
         contract = ":sync",
         srcs = [],
@@ -38,7 +39,7 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, overl
         exec_compatible_with = constraints,
         target_compatible_with = constraints,
     )
-    msbuild_graph(
+    msbuild_graph_generated(
         name = "graph",
         contract = ":sync",
         restore = ":restore",

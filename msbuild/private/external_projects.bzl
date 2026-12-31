@@ -380,7 +380,7 @@ def select_projects(ctx, graphs, tc, group = None):
         return None
     if not ctx.attr.split_outputs or ctx.attr.target != "Build" or ctx.attr.restore or ctx.attr.retain_intermediates:
         fail("Project selection requires split_outputs on Build with fresh Restore and no intermediate export")
-    mapped_sources = ctx.attr.share_restore and not tc.is_windows
+    mapped_sources = ctx.attr.cache_restore and not ctx.attr.package_lock and not tc.is_windows
     if ctx.attr.bindings or (ctx.attr.input_paths and not mapped_sources) or ctx.attr.packages or (ctx.attr.package_lock and not ctx.attr.cache_restore):
         fail("Project selection requires plain synchronized SDK projects")
 

@@ -25,8 +25,8 @@ internal sealed partial class Scenario
         Write("Source.cs", "// mock\n");
         Write("contract.json", "{}\n");
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_restore", "msbuild_layout")
-            load("@rules_msbuild//msbuild:graph.bzl", "msbuild_graph_runner")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_layout")
+            load("@rules_msbuild//msbuild:graph.bzl", "graph_restore_rule", "msbuild_graph_generated", "msbuild_graph_runner")
             load("@rules_msbuild//msbuild:toolchain.bzl", "msbuild_toolchain")
             load("@rules_msbuild//msbuild/source_native:native_action.bzl", "native_runtime")
             load("@rules_msbuild//msbuild/source_sdk:source_action.bzl", "source_sdk")
@@ -67,13 +67,13 @@ internal sealed partial class Scenario
                 split_fsharp = True,
                 stages = ["@rules_msbuild//msbuild/source_sdk:runtime.sh", "@rules_msbuild//msbuild/source_sdk:compiler.sh"],
             )
-            msbuild_graph_restore(
+            graph_restore_rule(
                 name = "restore",
                 runner = ":runner_payload",
                 contract = "contract.json",
                 srcs = ["App.csproj"],
             )
-            msbuild_graph(
+            msbuild_graph_generated(
                 restore = ":restore",
                 name = "graph",
                 runner = ":runner_payload",
@@ -154,35 +154,49 @@ internal sealed partial class Scenario
         var retired = Path.Combine(Scratch, "retired");
         Write(Path.Combine(retired, "REPO.bazel"), "");
         Write(Path.Combine(retired, "BUILD.bazel"), """
-            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
-            msbuild_sync(name = "contract", projects = ["App.csproj"], contract_only = True)
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract")
+            msbuild_contract(name = "contract", projects = ["App.csproj"])
             """);
         Contains(Fails("query", "@retired//:contract", "--inject_repository=retired=" + retired, "--lockfile_mode=off"),
-            "contract_only requires a complete srcs workspace snapshot");
-        foreach (var (file, macro, option, defaultValue) in new[]
+            "msbuild_contract requires a complete srcs workspace snapshot");
+        foreach (var (macro, option, defaultValue) in new[]
         {
-            ("graph", "msbuild_graph", "cache_restore", "False"),
-            ("sync", "msbuild_sync", "contract_only", "True"),
-            ("defs", "msbuild_workspace", "tests", "[]"),
+            ("msbuild_graph", "cache_restore", "False"),
+            ("msbuild_sync", "qualification", "\"auto\""),
+            ("msbuild_workspace", "tests", "[]"),
         })
         {
-            string project = macro == "msbuild_workspace" ? "project = \"App.csproj\", " : "";
+            string project = macro switch
+            {
+                "msbuild_workspace" => "project = \"App.csproj\", ",
+                "msbuild_graph" => "contract = \"contract.json\", ",
+                _ => "",
+            };
             Write(Path.Combine(retired, "BUILD.bazel"), $$"""
-                load("@rules_msbuild//msbuild:{{file}}.bzl", "{{macro}}")
+                load("@rules_msbuild//msbuild:defs.bzl", "{{macro}}")
                 {{macro}}(name = "probe", {{project}}{{option}} = select({"//conditions:default": {{defaultValue}},}))
                 """);
             Contains(Fails("query", "@retired//:probe", "--inject_repository=retired=" + retired, "--lockfile_mode=off"),
                 option + " must be known during macro expansion and cannot use select()");
         }
-        foreach (var option in new[] { "qualification_cache", "seed_build_cache" })
+        foreach (var option in new[] { "entry_projects", "project_inputs", "restore" })
+        {
+            Write(Path.Combine(retired, "BUILD.bazel"), $$"""
+                load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph")
+                msbuild_graph(name = "probe", contract = "contract.json", {{option}} = None)
+                """);
+            Contains(Fails("query", "@retired//:probe", "--inject_repository=retired=" + retired, "--lockfile_mode=off"),
+                "msbuild_graph does not accept " + option);
+        }
+        foreach (var option in new[] { "qualification_cache", "seed_build_cache", "contract_only", "package_build", "resolve_references", "infer_references", "compile_membership" })
         {
             foreach (var flag in new[] { "True", "False" })
             {
                 Write(Path.Combine(retired, "BUILD.bazel"),
-                    "load(\"@rules_msbuild//msbuild:sync.bzl\", \"msbuild_sync\")\n" +
+                    "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_sync\")\n" +
                     $"msbuild_sync(name = \"sync\", projects = [\"App.csproj\"], {option} = {flag})\n");
                 Contains(Fails("query", "@retired//:sync", "--inject_repository=retired=" + retired, "--lockfile_mode=off"),
-                    "caches were retired");
+                    option + " was retired");
             }
         }
     }

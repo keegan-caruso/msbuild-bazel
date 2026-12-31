@@ -27,7 +27,7 @@ internal sealed partial class Qualification
             "plain" => "split_outputs=False",
             _ => "partitions=" + Literal(groups)
         };
-        if (share) options += ", share_restore=True";
+        if (share) options += ", cache_restore=True";
         if (sandbox) options += ", sandbox_inputs=True";
         if (restricted) File.AppendAllText(Combine(root, "MODULE.bazel"), "bazel_dep(name=\"platforms\", version=\"1.1.0\")\n");
         File.WriteAllText(Combine(root, "BUILD.bazel"), $"""

@@ -17,14 +17,14 @@ SDKs, runtimes, NuGet archives, and task tools are declared Bazel artifacts. Com
 
 ## Contracts and synchronization
 
-When the BUILD file declares the source set and output paths, [`msbuild_sync(contract_only = True)`](api.md#sync) produces a JSON file for `msbuild_graph` in the same Bazel invocation. Bazel can cache this action. Any change to the declared file contents can cause synchronization to run again.
+When the BUILD file declares the source set and output paths, [`msbuild_contract`](api.md#sync) produces a JSON file for `msbuild_graph` in the same Bazel invocation. Bazel can cache this action. Any change to the declared file contents can cause synchronization to run again.
 
 For workspaces that need ProjectSync to generate the Bazel targets too, explicit Sync publishes two revision-specific files before Bazel loads the generated macro.
 
 - **`graph.generated.json`:** The execution contract consumed by `GraphBuild`. Nodes are keyed by workspace-relative project path + global properties. Records definition digests, declared inputs and reviewed `compileGlobs`, bound tools/trees, output ownership directories/files, target-scoped `PackOutputFiles`/`PublishDirectory` (`ForTarget`), and qualified compiler/copy boundaries.
 - **`graph.generated.bzl`:** The generated `app_graph` macro wiring declared `srcs`, `project_outputs`, `project_artifacts`, `runtime_copies`, and direct project-reference metadata into Bazel rules.
 
-NuGet resolution runs only during explicit `msbuild_nuget_update` (or `init`/`update`), writing native project locks and `nuget.lock.json` for offline Restore. With complete `srcs`, `msbuild_sync` runs evaluation, offline Restore, and private compiler qualification (or reviewed `infer_references`) inside a cacheable Bazel action (`MSBuildSyncPrepare`); a local launcher publishes or `--check`s both files. Custom MSBuild targets, task reads, and non-default outputs require reviewed `mappings.json` attestations because evaluation does not trace arbitrary file access.
+NuGet resolution runs only during explicit `msbuild_nuget_update` (or `init`/`update`), writing native project locks and `nuget.lock.json` for offline Restore. With complete `srcs`, `msbuild_sync` runs evaluation, offline Restore, and private compiler qualification (or reviewed `qualification = "inferred"`) inside a cacheable Bazel action (`MSBuildSyncPrepare`); a local launcher publishes or `--check`s both files. Custom MSBuild targets, task reads, and non-default outputs require reviewed `mappings.json` attestations because evaluation does not trace arbitrary file access.
 
 ### Standalone runtime graphs
 
@@ -69,8 +69,8 @@ The toolchain and its bootstrap runner share a single classification of the same
 | Mode | Scope | Mechanism |
 | --- | --- | --- |
 | **In-action fresh Restore** | Graphs without a separate Restore action | Runs offline Restore inside the graph action (per-root, multi-root batch, or static-graph NuGet walk) |
-| **Prepared whole graph** | `msbuild_graph_restore` with an explicit Restore contract | Replaces workspace and SDK roots with placeholders in Restore text files. Build verifies the manifest, expands local paths and checks package links, modes and hashes on POSIX. |
-| **Package-free `share_restore`** | Plain POSIX partitions without packages | `PartitionRestore` rewrites workspace/SDK paths to portable placeholders in `project.assets.json` and `.nuget.g.{props,targets}` |
+| **Prepared whole graph** | Sync with `preparedRestore` in the project mappings | Replaces workspace and SDK roots with placeholders in Restore text files. Build verifies the manifest, expands local paths and checks package links, modes and hashes on POSIX. |
+| **Package-free `cache_restore`** | Plain POSIX partitions without packages | `PartitionRestore` rewrites workspace/SDK paths to portable placeholders in `project.assets.json` and `.nuget.g.{props,targets}` |
 | **Locked-package `cache_restore`** | Plain POSIX C# graphs with locked packages | `PartitionRestore` emits a `managed-libraries` marker and scoped per-project `obj` + `.nuget/<id>/<ver>` trees, symlinking read-only library payloads into Build |
 
 Prepared Restore keys include the graph contract, runner, SDK identity, declared inputs and package archives. Bazel keys the action environment and toolchain inputs. Build links package payloads into its own directory on POSIX and verifies them again after execution. These checks detect changes. Filesystem isolation depends on the Bazel execution strategy.

@@ -158,7 +158,7 @@ internal sealed partial class Qualification
             {Restricted}
             msbuild_sync(name="sync", projects=["Entry/Entry.csproj"], mappings="mappings.json",
                          srcs=glob(["Entry/*","Leaf*/*","Middle*/*","global.json"]), package_lock="@nuget//:packages",
-                         infer_references={infer})
+                         qualification="{(infer ? "inferred" : "auto")}")
 
             """);
         var groups = Groups(sizes);

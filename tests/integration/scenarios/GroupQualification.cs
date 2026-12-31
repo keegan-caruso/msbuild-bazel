@@ -39,7 +39,7 @@ internal sealed partial class Scenario
         UpdatePackages(roots);
         DeclarePackageSync(roots);
         Append(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_project_group")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract", "msbuild_graph", "msbuild_project_group")
 
             COMMON = ["global.json", "NuGet.Config"]
             LIBRARY = glob(["Library/*"])
@@ -57,17 +57,17 @@ internal sealed partial class Scenario
             msbuild_project_group(name="use", projects=["Use/Use.csproj"], framework="net11.0",
                 srcs=USE, shared_srcs=COMMON, deps=[":library", ":generator"], executable_projects=["Use/Use.csproj"])
 
-            [msbuild_sync(name=name, group=group, mappings="mappings.json", package_lock=LOCK,
-                contract_only=True, infer_references=infer) for name, group, infer in [
+            [msbuild_contract(name=name, group=group, mappings="mappings.json", package_lock=LOCK,
+                qualification="inferred" if infer else "auto") for name, group, infer in [
                     ("qualified", ":app", False), ("with_analyzer", ":use", False),
                     ("strict", ":app", True), ("strict_analyzer", ":use", True),
                 ]]
             msbuild_graph(name="app_prepared", contract=":qualified", cache_restore=True)
 
-            msbuild_sync(name="full_app", projects=["App/App.csproj"], srcs=APP+LIBRARY+COMMON,
-                mappings="mappings.json", package_lock=LOCK, contract_only=True)
-            msbuild_sync(name="full_use", projects=["Use/Use.csproj"], srcs=USE+GENERATOR+LIBRARY+COMMON,
-                mappings="mappings.json", package_lock=LOCK, contract_only=True)
+            msbuild_contract(name="full_app", projects=["App/App.csproj"], srcs=APP+LIBRARY+COMMON,
+                mappings="mappings.json", package_lock=LOCK)
+            msbuild_contract(name="full_use", projects=["Use/Use.csproj"], srcs=USE+GENERATOR+LIBRARY+COMMON,
+                mappings="mappings.json", package_lock=LOCK)
 
             [msbuild_graph(name=name, contract=contract, srcs=srcs, package_lock=LOCK)
                 for name, contract, srcs in [
@@ -117,8 +117,7 @@ internal sealed partial class Scenario
         Append(BuildFile, """
             msbuild_project_group(name="independent", projects=["Independent/Independent.csproj"], framework="net11.0",
                 srcs=glob(["Independent/*"]), shared_srcs=COMMON)
-            msbuild_sync(name="independent_sync", group=":independent", contract_only=True,
-                package_lock=LOCK, mappings="mappings.json")
+            msbuild_contract(name="independent_sync", group=":independent", package_lock=LOCK, mappings="mappings.json")
 
             """);
         QualifyGroups(["//:qualified", "--output_groups=+group_contract_library"]);
@@ -159,9 +158,9 @@ internal sealed partial class Scenario
                 srcs=glob(["Plain/*"]), shared_srcs=COMMON, deps=[":empty"])
             msbuild_project_group(name="mixed", projects=["App/App.csproj"], framework="net11.0",
                 srcs=APP, shared_srcs=COMMON, deps=[":library", ":plain"], executable_projects=["App/App.csproj"])
-            msbuild_sync(name="mixed_auto", group=":mixed", mappings="mappings.json", package_lock=LOCK, contract_only=True)
-            msbuild_sync(name="mixed_strict", group=":mixed", mappings="mappings.json", package_lock=LOCK,
-                contract_only=True, infer_references=True)
+            msbuild_contract(name="mixed_auto", group=":mixed", mappings="mappings.json", package_lock=LOCK)
+            msbuild_contract(name="mixed_strict", group=":mixed", mappings="mappings.json", package_lock=LOCK,
+                qualification="inferred")
             """);
         QualifyGroups(["//:mixed_auto", "--output_groups=+group_contract_plain"], "mixed", "plain");
         QualifyGroups(["//:mixed_strict", "--output_groups=+group_contract_plain,+group_contract_empty"],

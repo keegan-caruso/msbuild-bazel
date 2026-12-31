@@ -1,10 +1,10 @@
 """Public API for declared MSBuild graphs, artifacts and executable tests."""
 
-load("//msbuild:graph.bzl", _MSBuildGraphInfo = "MSBuildGraphInfo", _MSBuildGraphRestoreInfo = "MSBuildGraphRestoreInfo", _msbuild_graph = "msbuild_graph", _msbuild_graph_binary = "msbuild_graph_binary", _msbuild_graph_layout = "msbuild_graph_layout", _msbuild_graph_output = "msbuild_graph_output", _msbuild_graph_restore = "msbuild_graph_restore", _msbuild_graph_test = "msbuild_graph_test")
+load("//msbuild:graph.bzl", _MSBuildGraphInfo = "MSBuildGraphInfo", _msbuild_graph = "msbuild_graph", _msbuild_graph_binary = "msbuild_graph_binary", _msbuild_graph_layout = "msbuild_graph_layout", _msbuild_graph_output = "msbuild_graph_output", _msbuild_graph_test = "msbuild_graph_test")
 load("//msbuild:groups.bzl", _msbuild_project_group = "msbuild_project_group")
 load("//msbuild:native_tools.bzl", _msbuild_native_tools = "msbuild_native_tools")
 load("//msbuild:sdk.bzl", _msbuild_sdk = "msbuild_sdk")
-load("//msbuild:sync.bzl", _msbuild_explain = "msbuild_explain", _msbuild_init = "msbuild_init", _msbuild_nuget_update = "msbuild_nuget_update", _msbuild_sync = "msbuild_sync", _msbuild_update = "msbuild_update")
+load("//msbuild:sync.bzl", _msbuild_contract = "msbuild_contract", _msbuild_explain = "msbuild_explain", _msbuild_init = "msbuild_init", _msbuild_nuget_update = "msbuild_nuget_update", _msbuild_sync = "msbuild_sync", _msbuild_update = "msbuild_update")
 load("//msbuild/private:inputs.bzl", _msbuild_tool = "msbuild_tool")
 load("//msbuild/private:layouts.bzl", _msbuild_layout = "msbuild_layout", _msbuild_runtime = "msbuild_runtime")
 load("//msbuild/private:macro.bzl", "require_static")
@@ -14,13 +14,13 @@ load("//msbuild/private:providers.bzl", _MSBuildBindingInfo = "MSBuildBindingInf
 load("//msbuild/private:runtime_layout.bzl", _msbuild_runtime_layout = "msbuild_runtime_layout")
 
 MSBuildGraphInfo = _MSBuildGraphInfo
-MSBuildGraphRestoreInfo = _MSBuildGraphRestoreInfo
 MSBuildProductInfo = _MSBuildProductInfo
 MSBuildBindingInfo = _MSBuildBindingInfo
 MSBuildLayoutInfo = _MSBuildLayoutInfo
 MSBuildPackageInfo = _MSBuildPackageInfo
 MSBuildPackageLockInfo = _MSBuildPackageLockInfo
 MSBuildRuntimeInfo = _MSBuildRuntimeInfo
+msbuild_contract = _msbuild_contract
 msbuild_explain = _msbuild_explain
 msbuild_init = _msbuild_init
 msbuild_layout = _msbuild_layout
@@ -37,7 +37,6 @@ msbuild_update = _msbuild_update
 
 msbuild_project_group = _msbuild_project_group
 msbuild_graph = _msbuild_graph
-msbuild_graph_restore = _msbuild_graph_restore
 
 msbuild_graph_test = _msbuild_graph_test
 msbuild_graph_binary = _msbuild_graph_binary

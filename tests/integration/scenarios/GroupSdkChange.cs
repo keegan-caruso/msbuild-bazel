@@ -27,7 +27,7 @@ internal sealed partial class Scenario
         Write(BuildFile, """
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_project_group")
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_package", "msbuild_package_lock")
-            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract")
             exports_files(["global.json"])
             msbuild_nuget_package(name = "netstandard_pack", package_id = "NETStandard.Library.Ref", version = "2.1.0",
                 archive = "@netstandard_ref//file",
@@ -37,11 +37,11 @@ internal sealed partial class Scenario
             SOURCES = ["global.json"] + glob(["SdkProbe/*"])
             msbuild_project_group(name = "probe_group", projects = ["SdkProbe/SdkProbe.csproj"], framework = "netstandard2.1",
                 srcs = glob(["SdkProbe/*"]), shared_srcs = ["global.json"])
-            msbuild_sync(name = "probe_sync", group = ":probe_group", contract_only = True, package_lock = ":lock",
-                mappings = "mappings.json", resolve_references = False)
+            msbuild_contract(name = "probe_sync", group = ":probe_group", package_lock = ":lock",
+                mappings = "mappings.json", qualification = "restore")
             msbuild_graph(name = "probe_build", contract = ":probe_sync", split_outputs = True)
-            msbuild_sync(name = "whole_contract", projects = ["SdkProbe/SdkProbe.csproj"], srcs = SOURCES,
-                contract_only = True, package_lock = ":lock", mappings = "mappings.json", resolve_references = False)
+            msbuild_contract(name = "whole_contract", projects = ["SdkProbe/SdkProbe.csproj"], srcs = SOURCES,
+                package_lock = ":lock", mappings = "mappings.json", qualification = "restore")
             msbuild_graph(name = "whole", contract = ":whole_contract", srcs = SOURCES, package_lock = ":lock",
                 project_outputs = {"SdkProbe/SdkProbe.csproj|netstandard2.1": ["SdkProbe/bin/Release/netstandard2.1", "SdkProbe.dll", "Library"]})
             msbuild_graph_layout(name = "control", graph = ":whole", project = "SdkProbe/SdkProbe.csproj")

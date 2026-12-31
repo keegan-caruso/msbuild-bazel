@@ -3,7 +3,7 @@
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_test")
-load("//msbuild:graph.bzl", _graph_binary = "msbuild_graph_binary", _graph_test = "msbuild_graph_test")
+load("//msbuild:graph.bzl", "msbuild_graph_generated", _graph_binary = "msbuild_graph_binary", _graph_test = "msbuild_graph_test")
 load(":helpers.bzl", "failure_test", "paths", "request")
 
 _APP = "App/bin/Release/net11.0"
@@ -79,7 +79,7 @@ def deferred_launcher_tests(name, windows, posix, cross):
     """
     graph = name + "_graph"
     root = "tests/analysis/" + graph + ".graph/"
-    msbuild_graph(
+    msbuild_graph_generated(
         name = graph,
         contract = ":product_root_contract",
         external_projects = [":product_left", ":product_right"],

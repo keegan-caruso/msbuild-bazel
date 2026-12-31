@@ -46,7 +46,7 @@ internal sealed partial class Scenario
             }
             Write(BuildFile, $$"""
                 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_project_group")
-                load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+                load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract")
                 exports_files(["global.json"])
                 {{Lock("app", version)}}
                 {{Lock("tests", "1.0.0")}}
@@ -57,8 +57,7 @@ internal sealed partial class Scenario
                     srcs=glob(["App/*"]), shared_srcs=COMMON, deps=[":library"], executable_projects=["App/App.csproj"])
                 msbuild_project_group(name="independent", projects=["Tests/Tests.csproj"], framework="net11.0",
                     srcs=glob(["Tests/*"]), shared_srcs=COMMON, executable_projects=["Tests/Tests.csproj"])
-                [msbuild_sync(name=name + "_sync", group=":" + group, contract_only=True,
-                    resolve_references=False, package_lock=":lock_" + name) for name, group in [("app", "application"), ("tests", "independent")]]
+                [msbuild_contract(name=name + "_sync", group=":" + group, qualification="restore", package_lock=":lock_" + name) for name, group in [("app", "application"), ("tests", "independent")]]
                 [msbuild_graph(name=name + "_graph", contract=":" + name + "_sync", cache_restore=True)
                     for name in ["app", "tests"]]
                 msbuild_graph_binary(name="app", graph=":app_graph", assembly="App/bin/Release/net11.0/App.dll")

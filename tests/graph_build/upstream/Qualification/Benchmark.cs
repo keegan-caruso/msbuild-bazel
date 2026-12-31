@@ -114,17 +114,7 @@ internal static partial class Program
             Trim(trimBetweenRows);
         }
 
-        void InstrumentBuild()
-        {
-            var text = generated.Text;
-            if (diagnostics && restore)
-            {
-                const string start = "    msbuild_graph(\n";
-                var parts = text.Split(start);
-                text = ReplaceOne(parts[0], "        debug_binlog = debug_binlog,", "        debug_binlog = False,") + start + parts[1];
-            }
-            generated.Edit(Instrument(text, GetFileName(nonce)));
-        }
+        void InstrumentBuild() => generated.Edit(Instrument(generated.Text, GetFileName(nonce)));
         JsonObject Seed()
         {
             double? bootstrap = null;

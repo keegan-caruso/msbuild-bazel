@@ -1,8 +1,7 @@
 """Ordinary partition lookup sharing and precise producer subsets."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "msbuild_graph")
-load("//msbuild:graph.bzl", "MSBuildGraphInfo")
+load("//msbuild:graph.bzl", "MSBuildGraphInfo", "msbuild_graph_generated")
 load("//msbuild/testing:defs.bzl", "PartitionContractsInfo")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
@@ -95,7 +94,7 @@ def ordinary_partition_tests(name):
     """
     projects = ["N%d" % index for index in range(24)] + ["Isolated"]
     references = {project + ".csproj": ["N%d.csproj" % (index - 1)] if index and project != "Isolated" else [] for index, project in enumerate(projects)}
-    msbuild_graph(
+    msbuild_graph_generated(
         name = "ordinary_scale",
         partitions = {project: [project + ".csproj"] for project in projects},
         contract_json = _config(projects, references),
@@ -116,16 +115,16 @@ def ordinary_partition_tests(name):
         "Top.csproj": ["Left.csproj", "Right.csproj"],
     }
     common = _attrs(projects, references)
-    msbuild_graph(name = "ordinary_wide", entry_projects = ["Leaf.csproj", "Spare.csproj"], **common)
-    msbuild_graph(name = "ordinary_other_leaf", entry_projects = ["Leaf.csproj"], **common)
-    msbuild_graph(name = "ordinary_middle", entry_projects = ["Middle.csproj"], external_projects = [":ordinary_wide"], **common)
-    msbuild_graph(name = "ordinary_tail", entry_projects = ["Tail.csproj"], external_projects = [":ordinary_middle"], **common)
+    msbuild_graph_generated(name = "ordinary_wide", entry_projects = ["Leaf.csproj", "Spare.csproj"], **common)
+    msbuild_graph_generated(name = "ordinary_other_leaf", entry_projects = ["Leaf.csproj"], **common)
+    msbuild_graph_generated(name = "ordinary_middle", entry_projects = ["Middle.csproj"], external_projects = [":ordinary_wide"], **common)
+    msbuild_graph_generated(name = "ordinary_tail", entry_projects = ["Tail.csproj"], external_projects = [":ordinary_middle"], **common)
     analysis_test(name = name + "_narrowed_ancestor", targets = {"wide": ":ordinary_wide", "middle": ":ordinary_middle", "tail": ":ordinary_tail"}, impl = _narrow)
-    msbuild_graph(name = "ordinary_left", entry_projects = ["Left.csproj"], external_projects = [":ordinary_other_leaf"], **common)
-    msbuild_graph(name = "ordinary_right", entry_projects = ["Right.csproj"], external_projects = [":ordinary_other_leaf"], **common)
-    msbuild_graph(name = "ordinary_top", entry_projects = ["Top.csproj"], external_projects = [":ordinary_left", ":ordinary_right"], **common)
+    msbuild_graph_generated(name = "ordinary_left", entry_projects = ["Left.csproj"], external_projects = [":ordinary_other_leaf"], **common)
+    msbuild_graph_generated(name = "ordinary_right", entry_projects = ["Right.csproj"], external_projects = [":ordinary_other_leaf"], **common)
+    msbuild_graph_generated(name = "ordinary_top", entry_projects = ["Top.csproj"], external_projects = [":ordinary_left", ":ordinary_right"], **common)
     analysis_test(name = name + "_shared_diamond", target = ":ordinary_top", impl = _diamond)
-    msbuild_graph(name = "ordinary_missing_metadata", entry_projects = ["SoloTail.csproj"], external_projects = [":ordinary_middle"], **dict(common, reference_inputs = True, resolve_external_dependencies = True))
+    msbuild_graph_generated(name = "ordinary_missing_metadata", entry_projects = ["SoloTail.csproj"], external_projects = [":ordinary_middle"], **dict(common, reference_inputs = True, resolve_external_dependencies = True))
     failure_test(name + "_missing_metadata_test", ":ordinary_missing_metadata", "Missing partition reference products: Middle.csproj|net10.0")
     for suffix, entry, producers, message in [
         ("conflict", "Middle.csproj", [":ordinary_wide", ":ordinary_other_leaf"], "Multiple producers for external project: Leaf.csproj"),
@@ -133,5 +132,5 @@ def ordinary_partition_tests(name):
         ("unused", "Spare.csproj", [":ordinary_other_leaf"], "External graph has no owned project reachable from this selection"),
         ("unknown", "Unknown.csproj", [], "Unknown synchronized project: Unknown.csproj"),
     ]:
-        msbuild_graph(name = "ordinary_" + suffix, entry_projects = [entry], external_projects = producers, **common)
+        msbuild_graph_generated(name = "ordinary_" + suffix, entry_projects = [entry], external_projects = producers, **common)
         failure_test(name + "_" + suffix + "_test", ":ordinary_" + suffix, message)

@@ -81,7 +81,7 @@ internal static partial class Measurement
         var generated = Combine(root, "graph.generated.bzl");
         var original = File.ReadAllText(generated);
         var marker = Combine(root, "suite-recovery-request.txt");
-        var action = original.IndexOf("    msbuild_graph(\n", StringComparison.Ordinal);
+        var action = original.IndexOf("    msbuild_graph_generated(\n", StringComparison.Ordinal);
         var offset = original.IndexOf("        srcs = [", action, StringComparison.Ordinal);
         Check(!Path.Exists(marker) && !original.Contains(GetFileName(marker)) && offset >= 0, "Unexpected recovery marker or graph");
         var mutation = Mutation;

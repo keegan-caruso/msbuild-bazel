@@ -258,7 +258,7 @@ The [integration test](../tests/integration/scenarios/CrossOsExecution.cs) runs 
 
 | Executor | Target | Observed result |
 | --- | --- | --- |
-| `managed_graph_worker` on port 55107 | macOS ARM64 | 75 remote spawns. The app ran before and after an edit. Explain identified the changed file. Sync and its check passed. Grouped builds and partitions using `share_restore` and `cache_restore` matched the whole-graph layouts and ran correctly. |
+| `managed_graph_worker` on port 55107 | macOS ARM64 | 75 remote spawns. The app ran before and after an edit. Explain identified the changed file. Sync and its check passed. Grouped builds and partitions using separate Restore actions for both package-free and locked graphs matched the whole-graph layouts and ran correctly. |
 | `native_runtime_worker` on port 55108 | Linux ARM64 | 40 remote spawns including two Bazel test runners. This tier supplies the shell utilities Bazel’s test setup needs. Omit the second endpoint to skip the Linux-target tests. |
 
 The managed image used `C.UTF-8` and had no coreutils, GNU tar or findutils. A separate quickstart run with native helpers disabled completed seven remote spawns. For Mac targets, the app, Sync, Explain and both test launchers ran on the Mac. Each MTP and VSTest report on both platforms had three passes and one intentional skip. The run excludes x64 workers, native Windows and remote source builds.
@@ -386,7 +386,7 @@ On macOS ARM64 ([`watch`](../tests/graph_build/Applications/README.md)), `debug_
 
 ## Cache diagnosis and maintenance
 
-**Building repository tools.** On macOS ARM64 with Bazel 9.4.0 and SDK 11.0.101, a fresh consumer built [Integration.csproj](../tests/integration/Integration.csproj) and a context probe together with `msbuild_sync(contract_only = True)` and `msbuild_graph`. The integration launcher echoed its argument with `.hidden` supplied through `data_paths`. The repeat build executed no MSBuild actions. The bootstrap tools still need to exist before this graph can run. Register a real compiler separately from the repository’s synthetic analysis toolchain for a self-hosted suite.
+**Building repository tools.** On macOS ARM64 with Bazel 9.4.0 and SDK 11.0.101, a fresh consumer built [Integration.csproj](../tests/integration/Integration.csproj) and a context probe together with `msbuild_contract` and `msbuild_graph`. The integration launcher echoed its argument with `.hidden` supplied through `data_paths`. The repeat build executed no MSBuild actions. The bootstrap tools still need to exist before this graph can run. Register a real compiler separately from the repository’s synthetic analysis toolchain for a self-hosted suite.
 
 **Profiling and process reuse.** [Bazel profiles](api.md#profile-a-build) show action spans. In one process, [MSBuildContext](../tools/MSBuildContext.cs) rejected a second SDK path. Configuring workload resolution off for one request left it off for the next request using defaults. Persistent workers need isolation of SDK binding and process state before they can safely reuse the engine.
 
