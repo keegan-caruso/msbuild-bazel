@@ -227,6 +227,11 @@ integration(
 )
 
 integration(
+    name = "api_examples",
+    data = ["//:api_example_docs"],
+)
+
+integration(
     name = "traversal",
     fixture = "traversal",
     helpers = ["CompilationLog.cs.txt"],
@@ -367,6 +372,7 @@ test_suite(
     name = "unix",
     tags = ["manual"],
     tests = [
+        ":api_examples",
         ":external_projects",
         ":generated_package",
         ":graph_layouts",
@@ -503,6 +509,7 @@ test_suite(
     name = "graph_acceptance",
     tags = ["manual"],
     tests = [
+        ":api_examples",
         ":graph_executable_smoke",
         ":graph_native_tools",
         ":graph_protocols",

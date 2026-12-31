@@ -33,7 +33,9 @@ With `split_outputs = True`, each build publishes implementation DLLs, SDK refer
 
 On supported POSIX hosts, eligible locked graphs, project groups and partitions cache offline Restore in a separate action. A package-free partitioned graph shares or isolates per-group `obj` trees. Restore can reuse a result across C# body edits when Sync has qualified source paths as Compile-only inputs.
 
-Other graphs, including Windows builds, restore inside Build. Use `cache_restore = False` to request this behavior explicitly.
+An ordinary package-free contract restores inside Build. Windows builds, tool bindings, mapped inputs on whole graphs and intermediate exports also use in-action Restore. Even an eligible group may need to restore during Build, for example when a package reference sets `GeneratePathProperty="true"` and exposes a local package path.
+
+Leave `cache_restore` unset to allow fallback. Set it to `False` to restore inside Build, or `True` to require a separate Restore action. Forcing it on an unsupported graph fails. For example, a package-free graph needs a group or partition plan to cache Restore separately.
 
 ## Execution modes and toolchains
 

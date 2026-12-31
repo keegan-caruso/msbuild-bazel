@@ -45,11 +45,13 @@ use_repo(nuget, "nuget", "my_assets")
 
 ## Workspace shortcut (`msbuild_workspace`)
 
-In the root `BUILD.bazel`, map target names to distinct project paths, even for a single project. Key `test_options` by project path.
+In the root `BUILD.bazel`, map target names to distinct project paths, even for a single project. Key `test_options` by project path. This example uses the [quickstart projects](../examples/quickstart/README.md).
 
 ```starlark
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_workspace")
 load(":graph.generated.bzl", "app_graph")
+
+exports_files(["global.json"])
 
 msbuild_workspace(
     name = "workspace",
@@ -57,15 +59,15 @@ msbuild_workspace(
     apps = {"app": "App/App.csproj"},
     libraries = {"lib": "Library/Library.csproj"},
     tests = {"unit": "Tests/Tests.csproj"},
-    package_lock = "@nuget//:packages",
-    mappings = "mappings.json",
-    test_options = {"Tests/Tests.csproj": {"test_protocol": "mtp"}},
+    test_options = {"Tests/Tests.csproj": {"test_working_directory": "work"}},
 )
 ```
 
 For the first `bazel run //:sync`, omit both the generated file load and `graph`. Add them back to build `//:workspace` (an alias for `//:graph`), run `//:app`, build the `//:lib` and `//:app_publish` layouts, or test `//:unit`. Each app gets its own `<name>_publish` target. Use `//:tests` to run all tests.
 
-The macro also declares `update`, `upgrade`, `explain` and, with a package lock, `update_packages`. When migrating to dictionaries, give the aggregate build a separate name, move `project` into `apps` or `libraries`, drop `library`, and name each test. Replace `//:publish` with the app’s publish target. To maintain an older generated `BUILD.bazel` manually, remove its `# ProjectSync selection` comment before editing.
+The macro also declares `update`, `upgrade` and `explain`. Add `package_lock = "@nuget//:packages"` for locked packages and the `update_packages` target. Use `mappings = "mappings.json"` for custom inputs.
+
+When migrating to dictionaries, give the aggregate build a separate name, move `project` into `apps` or `libraries`, drop `library`, and name each test. Replace `//:publish` with the app’s publish target. To maintain an older generated `BUILD.bazel` manually, remove its `# ProjectSync selection` comment before editing.
 
 ## Contracts, Sync, and Project Groups
 
@@ -97,7 +99,7 @@ With `msbuild_contract(name = "contract", group = ":app")`, build `//:contract` 
 | `cache_restore` | Cache offline Restore for eligible locked graphs, groups and partitions on POSIX. |
 | `split_outputs` | Publish individual outputs on eligible grouped and generated builds. Ordinary contracts publish one workspace. |
 
-Set an option to `False` to disable it. Explicit `True` requires compatible inputs. Supply `srcs` for raw JSON only. A build-time contract already supplies its source files and default package lock.
+Set an option to `False` to disable it. Explicit `True` requires compatible inputs. Supply `srcs` for raw JSON. A [build-time contract](getting-started.md#option-b-build-time-contracts-no-checked-in-generated-files) already supplies its source files and default package lock. If repeated, both must match the contract.
 
 For a split Build, select each group from the same contract and list its direct dependency builds in `external_projects`. The groups supply their sources.
 

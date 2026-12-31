@@ -71,6 +71,7 @@ internal sealed partial class Scenario
         }
         switch (name)
         {
+            case "api_examples": ApiExamples(); break;
             case "arcade_sdk": ArcadeSdk(); break;
             case "aspnet_runtime": AspnetRuntime(); break;
             case "cached_sync": CachedSync(); break;
