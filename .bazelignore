@@ -13,3 +13,5 @@ examples/source-runtime-11
 examples/standalone-runtime-11
 examples/runtime-packs
 examples/standalone-aspnet-11
+# Declared separately as the dev-only sdk_declaration_tests repository.
+tests/analysis/sdk_declarations

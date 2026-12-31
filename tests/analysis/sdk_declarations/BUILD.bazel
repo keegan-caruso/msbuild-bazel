@@ -1,0 +1,12 @@
+filegroup(
+    name = "starlark_sources",
+    testonly = True,
+    srcs = [
+        "BUILD.bazel",
+        "REPO.bazel",
+        "//default:BUILD.bazel",
+        "//shared:BUILD.bazel",
+        "//split:BUILD.bazel",
+    ],
+    visibility = ["//visibility:public"],
+)
