@@ -1,5 +1,19 @@
 internal sealed partial class Scenario
 {
+    private static JsonObject OrdinaryGroupControl(string path)
+    {
+        // Ordinary contracts carry output selectors for execution-time lookup.
+        // Group selectors are resolved at analysis time. Compare everything else.
+        var control = Json(path).AsObject();
+        foreach (string field in new[] { "ProjectOutputs", "PublishOutputs" })
+        {
+            Check(control.Remove(field, out var outputs) && outputs is JsonObject { Count: > 0 } entries &&
+                entries.All(pair => pair.Key.Contains('|') && pair.Value is JsonArray { Count: 3 }),
+                $"Missing or invalid {field} in {path}");
+        }
+        return control;
+    }
+
     private void ProjectGroups()
     {
         Diamond();
@@ -92,7 +106,7 @@ internal sealed partial class Scenario
         void CheckControlParity(string message)
         {
             var scoped = Json(scopedContract).AsObject();
-            Check(scoped.Remove("GroupRestoreEligible") && JsonNode.DeepEquals(scoped, Json(controlContract)), message);
+            Check(scoped.Remove("GroupRestoreEligible") && JsonNode.DeepEquals(scoped, OrdinaryGroupControl(controlContract)), message);
         }
         CheckGroupActions("//:scoped", "group_contract_left", "left");
         Check(Json(GroupContract("scoped", "left"))["Projects"]!.AsObject().Select(project => project.Key)
