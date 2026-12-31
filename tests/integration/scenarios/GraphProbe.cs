@@ -135,5 +135,31 @@ internal sealed partial class Scenario
             Write("P2/Code.cs", program);
             Write("Other/Code.cs", other);
         }
+        ContractLaunchers();
+    }
+
+    private void ContractLaunchers()
+    {
+        Write("Other/Other.csproj", SdkProject(Exe + "<AssemblyName>Custom App</AssemblyName>"));
+        Write(BuildFile, """
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_test")
+            msbuild_contract(name="contract", projects=["Other/Other.csproj", "P0/P0.csproj"],
+                srcs=["Other/Other.csproj", "Other/Code.cs", "P0/P0.csproj", "P0/Code.cs", "global.json", "Directory.Build.props"])
+            msbuild_graph(name="build", contract=":contract")
+            msbuild_graph(name="publish", contract=":contract", target="Publish")
+            msbuild_graph_binary(name="run_app", graph=":publish", project="Other/Other.csproj", framework="net11.0")
+            msbuild_graph_test(name="app_test", graph=":publish", project="Other/Other.csproj")
+            msbuild_graph_layout(name="published", graph=":publish", project="Other/Other.csproj")
+            msbuild_graph_layout(name="library", graph=":build", project="P0/P0.csproj")
+            msbuild_graph_binary(name="invalid", graph=":build", project="P0/P0.csproj")
+            msbuild_graph_binary(name="fallback", graph=":build", assembly="Other/bin/Release/net11.0/Custom App.dll")
+            """);
+        Bazel("build", "//:published", "//:library");
+        Check(File.Exists("bazel-bin/published.layout/Custom App.dll"), "Missing custom publish output");
+        Check(File.Exists("bazel-bin/library.layout/P0.dll"), "Missing library layout");
+        Contains(Bazel("run", "//:run_app"), "other");
+        Bazel("test", "//:app_test", "--test_output=errors");
+        Contains(Bazel("run", "//:fallback"), "other");
+        Contains(Fails("build", "//:invalid"), "require an executable project");
     }
 }
