@@ -29,7 +29,8 @@ internal sealed partial class Scenario
             "MSTest.TestFramework", "4.5.3", "MSTest.TestAdapter", "4.5.3");
         Framework("Platform", xunit, "xunit.v3.mtp-v2", "4.0.4", "Microsoft.Testing.Extensions.TrxReport", "2.5.3");
         Bazel("run", "@rules_msbuild//:init", "--", "--workspace");
-        foreach (var protocol in new[] { "mtp", "vstest" }) Contains(Read("BUILD.bazel"), $"\"test_protocol\":\"{protocol}\"");
+        Contains(Read(BuildFile), """Platform/Platform.csproj":{"test_protocol":"mtp"}""");
+        Contains(Read(BuildFile), """XChecks/XChecks.csproj":{"test_protocol":"vstest"}""");
         Bazel("test", "//:xchecks", "//:nchecks", "//:mchecks", "--test_filter=Passes", "--test_output=errors");
         Bazel("test", "//:platform", "--test_output=errors");
     }

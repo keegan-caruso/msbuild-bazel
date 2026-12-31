@@ -42,94 +42,81 @@ msbuild_graph_layout = _msbuild_graph_layout
 
 msbuild_graph_output = _msbuild_graph_output
 
-def _project_test(name, project, options):
-    require_static(test_options = options.get(project))
-    msbuild_graph_test(name = name, graph = ":graph", project = project, **options.get(project, {}))
+def _workspace_projects(name, apps, libraries, tests):
+    targets = ["sync", "update", "upgrade", "update_packages", "graph", "graph_runner", "graph_restore", "graph_sources", "graph_partition_restore", "explain", name]
+    if apps:
+        targets.extend(["publish_graph", "publish_graph_runner", "publish_graph_restore", "publish_graph_sources"])
+    projects = []
+    for kind, entries in [("apps", apps), ("libraries", libraries), ("tests", tests)]:
+        if type(entries) != "dict":
+            fail("msbuild_workspace %s must be a dictionary mapping target names to project paths" % kind)
+        for target, path in entries.items():
+            if type(target) != "string" or not target or type(path) != "string" or not path:
+                fail("msbuild_workspace %s requires nonempty target names and project paths" % kind)
+            projects.append(path)
+            targets.append(target)
+            if kind == "apps":
+                targets.append(target + "_publish")
+    if not projects or len({path: True for path in projects}) != len(projects):
+        fail("Expected distinct workspace entry projects")
+    if tests and (len(tests) > 1 or "tests" not in tests):
+        targets.append("tests")
+    seen = {}
 
-def _declare_workspace_common(name, projects, graph, test_projects, mappings, package_lock, test_options, publish):
-    require_static(graph = graph, package_lock = package_lock, test_options = test_options)
-    if native.package_name():
-        fail("msbuild_workspace must be called from the workspace root")
-    for path in test_options:
+    # Automatic partitions declare graph__contracts, graph__projects/<index>
+    # and graph__<group> targets, including user-pinned group names.
+    for target in targets:
+        if target in seen or target.startswith("graph__"):
+            fail("Conflicting msbuild_workspace target: " + target)
+        seen[target] = True
+    return projects
+
+def msbuild_workspace(name, graph = None, *, apps = {}, libraries = {}, tests = {}, mappings = None, package_lock = None, test_options = {}, **kwargs):
+    """Declare a workspace's sync, build, run, publish and test targets.
+
+    Args:
+        name: Aggregate build target name.
+        graph: Generated app_graph function. Omit only for the first sync.
+        apps: Binary target names mapped to project paths. Each also gets a _publish layout.
+        libraries: Layout target names mapped to project paths.
+        tests: Test target names mapped to project paths. Run all with //:tests.
+        mappings: Optional reviewed ProjectSync mappings, including compileGlobs.
+        package_lock: Default archive inventory, also enables update_packages.
+        test_options: Test project path to msbuild_graph_test keyword arguments.
+        **kwargs: Unsupported arguments, diagnosed for migration.
+    """
+    if kwargs:
+        fail("msbuild_workspace does not accept %s. Use apps, libraries and tests dictionaries." % ", ".join(kwargs.keys()))
+    require_static(apps = apps, libraries = libraries, tests = tests, graph = graph, package_lock = package_lock, test_options = test_options)
+    projects = _workspace_projects(name, apps, libraries, tests)
+    if type(test_options) != "dict":
+        fail("msbuild_workspace test_options must map test project paths to dictionaries")
+    test_projects = {path: True for path in tests.values()}
+    for path, options in test_options.items():
+        require_static(test_options = options)
+        if type(path) != "string" or type(options) != "dict":
+            fail("msbuild_workspace test_options must map test project paths to dictionaries")
         if path not in test_projects:
             fail("Unknown test project in test_options: " + path)
+    if native.package_name():
+        fail("msbuild_workspace must be called from the workspace root")
     if package_lock:
         _msbuild_nuget_update(name = "update_packages", projects = projects, mappings = mappings)
     _msbuild_sync(name = "sync", projects = projects, mappings = mappings, package_lock = package_lock)
     _msbuild_update(name = "update", packages = bool(package_lock), tags = ["manual"])
     if graph == None:
-        return False
+        return
     graph(name = "graph")
-    _msbuild_explain(name = "explain", target = "//:" + name, tags = ["manual"])
-    if publish:
-        graph(name = "publish_graph", target = "Publish")
-    return True
-
-def msbuild_workspace(name, graph = None, project = None, library = False, apps = {}, libraries = {}, tests = None, mappings = None, package_lock = None, test_options = {}):
-    """Declare a workspace's sync, build, run, publish and test targets.
-
-    Use `project` (with optional `library = True` and `tests = [...]`) for a
-    single-project workspace, or `apps`/`libraries`/`tests` dicts to share one
-    graph across multiple named entry points.
-
-    Args:
-        name: Main application/library target name (single-project) or aggregate build target (multi-project).
-        graph: Generated app_graph function. Omit only for the first sync.
-        project: Single main project path, relative to the workspace root.
-        library: With `project`, export a library layout instead of a runnable application.
-        apps: Multi-project binary label names mapped to project paths.
-        libraries: Multi-project layout label names mapped to project paths.
-        tests: List of test project paths (with `project`) or dict of test labels to project paths.
-        mappings: Optional reviewed ProjectSync mappings, including compileGlobs.
-        package_lock: Default archive inventory, also enables update_packages.
-        test_options: Test project path to msbuild_graph_test keyword arguments.
-    """
-    require_static(project = project, library = library, apps = apps, libraries = libraries, tests = tests)
-    if project != None:
-        if apps or libraries:
-            fail("msbuild_workspace cannot combine project with apps or libraries")
-        test_list = [] if tests == None else tests
-        if type(test_list) != "list":
-            fail("msbuild_workspace with project requires tests to be a list of project paths")
-        if project in test_list or len({path: True for path in test_list}) != len(test_list):
-            fail("msbuild_workspace needs distinct application and test projects")
-        if not _declare_workspace_common(name, [project] + test_list, graph, test_list, mappings, package_lock, test_options, True):
-            return
-        if library:
-            msbuild_graph_layout(name = name, graph = ":graph", project = project)
-        else:
-            msbuild_graph_binary(name = name, graph = ":graph", project = project)
-        if len(test_list) == 1:
-            _project_test("tests", test_list[0], test_options)
-        elif test_list:
-            targets = []
-            for index, test in enumerate(test_list):
-                target = "tests_" + str(index + 1)
-                _project_test(target, test, test_options)
-                targets.append(":" + target)
-            native.test_suite(name = "tests", tests = targets)
-        msbuild_graph_layout(name = "publish", graph = ":publish_graph", project = project)
-        return
-
-    if library:
-        fail("msbuild_workspace library = True requires project")
-    test_dict = {} if tests == None else tests
-    if any([type(targets) != "dict" for targets in [apps, libraries, test_dict]]):
-        fail("msbuild_workspace apps, libraries and tests must map names to project paths")
-    projects = apps.values() + libraries.values() + test_dict.values()
-    if not projects or len({path: True for path in projects}) != len(projects):
-        fail("Expected distinct workspace entry projects")
-    if not _declare_workspace_common(name, projects, graph, test_dict.values(), mappings, package_lock, test_options, bool(apps)):
-        return
     native.alias(name = name, actual = ":graph")
+    _msbuild_explain(name = "explain", target = "//:" + name, tags = ["manual"])
+    if apps:
+        graph(name = "publish_graph", target = "Publish")
     for target, path in apps.items():
         msbuild_graph_binary(name = target, graph = ":graph", project = path)
         msbuild_graph_layout(name = target + "_publish", graph = ":publish_graph", project = path)
     for target, path in libraries.items():
         msbuild_graph_layout(name = target, graph = ":graph", project = path)
-    if "tests" in test_dict and len(test_dict) > 1:
-        fail("msbuild_workspace reserves target name 'tests' for the aggregate test_suite when multiple test projects are declared")
-    for target, path in test_dict.items():
-        _project_test(target, path, test_options)
-    if test_dict and "tests" not in test_dict:
-        native.test_suite(name = "tests", tests = [":" + target for target in test_dict])
+    for target, path in tests.items():
+        msbuild_graph_test(name = target, graph = ":graph", project = path, **test_options.get(path, {}))
+    if tests and "tests" not in tests:
+        native.test_suite(name = "tests", tests = [":" + target for target in tests])

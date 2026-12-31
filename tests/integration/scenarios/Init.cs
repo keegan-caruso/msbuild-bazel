@@ -35,9 +35,29 @@ internal sealed partial class Scenario
         Copy("App/App.csproj", "App/Second.csproj");
         Reject("Select an entry");
         Delete("App/Second.csproj");
+        // App.Publish.csproj sorts before App.csproj, while App_publish.csproj sorts after it.
+        foreach (var (stem, conflict) in new[]
+        {
+            ("App.Publish", "app_publish for App/App.csproj"),
+            ("App_publish", "app_publish for App/App_publish.csproj"),
+            ("Graph.Sources", "graph_sources"),
+            ("Publish.Graph.Sources", "publish_graph_sources"),
+            ("Graph.Partition.Restore", "graph_partition_restore"),
+            ("Graph..Contracts", "graph__contracts"),
+            ("Graph..Pinned", "graph__pinned"),
+        })
+        {
+            var path = $"App/{stem}.csproj";
+            Copy("App/App.csproj", path);
+            Reject("Conflicting target " + conflict, "--workspace");
+            Check(!File.Exists(build) && !File.Exists(Contract) && !File.Exists(defs), "Conflicting name produced a workspace");
+            Delete(path);
+        }
         Bazel("run", init);
         Contains(Read(build), """exports_files(["global.json"])""");
-        Contains(Read(build), "Tests/Tests.csproj");
+        Contains(Read(build), "name = \"workspace\"");
+        Contains(Read(build), """apps = {"app":"App/App.csproj"}""");
+        Contains(Read(build), """tests = {"project_tests":"Tests/Tests.csproj"}""");
         Reject("Refusing to replace graph.generated.json");
         VerifySync();
         if (!OperatingSystem.IsWindows())
@@ -46,12 +66,15 @@ internal sealed partial class Scenario
             Write(module, InitModule(original));
             VerifySync();
         }
+        Bazel("build", "//:workspace", "//:app_publish");
+        Check(File.Exists("bazel-bin/app_publish.layout/App.dll"), "Missing published app");
         Launch("app");
 
         Delete(build, defs, Contract);
         Bazel("run", init, "--", "--project", LibraryProject);
-        Contains(Read(build), "library = True");
-        Bazel("build", "//:app");
+        Contains(Read(build), """libraries = {"app":"Library/Library.csproj"}""");
+        Bazel("build", "//:workspace", "//:app");
+        Check(!BazelStdout("query", "//:all").Contains("//:app_publish"), "Library produced a publish target");
         Delete(build, defs, Contract);
         Copy("App", "Worker");
         File.Move("Worker/App.csproj", "Worker/Worker.csproj");
@@ -63,8 +86,11 @@ internal sealed partial class Scenario
             Copy("Tests", "Extra.Tests");
             File.Move("Extra.Tests/Tests.csproj", "Extra.Tests/Extra.Tests.csproj");
             Bazel("run", "//:update");
-            Contains(Read(build), "Extra.Tests/Extra.Tests.csproj");
-            Bazel("test", "//:extra_tests");
+            Contains(Read(build), "\"extra_tests\":\"Extra.Tests/Extra.Tests.csproj\"");
+            var suite = BazelStdout("query", "tests(//:tests)");
+            Contains(suite, "//:extra_tests");
+            Contains(suite, "//:project_tests");
+            Bazel("test", "//:tests");
             Delete("Extra.Tests");
             Bazel("run", "//:update");
             var generated = Read(build);
