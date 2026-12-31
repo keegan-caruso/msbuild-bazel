@@ -6,13 +6,13 @@ The disposable workspace must contain graph.generated.json, an app_graph named
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qualify import DOTNET, ROOT
-from fixture_host import bazel_startup, bazel_environment
+from fixture_host import ROOT, WINDOWS, bazel_startup, bazel_environment
 
 
 def main():
@@ -23,6 +23,7 @@ def main():
     parser.add_argument('--output-base', type=Path, required=True)
     parser.add_argument('--only', nargs='+', choices=['xaml', 'body', 'api', 'tool'])
     args = parser.parse_args()
+    dotnet = Path(os.environ['RULES_MSBUILD_DOTNET_ROOT']).resolve() / ('dotnet.exe' if WINDOWS else 'dotnet')
     root = args.workspace.resolve()
     results = args.results.resolve()
     results.mkdir(parents=True, exist_ok=True)
@@ -40,11 +41,11 @@ def main():
     probe = results / 'inspect'
     probe.mkdir(exist_ok=True)
     (probe / 'Program.cs').write_text((ROOT / 'tests/fixtures/Inspect.cs.txt').read_text())
-    (probe / 'Inspect.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework>'
+    (probe / 'Inspect.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework>'
         '<OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup></Project>')
     with (results / 'inspect-build.log').open('w') as log:
-        subprocess.run([DOTNET, 'build', probe / 'Inspect.csproj', '-c', 'Release', '-p:UseSharedCompilation=false'], env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
-    program = probe / 'bin/Release/net10.0/Inspect.dll'
+        subprocess.run([dotnet, 'build', probe / 'Inspect.csproj', '-c', 'Release', '-p:UseSharedCompilation=false'], env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+    program = probe / 'bin/Release/net11.0/Inspect.dll'
     rows = []
 
     def invoke(label, *arguments):
@@ -58,7 +59,7 @@ def main():
         hashes = {str(path.relative_to(workspace)): {'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'mode': path.stat().st_mode & 0o777}
                   for directory in outputs for path in (workspace / directory).rglob('*')
                   if path.is_file() and not path.name.endswith('.AssemblyReference.cache')}
-        runtime = json.loads(subprocess.check_output([DOTNET, program, 'run', workspace / entry.parent / 'bin/Release/net8.0'], env=env, text=True))
+        runtime = json.loads(subprocess.check_output([dotnet, program, 'run', workspace / entry.parent / 'bin/Release/net8.0'], env=env, text=True))
         assert runtime['count'] == expected_count and runtime['resources'] == ['!AvaloniaResources'], runtime
         (results / (label + '.json')).write_text(json.dumps({'report': report, 'runtime': runtime, 'outputs': hashes}, indent=2) + '\n')
         rows.append({'case': label, 'evaluatedProjects': report['evaluatedProjects'], 'runtime': runtime})

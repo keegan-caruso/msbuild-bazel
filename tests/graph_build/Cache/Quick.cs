@@ -10,6 +10,19 @@ internal static class Quick
 internal sealed partial class Qualification
 {
     const string QuickSdk = "11.0.101", QuickBazel = "9.4.0";
+    const string Greeting = "Hello from MSBuild and Bazel";
+    static readonly string[] QuickSources = ["Library/Message.cs", "App/Program.cs", "Tests/Program.cs"];
+
+    static string QuickWorkspace(string rules, string workspace)
+    {
+        CopyTree(Combine(rules, "examples/quickstart"), workspace, excludeBuildOutputs: true);
+        var module = Combine(workspace, "MODULE.bazel");
+        var original = File.ReadAllText(module);
+        var pattern = new Regex("""(local_path_override\(\s*module_name\s*=\s*"rules_msbuild",\s*path\s*=\s*)"[^"]+"(?=\s*,)""");
+        Require(pattern.IsMatch(original), "Quickstart rules override not found");
+        File.WriteAllText(module, pattern.Replace(original, m => m.Groups[1].Value + Literal(rules), 1));
+        return workspace;
+    }
 
     static string Invoke(ProcessStartInfo command, string? log = null, int timeout = 900)
     {
@@ -48,15 +61,9 @@ internal sealed partial class Qualification
         }
 
         Fresh(output);
-        var workspace = Combine(output, crossHost ? "workspace" : "quickstart");
-        CopyTree(Combine(rules, "examples/quickstart"), workspace);
-        var module = Combine(workspace, "MODULE.bazel");
-        var original = File.ReadAllText(module);
-        var pattern = new Regex("""(local_path_override\(\s*module_name\s*=\s*"rules_msbuild",\s*path\s*=\s*)"[^"]+"(?=\s*,)""");
-        Require(pattern.IsMatch(original), "Quickstart rules override not found");
-        File.WriteAllText(module, pattern.Replace(original, m => m.Groups[1].Value + Literal(rules), 1));
+        var workspace = QuickWorkspace(rules, Combine(output, crossHost ? "workspace" : "quickstart"));
         if (crossHost)
-            foreach (var path in new[] { "Library/Message.cs", "App/Program.cs", "Tests/Program.cs" })
+            foreach (var path in QuickSources)
                 File.AppendAllText(Combine(workspace, path), $"\n// Qualification nonce: {nonce}\n");
 
         var pins = Read(Combine(rules, "scripts/toolchains.json"));
@@ -106,10 +113,22 @@ internal sealed partial class Qualification
             return start;
         }
 
-        JsonObject? previous = null;
+        JsonObject? baseline = null;
         void RunPhase(string step)
         {
             bool upload = step == "seed";
+            var message = Greeting;
+            if (step == "edit")
+            {
+                message += " (edited)";
+                foreach (var source in QuickSources)
+                {
+                    var path = Combine(workspace, source);
+                    var text = File.ReadAllText(path);
+                    Require(text.Contains(Greeting), "Missing greeting in " + path);
+                    File.WriteAllText(path, text.Replace(Greeting, message));
+                }
+            }
             if (!crossHost) server.Phase = step;
             string[] startup = ["--ignore_all_rc_files", "--host_jvm_args=-Xmx1024m",
                 "--output_base=" + Combine(output, crossHost ? "bazel" : step + "-base")];
@@ -118,6 +137,8 @@ internal sealed partial class Qualification
                 "--remote_upload_local_results=" + (upload ? "true" : "false"), .. extra];
             if (!crossHost) flags.Add("--remote_timeout=60s");
             if (crossHost && upload) flags.Add("--remote_accept_cached=false");
+            // Rebuild the runner independently without disabling cache lookups for the edited graph.
+            if (step == "edit") flags.Add("--modify_execution_info=MSBuildGraphBootstrap=+no-remote-cache");
             try
             {
                 var graphRoot = Combine(workspace, "bazel-bin/graph.graph");
@@ -138,7 +159,7 @@ internal sealed partial class Qualification
                     var timer = Stopwatch.StartNew();
                     var text = Invoke(start, log + ".log");
                     if (crossHost) report[test ? "seconds" : "appSeconds"] = timer.Elapsed.TotalSeconds;
-                    if (!test) Require(text.Contains("Hello from MSBuild and Bazel"), step + " app did not run");
+                    if (!test) Require(text.Split('\n').Contains(message), step + " app returned the wrong greeting");
                     if (test && !crossHost) Require(text.Contains("Executed 1 out of 1 test"), step + " test did not execute");
                     if (execution != null) entries.AddRange(Spawns(execution));
                     if (crossHost && test) CheckCross(report, entries, graphRoot, seed);
@@ -147,8 +168,13 @@ internal sealed partial class Qualification
                 {
                     var tree = CheckLocal(report, entries, graphRoot, step);
                     Write(Combine(output, step + "-tree.json"), tree);
-                    if (previous != null) Compare(previous, tree);
-                    previous = tree;
+                    if (upload) baseline = tree;
+                    else if (step == "consumer") Compare(baseline!, tree);
+                    else
+                    {
+                        const string library = "workspace/Library/bin/Release/net11.0/Library.dll";
+                        Require((string)baseline![library]!["sha256"]! != (string)tree[library]!["sha256"]!, "Library edit had no effect");
+                    }
                 }
             }
             finally
@@ -160,7 +186,7 @@ internal sealed partial class Qualification
         try
         {
             if (!crossHost) Require(Invoke(BazelCommand(["--version"]), timeout: 120).Contains(QuickBazel), "Expected Bazel " + QuickBazel);
-            foreach (string step in phase == null ? new[] { "seed", "consumer" } : [phase])
+            foreach (string step in phase == null ? new[] { "seed", "consumer", "edit" } : [phase])
                 RunPhase(step);
         }
         finally
@@ -178,7 +204,8 @@ internal sealed partial class Qualification
         {
             var reads = new[] { "ac", "cas" }.ToDictionary(k => k, k => server.Reads.GetValueOrDefault("consumer|" + k));
             Require(reads.Values.All(n => n > 0), "Missing successful HTTP AC or CAS reads");
-            Require(!server.Requests.Keys.Any(k => k.StartsWith("consumer|PUT|", StringComparison.Ordinal)), "Read-only consumer attempted PUT");
+            Require(!server.Requests.Keys.Any(k => !k.StartsWith("seed|", StringComparison.Ordinal) && k.Contains("|PUT|")),
+                "Read-only consumer attempted PUT");
             Require(server.Requests.GetValueOrDefault("seed|PUT|200") > 0, "Seed did not publish to the HTTP cache");
             report["httpRequests"] = JsonSerializer.SerializeToNode(server.Requests);
             report["consumerReads"] = JsonSerializer.SerializeToNode(reads);
@@ -187,7 +214,7 @@ internal sealed partial class Qualification
             Write(Combine(output, "report.json"), report);
         }
         Console.WriteLine(crossHost ? $"PASS {phase} {report["seconds"]} {report["http"]}" :
-            "PASS: Linux quickstart seed stopped; fresh read-only consumer recovered graph and ran tests");
+            "PASS: Linux quickstart recovered the seed, rebuilt the edit and matched runner hashes");
         return 0;
     }
 }

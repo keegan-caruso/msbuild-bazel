@@ -39,23 +39,39 @@ internal sealed partial class Qualification
         {
             var root = Directory.CreateDirectory(Combine(tempDirectory, "graph")).FullName;
             var workspace = Directory.CreateDirectory(Combine(root, "workspace")).FullName;
-            File.WriteAllText(Combine(root, "report.json"), "{}");
+            File.WriteAllText(Combine(root, "report.json"), """{"evaluatedProjects":3}""");
             File.WriteAllText(Combine(root, "ignored.params"), "local only");
             File.WriteAllText(Combine(workspace, "app.dll"), "bytes");
             File.CreateSymbolicLink(Combine(workspace, "link"), "app.dll");
-            var sync = new JsonObject { ["mnemonic"] = "MSBuildSyncPrepare", ["cacheHit"] = true };
+            var sync = new JsonObject { ["mnemonic"] = "MSBuildSyncPrepare" };
+            var bootstrap = new JsonObject { ["mnemonic"] = "MSBuildGraphBootstrap" };
             var test = JsonNode.Parse("""{"mnemonic":"TestRunner","commandArgs":["bin/test-setup.sh"]}""")!.AsObject();
             graph["listedOutputs"] = new JsonArray("graph/workspace", "graph/report.json");
-            graph["cacheHit"] = true;
+            var runner = graph["inputs"]![0]!;
+            runner["path"] = "bazel-out/runner.runner/GraphBuild.dll";
+            runner["digest"] = new JsonObject { ["hash"] = digest };
             var report = new JsonObject { ["phases"] = new JsonObject() };
-            var tree = CheckLocal(report, [sync, graph, test], root, "consumer");
+            JsonObject Check(string step) => CheckLocal(report, [sync, bootstrap, graph, test], root, step);
+            Check("seed");
+            sync["cacheHit"] = true;
+            graph["cacheHit"] = true;
+            bootstrap["cacheHit"] = true;
+            var tree = Check("consumer");
             Require(tree.Count == 4 && (string?)tree["workspace/link"]!["link"] == "app.dll" &&
                 (string?)tree["workspace/app.dll"]!["sha256"] == Digest(Combine(workspace, "app.dll")), "Declared graph tree");
             test["cacheHit"] = true;
-            Reject(() => CheckLocal(report, [sync, graph, test], root, "consumer"));
+            Reject(() => Check("consumer"));
             test["cacheHit"] = false;
             graph["cacheHit"] = false;
-            Reject(() => CheckLocal(report, [sync, graph, test], root, "consumer"));
+            Reject(() => Check("consumer"));
+            Reject(() => Check("edit"));
+            bootstrap["cacheHit"] = false;
+            Check("edit");
+            graph["cacheHit"] = true;
+            Reject(() => Check("edit"));
+            graph["cacheHit"] = false;
+            runner["digest"]!["hash"] = new string('f', 64);
+            Reject(() => Check("edit"));
         }
         try { QuickRun(true, ["action", tempDirectory, "--rules", tempDirectory, "--revision", new string('a', 40), "--nonce", "nonce"]); }
         catch (ArgumentException e) when (e.Message.Contains("--seed is required")) { return; }
