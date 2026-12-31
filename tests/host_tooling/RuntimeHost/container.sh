@@ -2,6 +2,7 @@
 set -eu
 printf '%s\0' "$@" >> "$FIXTURE/calls"
 case "$1" in
+    image) echo '[{"configuration":{"name":"runtime:fixture","descriptor":{"digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}]' ;;
     inspect) cat "$FIXTURE/$2.json" 2>/dev/null ;;
     list) echo '[]' ;;
     delete)

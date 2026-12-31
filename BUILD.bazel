@@ -182,6 +182,13 @@ filegroup(
     visibility = ["//tests/suites:__pkg__"],
 )
 
+filegroup(
+    name = "runtime_setup_sources",
+    testonly = True,
+    srcs = glob(["scripts/source_runtime/*.cs"]),
+    visibility = ["//tests/host_tooling:__pkg__"],
+)
+
 # The public rules archive omits these dev-only test inputs.
 exports_files(
     glob(
@@ -200,6 +207,8 @@ exports_files(
         "scripts/release-native-tools.sh",
         "scripts/run-apple-container.sh",
         "scripts/setup-source-runtime.py",
+        "scripts/setup-source-runtime.sh",
+        "scripts/setup-runtime-demo.sh",
         "scripts/starlark-tools.json",
         "scripts/setup-runtime-demo.py",
         "scripts/toolchains.json",
