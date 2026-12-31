@@ -9,7 +9,7 @@ assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" 
         echo "Unsupported source SDK host accepted" >&2
         exit 1
     fi
-    assert_contains "$TEST_TMPDIR/preflight.log" "Use native Debian 13 ARM64."
+    assert_contains "$TEST_TMPDIR/preflight.log" "Use the Debian 13 x64 or ARM64 source-build image."
 )
 
 # Simulate the supported host and verify that startup options precede info.
@@ -23,6 +23,7 @@ assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" 
     gpgv() { :; }
     clang-22() { :; }
     lld-22() { :; }
+    llvm-strings-22() { :; }
     fixture_manifest="$PWD/containers/worker-manifest.json"
     sha256sum() {
         [[ $1 == /etc/rules-msbuild-toolchain.json ]] || return 1
@@ -40,6 +41,27 @@ assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" 
     RULES_MSBUILD_BAZEL=launcher
     RULES_MSBUILD_BAZELISK=missing
     . "$sdk_dir/preflight.sh" --batch --output_base=/work/base
+    (
+        uname() { if [[ $1 == -s ]]; then echo Linux; else echo x86_64; fi; }
+        . "$sdk_dir/preflight.sh" --batch --output_base=/work/base
+        sed 's/^platforms=.*/platforms="linux-arm64"/' "$sdk_dir/preflight.sh" > "$TEST_TMPDIR/arm64.sh"
+        if (. "$TEST_TMPDIR/arm64.sh") > "$TEST_TMPDIR/wrong-arch.log" 2>&1; then
+            echo "Mismatched source SDK host accepted" >&2
+            exit 1
+        fi
+        assert_contains "$TEST_TMPDIR/wrong-arch.log" "linux-x64"
+    )
+    (
+        command() {
+            if [[ $1 == -v && $2 == llvm-strings-22 ]]; then return 1; fi
+            builtin command "$@"
+        }
+        if (. "$sdk_dir/preflight.sh") > "$TEST_TMPDIR/missing-tool.log" 2>&1; then
+            echo "Missing LLVM strings tool accepted" >&2
+            exit 1
+        fi
+        assert_contains "$TEST_TMPDIR/missing-tool.log" "Missing llvm-strings-22"
+    )
     # The standalone compiler uses the native layer, which has no VMR tools.
     (
         command() {
@@ -78,17 +100,30 @@ assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" 
 
 (
     cd "$TEST_TMPDIR"
-    source "$sdk_dir/build-native.sh"
-    # Verify the properties on the VMR command and in fresh child processes.
-    log_build() {
-        printf '%s\n' "$@" > args
-        assert_contains args /p:Deterministic=true
-        assert_contains args /p:DeterministicTimestamp=1980-01-01T00:00:00Z
-        bash -c '[[ $Deterministic == true && $DeterministicTimestamp == 1980-01-01T00:00:00Z ]]'
-        [[ $1 == ./build.sh ]]
-        printf '  [10:01] Building runtime\n  [10:02] Building runtime...done\n  [10:03] Building roslyn...done\n' > repositories.log
-    }
-    build_vmr 2> progress
+    uname() { echo "$host_cpu"; }
+    clang-22() { echo "$compiler_cpu-unknown-linux-gnu"; }
+    for expected_arch in arm64 x64; do
+        sed "s/@SDK_ARCH@/$expected_arch/g" "$sdk_dir/build-native.sh" > recipe.sh
+        source ./recipe.sh
+        if [[ "$expected_arch" == x64 ]]; then host_cpu=x86_64; else host_cpu=aarch64; fi
+        compiler_cpu=$host_cpu
+        check_worker_arch
+        if host_cpu=wrong check_worker_arch || compiler_cpu=wrong check_worker_arch; then
+            echo "Wrong SDK host or compiler accepted" >&2
+            exit 1
+        fi
+        # Verify the properties on the VMR command and in fresh child processes.
+        log_build() {
+            printf '%s\n' "$@" > args
+            assert_contains args "$expected_arch"
+            assert_contains args /p:Deterministic=true
+            assert_contains args /p:DeterministicTimestamp=1980-01-01T00:00:00Z
+            bash -c '[[ $Deterministic == true && $DeterministicTimestamp == 1980-01-01T00:00:00Z ]]'
+            [[ $1 == ./build.sh ]]
+            printf '  [10:01] Building runtime\n  [10:02] Building runtime...done\n  [10:03] Building roslyn...done\n' > repositories.log
+        }
+        build_vmr 2> progress
+    done
     assert_contains progress "VMR elapsed "
     assert_contains progress "[10:02] Building runtime...done"
 

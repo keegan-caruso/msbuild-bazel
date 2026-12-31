@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "sourceRepository": "https://github.com/dotnet/dotnet",
   "sourceTag": "v11.0.101",
   "sourceRevision": "d203efbcc95e6e682202de9bfe890a1bfd20a3f9",
@@ -16,20 +16,20 @@
     "sdkVersion": "11.0.101",
     "runtimeVersion": "11.0.1"
   },
-  "bootstrapSdk": {
-    "version": "11.0.100",
-    "sha256": "699951697c76af6ba714fbbe9b45372d1f189d00f303a67ba2e90d53acf630b2"
-  },
-  "portableBootstrap": {
-    "inventorySha256": "47245ed2eb9b43de3b33b85ea4612afbc917c2cc22961f9142d35d9d8627d85d"
-  },
   "previouslySourceBuiltArtifacts": {
     "url": "https://builds.dotnet.microsoft.com/dotnet/source-build/Private.SourceBuilt.Artifacts.11.0.100-rtm.26529.118.centos.10-x64.tar.gz",
     "sha256": "61aa98655e3c023899b08099c453072470b2f9692824296e898886fe06294da0"
   },
   "branding": "",
   "extractWithoutOwnership": true,
-  "supportedArchitectures": [
-    "arm64"
-  ]
+  "platforms": {
+    "linux-arm64": {
+      "bootstrapSdkSha256": "699951697c76af6ba714fbbe9b45372d1f189d00f303a67ba2e90d53acf630b2",
+      "inventorySha256": "47245ed2eb9b43de3b33b85ea4612afbc917c2cc22961f9142d35d9d8627d85d"
+    },
+    "linux-x64": {
+      "bootstrapSdkSha256": "6fdb8822f47ccdba28f507dcd5d92e632d5b99cd27908d6838f0cc575be33baf",
+      "inventorySha256": "ddb794f37927a757ca54fa08e2a1f0285247cc2df1eab82334ec50f9dd294f7c"
+    }
+  }
 }

@@ -1,6 +1,7 @@
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@yq.bzl//yq:yq.bzl", "yq_test")
+load("//msbuild/source_native:worker.bzl", "DEBIAN_ARCHES", "DEBIAN_GLIBC")
 load("//tests/suites:test_support.bzl", "managed_tool", "test_adapter")
 load("//tests/tooling:bazel_tests.bzl", "tooling_tests")
 load(":contributor_tests.bzl", "contributor_tests")
@@ -154,6 +155,15 @@ test_suite(
     ]
 ]
 
+# Compare both resolved libc6 packages, including transitive dependencies.
+yq_test(
+    name = "worker_glibc_test",
+    file1 = "@debian_trixie//:lock.json",
+    file2 = None,
+    filter1 = '[.packages[] | select(.name == "libc6") | .architecture + "=" + (.version | split("-") | .[0])] | sort',
+    filter2 = json.encode(sorted([arch + "=" + DEBIAN_GLIBC for arch in DEBIAN_ARCHES.values()])),
+)
+
 test_suite(
     name = "repo_checks",
     tests = [
@@ -169,6 +179,7 @@ test_suite(
         ":toolchain_checks",
         ":unit_bazelisk_test",
         ":unit_tests",
+        ":worker_glibc_test",
     ],
 )
 

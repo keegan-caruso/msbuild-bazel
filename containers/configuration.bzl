@@ -21,6 +21,7 @@ _LLVM_BINARIES = [
     "llvm-objdump",
     "llvm-profdata",
     "llvm-readobj",
+    "llvm-strings",
 ]
 
 # These LLVM drivers choose their behavior from argv[0].

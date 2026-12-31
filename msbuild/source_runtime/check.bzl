@@ -2,6 +2,7 @@
 
 load("//msbuild:defs.bzl", "msbuild_graph")
 load("//msbuild:graph.bzl", "graph_test_rule")
+load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load(":bootstrap.bzl", "producer_transition")
 load(":package.bzl", "runtime_package")
 
@@ -24,7 +25,7 @@ def runtime_package_check(name, bootstrap, version, rid, commit, managed_count):
         commit: Source revision stamped into the product.
         managed_count: Expected number of managed assemblies.
     """
-    constraints = [Label("@platforms//os:linux"), Label("@platforms//cpu:" + {"linux-arm64": "aarch64", "linux-x64": "x86_64"}[rid])]
+    constraints = SDK_PLATFORMS[rid]
 
     # data_paths takes single files. Compare to a compact inventory instead
     # of staging a second copy of the framework in every test run.

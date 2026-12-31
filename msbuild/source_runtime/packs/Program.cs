@@ -11,7 +11,6 @@ using System.Xml.Linq;
 // the running SDK for reference assemblies, native hosts or pack metadata.
 const string version = "11.0.1";
 const string tfm = "net11.0";
-const string rid = "linux-arm64";
 var framework = args[0] == "aspnet" ? "Microsoft.AspNetCore.App" : "Microsoft.NETCore.App";
 var destination = Path.Combine(args[1], version);
 Directory.CreateDirectory(destination);
@@ -21,7 +20,6 @@ var assets = new XElement("FileList",
     new XAttribute("FrameworkName", framework),
     new XAttribute("Name", args[0] == "aspnet" ? "Microsoft ASP.NET Core" : ".NET Runtime"));
 var platform = new List<string>();
-var nativeDir = $"runtimes/{rid}/native";
 switch (args[0])
 {
     case "ref":
@@ -83,6 +81,10 @@ switch (args[0])
         break;
 
     case "runtime":
+        if (args is not [_, _, _, "linux-arm64" or "linux-x64"])
+            throw new ArgumentException("Expected a Linux runtime identifier");
+        var rid = args[3];
+        var nativeDir = $"runtimes/{rid}/native";
         var shared = Path.Combine(args[2], "shared", framework, version);
         foreach (var path in Directory.EnumerateFiles(shared).Order(StringComparer.Ordinal))
         {

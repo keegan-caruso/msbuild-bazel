@@ -63,22 +63,23 @@ def _subsets(env, targets, tree, replaced):
         env.expect.that_collection(paths(provider.host_runtime)).contains_exactly([base + path for path in ["dotnet", "host", "shared"]])
         env.expect.that_collection(provider.runtime_roots.keys()).contains_exactly(["dotnet", "host", "shared", "LICENSE.txt", "ThirdPartyNotices.txt"])
 
-def _apphost_inputs(env, targets):
+def _apphost_inputs(env, targets, rid):
+    member = "11.0.1/runtimes/%s/native/apphost" % rid
     pack = targets.pack[MSBuildLayoutInfo]
     env.expect.that_bool(pack.directory.is_directory).equals(True)
     env.expect.that_collection(targets.pack[DefaultInfo].files.to_list()).contains_exactly([pack.directory])
     build = action(targets.layout, "SourcePackSdkLayout")
-    host = pack.static_files["11.0.1/runtimes/linux-arm64/native/apphost"]
+    host = pack.static_files[member]
     env.expect.that_collection(build.inputs.to_list()).contains(host)
     env.expect.that_collection(build.inputs.to_list()).not_contains(pack.directory)
     env.expect.that_collection(build.argv).contains(host.path)
     env.expect.that_str(build.argv[2]).equals("pack-sdk-layout")
     env.expect.that_collection(build.argv).contains("file")
-    env.expect.that_collection(build.argv).contains("11.0.1/runtimes/linux-arm64/native/apphost")
+    env.expect.that_collection(build.argv).contains(member)
 
-def _apphost(env, target):
+def _apphost(env, target, rid):
     build = action(target, "MSBuildLayout")
-    host = target[MSBuildLayoutInfo].static_files["11.0.1/runtimes/linux-arm64/native/apphost"]
+    host = target[MSBuildLayoutInfo].static_files["11.0.1/runtimes/%s/native/apphost" % rid]
     env.expect.that_collection(build.inputs.to_list()).contains(host)
     env.expect.that_collection(build.argv).contains("layout")
 
@@ -140,15 +141,22 @@ def sdk_subset_tests(name):
             layout = typed + ("_replaced" if replaced else "_default")
             runtime_pack_sdk(name = layout, base = native.package_relative_label(":" + typed + "_forwarded"), muxer = ":" + fixture + "_dotnet", references = ":sdk_subset_ref", runtime = ":sdk_subset_runtime", apphost = ":sdk_subset_apphost", aspnet = ":sdk_subset_aspnet" if replaced else None)
             analysis_test(name = name + "_" + kind + ("_replaced" if replaced else "_default"), targets = {"layout": ":" + layout + "_layout", "base": ":" + typed + "_forwarded"}, config_settings = settings, impl = lambda env, targets, tree = kind == "source", replaced = replaced: _subsets(env, targets, tree, replaced))
-    msbuild_layout(name = "sdk_subset_single_host", paths = {"dotnet": "11.0.1/runtimes/linux-arm64/native/apphost"}, tags = ["manual"])
     source_runtime_layout(name = "sdk_subset_runtime_layout", controller = ":fake_sdk", sdk = ":sdk_subset_source_forwarded", revision = "rev", tags = ["manual"])
     runtime_native_sources(name = "sdk_subset_native_sources", archive = "dotnet", revision = "rev", version = "11.0.1", tags = ["manual"])
     analysis_test(name = name + "_runtime_layout", target = ":sdk_subset_runtime_layout", config_settings = settings, impl = _runtime_layout)
     analysis_test(name = name + "_native_sources", target = ":sdk_subset_native_sources", config_settings = settings, impl = _native_sources)
-    bootstrap_product(name = "sdk_subset_host_view", actual = ":sdk_subset_single_host", bootstrap = str(Label(":toolchain")), tags = ["manual"])
-    runtime_pack_sdk(name = "sdk_subset_host", base = ":sdk_subset_downloaded_input", muxer = ":sdk_subset_downloaded_input_dotnet", references = ":sdk_subset_ref", runtime = ":sdk_subset_runtime", apphost = ":sdk_subset_host_view")
-    analysis_test(name = name + "_apphost", target = ":sdk_subset_single_host", config_settings = settings, impl = _apphost)
-    analysis_test(name = name + "_apphost_inputs", targets = {"layout": ":sdk_subset_host_layout", "pack": ":sdk_subset_host_view"}, config_settings = settings, impl = _apphost_inputs)
+    native.platform(name = "sdk_subset_linux_x64", constraint_values = ["@platforms//os:linux", "@platforms//cpu:x86_64"])
+    for suffix, rid in [("", "linux-arm64"), ("_x64", "linux-x64")]:
+        platform = ":sdk_subset_linux" + suffix
+        config = platform_config(platform, platform)
+        pack = "sdk_subset_single_host" + suffix
+        view = "sdk_subset_host_view" + suffix
+        layout = "sdk_subset_host" + suffix
+        msbuild_layout(name = pack, paths = {"dotnet": "11.0.1/runtimes/%s/native/apphost" % rid}, tags = ["manual"])
+        bootstrap_product(name = view, actual = ":" + pack, bootstrap = str(Label(":toolchain")), tags = ["manual"])
+        runtime_pack_sdk(name = layout, runtime_identifier = rid, base = ":sdk_subset_downloaded_input", muxer = ":sdk_subset_downloaded_input_dotnet", references = ":sdk_subset_ref", runtime = ":sdk_subset_runtime", apphost = ":" + view)
+        analysis_test(name = name + "_apphost" + suffix, target = ":" + pack, config_settings = config, impl = lambda env, target, platform_rid = rid: _apphost(env, target, platform_rid))
+        analysis_test(name = name + "_apphost_inputs" + suffix, targets = {"layout": ":" + layout + "_layout", "pack": ":" + view}, config_settings = config, impl = lambda env, targets, platform_rid = rid: _apphost_inputs(env, targets, platform_rid))
     runtime_pack_sdk(name = "sdk_subset_legacy", base = ":sdk_subset_downloaded_input", muxer = ":sdk_subset_downloaded_input_dotnet", references = ":sdk_subset_ref", runtime = ":sdk_subset_runtime", apphost = ":sdk_subset_apphost")
     analysis_test(name = name + "_legacy", target = ":sdk_subset_legacy_layout", config_settings = settings, impl = _legacy)
     analysis_test(name = name + "_root_base", target = ":fake_sdk", impl = _root_base)

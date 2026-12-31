@@ -27,6 +27,12 @@ internal static class RuntimeMappings
         var version = release["version"]!.GetValue<string>();
         var framework = "net" + Version.Parse(version).ToString(2);
         var defaults = mapping["projectDefaults"]!;
+        var architecture = release["architecture"]?.GetValue<string>();
+        if (architecture is not ("arm64" or "x64"))
+        {
+            throw new InvalidDataException("Expected a Linux runtime architecture");
+        }
+        defaults["properties"]!["TargetArchitecture"] = architecture;
         defaults["properties"]!["TargetOS"] = "linux";
         // eng/illink.targets uses this to preserve the compiler's mapped PDB
         // path when ILLink rewrites the runtime assemblies and their symbols.
@@ -109,11 +115,11 @@ internal static class RuntimeMappings
         // Upstream BinPlace destinations are shared by the runtime product,
         // targeting pack and test host. Shims without separate ref producers
         // publish their own reference assemblies.
-        string runtime = $"artifacts/bin/runtime/{framework}-linux-Release-arm64";
+        string runtime = $"artifacts/bin/runtime/{framework}-linux-Release-{architecture}";
         string reference = $"artifacts/bin/ref/{framework}";
         string pack = $"{refPack}/ref/{framework}";
-        string host = $"artifacts/bin/testhost/{framework}-linux-Release-arm64/shared/Microsoft.NETCore.App/{version}";
-        string product = $"artifacts/bin/microsoft.netcore.app.runtime.linux-arm64/Release/runtimes/linux-arm64/lib/{framework}";
+        string host = $"artifacts/bin/testhost/{framework}-linux-Release-{architecture}/shared/Microsoft.NETCore.App/{version}";
+        string product = $"artifacts/bin/microsoft.netcore.app.runtime.linux-{architecture}/Release/runtimes/linux-{architecture}/lib/{framework}";
         static IEnumerable<string> Copies(string name, IEnumerable<string> dirs, bool xml) =>
             dirs.SelectMany(dir => (xml ? new[] { "dll", "pdb", "xml" } : ["dll", "pdb"]).Select(ext => $"{dir}/{name}.{ext}"));
         foreach (var name in new[] { "Microsoft.Bcl.AsyncInterfaces", "Microsoft.Bcl.Memory" })
@@ -141,7 +147,7 @@ internal static class RuntimeMappings
             }
             if (name == "System.Private.CoreLib")
             {
-                Outputs(path, parts[1], ["artifacts/bin/coreclr/linux.arm64.Release/PDB/System.Private.CoreLib.pdb"]);
+                Outputs(path, parts[1], [$"artifacts/bin/coreclr/linux.{architecture}.Release/PDB/System.Private.CoreLib.pdb"]);
                 continue;
             }
             bool shim = path.StartsWith("src/libraries/shims/", StringComparison.Ordinal);

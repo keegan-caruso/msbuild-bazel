@@ -1,7 +1,7 @@
 """Native runtime and SDK builds on the pinned Linux worker."""
 
 load("@rules_msbuild//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
-load("@rules_msbuild//msbuild/source_native:worker.bzl", "NATIVE_WORKER")
+load("@rules_msbuild//msbuild/source_native:worker.bzl", "worker_constraints")
 
 def worker_attrs():
     """Declare the shared worker script and the Debian manifest digest."""
@@ -57,9 +57,8 @@ def _native_runtime(ctx):
     groups = {group: depset([outputs[i + 1]]) for i, group in enumerate(ctx.attr.products)}
     return [DefaultInfo(files = depset(outputs)), OutputGroupInfo(**groups)]
 
-native_runtime = rule(
+_runtime = rule(
     implementation = _native_runtime,
-    exec_compatible_with = NATIVE_WORKER,
     attrs = {
         "products": attr.string_dict(default = {"coreclr": "libcoreclr.so", "jit": "libclrjit.so", "host": "corerun"}),
         "source_archive": attr.label(allow_single_file = True, mandatory = True),
@@ -67,3 +66,17 @@ native_runtime = rule(
     } | worker_attrs(),
     toolchains = [SHELL_TOOLCHAIN],
 )
+
+def native_runtime(name, rid = "linux-arm64", **kwargs):
+    """Build native products on the matching Debian worker.
+
+    Args:
+        name: Native action target.
+        rid: Linux runtime identifier for the native build script.
+        **kwargs: Source archive, script, products and standard rule attributes.
+    """
+    _runtime(
+        name = name,
+        exec_compatible_with = worker_constraints("native_runtime", rid),
+        **kwargs,
+    )

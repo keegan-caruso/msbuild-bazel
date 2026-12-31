@@ -94,9 +94,14 @@ internal static class SourceLayouts
         var props = Path.Combine(compiler, "sdk/11.0.101/Microsoft.NETCoreSdk.BundledVersions.props");
         var identifiers = XDocument.Load(props).Descendants()
             .Where(element => element.Name.LocalName == "NETCoreSdkRuntimeIdentifier").Select(element => element.Value).ToArray();
-        if (identifiers is not [var rid] || rid != "linux-arm64" && !Regex.IsMatch(rid, @"\A[a-z][a-z0-9]*([.][0-9]+)+-arm64\z"))
+        if (identifiers is not [var rid] || !Regex.IsMatch(rid, @"\A(linux|[a-z][a-z0-9]*([.][0-9]+)+)-(arm64|x64)\z"))
         {
-            throw new InvalidDataException("Expected a single Linux ARM64 NETCoreSdkRuntimeIdentifier in " + props);
+            throw new InvalidDataException("Expected a single Linux NETCoreSdkRuntimeIdentifier in " + props);
+        }
+        var portableRid = "linux-" + rid.Split('-')[1];
+        if (args[2] != $"11.0.1/runtimes/{portableRid}/native/apphost")
+        {
+            throw new InvalidDataException("Apphost pack does not match NETCoreSdkRuntimeIdentifier " + rid);
         }
         Directory.CreateDirectory(output);
         foreach (var name in new[] { "host", "shared", "sdk" })
@@ -108,8 +113,8 @@ internal static class SourceLayouts
         var aspnet = args.Length == 8 ? args[7] : Path.Combine(compiler, "packs/Microsoft.AspNetCore.App.Ref");
         Staging.CopyDirectory(aspnet, Path.Combine(packs, "Microsoft.AspNetCore.App.Ref"), []);
         Staging.CopyDirectory(args[4], Path.Combine(packs, "Microsoft.NETCore.App.Ref"), []);
-        Staging.CopyDirectory(args[5], Path.Combine(packs, "Microsoft.NETCore.App.Runtime.linux-arm64"), []);
-        var portable = Path.Combine(packs, hostPack + "linux-arm64");
+        Staging.CopyDirectory(args[5], Path.Combine(packs, "Microsoft.NETCore.App.Runtime." + portableRid), []);
+        var portable = Path.Combine(packs, hostPack + portableRid);
         var apphost = Staging.Under(portable, args[2]);
         if (args[3] == "file")
         {
@@ -123,7 +128,7 @@ internal static class SourceLayouts
         {
             throw new InvalidDataException("Expected apphost file or tree");
         }
-        if (rid != "linux-arm64")
+        if (rid != portableRid)
         {
             Install(apphost, Path.Combine(packs, hostPack + rid, "11.0.1/runtimes", rid, "native/apphost"));
         }

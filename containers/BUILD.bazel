@@ -1,26 +1,19 @@
 load("@jq.bzl", "jq")
 load("@llvm_distributions_data//:data.bzl", "LLVM_DISTRIBUTIONS")
-load("@platforms_contrib//os/linux/libc/glibc:glibc.bzl", "glibc_version_constraints")
 load("@repo_toolchain_pins//:pins.bzl", "LLVM_VERSION")
 load("@rules_img//img:image.bzl", "image_manifest")
+load("//msbuild/source_native:worker.bzl", "DEBIAN_ARCHES", "debian_constraints")
 load(":apple_container.bzl", "apple_container_dev", "apple_container_tools")
 load(":configuration.bzl", "worker_configuration")
 load(":worker_layer.bzl", "worker_packages")
 
-# Debian 13 ships glibc 2.41 on both architectures.
 [
     platform(
         name = "linux_" + arch,
-        constraint_values = [
-            "@platforms//os:linux",
-            "@platforms//cpu:" + cpu,
-        ] + glibc_version_constraints("2.41"),
+        constraint_values = debian_constraints(rid),
         visibility = ["//visibility:public"],
     )
-    for arch, cpu in [
-        ("amd64", "x86_64"),
-        ("arm64", "aarch64"),
-    ]
+    for rid, arch in DEBIAN_ARCHES.items()
 ]
 
 LLVM_ARCHIVES = [

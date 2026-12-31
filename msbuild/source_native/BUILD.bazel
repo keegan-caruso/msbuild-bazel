@@ -1,22 +1,20 @@
 load("@msbuild_worker_lock//:lock.bzl", "LOCK_SHA256")
-load(":worker.bzl", "MANAGED_TEST_WORKER", "MANAGED_WORKER", "NATIVE_WORKER", "SOURCE_WORKER")
+load(":worker.bzl", "DEBIAN_ARCHES", "WORKER_TIERS", "worker_constraints")
 
+# Preserve the original ARM64 labels for existing register_execution_platforms calls.
 [
     platform(
-        name = tier + "_platform",
-        constraint_values = constraints,
+        name = tier + ("_x64" if rid == "linux-x64" else "") + "_platform",
+        constraint_values = worker_constraints(tier, rid),
         exec_properties = {
+            "rules-msbuild-arch": arch,
             "rules-msbuild-lock": LOCK_SHA256,
             "rules-msbuild-worker": tier + "_worker",
         },
         visibility = ["//visibility:public"],
     )
-    for tier, constraints in {
-        "managed_graph": MANAGED_WORKER,
-        "managed_test": MANAGED_TEST_WORKER,
-        "native_runtime": NATIVE_WORKER,
-        "source_build": SOURCE_WORKER,
-    }.items()
+    for rid, arch in DEBIAN_ARCHES.items()
+    for tier in WORKER_TIERS
 ]
 
 _FILES = glob([

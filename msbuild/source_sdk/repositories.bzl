@@ -1,4 +1,4 @@
-"""Pinned Linux ARM64 VMR inputs for source-built SDKs and runtimes."""
+"""Pinned Linux VMR inputs for source-built SDKs and runtimes."""
 
 load("//msbuild/private:sdk_repositories.bzl", "sdk_archive", "sdk_doctor")
 
@@ -8,17 +8,23 @@ _FEEDS = {
     "dotnet-public": "45bacae2-5efb-47c8-91e5-8ec20c22b4f8",
 }
 _FLAT = "https://pkgs.dev.azure.com/dnceng/9ee6d478-d288-47f7-aacc-f6e6d082ae6d/_packaging/%s/nuget/v3/flat2/"
-_PIN = Label(":pin-linux-arm64-11.json")
+_PIN = Label(":pin-linux-11.json")
+_CONTROLLER_INTEGRITY = {
+    "linux-arm64": "sha512-7dEcZxIMAcpWdUf16vAY+/9trX878JslKLgfTlLJmuyTG+OkhlUleLmIk37z+r96CX6dn9yRRzx5UDrjzujXuw==",
+    "linux-x64": "sha512-BBlNl8CONxuakfoGF60j3GsijT98d2IBwBrxQz1Wn5Xz8wyIxmF8O7xw9U64tMQzOosCvbPsgPtoTc5U4qN9pQ==",
+}
 
 def _inputs(ctx):
     pin = json.decode(ctx.read(ctx.attr._pin))
+    rid = ctx.attr.rid
+    platform = pin["platforms"][rid]
     rc = pin["bootstrapSdkVersion"]
     downloads = {
         "source.tar.gz": pin["sourceArchive"],
         "raw.tar.gz": pin["previouslySourceBuiltArtifacts"],
         "rc.tar.gz": {
-            "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/%s/dotnet-sdk-%s-linux-arm64.tar.gz" % (rc, rc),
-            "sha256": pin["bootstrapSdk"]["sha256"],
+            "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/%s/dotnet-sdk-%s-%s.tar.gz" % (rc, rc, rid),
+            "sha256": platform["bootstrapSdkSha256"],
         },
         "source.sig": {
             "url": "https://github.com/dotnet/dotnet/releases/download/v11.0.101/dotnet-11.0.101.tar.gz.sig",
@@ -29,7 +35,8 @@ def _inputs(ctx):
             "sha256": "17aebc401e7999dd0642fa06d23780eba15bd916ebb118454f34db5c85f7194a",
         },
     }
-    packages = json.decode(ctx.read(ctx.attr._packages))
+    catalog = json.decode(ctx.read(ctx.attr._packages))
+    packages = catalog["common"] | catalog[rid]
     for filename, record in packages.items():
         version = record["version"]
         package = filename.lower().removesuffix("." + version + ".nupkg")
@@ -41,15 +48,17 @@ def _inputs(ctx):
     pending = [ctx.download(url = item["url"], output = path, sha256 = item["sha256"], block = False) for path, item in downloads.items()]
     for result in pending:
         result.wait()
+    ctx.file("pin.json", json.encode({"portableBootstrap": {"inventorySha256": platform["inventorySha256"]}}))
     ctx.file("BUILD.bazel", """package(default_visibility = ["//visibility:public"])
 exports_files(%s)
 filegroup(name = "packages", srcs = %s)
-""" % (json.encode(downloads.keys()), json.encode(packages.keys())))
+""" % (json.encode(downloads.keys() + ["pin.json"]), json.encode(packages.keys())))
     return ctx.repo_metadata(reproducible = True)
 
 _inputs_repo = repository_rule(
     implementation = _inputs,
     attrs = {
+        "rid": attr.string(mandatory = True),
         "_pin": attr.label(default = _PIN),
         "_packages": attr.label(default = Label("//msbuild/source_sdk:packages.json")),
     },
@@ -57,17 +66,21 @@ _inputs_repo = repository_rule(
 
 def _producer(ctx):
     revision = json.decode(ctx.read(ctx.attr._pin))["sourceRevision"]
-    doctor = sdk_doctor(ctx, "11.0.101", "11.0.1", ["linux-arm64"], "components" if ctx.attr.components else "source")
+    rid = ctx.attr.rid
+    doctor = sdk_doctor(ctx, "11.0.101", "11.0.1", [rid], "components" if ctx.attr.components else "source")
+    ctx.template("build-native.sh", ctx.attr._script, {"@SDK_ARCH@": rid.removeprefix("linux-")})
     ctx.file("BUILD.bazel", doctor + """load(%s, "source_sdk_toolchain")
 package(default_visibility = ["//visibility:public"])
 sh_binary(name = "doctor", srcs = ["doctor.sh"])
-source_sdk_toolchain(name = %s, runtime_only = %s, revision = %s, components = %s, split_fsharp = %s)
-""" % (json.encode(str(ctx.attr._producer)), json.encode(ctx.attr.prefix), ctx.attr.runtime_only, json.encode(revision), ctx.attr.components, ctx.attr.split_fsharp))
+source_sdk_toolchain(name = %s, rid = %s, runtime_only = %s, revision = %s, components = %s, split_fsharp = %s)
+""" % (json.encode(str(ctx.attr._producer)), json.encode(ctx.attr.prefix), json.encode(rid), ctx.attr.runtime_only, json.encode(revision), ctx.attr.components, ctx.attr.split_fsharp))
     return ctx.repo_metadata(reproducible = True)
 
 _producer_repo = repository_rule(
     implementation = _producer,
     attrs = {
+        "rid": attr.string(mandatory = True),
+        "_script": attr.label(default = Label(":build-native.sh")),
         "_pin": attr.label(default = _PIN),
         "runtime_only": attr.bool(),
         "components": attr.bool(),
@@ -86,19 +99,20 @@ def source_repositories(tag, runtime_only, names):
         names: Repository names reserved by the dotnet extension.
     """
     name = tag.name
+    rid = tag.platforms[0]
     controller = name + "_controller"
     inputs = name + "_inputs"
     for repo in [controller, inputs]:
         if repo in names:
             fail("Duplicate SDK/runtime repository name: " + repo)
         names[repo] = True
-    _inputs_repo(name = inputs)
+    _inputs_repo(name = inputs, rid = rid)
     sdk_archive(
         name = controller,
-        platform = "linux-arm64",
+        platform = rid,
         version = "10.0.405",
         runtime_version = "10.0.16",
-        urls = ["https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-arm64.tar.gz"],
-        integrity = "sha512-7dEcZxIMAcpWdUf16vAY+/9trX878JslKLgfTlLJmuyTG+OkhlUleLmIk37z+r96CX6dn9yRRzx5UDrjzujXuw==",
+        urls = ["https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-%s.tar.gz" % rid],
+        integrity = _CONTROLLER_INTEGRITY[rid],
     )
-    _producer_repo(name = name, prefix = name, runtime_only = runtime_only, components = not runtime_only and tag.components, split_fsharp = not runtime_only and tag.split_fsharp)
+    _producer_repo(name = name, prefix = name, rid = rid, runtime_only = runtime_only, components = not runtime_only and tag.components, split_fsharp = not runtime_only and tag.split_fsharp)

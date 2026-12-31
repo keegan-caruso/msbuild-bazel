@@ -67,13 +67,13 @@ def sdk_selection_tests(name):
     for case, version, attrs, message in [
         ("sdk_old", "10.0.100", {}, sdk),
         ("sdk_patch", "11.0.100", {}, sdk),
-        ("sdk_platform", "11.0.101", {"platforms": ["linux-x64"]}, sdk),
+        ("sdk_platform", "11.0.101", {"platforms": ["linux-x64", "linux-arm64"]}, sdk),
         ("sdk_split", "11.0.101", {"split_fsharp": True}, "split_fsharp requires components = True"),
         ("runtime_patch", "11.0.0", {}, runtime),
         ("runtime_sdk", "11.0.101", {}, runtime),
-        ("runtime_platform", "11.0.1", {"platforms": ["linux-x64"]}, runtime),
+        ("runtime_platform", "11.0.1", {"platforms": []}, runtime),
         ("runtime_auto", "10.0.16", {"platforms": ["osx-arm64"]}, runtime),
-        ("runtime_core", "11.0.1", {"kind": "coreclr", "platforms": ["linux-x64"]}, runtime),
+        ("runtime_core", "11.0.1", {"kind": "coreclr", "platforms": ["win-x64"]}, runtime),
         ("runtime_web", "10.0.16", {"kind": "aspnetcore-standalone"}, "Standalone ASP.NET Core requires 11.0.1"),
     ]:
         label = name + "_" + case

@@ -1,18 +1,20 @@
 """Compose the ASP.NET Core and CoreCLR products for framework-dependent apps."""
 
 load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_runtime_layout")
+load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 
-def aspnet_framework(name, core, inputs, outputs, provenance):
+def aspnet_framework(name, core, platform, inputs, outputs, provenance):
     """Build the shared framework and combine it with the CoreCLR layout.
 
     Args:
         name: Combined layout target.
         core: Matching standalone CoreCLR repository.
+        platform: Linux runtime identifier.
         inputs: Declared source and tool closure.
         outputs: Configured shared framework projects.
         provenance: Source pins.
     """
-    constraints = [Label("@platforms//os:linux"), Label("@platforms//cpu:aarch64")]
+    constraints = SDK_PLATFORMS[platform]
     core = "@" + core + "//:"
     msbuild_graph(
         name = "graph",
@@ -32,7 +34,7 @@ def aspnet_framework(name, core, inputs, outputs, provenance):
         version = "11.0.1",
         target_framework = "net11.0",
         target_framework_moniker = ".NETCoreApp,Version=v11.0",
-        runtime_identifier = "linux-arm64",
+        runtime_identifier = platform,
         build_id = provenance["sourceCommit"],
         build_info = "source-aspnetcore.json",
         provenance = json.encode(dict(provenance, signed = False, readyToRun = False)),

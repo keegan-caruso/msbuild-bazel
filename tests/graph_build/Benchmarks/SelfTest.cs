@@ -80,7 +80,7 @@ internal sealed partial class Qualification
         TestMeasurement(folder);
         TestSynthetic(folder);
         TestIncrementalLayouts(Combine(folder, "incremental"));
-        TestProducer(Combine(folder, "current"));
+        foreach (var rid in new[] { "linux-arm64", "linux-x64" }) TestProducer(Combine(folder, rid), rid);
         Console.WriteLine("PASS graph benchmark controls");
     });
 
@@ -258,11 +258,11 @@ internal sealed partial class Qualification
         }
     }
 
-    private void TestProducer(string folder)
+    private void TestProducer(string folder, string rid)
     {
         string seed = Directory.CreateDirectory(Combine(folder, "seed")).FullName;
         string root = Directory.CreateDirectory(Combine(folder, "consumer")).FullName;
-        var receipt = new JsonObject { ["platform"] = "linux-arm64", ["sourceRevision"] = Revision };
+        var receipt = new JsonObject { ["platform"] = rid, ["sourceRevision"] = Revision };
         foreach (string file in ProducerFiles) File.WriteAllText(Combine(seed, file), "");
         Write(Combine(seed, "acquisition.json"), receipt);
         File.WriteAllText(Combine(seed, "MODULE.bazel"), $"local_path_override(module_name=\"rules_msbuild\",path={Literal(Rules)})\nregister_toolchains(\"//:produced_managed_registered\")\n");

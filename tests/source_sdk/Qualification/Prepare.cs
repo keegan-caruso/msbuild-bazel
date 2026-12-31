@@ -1,6 +1,6 @@
 internal sealed partial class Qualification
 {
-    private static string Release11 => Combine(Rules, "msbuild/source_sdk/pin-linux-arm64-11.json");
+    private static string Release11 => Combine(Rules, "msbuild/source_sdk/pin-linux-11.json");
 
     private static string Runtime(string sdk)
     {
@@ -13,20 +13,22 @@ internal sealed partial class Qualification
     private static void Prepare(Options options)
     {
         bool managed = options.Flag("managed-only"), zstd = options.Flag("sdk-zstd");
+        var arch = options.Value("architecture") ?? "arm64";
+        Require(arch is "arm64" or "x64", "Unsupported architecture");
         string workspace = options.Paths(1).Single();
         Fresh(workspace);
         var pin = Read(Release11);
         var release = pin["releaseManifest"]!;
-        Declarations(workspace, Rules, release, managed, zstd);
+        Declarations(workspace, Rules, release, managed, zstd, arch);
         SmokeProject(workspace, release);
         Write(Combine(workspace, "acquisition.json"), new
         {
-            platform = "linux-arm64", sourceRevision = pin["sourceRevision"], sourceArchiveSha256 = pin["sourceArchive"]!["sha256"],
+            platform = "linux-" + arch, sourceRevision = pin["sourceRevision"], sourceArchiveSha256 = pin["sourceArchive"]!["sha256"],
             bootstrapSdkVersion = pin["bootstrapSdkVersion"], sdkZstd = zstd, managedOnly = managed
         });
     }
 
-    private static void Declarations(string workspace, string rules, JsonNode release, bool managed, bool zstd)
+    private static void Declarations(string workspace, string rules, JsonNode release, bool managed, bool zstd, string arch)
     {
         var sdk = release["sdkVersion"]!.ToString();
         var runtime = release["runtimeVersion"]!.ToString();
@@ -42,8 +44,10 @@ internal sealed partial class Qualification
         module.Add("bazel_dep(name=\"rules_cc\",version=\"0.2.31\")");
         module.Add($"local_path_override(module_name=\"rules_msbuild\",path={Literal(rules)})");
         module.Add("dotnet=use_extension(\"@rules_msbuild//msbuild:extensions.bzl\",\"dotnet\")");
-        module.Add($"dotnet.sdk(source=True,name=\"producer\",version={Literal(sdk)},platforms=[\"linux-arm64\"])");
-        module.Add("""register_execution_platforms("@rules_msbuild//msbuild/source_native:source_build_platform")""");
+        var rid = "linux-" + arch;
+        var worker = arch == "x64" ? "source_build_x64_platform" : "source_build_platform";
+        module.Add($"dotnet.sdk(source=True,name=\"producer\",version={Literal(sdk)},platforms=[{Literal(rid)}])");
+        module.Add($"register_execution_platforms(\"@rules_msbuild//msbuild/source_native:{worker}\")");
         module.Add("use_repo(dotnet,\"producer\")");
         module.Add("register_toolchains(\"//:produced_managed_registered\",\"//:produced_managed_native_runtime_registered\",\"//:produced_runtime_registered\")");
         File.WriteAllLines(Combine(workspace, "MODULE.bazel"), module);
@@ -54,12 +58,14 @@ internal sealed partial class Qualification
         Stage("runtime_strip.bzl");
         var inventory = Read(Combine(Here, "sdk-layout-linux-arm64-11.json"));
         Require((string?)inventory["sdkVersion"] == sdk, "Pinned SDK layout version mismatch");
-        var packs = inventory["packNames"]!.Deserialize<string[]>()!;
+        // Require the same SDK inventory on both workers, with RID-specific pack names.
+        var packs = inventory["packNames"]!.Deserialize<string[]>()!
+            .Select(name => name.Replace("debian.13-arm64", "debian.13-" + arch)).ToArray();
         var aot = packs.Where(name => name.Contains(".NativeAOT.") || name.EndsWith(".ILCompiler", StringComparison.Ordinal));
         var layout = $"dict(split_frameworks=True,sdk_version={Literal(sdk)},sdk_files={Literal(inventory["files"]!)},"
             + $"sdk_directories={Literal(inventory["directories"]!)},pack_names={Literal(packs)},native_aot_packs={Literal(aot)})";
         build.Add($"sdk_targets(sdk_version={Literal(sdk)},runtime_version={Literal(runtime)},"
-            + $"layout={layout},managed_only={managed},zstd={zstd})");
+            + $"rid={Literal(rid)},layout={layout},managed_only={managed},zstd={zstd})");
         File.WriteAllLines(Combine(workspace, "BUILD.bazel"), build);
     }
 

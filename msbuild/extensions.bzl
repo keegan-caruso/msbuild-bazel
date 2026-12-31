@@ -158,19 +158,20 @@ def _developer_sdk(ctx, sdk, names):
     if standalone:
         runtime = sdk.name + "_standalone"
         _reserve(names, runtime)
-        standalone_repositories(ctx, struct(name = runtime, version = "11.0.1", platforms = ["linux-arm64"], kind = "coreclr"), names)
-        _pack_selection(name = sdk.name, runtime = runtime, compiler = compiler if sdk.source else runtime + "_bootstrap", source = sdk.source, components = sdk.components)
+        standalone_repositories(ctx, struct(name = runtime, version = "11.0.1", platforms = source.platforms, kind = "coreclr"), names)
+        _pack_selection(name = sdk.name, rid = source.platforms[0], runtime = runtime, compiler = compiler if sdk.source else runtime + "_bootstrap", source = sdk.source, components = sdk.components)
 
 def _pack_selection_impl(ctx):
     runtime = "@" + ctx.attr.runtime + "//:"
     compiler = "@" + ctx.attr.compiler + "//:"
     selection = "components" if ctx.attr.components else ("source" if ctx.attr.source else "downloaded")
-    doctor = sdk_doctor(ctx, "11.0.101", "11.0.1 standalone", ["linux-arm64"], selection + "-standalone")
+    doctor = sdk_doctor(ctx, "11.0.101", "11.0.1 standalone", [ctx.attr.rid], selection + "-standalone")
     ctx.file("BUILD.bazel", doctor + """load(%s, "runtime_pack_sdk")
 package(default_visibility = ["//visibility:public"])
 sh_binary(name = "doctor", srcs = ["doctor.sh"])
 runtime_pack_sdk(
     name = "sdk",
+    runtime_identifier = %s,
     base = %s,
     muxer = %s,
     references = %s,
@@ -184,6 +185,7 @@ alias(name = "dotnet", actual = ":sdk_dotnet")
 alias(name = "layout", actual = ":sdk_layout")
 """ % (
         json.encode(str(ctx.attr._packs)),
+        json.encode(ctx.attr.rid),
         json.encode(compiler + ("layout" if ctx.attr.source else "files")),
         json.encode(compiler + ("dotnet" if ctx.attr.source else "sdk/dotnet")),
         json.encode(runtime + "targeting_packs"),
@@ -199,6 +201,7 @@ _pack_selection = repository_rule(
     attrs = {
         "runtime": attr.string(mandatory = True),
         "compiler": attr.string(mandatory = True),
+        "rid": attr.string(mandatory = True),
         "source": attr.bool(),
         "components": attr.bool(),
         "_packs": attr.label(default = Label("//msbuild/source_runtime:packs.bzl")),

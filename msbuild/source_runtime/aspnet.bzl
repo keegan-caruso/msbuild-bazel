@@ -129,6 +129,7 @@ package(default_visibility = ["//visibility:public"])
 aspnet_framework(
     name = "web_layout",
     core = %s,
+    platform = %s,
     inputs = %s,
     outputs = %s,
     provenance = %s,
@@ -136,6 +137,7 @@ aspnet_framework(
 """ % (
         json.encode(str(ctx.attr._product)),
         json.encode(ctx.attr.core),
+        json.encode(ctx.attr.platform),
         json.encode(sorted(inputs.keys())),
         json.encode(outputs),
         json.encode(provenance),
@@ -146,6 +148,7 @@ aspnet_repository = repository_rule(
     implementation = _prepare,
     attrs = {
         "core": attr.string(mandatory = True),
+        "platform": attr.string(mandatory = True),
         "runtime_build": attr.label(mandatory = True),
         "inventory": attr.label(mandatory = True),
         "plan": attr.label(default = Label(":11.0.1/aspnet/projects.json")),

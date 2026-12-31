@@ -132,22 +132,20 @@ _runtime_sync = rule(
     },
 )
 
-def runtime_sync(name, prefix, source, platform, overlay, packages, constraints):
+def runtime_sync(name, prefix, source, overlay, packages, constraints):
     """Declare the contract and separate Restore and Build source trees.
 
     Args:
         name: Contract target.
         prefix: Runtime repository prefix.
         source: Runtime version and revision pin.
-        platform: Target RID.
         overlay: Project locks, config and patched files.
         packages: Closed package inventory.
-        constraints: Linux ARM64 execution and target constraints.
+        constraints: Linux execution and target constraints.
 
     Returns:
         Logical paths for each graph action's file and directory inputs.
     """
-    metadata = ":" + source["version"] + "/" + platform + "/"
     _runtime_sync(
         name = name,
         archive = "@" + prefix + "_native//:source_archive",
@@ -155,8 +153,8 @@ def runtime_sync(name, prefix, source, platform, overlay, packages, constraints)
         version = source["version"],
         overlay = overlay,
         packages = packages,
-        recipe = Label(metadata + "mappings.json"),
-        outputs = Label(metadata + "outputs.json"),
+        recipe = native.package_relative_label(":runtime-mappings.json"),
+        outputs = native.package_relative_label(":runtime-outputs.json"),
         target_compatible_with = constraints,
         exec_compatible_with = constraints,
     )

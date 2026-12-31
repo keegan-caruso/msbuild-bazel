@@ -9,7 +9,7 @@ _GRAPH = "tests/graph_build/"
 _UPSTREAM = _GRAPH + "upstream/"
 _FIXTURE_HOST = _GRAPH + "fixture_host.py"
 
-_TEMPLATES = ["//msbuild/source_sdk:pin-linux-arm64-11.json"] + [_SDK + file for file in [
+_TEMPLATES = ["//msbuild/source_sdk:pin-linux-11.json"] + [_SDK + file for file in [
     "pin.json",
     "pin-linux-x64.json",
     "runtime_strip.bzl",
@@ -64,7 +64,7 @@ def contributor_tests(name = "contributor_tests"):
         "tests/host_tooling/RuntimeHost/container.sh",
     ]
     for target, project, inputs in [
-        ("source_sdk_sdk_benchmark", _GRAPH + "Benchmarks", [".bazelversion", "global.json", "scripts/toolchains.json", _SDK + "sdk_declarations.bzl", "//msbuild/source_sdk:pin-linux-arm64-11.json"]),
+        ("source_sdk_sdk_benchmark", _GRAPH + "Benchmarks", [".bazelversion", "global.json", "scripts/toolchains.json", _SDK + "sdk_declarations.bzl", "//msbuild/source_sdk:pin-linux-11.json"]),
         ("source_sdk_qualification", _SDK + "Qualification", _TEMPLATES + ["global.json", ".bazelversion", "//tests/source_sdk:scenarios"]),
         ("runtime_qualification", _UPSTREAM + "Qualification", _PREPARATION),
         ("runtime_preparation", "tests/runtime/Preparation", preparation),

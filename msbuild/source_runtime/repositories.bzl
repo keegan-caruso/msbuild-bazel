@@ -29,6 +29,20 @@ def _prepare(ctx):
         overlay.append(path)
         ctx.file(path, "\n".join([locks["lines"][i] for i in indices]), executable = False)
 
+    # The managed project/package inventories are shared. Only CoreLib's IL
+    # output directory depends on the architecture. ProjectSync checks every
+    # declared output against MSBuild's evaluated graph for the selected RID.
+    arch = ctx.attr.platform.removeprefix("linux-")
+    recipe = json.decode(ctx.read(ctx.attr.recipe))
+    recipe["architecture"] = arch
+    outputs = json.decode(ctx.read(ctx.attr.outputs))
+    framework = "net" + ".".join(source["version"].split(".")[:2])
+    core = outputs["src/coreclr/System.Private.CoreLib/System.Private.CoreLib.csproj|" + framework]
+    if core[0] != "artifacts/bin/coreclr/linux.arm64.Release/IL":
+        fail("Review the standalone CoreLib output location")
+    core[0] = "artifacts/bin/coreclr/linux.%s.Release/IL" % arch
+    ctx.file("runtime-mappings.json", json.encode(recipe), executable = False)
+    ctx.file("runtime-outputs.json", json.encode(outputs), executable = False)
     ctx.file("check-contract.json", ctx.read(ctx.attr._check_contract), executable = False)
 
     ctx.file("BUILD.bazel", """load(%s, "standalone_runtime")
@@ -50,7 +64,7 @@ standalone_runtime(
         json.encode(ctx.attr.platform),
         json.encode(str(ctx.attr.bootstrap)),
         json.encode(source),
-        json.encode(json.decode(ctx.read(ctx.attr.outputs))),
+        json.encode(outputs),
         json.encode(overlay),
         json.encode(ctx.attr.packs),
         repr(ctx.attr.web),
@@ -67,6 +81,7 @@ _product = repository_rule(
         "source": attr.label(mandatory = True),
         "config": attr.label(mandatory = True),
         "locks": attr.label(mandatory = True),
+        "recipe": attr.label(mandatory = True),
         "outputs": attr.label(mandatory = True),
         "packs": attr.string_list(),
         "web": attr.bool(),
@@ -87,7 +102,9 @@ def standalone_repositories(ctx, tag, names):
     arch = platform.removeprefix("linux-")
     prefix = ":" + tag.version + "/"
     pin = Label(prefix + "source.json")
-    metadata = prefix + platform + "/"
+
+    # Preserve the provenance of the original generated Linux locks.
+    metadata = prefix + "linux-arm64/"
     source = json.decode(ctx.read(pin))
     if source["version"] != tag.version:
         fail("Runtime source version does not match its pin")
@@ -111,8 +128,11 @@ def standalone_repositories(ctx, tag, names):
         platform = platform,
         version = sdk_version,
         runtime_version = "11.0.1",
-        urls = ["https://builds.dotnet.microsoft.com/dotnet/Sdk/%s/dotnet-sdk-%s-linux-arm64.tar.gz" % (sdk_version, sdk_version)],
-        integrity = "sha512-y40jUs1yns/b933w9PzTUwSRO/SmrURsB6g7iBkKUeyVpkM3LeylHl1a4kp+U580fa77f4s6INr3yE19aEfefg==",
+        urls = ["https://builds.dotnet.microsoft.com/dotnet/Sdk/%s/dotnet-sdk-%s-%s.tar.gz" % (sdk_version, sdk_version, platform)],
+        integrity = {
+            "linux-arm64": "sha512-y40jUs1yns/b933w9PzTUwSRO/SmrURsB6g7iBkKUeyVpkM3LeylHl1a4kp+U580fa77f4s6INr3yE19aEfefg==",
+            "linux-x64": "sha512-KVwO+EArxEVXr8o+xQKq5c/w/TsDEeOqYXsVsE1TRr7AOQEsEJ/CfxFqtNsrlvOvCEbXKzjfxf19GqLA/C1sBg==",
+        }[platform],
     )
     _product(
         bootstrap = "@" + bootstrap + "//:sdk_registered",
@@ -124,6 +144,7 @@ def standalone_repositories(ctx, tag, names):
         archive = "@" + native_name + "//:runtime.tar.gz",
         config = Label(metadata + "NuGet.config"),
         locks = Label(metadata + "projects.lock.json"),
+        recipe = Label(metadata + "mappings.json"),
         outputs = Label(metadata + "outputs.json"),
         packs = ["microsoft.netcore.app.ref__10.0.16", "microsoft.aspnetcore.app.ref__10.0.16"] if tag.version == "10.0.16" else [],
     )
@@ -131,6 +152,7 @@ def standalone_repositories(ctx, tag, names):
         aspnet_repository(
             name = tag.name + "_web",
             core = tag.name,
+            platform = platform,
             runtime_build = "@" + tag.name + "//:BUILD.bazel",
             inventory = inventory,
         )

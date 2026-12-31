@@ -4,7 +4,7 @@ load("@rules_msbuild//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "contro
 load("@rules_msbuild//msbuild/private:sdk_layout_files.bzl", "sdk_layout_info")
 load("@rules_msbuild//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("@rules_msbuild//msbuild/source_native:native_action.bzl", "worker_action", "worker_attrs")
-load("@rules_msbuild//msbuild/source_native:worker.bzl", "SOURCE_WORKER")
+load("@rules_msbuild//msbuild/source_native:worker.bzl", "worker_constraints")
 
 def _source_sdk(ctx):
     root = ctx.label.name + "/"
@@ -66,9 +66,8 @@ def _source_sdk(ctx):
     groups.update(dotnet = depset([products[0]]), modes = depset([modes]))
     return [DefaultInfo(files = depset(products)), OutputGroupInfo(**groups), sdk_layout_info(products[0], products)]
 
-source_sdk = rule(
+_source_sdk_rule = rule(
     implementation = _source_sdk,
-    exec_compatible_with = SOURCE_WORKER,
     attrs = {
         "component_sources": attr.label(allow_files = [".tar"]),
         "split_fsharp": attr.bool(),
@@ -78,6 +77,16 @@ source_sdk = rule(
     } | worker_attrs(),
     toolchains = [SHELL_TOOLCHAIN],
 )
+
+def source_sdk(name, rid = "linux-arm64", **kwargs):
+    """Build the VMR on a source worker matching the bootstrap SDK.
+
+    Args:
+        name: Target name.
+        rid: Linux SDK and worker runtime identifier.
+        **kwargs: Source inputs, stages and common rule attributes.
+    """
+    _source_sdk_rule(name = name, exec_compatible_with = worker_constraints("source_build", rid), **kwargs)
 
 def _sdk_zstd(ctx):
     archive = ctx.actions.declare_file(ctx.label.name + ".tar.zst")

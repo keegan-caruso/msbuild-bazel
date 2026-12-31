@@ -201,16 +201,19 @@ public sealed class SourceSdkArchiveTests : ToolFixture
     }
 
     [Theory]
-    [InlineData("linux-arm64", true)]
-    [InlineData("debian.13-arm64", true)]
-    [InlineData("ubuntu.26.04-arm64", true)]
-    [InlineData("debian.13-x64", false)]
-    [InlineData("../bad-arm64", false)]
-    [InlineData("missing", false)]
-    [InlineData("duplicate", false)]
-    public void ConstructsPortableAndBootstrapApphostPacks(string rid, bool valid)
+    [InlineData("linux-arm64", "linux-arm64", true)]
+    [InlineData("debian.13-arm64", "linux-arm64", true)]
+    [InlineData("ubuntu.26.04-arm64", "linux-arm64", true)]
+    [InlineData("linux-x64", "linux-x64", true)]
+    [InlineData("debian.13-x64", "linux-x64", true)]
+    [InlineData("debian.13-x64", "linux-arm64", false)]
+    [InlineData("linux-arm64", "linux-x64", false)]
+    [InlineData("../bad-arm64", "linux-arm64", false)]
+    [InlineData("missing", "linux-arm64", false)]
+    [InlineData("duplicate", "linux-arm64", false)]
+    public void ConstructsPortableAndBootstrapApphostPacks(string rid, string portable, bool valid)
     {
-        const string member = "11.0.1/runtimes/linux-arm64/native/apphost";
+        string member = $"11.0.1/runtimes/{portable}/native/apphost";
         const string host = "packs/Microsoft.NETCore.App.Host.";
         string Identifier(string value) => $"<NETCoreSdkRuntimeIdentifier>{value}</NETCoreSdkRuntimeIdentifier>";
         var properties = rid switch
@@ -238,7 +241,8 @@ public sealed class SourceSdkArchiveTests : ToolFixture
                 continue;
             }
             result.Check();
-            foreach (var name in new[] { "linux-arm64", rid })
+            Assert.Equal("runtime/core", Read($"{kind}/packs/Microsoft.NETCore.App.Runtime.{portable}/core"));
+            foreach (var name in new[] { portable, rid })
             {
                 var file = PathOf(kind, host + name, "11.0.1/runtimes", name, "native/apphost");
                 Assert.Equal("source host", File.ReadAllText(file));
