@@ -1,11 +1,10 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
 public sealed class RuntimeLayouts : ArtifactFixture
 {
     private string ManifestArgument => "@" + PathOf("manifest");
 
-    private string Entry(string source, string path) => JsonSerializer.Serialize(new { source = PathOf(source), path }) + "\n";
+    private string Entry(string source, string path) => Serialize(new { source = PathOf(source), path }) + "\n";
 
     [Fact]
     public void LayoutConflictsAreRejected()
@@ -22,7 +21,7 @@ public sealed class RuntimeLayouts : ArtifactFixture
         File.WriteAllBytes(PathOf("large-b"), large);
         Write("manifest", Entry("large-a", "large") + Entry("large-b", "large"));
         Invoke("layout", new { output = PathOf("layout-equal") }, ManifestArgument);
-        Assert.Equal(large, File.ReadAllBytes(PathOf("layout-equal/large")));
+        Assert.Equal(large, Bytes("layout-equal/large"));
 
         large[^1] = (byte)'B';
         File.WriteAllBytes(PathOf("large-b"), large);
@@ -43,7 +42,7 @@ public sealed class RuntimeLayouts : ArtifactFixture
                 sha256 = new { graphContractSha256 = PathOf("contract") }
             };
             Invoke("layout", new { output = PathOf(value), receipt }, ManifestArgument);
-            var info = JsonNode.Parse(Read(value + "/meta/runtime-build.json"))!;
+            var info = ReadJson(value + "/meta/runtime-build.json");
             Assert.Equal("commit", (string?)info["sourceCommit"]);
             Assert.Equal(Digest(PathOf("contract")), (string?)info["graphContractSha256"]);
         }

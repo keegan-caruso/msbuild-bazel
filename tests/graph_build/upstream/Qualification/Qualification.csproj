@@ -15,5 +15,6 @@
     <Compile Include="../../../../tools/ProjectSync/StarlarkLiteral.cs" />
     <Compile Include="../../../runtime/Preparation/RuntimePins.cs" />
     <Compile Include="../../../runtime/Measurement/RecoveryTools.cs" />
+    <Compile Include="../../../support/*.cs" />
   </ItemGroup>
 </Project>

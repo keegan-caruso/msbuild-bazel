@@ -1,5 +1,3 @@
-using System.Text.Json.Nodes;
-using static System.IO.Path;
 using static RulesMSBuild.ProjectSync.StarlarkLiteral;
 
 internal static partial class Preparation
@@ -23,11 +21,7 @@ internal static partial class Preparation
             return;
         }
 
-        // ProjectSync emits this single string-only dictionary as one line.
-        const string prefix = "project_outputs = ";
-        string line = File.ReadLines(Combine(root, "graph.generated.bzl")).Select(s => s.Trim())
-            .Single(s => s.StartsWith(prefix, StringComparison.Ordinal));
-        var outputs = JsonNode.Parse(line[prefix.Length..].TrimEnd(','))!.AsObject();
+        var outputs = ProjectOutputs(root);
         var selection = Selection();
         var shim = selection["slices"]!.AsArray().Single(s => (string?)s!["name"] == "loaded-shims")!["framework"]!.ToString();
         var managed = new JsonObject();

@@ -14,7 +14,7 @@ public abstract class AuthoredApiFixture : GraphFixture
     readonly JsonObject defaults;
     readonly JsonObject mapping;
     readonly bool multiple;
-    protected JsonNode Graph => JsonNode.Parse(Read(GraphFile))!;
+    protected JsonNode Graph => ReadJson(GraphFile);
 
     protected AuthoredApiFixture(bool multiple)
     {
@@ -50,11 +50,11 @@ public abstract class AuthoredApiFixture : GraphFixture
     protected void Generate(string? error = null)
     {
         string? previous = error == null ? null : Read(GraphFile);
-        Write("mapping.json", mapping.ToJsonString());
+        Json("mapping.json", mapping);
         List<string> args = [Runner, Root, SelectedSdk];
         if (multiple) args.Add(Producer);
-        var result = Run(Dotnet, [.. args, Entry, "--mappings", PathOf("mapping.json")]);
-        if (error == null) Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        var result = DotnetRun([.. args, Entry, "--mappings", PathOf("mapping.json")]);
+        if (error == null) result.Check();
         else
         {
             Assert.NotEqual(0, result.Code);
@@ -67,7 +67,7 @@ public abstract class AuthoredApiFixture : GraphFixture
     {
         Clean(true);
         Command(GraphRunner, "action", Root, PathOf(GraphFile), PathOf("report.json"));
-        Assert.Equal(multiple ? 8 : 4, JsonNode.Parse(Read("report.json"))!["evaluatedProjects"]!.GetValue<int>());
+        Assert.Equal(multiple ? 8 : 4, ReadJson("report.json")["evaluatedProjects"]!.GetValue<int>());
         if (!multiple) Execute(value);
         else
         {
@@ -88,10 +88,10 @@ public abstract class AuthoredApiFixture : GraphFixture
     protected string Reject(string mode)
     {
         File.Delete(PathOf("report.json"));
-        var result = Run(Dotnet, [GraphRunner, mode, Root, PathOf(GraphFile), PathOf("report.json")]);
+        var result = DotnetRun([GraphRunner, mode, Root, PathOf(GraphFile), PathOf("report.json")]);
         Assert.NotEqual(0, result.Code);
         Assert.False(File.Exists(PathOf("report.json")));
-        return result.Stdout + result.Stderr;
+        return result.Output;
     }
 
     protected void CheckEdits(int version)
@@ -120,7 +120,7 @@ public abstract class AuthoredApiFixture : GraphFixture
         string current = Read(GraphFile);
         var stale = Graph;
         stale["Version"] = version - 1;
-        Write(GraphFile, stale.ToJsonString());
+        Json(GraphFile, stale);
         if (multiple) Clean(true);
         Assert.Contains($"require graph contract version {version}", Reject(multiple ? "inspect" : "action"));
         Write(GraphFile, current);
@@ -165,7 +165,7 @@ public sealed class GraphCompilerReferences() : AuthoredApiFixture(false)
         const string absent = "Api/bin/Release/net11.0/absent.dll";
         config["CompilerReference"] = absent;
         projects["Api/Api.csproj"]!["Configurations"]![0]!["OutputFiles"]!.AsArray().Add(absent);
-        Write(GraphFile, missing.ToJsonString());
+        Json(GraphFile, missing);
         Clean(true);
         string error = Reject("action");
         Assert.Contains("absent.dll", error);

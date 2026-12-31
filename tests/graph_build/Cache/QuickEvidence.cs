@@ -4,17 +4,13 @@ using System.Text.RegularExpressions;
 
 internal sealed partial class Qualification
 {
-    static IEnumerable<JsonObject> Spawns(string log) => RecoveryTools.ExecutionLog(log, [],
+    static IEnumerable<JsonObject> Spawns(string log) => ExecutionLogs.ExecutionLog(log, [],
         ["mnemonic", "runner", "cacheHit", "commandArgs", "inputs", "listedOutputs", "environmentVariables"]);
-
-    static bool Hit(JsonObject row) => (bool?)row["cacheHit"] == true;
-    static string? Kind(JsonObject row) => (string?)row["mnemonic"];
 
     static JsonObject[] CheckActions(JsonObject report, List<JsonObject> entries, bool recovered)
     {
         var graphs = entries.Where(row => Kind(row) == "MSBuildGraph").ToArray();
-        var tests = entries.Where(row => Kind(row) == "TestRunner" && row["commandArgs"] is JsonArray { Count: > 0 } args &&
-            ((string)args[0]!).EndsWith("/test-setup.sh", StringComparison.Ordinal)).ToArray();
+        var tests = entries.Where(IsTest).ToArray();
         Require(graphs.Length > 0 && graphs.All(r => Hit(r) == recovered), "Unexpected graph action recovery");
         Require(tests.Length > 0 && !tests.Any(Hit), "Forced test did not execute");
         report["graphActions"] = graphs.Length;

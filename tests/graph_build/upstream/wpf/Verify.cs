@@ -1,18 +1,18 @@
+#!/usr/bin/env dotnet
 #:property PublishAot=false
 #:property UseAppHost=false
+#:include ../../../support/Harness.cs
 // Inspect the declared graph's inputs and retained products, then exercise the
 // same markup tools on a separate fixture. The graph itself has no Page items.
 using System.Buffers.Binary;
-using System.Diagnostics;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Resources;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json.Nodes;
 using System.Xml.Linq;
-using static System.IO.Path;
+using static Harness;
 
 if (args.Length is < 1 or > 2) throw new ArgumentException("Expected Build.cs work directory [repo root]");
 var work = GetFullPath(args[0]);
@@ -21,14 +21,9 @@ var root = Combine(work, "w");
 var graph = Directory.GetDirectories(Combine(work, "o/execroot/_main/bazel-out"))
     .Select(path => Combine(path, "bin/graph.graph")).Single(path => File.Exists(Combine(path, "report.json")));
 const string src = "src/Microsoft.DotNet.Wpf/src/";
-JsonNode Read(string path) => JsonNode.Parse(File.ReadAllText(path))!;
 var contract = Read(Combine(root, "graph.generated.json"));
 var projects = contract["Projects"]!.AsObject();
-void Check(bool ok, string message)
-{
-    if (!ok) throw new InvalidDataException(message);
-}
-Check(projects.Count is 27 or 91 && (int?)Read(Combine(graph, "report.json"))["evaluatedProjects"] == projects.Count, "Graph count");
+Require(projects.Count is 27 or 91 && (int?)Read(Combine(graph, "report.json"))["evaluatedProjects"] == projects.Count, "Graph count");
 string Product(string name, bool reference = false)
 {
     var project = reference ? name + "-ref" : name;
@@ -41,7 +36,7 @@ string Input(string project, string path)
     var item = projects[src + project + "/" + project + ".csproj"]!;
     var inputs = item["Inputs"]!.AsArray().Concat(item["Configurations"]!.AsArray().SelectMany(c => c!["Inputs"]!.AsArray()))
         .Concat(contract["SharedInputs"]!.AsArray());
-    Check(inputs.Any(x => (string?)x == file), "Undeclared input " + file);
+    Require(inputs.Any(x => (string?)x == file), "Undeclared input " + file);
     return Combine(root, file);
 }
 List<byte[]> ReadMsfStreams(byte[] pdb)
@@ -95,7 +90,7 @@ string Generated(string name, string file)
         // Reassemble logical MSF 7.00 streams so lookups never split across 4 KB pages.
         var streams = ReadMsfStreams(pdb);
         var fileBytes = Encoding.UTF8.GetBytes(file);
-        Check(streams.Any(s => s.AsSpan().IndexOf(fileBytes) >= 0) && streams.Any(s => s.AsSpan().IndexOf(hash) >= 0),
+        Require(streams.Any(s => s.AsSpan().IndexOf(fileBytes) >= 0) && streams.Any(s => s.AsSpan().IndexOf(hash) >= 0),
             "Compiler checksum or filename missing " + path);
     }
     else
@@ -103,7 +98,7 @@ string Generated(string name, string file)
         using var provider = MetadataReaderProvider.FromPortablePdbStream(new MemoryStream(pdb));
         var reader = provider.GetMetadataReader();
         var doc = reader.Documents.Select(reader.GetDocument).Single(d => reader.GetString(d.Name).Replace('\\', '/').EndsWith("/" + file));
-        Check(reader.GetBlobBytes(doc.Hash).SequenceEqual(hash), "Compiler checksum " + path);
+        Require(reader.GetBlobBytes(doc.Hash).SequenceEqual(hash), "Compiler checksum " + path);
     }
     Console.WriteLine($"Verified {file} SHA256 {Convert.ToHexString(hash)}");
     return File.ReadAllText(path);
@@ -119,15 +114,15 @@ void Binary(byte[] resources, string key, string path)
 {
     using var reader = new ResourceReader(new MemoryStream(resources));
     reader.GetResourceData(key, out var type, out var data);
-    Check(type is "ResourceTypeCode.Stream" or "ResourceTypeCode.ByteArray", "Resource type " + type);
-    Check(BitConverter.ToInt32(data) == data.Length - 4 && data.AsSpan(4).SequenceEqual(File.ReadAllBytes(path)), "Resource bytes " + key);
+    Require(type is "ResourceTypeCode.Stream" or "ResourceTypeCode.ByteArray", "Resource type " + type);
+    Require(BitConverter.ToInt32(data) == data.Length - 4 && data.AsSpan(4).SequenceEqual(File.ReadAllBytes(path)), "Resource bytes " + key);
 }
 var context = new AssemblyLoadContext("graph");
 Assembly Load(string name)
 {
     var file = Product(name);
     var assembly = context.LoadFromAssemblyPath(file);
-    Check(string.Equals(GetFullPath(assembly.Location), GetFullPath(file), StringComparison.OrdinalIgnoreCase), "Wrong assembly " + name);
+    Require(string.Equals(GetFullPath(assembly.Location), GetFullPath(file), StringComparison.OrdinalIgnoreCase), "Wrong assembly " + name);
     Console.WriteLine($"Loaded {name} {Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)))}");
     return assembly;
 }
@@ -142,11 +137,11 @@ void Strings(Assembly assembly, string ns)
     foreach (var item in source.Root!.Elements("data"))
     {
         var key = item.Attribute("name")!.Value;
-        Check(code.Contains("\"" + key + "\"") && keys[key].ReplaceLineEndings() == item.Element("value")!.Value.ReplaceLineEndings(),
+        Require(code.Contains("\"" + key + "\"") && keys[key].ReplaceLineEndings() == item.Element("value")!.Value.ReplaceLineEndings(),
             "Generated or embedded string " + key);
         count++;
     }
-    Check(count > 0, "No strings in " + name);
+    Require(count > 0, "No strings in " + name);
     Console.WriteLine($"{name} verified {count} strings");
 }
 
@@ -155,7 +150,7 @@ var declaration = xaml.GetType("System.Xaml.NamespaceDeclaration", true)!;
 foreach (var (uri, prefix) in new[] { ("urn:test", "t"), ("", ""), ((string?)null, (string?)null) })
 {
     var value = Activator.CreateInstance(declaration, uri, prefix);
-    Check((string?)declaration.GetProperty("Namespace")!.GetValue(value) == uri &&
+    Require((string?)declaration.GetProperty("Namespace")!.GetValue(value) == uri &&
           (string?)declaration.GetProperty("Prefix")!.GetValue(value) == prefix, "NamespaceDeclaration");
 }
 var windows = Load("WindowsBase");
@@ -174,12 +169,12 @@ foreach (var name in new[] { "PackageXmlNamespaces.txt", "PackageXmlStrings.txt"
     {
         var parts = line.Split('=', 2);
         var expected = parts[1].Split(' ')[0];
-        Check(generated.Contains("PackageXmlEnum." + parts[0]) &&
+        Require(generated.Contains("PackageXmlEnum." + parts[0]) &&
               (string?)lookup.Invoke(null, [Enum.Parse(id, parts[0])]) == expected, "Package XML " + line);
         cases++;
     }
 }
-Check(cases > 0, "No XML cases");
+Require(cases > 0, "No XML cases");
 Console.WriteLine($"Managed checks passed: {cases} XML values and 3 namespace declarations");
 
 var core = Load("PresentationCore");
@@ -196,7 +191,7 @@ foreach (var name in new[] { "GlobalMonospace", "GlobalSansSerif", "GlobalSerif"
 var framework = Load("PresentationFramework");
 Strings(framework, "System.Windows");
 foreach (var file in new[] { "split.cur", "splitopen.cur" })
-    Check(Manifest(framework, file).SequenceEqual(File.ReadAllBytes(Input("PresentationFramework", "Resources/win32res/" + file))), file);
+    Require(Manifest(framework, file).SequenceEqual(File.ReadAllBytes(Input("PresentationFramework", "Resources/win32res/" + file))), file);
 Console.WriteLine("Verified four composite fonts, sRGB and both split cursors");
 
 // Compile an actual Page with the source-built task. Resolve the base class
@@ -244,16 +239,16 @@ byte[] Markup(string token)
     var log = child.StandardOutput.ReadToEnd();
     child.WaitForExit();
     File.WriteAllText(Combine(probeDir, $"build-{token}.log"), log);
-    Check(child.ExitCode == 0, $"Markup failed in {probeDir}: " + string.Join('\n', log.Split('\n').Where(line => line.Contains("error ")).Take(3)));
+    Require(child.ExitCode == 0, $"Markup failed in {probeDir}: " + string.Join('\n', log.Split('\n').Where(line => line.Contains("error ")).Take(3)));
     foreach (var task in new[] { "MarkupCompilePass1", "FileClassifier", "ResourcesGenerator" })
-        Check(log.Split('\n').Any(line => line.Contains("Using \"") && line.Contains(task) && line.Contains(tasks, StringComparison.OrdinalIgnoreCase)),
+        Require(log.Split('\n').Any(line => line.Contains("Using \"") && line.Contains(task) && line.Contains(tasks, StringComparison.OrdinalIgnoreCase)),
             $"Missing {task} from {tasks} in {probeDir}");
     var code = File.ReadAllText(Combine(probeDir, "obj/MainWindow.g.cs"));
-    Check(code.Contains("InitializeComponent") && code.Contains("Counter") && code.Contains("Increment"), "Generated markup code");
+    Require(code.Contains("InitializeComponent") && code.Contains("Counter") && code.Contains("Increment"), "Generated markup code");
     var baml = Combine(probeDir, "obj/MainWindow.baml");
     Binary(File.ReadAllBytes(Combine(probeDir, "obj/Probe.g.resources")), "mainwindow.baml", baml);
     var bytes = File.ReadAllBytes(baml);
-    Check(bytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes(token)) >= 0, "BAML content");
+    Require(bytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes(token)) >= 0, "BAML content");
     Console.WriteLine($"{token} verified BAML {Convert.ToHexString(SHA256.HashData(bytes))} with {tasks}");
     return bytes;
 }
@@ -261,7 +256,7 @@ try
 {
     var first = Markup("compiled-xaml-v1");
     var second = Markup("compiled-xaml-v2");
-    Check(!first.SequenceEqual(second), "Stale BAML after XAML edit");
+    Require(!first.SequenceEqual(second), "Stale BAML after XAML edit");
 }
 finally
 {

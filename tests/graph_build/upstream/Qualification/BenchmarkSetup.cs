@@ -32,7 +32,7 @@ internal static partial class Program
     }
 
     sealed record Baseline(string Raw, double? Expansion = null, object? Continuation = null, object? Qualified = null);
-    static Baseline PrepareBaseline(Options args, string root, string results, JsonObject contract, JsonObject mutation,
+    static Baseline PrepareBaseline(ParsedOptions args, string root, string results, JsonObject contract, JsonObject mutation,
         string slice, int samples, int memoryGiB)
     {
         var continued = args.Get("--continue-api-from");

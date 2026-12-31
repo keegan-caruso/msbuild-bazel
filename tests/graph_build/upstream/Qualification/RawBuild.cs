@@ -14,28 +14,14 @@ internal static partial class Program
     static string BundledVersions(JsonNode contract) =>
         "-p:NETCoreSdkBundledVersionsProps=" + Sdk + "/sdk/" + contract.Text("SdkVersion") + "/Microsoft.NETCoreSdk.BundledVersions.props";
 
-    static void CopyTree(string source, string destination, params string[] ignore)
-    {
-        Fresh(destination);
-        Directory.CreateDirectory(destination);
-        foreach (var path in Directory.EnumerateFileSystemEntries(source))
-        {
-            var file = GetFileName(path);
-            if (ignore.Contains(file) || ignore.Length != 0 && file.StartsWith("bazel-", StringComparison.Ordinal)) continue;
-            var target = Combine(destination, file);
-            if (Directory.Exists(path))
-            {
-                Require(new DirectoryInfo(path).LinkTarget == null, "Unexpected directory link: " + path);
-                CopyTree(path, target, ignore);
-            }
-            else File.Copy(path, target);
-        }
-    }
+    static void CopyTree(string source, string destination, params string[] ignore) =>
+        SafePaths.CopyTree(source, destination, file => ignore.Contains(file) ||
+            ignore.Length != 0 && file.StartsWith("bazel-", StringComparison.Ordinal), rejectDirectoryLinks: true);
 
     static string ExtractSource(string archive, string target, string destination)
     {
         Require(Digest(archive) == SourceSha256, "Pinned runtime source archive changed");
-        Fresh(target);
+        RequireFresh(target);
         Directory.CreateDirectory(target);
         using var input = new GZipStream(File.OpenRead(archive), CompressionMode.Decompress);
         TarFile.ExtractToDirectory(input, target, overwriteFiles: false);
@@ -72,7 +58,7 @@ internal static partial class Program
         if (supplemental?[row.Runfile] is JsonNode pin)
             Require(Digest(archive) == pin.Text("sha256"), "Supplemental archive changed: " + row.Runfile);
         var destination = Combine(packages, row.Runfile);
-        Fresh(destination);
+        RequireFresh(destination);
         zip.ExtractToDirectory(destination);
         var file = Combine(destination, row.FileName);
         File.Copy(archive, file);

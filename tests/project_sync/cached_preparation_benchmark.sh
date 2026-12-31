@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Compare public sync/check with and without a declared, cacheable workspace.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/preparation_fixture.sh"
 if [[ $# -lt 2 ]]; then
     echo 'Usage: cached_preparation_benchmark.sh OUTPUT RULES_CHECKOUT [ROOT_COUNTS...]' >&2
     exit 2
@@ -35,11 +36,9 @@ run() {
     printf '%s,%s,%s,%s\n' "$size" "$case_name" "$sample" "$(cat "$output/elapsed")" | tee -a "$output/timings.csv"
 }
 for size in "$@"; do
-    case $size in ''|*[!0-9]*) echo 'Root counts must be positive integers' >&2; exit 2 ;; esac
-    if ((size<1)); then echo 'Root counts must be positive integers' >&2; exit 2; fi
     workspace="$output/workspace-$size"
     base="$output/bazel-$size"
-    mkdir "$workspace"
+    prepare_projects "$workspace" "$size"
     cp "$rules/global.json" "$rules/.bazelversion" "$workspace/"
     cat > "$workspace/MODULE.bazel" <<MODULE
 module(name="preparation_benchmark")
@@ -50,18 +49,8 @@ dotnet.sdk(name="dotnet", global_json="//:global.json")
 use_repo(dotnet, "dotnet")
 register_toolchains("@dotnet//:all")
 MODULE
-    entries=()
-    for ((i=0; i<3+size; i++)); do
-        if ((i<3)); then name=Shared$i; dependency=Shared$((i+1)); else name=Root$((i-3)); dependency=Shared0; entries+=("\"$name/$name.csproj\""); fi
-        mkdir "$workspace/$name"
-        {
-            printf '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>'
-            if ((i!=2)); then printf '<ItemGroup><ProjectReference Include="../%s/%s.csproj" /></ItemGroup>' "$dependency" "$dependency"; fi
-            printf '</Project>'
-        } > "$workspace/$name/$name.csproj"
-        printf 'public class %s { public int Value() => 1; }\n' "$name" > "$workspace/$name/Code.cs"
-    done
-    projects=$(IFS=,; echo "${entries[*]}")
+    projects=$(printf '"%s",' "${entries[@]}")
+    projects=${projects%,}
     cat > "$workspace/BUILD.bazel" <<BUILD
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
 msbuild_sync(name="baseline", projects=[$projects], qualification="auto")

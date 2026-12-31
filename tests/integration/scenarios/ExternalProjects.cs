@@ -14,7 +14,7 @@ internal sealed partial class Scenario
         Delete("App/Program.cs");
     }
 
-    private void ExternalProjects()
+    public void ExternalProjects()
     {
         Diamond();
         const string authored = """
@@ -44,13 +44,12 @@ internal sealed partial class Scenario
         }
         void Build(string name, int expected, params string[] changed)
         {
-            string trace = Path.Combine(Temp, "external-" + name + ".json");
-            Bazel("build", "//:top", "//:delivery", "//:control",
-                "--output_groups=+diagnostics", "--execution_log_json_file=" + trace);
-            Check(FileHashes("bazel-bin/control.layout").SequenceEqual(FileHashes("bazel-bin/delivery.layout")), name + " layout parity");
+            var trace = Trace(Path.Combine(Temp, "external-" + name + ".json"), "build", "//:top", "//:delivery", "//:control",
+                "--output_groups=+diagnostics");
+            MatchTree("control.layout", "delivery.layout");
             Check(Run(Path.GetFullPath(Env("INTEGRATION_HOST"), runfiles), "bazel-bin/delivery.layout/App.dll").Trim() == expected.ToString(), name);
             var actions = new HashSet<string>();
-            foreach (var record in Actions(trace).Where(a => (string?)a["mnemonic"] == "MSBuildGraph" && (bool?)a["cacheHit"] != true))
+            foreach (var record in trace.Executed("MSBuildGraph"))
             {
                 string graph = record["listedOutputs"]![0]!.ToString().Split(".graph/")[0].Split('/').Last();
                 if (graph == "whole") continue;

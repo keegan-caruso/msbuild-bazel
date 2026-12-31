@@ -1,33 +1,19 @@
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Security.Cryptography;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using static System.IO.Path;
 
 internal static partial class Preparation
 {
-    static void Reject(Action operation, string message)
-    {
-        try { operation(); }
-        catch (InvalidDataException error) when (error.Message.Contains(message)) { return; }
-        throw new InvalidOperationException("Expected rejection: " + message);
-    }
-
     static void SelfTest()
     {
-        var temporary = Directory.CreateTempSubdirectory();
-        try
-        {
-            TestContracts();
-            TestPreparation(temporary.FullName);
-            TestDemo(temporary.FullName);
-            TestNativeEnvironment();
-            TestProduct(temporary.FullName);
-            TestVerifier(temporary.FullName);
-            Console.WriteLine("Runtime preparation checks passed");
-        }
-        finally { temporary.Delete(true); }
+        using var temporary = new TemporaryDirectory();
+        TestContracts();
+        TestPreparation(temporary.FullName);
+        TestDemo(temporary.FullName);
+        TestNativeEnvironment();
+        TestProduct(temporary.FullName);
+        TestVerifier(temporary.FullName);
+        Console.WriteLine("Runtime preparation checks passed");
     }
 
     static void TestVerifier(string root)
@@ -36,9 +22,16 @@ internal static partial class Preparation
         File.WriteAllText(source, "payload");
         File.SetUnixFileMode(source, (UnixFileMode)0x1a4);
         const string entry = "./runtime/member";
+        foreach (var format in new[] { TarEntryFormat.Ustar, TarEntryFormat.Pax })
+        {
+            using (var writer = Uncompressed(archive, format)) AddText(writer, entry, "payload", (UnixFileMode)0x1ed);
+            using var reader = new TarReader(File.OpenRead(archive));
+            Require(reader.GetNextEntry()?.Mode == (UnixFileMode)0x1ed, $"Lost {format} executable permissions");
+        }
+
         string Extract(Action<TarWriter> write)
         {
-            using (var writer = new TarWriter(new GZipStream(File.Create(archive), CompressionLevel.Fastest), TarEntryFormat.Ustar))
+            using (var writer = Compressed(archive, TarEntryFormat.Ustar))
                 write(writer);
             string directory = Combine(root, GetRandomFileName());
             RuntimeVerifier.Extract(archive, directory, new() { ["runtime/member"] = source });
@@ -46,21 +39,27 @@ internal static partial class Preparation
         }
         var valid = Extract(writer => AddText(writer, entry, "payload"));
         Require(File.ReadAllText(Combine(valid, "runtime/member")) == "payload", "Package extraction");
-        Reject(() => Extract(writer => writer.WriteEntry(new UstarTarEntry(TarEntryType.Directory, "runtime/"))), "omits");
-        Reject(() => Extract(writer => AddText(writer, entry, "changed")), "content differs");
-        Reject(() => Extract(writer => AddText(writer, entry, "payload", (UnixFileMode)0x1ed)), "execute mode differs");
-        Reject(() => Extract(writer => AddText(writer, "../escaped", "payload")), "Unexpected or duplicate");
-        Reject(() => Extract(writer =>
+        foreach (var (error, write) in new (string, Action<TarWriter>)[]
         {
-            AddText(writer, entry, "payload");
-            AddText(writer, entry, "payload");
-        }), "duplicate");
-        Reject(() => Extract(writer => writer.WriteEntry(new UstarTarEntry(TarEntryType.SymbolicLink, entry)
-            { LinkName = "../escaped" })), "member type");
+            ("omits", w => w.WriteEntry(new UstarTarEntry(TarEntryType.Directory, "runtime/"))),
+            ("content differs", w => AddText(w, entry, "changed")),
+            ("execute mode differs", w => AddText(w, entry, "payload", (UnixFileMode)0x1ed)),
+            ("Unexpected or duplicate", w => AddText(w, "../escaped", "payload")),
+            ("duplicate", w => { AddText(w, entry, "payload"); AddText(w, entry, "payload"); }),
+            ("member type", w => w.WriteEntry(new UstarTarEntry(TarEntryType.SymbolicLink, entry) { LinkName = "../escaped" }))
+        })
+            Reject(() => Extract(write), error);
     }
 
     static void TestContracts()
     {
+        // Ordered compact JSON of the original inventories, before templating.
+        foreach (var (platform, digest) in new[]
+        {
+            ("linux-arm64", "a692bce2b1aadb92c6805de9dfb2940392af8a57c9c4e8695a45ebc410961aa4"),
+            ("linux-x64", "432d5d127dcad6a8c66d6b54645c3f99d041a54cb44b143703cc49181294c0ed"),
+            ("osx-arm64", "745d919332799b7169b08746b51fa5d2b05857341aa97e3dfd676d028df028b6")
+        }) Require(JsonDigest(RuntimeOutputs(platform)) == digest, platform + " output inventory changed");
         var restore = ExpandContract("linux-arm64", true, false);
         Require(!restore.ContainsKey("restoreReuseInputs") && restore["projectDefaults"]!["evaluationReuseInputs"] == null, "Unexpected restore reuse");
         var arm = ExpandContract("linux-arm64", true, true);

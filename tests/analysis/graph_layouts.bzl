@@ -1,41 +1,35 @@
 """Launch, layout, publication and output selection."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "MSBuildProductInfo", "MSBuildRuntimeInfo", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_output", "msbuild_graph_test", "msbuild_layout", "msbuild_runtime", "msbuild_runtime_layout")
 load("//msbuild:graph.bzl", "msbuild_graph_generated")
 load("//msbuild/testing:defs.bzl", "msbuild_graph")
-load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "failure_test", "paths", "request")
+load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "action_names", "assert_env", "assert_inputs", "assert_runfiles", "failure_cases", "failure_test", "paths", "request")
 
 def _publication(env, targets):
     products = "tests/analysis/graph.graph/workspace"
     report = "tests/analysis/graph.graph/report.json"
     env.expect.that_collection(paths(targets.graph[DefaultInfo].files)).contains_exactly([products])
     env.expect.that_collection(paths(targets.graph[OutputGroupInfo].diagnostics)).contains_exactly([report])
-    env.expect.that_collection(paths(action(targets.graph, "MSBuildGraph").outputs)).contains_exactly([products, report])
+    env.expect.that_collection(paths(action(targets.graph).outputs)).contains_exactly([products, report])
     for target, mnemonic in [(targets.file, "MSBuildGraphOutput"), (targets.app, "MSBuildGraphRuntime")]:
-        inputs = paths(action(target, mnemonic).inputs)
-        env.expect.that_collection(inputs).contains(products)
-        env.expect.that_collection(inputs).not_contains(report)
+        assert_inputs(env, target, [products], [report], mnemonic)
     root = "tests/analysis/diagnostic.graph/"
     env.expect.that_collection(paths(targets.diagnostic[OutputGroupInfo].diagnostics)).contains_exactly([root + "report.json", root + "report.binlog"])
-    diagnostic = action(targets.diagnostic, "MSBuildGraph")
+    diagnostic = action(targets.diagnostic)
     env.expect.that_collection(paths(diagnostic.outputs)).contains(root + "report.binlog")
-    env.expect.that_str(diagnostic.env.get("RULES_MSBUILD_GRAPH_BINLOG")).equals("1")
-    env.expect.that_bool("RULES_MSBUILD_GRAPH_BINLOG" in action(targets.graph, "MSBuildGraph").env).equals(False)
+    assert_env(env, diagnostic, {"RULES_MSBUILD_GRAPH_BINLOG": "1"})
+    assert_env(env, action(targets.graph), {}, absent = ["RULES_MSBUILD_GRAPH_BINLOG"])
     env.expect.that_collection(paths(targets.diagnostic[OutputGroupInfo].intermediates)).contains_exactly([root + "intermediates"])
-    inputs = paths(action(targets.intermediate, "MSBuildGraphOutput").inputs)
-    env.expect.that_collection(inputs).contains(root + "intermediates")
-    env.expect.that_collection(inputs).not_contains(root + "workspace")
-    env.expect.that_collection(inputs).not_contains(root + "report.json")
+    assert_inputs(env, targets.intermediate, [root + "intermediates"], [root + "workspace", root + "report.json"], "MSBuildGraphOutput")
 
 def _split_outputs(env, target):
     root = "tests/analysis/split.graph/"
     files = [root + "files/" + path for path in ["bin/App.dll", "bin/App.pdb", "obj/ref/App.dll"]]
     products = files + [root + "extras/bin", root + "other"]
     env.expect.that_collection(paths(target[DefaultInfo].files)).contains_exactly(products)
-    build = action(target, "MSBuildGraph")
+    build = action(target)
     env.expect.that_collection(paths(build.outputs)).contains_exactly(products + [root + "report.json"])
     env.expect.that_collection(paths(build.inputs)).contains("tests/analysis/split.publication.json")
     env.expect.that_collection(paths(action(target, "MSBuildGraphWorkspace").inputs)).contains_at_least(products)
@@ -46,13 +40,11 @@ def _artifact_consumers(env, targets):
     dll = root + "files/app/App.dll"
     pdb = root + "files/app/App.pdb"
     ref = root + "files/obj/ref/App.dll"
-    env.expect.that_collection(paths(targets.reference[DefaultInfo].files)).contains_exactly([ref])
-    env.expect.that_collection(paths(targets.implementation[DefaultInfo].files)).contains_exactly([dll])
-    env.expect.that_collection(paths(targets.symbols[DefaultInfo].files)).contains_exactly([pdb])
-    for target in [targets.reference, targets.implementation, targets.symbols]:
+    for target, source in [(targets.reference, ref), (targets.implementation, dll), (targets.symbols, pdb)]:
+        env.expect.that_collection(paths(target[DefaultInfo].files)).contains_exactly([source])
         env.expect.that_collection(target[TestingAspectInfo].actions).has_size(0)
     for target, source in [(targets.file, ref), (targets.dll, dll), (targets.pdb, pdb)]:
-        env.expect.that_collection([a.mnemonic for a in target[TestingAspectInfo].actions]).contains_exactly(["Symlink"])
+        env.expect.that_collection(action_names(target)).contains_exactly(["Symlink"])
         link = action(target, "Symlink")
         env.expect.that_collection(paths(link.inputs)).contains_exactly([source])
         env.expect.that_collection(paths(link.outputs)).contains_exactly(paths(target[DefaultInfo].files))
@@ -86,17 +78,13 @@ def _direct_runtime_runfiles(env, targets):
     env.expect.that_collection(paths(host.files)).contains_exactly([layout] + data)
     host_files = paths(targets.sdk[DefaultInfo].files) + data
     env.expect.that_collection(paths(host.runfiles_host.files)).contains_exactly(host_files)
-    app = targets.app[DefaultInfo]
-    runfiles = paths(app.default_runfiles.files)
-    env.expect.that_collection(runfiles).contains("tests/analysis/dotnet")
-    env.expect.that_collection(runfiles).contains_at_least(host_files)
-    env.expect.that_collection(runfiles).not_contains("tests/analysis/direct_host_layout.layout")
-    env.expect.that_collection([a.mnemonic for a in targets.app[TestingAspectInfo].actions]).not_contains("MSBuildGraphRuntime")
+    assert_runfiles(env, targets.app, depset(host_files + ["tests/analysis/dotnet"]).to_list(), [layout])
+    env.expect.that_collection(action_names(targets.app)).not_contains("MSBuildGraphRuntime")
 
 def _launch(env, targets):
     host = targets.host[MSBuildRuntimeInfo]
     env.expect.that_collection(targets.app[DefaultInfo].default_runfiles.files.to_list()).contains_at_least(host.files.to_list())
-    env.expect.that_collection(paths(targets.app[DefaultInfo].default_runfiles.files)).not_contains("tests/analysis/Runner.dll")
+    assert_runfiles(env, targets.app, exclude = ["tests/analysis/Runner.dll"])
 
 def _executable_launch(env, targets, direct_expected = True):
     host = targets.host[MSBuildRuntimeInfo]
@@ -110,9 +98,7 @@ def _executable_launch(env, targets, direct_expected = True):
 
     # Exact membership rejects helper runtime/support files and launch requests.
     env.expect.that_collection(app.default_runfiles.files.to_list()).contains_exactly(runtime + expected_host + [app.files_to_run.executable])
-    env.expect.that_collection(paths(app.default_runfiles.files)).not_contains("tests/analysis/Runner.dll")
-    if not direct:
-        env.expect.that_collection(paths(app.default_runfiles.files)).not_contains("tests/analysis/dotnet")
+    assert_runfiles(env, targets.app, exclude = ["tests/analysis/Runner.dll"] + ([] if direct else ["tests/analysis/dotnet"]))
 
 def _static_runtime(env, targets):
     _executable_launch(env, targets)
@@ -205,12 +191,14 @@ def layouts_tests(name, common):
         common: Shared graph attributes.
     """
 
+    graph = dict(graph = ":graph", tags = ["manual"])
+    app = dict(graph, project = "App.csproj")
     msbuild_runtime(name = "source_host", layout = ":tool_layout", entry_point = "corerun", launch_mode = "corerun", tags = ["manual"])
-    msbuild_graph_binary(name = "app", graph = ":graph", project = "App.csproj", runtime_host = ":source_host", tags = ["manual"])
+    msbuild_graph_binary(name = "app", runtime_host = ":source_host", **app)
     analysis_test(name = name + "_launch", targets = {"host": ":source_host", "app": ":app"}, impl = _launch)
     msbuild_layout(name = "smoke_host_layout", paths = {path: path for path in ["dotnet", "host/fxr/mock", "shared/Microsoft.NETCore.App/mock"]}, tags = ["manual"])
     msbuild_runtime(name = "smoke_host", layout = ":smoke_host_layout", entry_point = "dotnet", runtime_identifier = "linux-arm64", version = "11.0.0", data = ["payload.txt"], tags = ["manual"])
-    msbuild_graph_test(name = "coverage_test", graph = ":graph", project = "App.csproj", test_protocol = "mtp", test_coverage = "coverlet", tags = ["manual"])
+    msbuild_graph_test(name = "coverage_test", test_protocol = "mtp", test_coverage = "coverlet", **app)
     analysis_test(name = name + "_coverage", target = ":coverage_test", impl = _coverage, config_settings = FAKE_SDK_PLATFORM | {"//command_line_option:collect_code_coverage": True})
     msbuild_layout(name = "direct_host_layout", paths = {"dotnet": "dotnet"}, tags = ["manual"])
     native.filegroup(name = "runtime_data_leaf", srcs = ["payload.txt"], tags = ["manual"])
@@ -226,43 +214,25 @@ def layouts_tests(name, common):
         version = "11.0.0",
         tags = ["manual"],
     )
-    msbuild_graph_binary(
-        name = "direct_runfiles_app",
-        graph = ":selected",
-        project = "App.csproj",
-        runtime_host = ":direct_host",
-        native_runfiles = True,
-        tags = ["manual"],
-    )
+    msbuild_graph_binary(name = "direct_runfiles_app", runtime_host = ":direct_host", native_runfiles = True, **dict(app, graph = ":selected"))
     analysis_test(
         name = name + "_direct_runtime_runfiles",
         targets = {"app": ":direct_runfiles_app", "host": ":direct_host", "sdk": ":sdk_files"},
         config_settings = {"//command_line_option:platforms": "@platforms//host"},
         impl = _direct_runtime_runfiles,
     )
-    msbuild_runtime(
-        name = "invalid_runfiles_root",
-        layout = ":direct_host_layout",
-        runfiles_entry = "host/fxr/mock",
-        runfiles_files = [":sdk_files"],
-        entry_point = "mock",
-        tags = ["manual"],
-    )
+    msbuild_runtime(name = "invalid_runfiles_root", layout = ":direct_host_layout", runfiles_entry = "host/fxr/mock", runfiles_files = [":sdk_files"], entry_point = "mock", tags = ["manual"])
     failure_test(name + "_runfiles_root", ":invalid_runfiles_root", "runfiles_files must be rooted beside runfiles_entry")
-    msbuild_graph_test(name = "registered_smoke", graph = ":graph", project = "App.csproj", tags = ["manual"])
-    analysis_test(
-        name = name + "_coverage_executable_enabled",
-        target = ":registered_smoke",
-        expect_failure = True,
-        config_settings = {
-            "//command_line_option:collect_code_coverage": True,
-            "//command_line_option:instrument_test_targets": False,
-        },
-        impl = lambda env, subject: env.expect.that_target(subject).failures().contains_predicate(matching.contains("Instrumented coverage requires the mtp or vstest test protocol")),
-    )
-    analysis_test(name = name + "_registered_executable_launch", targets = {"host": ":fake_runtime", "app": ":registered_smoke"}, impl = _executable_launch)
-    msbuild_graph_test(name = "writable_smoke", graph = ":graph", project = "App.csproj", runtime_host = ":smoke_host", tags = ["manual"])
-    analysis_test(name = name + "_writable_launch", targets = {"host": ":smoke_host", "app": ":writable_smoke"}, impl = _static_runtime)
+    for target, test, host, check, attrs in [
+        ("registered_smoke", "registered_executable_launch", ":fake_runtime", _executable_launch, {}),
+        ("writable_smoke", "writable_launch", ":smoke_host", _static_runtime, {"runtime_host": ":smoke_host"}),
+    ]:
+        msbuild_graph_test(name = target, **(app | attrs))
+        analysis_test(name = name + "_" + test, targets = {"host": host, "app": ":" + target}, impl = check)
+    failure_test(name + "_coverage_executable_enabled", ":registered_smoke", "Instrumented coverage requires the mtp or vstest test protocol", {
+        "//command_line_option:collect_code_coverage": True,
+        "//command_line_option:instrument_test_targets": False,
+    })
     for case, extra in [
         ("renamed", {"payload.txt": "host/fxr/renamed"}),
         ("tree", {":tree": "shared"}),
@@ -271,19 +241,17 @@ def layouts_tests(name, common):
         layout = "fallback_" + case
         msbuild_layout(name = layout, paths = {"dotnet": "dotnet"} | extra, tags = ["manual"])
         msbuild_runtime(name = layout + "_host", layout = ":" + layout, entry_point = "dotnet", tags = ["manual"])
-        msbuild_graph_test(name = layout + "_test_app", graph = ":graph", project = "App.csproj", runtime_host = ":" + layout + "_host", tags = ["manual"])
+        msbuild_graph_test(name = layout + "_test_app", runtime_host = ":" + layout + "_host", **app)
         analysis_test(name = name + "_" + layout, targets = {"host": ":" + layout + "_host", "app": ":" + layout + "_test_app"}, impl = lambda env, targets: _executable_launch(env, targets, direct_expected = False))
-    for case, attrs, message in [
+    failure_cases(name + "_executable", msbuild_graph_test, dict(app, runtime_host = ":smoke_host"), [
         ("sharding", {"shard_count": 2}, "Executable tests do not yet support sharding"),
         ("diagnostics", {"test_diagnostics": True}, "test_diagnostics currently requires VSTest"),
         ("allow_empty", {"allow_empty_tests": True}, "Executable tests do not support"),
         ("filter", {"test_filter_argument": "--filter"}, "Executable tests do not support"),
         ("runner", {"test_runner": {":package": "Runner.dll"}}, "test_runner and test_adapters are only supported by VSTest"),
         ("adapters", {"test_adapters": {":package": "Runner.dll"}}, "test_runner and test_adapters are only supported by VSTest"),
-    ]:
-        msbuild_graph_test(name = "invalid_executable_" + case, **dict({"graph": ":graph", "project": "App.csproj", "runtime_host": ":smoke_host", "tags": ["manual"]}, **attrs))
-        failure_test(name + "_executable_" + case, ":invalid_executable_" + case, message)
-    msbuild_graph_layout(name = "export", graph = ":graph", project = "App.csproj", tags = ["manual"])
+    ], prefix = "invalid_executable_")
+    msbuild_graph_layout(name = "export", **app)
     msbuild_graph_layout(name = "combined_export", graph = ":graph", projects = {"App.csproj|net10.0": "app"}, tags = ["manual"])
     analysis_test(name = name + "_combined_layout", target = ":combined_export", impl = _combined_layout)
     msbuild_graph(name = "framework_graph", project_outputs = {"App.csproj|net10.0": ["bin/Release/net10.0", "App.dll", "Library"]}, **common)
@@ -292,42 +260,34 @@ def layouts_tests(name, common):
     web_attrs = dict(runtime_attrs, native = {}, base_layout = ":framework_layout", framework_name = "Microsoft.AspNetCore.App", build_info = "web.json", provenance = json.encode({"sourceCommit": "web", "readyToRun": False}))
     msbuild_runtime_layout(name = "web_layout", **web_attrs)
     analysis_test(name = name + "_web_layout", target = ":web_layout", impl = _web_layout)
-    for case, attrs, message in [
+    failure_cases(name, msbuild_runtime_layout, web_attrs, [
         ("web_version", {"version": "11.0.0"}, "Base runtime version does not match"),
         ("web_platform", {"runtime_identifier": "linux-x64"}, "Base runtime platform does not match"),
         ("web_frameworks", {"base_layout": ":web_layout"}, "ASP.NET Core requires a Microsoft.NETCore.App base layout"),
-    ]:
-        msbuild_runtime_layout(name = case, **dict(web_attrs, **attrs))
-        failure_test(name + "_" + case, ":" + case, message)
+    ])
     msbuild_runtime(name = "framework_host", layout = ":framework_layout", entry_point = "dotnet", tags = ["manual"])
     analysis_test(name = name + "_sdk_product", target = ":fake_sdk", impl = _sdk_product)
     analysis_test(name = name + "_product", target = ":framework_host", impl = _product)
-    for case, attrs, message in [
+    failure_cases(name, msbuild_runtime, dict(layout = ":framework_layout", entry_point = "dotnet", tags = ["manual"]), [
         ("runtime_version", {"version": "11.0.0"}, "Runtime version does not match"),
         ("runtime_platform", {"runtime_identifier": "linux-x64"}, "Runtime platform does not match"),
         ("runtime_provenance", {"source_revision": "fake"}, "Runtime metadata is inherited"),
-    ]:
-        msbuild_runtime(name = case, layout = ":framework_layout", entry_point = "dotnet", tags = ["manual"], **attrs)
-        failure_test(name + "_" + case, ":" + case, message)
+    ])
     analysis_test(name = name + "_runtime_layout", target = ":framework_layout", impl = _runtime_layout)
-    for case, attrs, message in [
+    failure_cases(name, msbuild_runtime_layout, runtime_attrs, [
         ("runtime_signing", {"provenance": json.encode({"signed": "false"})}, "Runtime provenance requires a boolean"),
         ("runtime_missing", {"projects": ["missing|net10.0"]}, "Unknown runtime graph project"),
         ("runtime_duplicate", {"projects": ["App.csproj|net10.0", "App.csproj|net10.0"]}, "Duplicate runtime assembly"),
         ("runtime_escape", {"native": {"dotnet": "../dotnet"}}, "Runtime layout requires a safe"),
         ("runtime_build_info", {"build_info": "../escape"}, "Runtime layout requires a safe"),
         ("runtime_build_id", {"build_id": "first\nsecond"}, "Runtime build ID must be one line"),
-    ]:
-        msbuild_runtime_layout(name = case, **dict(runtime_attrs, **attrs))
-        failure_test(name + "_" + case, ":" + case, message)
-    for case, attrs, message in [
+    ])
+    failure_cases(name, msbuild_graph_layout, graph, [
         ("layout_empty", {"projects": {}}, "Graph layout requires exactly one of project or projects"),
         ("layout_both", {"project": "App.csproj", "projects": {"App.csproj|net10.0": "."}}, "Graph layout requires exactly one of project or projects"),
         ("layout_missing", {"projects": {"Missing.csproj|net10.0": "."}}, "Unknown configured graph layout project"),
         ("layout_escape", {"projects": {"App.csproj|net10.0": "../outside"}}, "Graph layout destination must be a safe"),
-    ]:
-        msbuild_graph_layout(name = case, graph = ":graph", tags = ["manual"], **attrs)
-        failure_test(name + "_" + case, ":" + case, message)
+    ])
     msbuild_graph_output(name = "file", graph = ":graph", path = "bin/Release/net10.0/App.dll", tags = ["manual"])
     msbuild_graph_generated(
         name = "split",
@@ -360,38 +320,32 @@ def layouts_tests(name, common):
         project_artifacts = {"App.csproj|net10.0": ["obj/ref/App.dll", "app/App.pdb"]},
         **common,
     )
-    msbuild_runtime_layout(name = "artifact_framework", **dict(runtime_attrs, graph = ":selected", projects = ["Lib.csproj|net10.0"]))
-    selected = {"graph": ":selected", "tags": ["manual"]}
-    for artifact in ["implementation", "reference", "symbols"]:
-        msbuild_graph_output(name = "artifact_" + artifact, project = "App.csproj", artifact = artifact, **selected)
-    msbuild_graph_output(name = "artifact_file", path = "obj/ref/App.dll", **selected)
-    msbuild_graph_output(name = "artifact_dll", path = "app/App.dll", **selected)
-    msbuild_graph_output(name = "artifact_pdb", path = "app/App.pdb", **selected)
-    msbuild_graph_output(name = "artifact_copy", path = "app/Lib.dll", **selected)
-    msbuild_graph_output(name = "artifact_directory", path = "app", directory = True, **selected)
-    msbuild_graph_layout(name = "artifact_layout", project = "App.csproj", **selected)
-    msbuild_graph_layout(name = "artifact_combined", projects = {"App.csproj|net10.0": "dest"}, **selected)
-    msbuild_graph_binary(name = "artifact_app", project = "App.csproj", **selected)
-    msbuild_graph_test(name = "artifact_test", project = "App.csproj", **selected)
-    analysis_test(name = name + "_artifact_consumers", targets = {kind: ":artifact_" + kind for kind in ["reference", "implementation", "symbols", "file", "dll", "pdb", "copy", "directory", "app", "test", "layout", "combined", "framework"]}, impl = _artifact_consumers)
-    for case, copies, message in [
-        ("ref_copy", ["obj/ref/App.dll"], "Expected a declared implementation or symbol"),
-        ("shadow_copy", ["app/App.dll"], "Conflicting runtime copy"),
-    ]:
-        msbuild_graph_generated(
-            name = case,
-            split_outputs = True,
-            project_outputs = {"App|net10.0": ["app", "App.dll", "Exe"]},
-            project_artifacts = {"App|net10.0": ["obj/ref/App.dll", ""]},
-            runtime_copies = {"app": copies},
-            **common,
-        )
-        failure_test(name + "_" + case, ":" + case, message)
-
-    msbuild_graph_output(name = "absent_ref", project = "Sibling.csproj", artifact = "reference", **selected)
-    failure_test(name + "_absent_ref", ":absent_ref", "Missing reference")
-    msbuild_graph_output(name = "mixed_selection", path = "app/App.dll", project = "App.csproj", **selected)
-    failure_test(name + "_mixed_selection", ":mixed_selection", "Project artifact selection requires")
+    selected = dict(graph = ":selected", tags = ["manual"])
+    consumers = {}
+    for kind, fixture, attrs in [
+        ("file", msbuild_graph_output, {"path": "obj/ref/App.dll"}),
+        ("dll", msbuild_graph_output, {"path": "app/App.dll"}),
+        ("pdb", msbuild_graph_output, {"path": "app/App.pdb"}),
+        ("copy", msbuild_graph_output, {"path": "app/Lib.dll"}),
+        ("directory", msbuild_graph_output, {"path": "app", "directory": True}),
+        ("layout", msbuild_graph_layout, {"project": "App.csproj"}),
+        ("combined", msbuild_graph_layout, {"projects": {"App.csproj|net10.0": "dest"}}),
+        ("app", msbuild_graph_binary, {"project": "App.csproj"}),
+        ("test", msbuild_graph_test, {"project": "App.csproj"}),
+        ("framework", msbuild_runtime_layout, dict(runtime_attrs, projects = ["Lib.csproj|net10.0"])),
+    ] + [(artifact, msbuild_graph_output, {"project": "App.csproj", "artifact": artifact}) for artifact in ["implementation", "reference", "symbols"]]:
+        fixture(name = "artifact_" + kind, **(attrs | selected))
+        consumers[kind] = ":artifact_" + kind
+    analysis_test(name = name + "_artifact_consumers", targets = consumers, impl = _artifact_consumers)
+    copy_graph = dict(common, split_outputs = True, project_outputs = {"App|net10.0": ["app", "App.dll", "Exe"]}, project_artifacts = {"App|net10.0": ["obj/ref/App.dll", ""]})
+    failure_cases(name, msbuild_graph_generated, copy_graph, [
+        ("ref_copy", {"runtime_copies": {"app": ["obj/ref/App.dll"]}}, "Expected a declared implementation or symbol"),
+        ("shadow_copy", {"runtime_copies": {"app": ["app/App.dll"]}}, "Conflicting runtime copy"),
+    ])
+    failure_cases(name, msbuild_graph_output, selected, [
+        ("absent_ref", {"project": "Sibling.csproj", "artifact": "reference"}, "Missing reference"),
+        ("mixed_selection", {"path": "app/App.dll", "project": "App.csproj"}, "Project artifact selection requires"),
+    ])
     msbuild_graph(name = "nested_outputs", split_outputs = True, project_outputs = {"A|net10.0": ["bin", "A.dll", "Exe"], "B|net10.0": ["bin/b", "B.dll", "Library"]}, **common)
     failure_test(name + "_nested_outputs", ":nested_outputs", "Nested project output directories")
     msbuild_graph(name = "diagnostic", debug_binlog = True, retain_intermediates = True, **common)
@@ -405,23 +359,23 @@ def layouts_tests(name, common):
     msbuild_graph_binary(name = "missing_project", graph = ":graph", project = "Missing.csproj", tags = ["manual"])
     failure_test(name + "_project", ":missing_project", "Select one generated project/framework")
     msbuild_graph(name = "multiple_frameworks", project_outputs = {
-        "App.csproj|net9.0": ["bin/net9.0", "App.dll", "Exe"],
-        "App.csproj|net10.0": ["bin/net10.0", "App.dll", "Exe"],
+        "App.csproj|" + tfm: ["bin/" + tfm, "App.dll", "Exe"]
+        for tfm in ["net9.0", "net10.0"]
     }, **common)
-    msbuild_graph_binary(name = "ambiguous_binary", graph = ":multiple_frameworks", project = "App.csproj", tags = ["manual"])
-    failure_test(name + "_ambiguous_binary", ":ambiguous_binary", "Select one generated project/framework with project and framework: App.csproj")
-    msbuild_graph_layout(name = "ambiguous_layout", graph = ":multiple_frameworks", project = "App.csproj", tags = ["manual"])
-    failure_test(name + "_ambiguous_layout", ":ambiguous_layout", "Select one generated project/framework with project and framework: App.csproj")
-    msbuild_graph_layout(name = "selected_layout", graph = ":multiple_frameworks", project = "App.csproj", framework = "net10.0", tags = ["manual"])
+    frameworks = dict(app, graph = ":multiple_frameworks")
+    for kind, fixture in [("binary", msbuild_graph_binary), ("layout", msbuild_graph_layout)]:
+        fixture(name = "ambiguous_" + kind, **frameworks)
+        failure_test(name + "_ambiguous_" + kind, ":ambiguous_" + kind, "Select one generated project/framework with project and framework: App.csproj")
+    msbuild_graph_layout(name = "selected_layout", framework = "net10.0", **frameworks)
     analysis_test(name = name + "_selected_layout", target = ":selected_layout", impl = _selected_layout)
     msbuild_graph(name = "unsafe_project_output", project_outputs = {"App.csproj|net10.0": ["../bin", "App.dll", "Exe"]}, **common)
     msbuild_graph_binary(name = "unsafe_binary", graph = ":unsafe_project_output", project = "App.csproj", tags = ["manual"])
     failure_test(name + "_unsafe_binary", ":unsafe_binary", "Runtime outputs must be safe workspace-relative paths")
-    msbuild_graph_layout(name = "unsafe_layout", graph = ":unsafe_project_output", project = "App.csproj", tags = ["manual"])
-    failure_test(name + "_unsafe_layout", ":unsafe_layout", "Graph layout requires safe workspace-relative outputs")
-    msbuild_graph_layout(name = "unsafe_combined_layout", graph = ":unsafe_project_output", projects = {"App.csproj|net10.0": "."}, tags = ["manual"])
-    failure_test(name + "_unsafe_combined_layout", ":unsafe_combined_layout", "Graph layout requires safe workspace-relative outputs")
-    for case, attrs, message in [
+    failure_cases(name, msbuild_graph_layout, dict(graph, graph = ":unsafe_project_output"), [
+        ("unsafe_layout", {"project": "App.csproj"}, "Graph layout requires safe workspace-relative outputs"),
+        ("unsafe_combined_layout", {"projects": {"App.csproj|net10.0": "."}}, "Graph layout requires safe workspace-relative outputs"),
+    ])
+    failure_cases(name, msbuild_graph_test, app, [
         ("coverage_executable", {"test_coverage": "coverlet"}, "test_coverage requires the mtp or vstest test protocol"),
         ("coverage_collector_protocol", {"test_protocol": "mtp", "test_coverage": "coverlet", "test_coverage_collector": {":package": "Runner.dll"}}, "test_coverage_collector requires VSTest Coverlet coverage"),
         ("coverage_collector_missing", {"test_protocol": "vstest", "test_coverage": "coverlet", "test_runner": {":package": "Runner.dll"}}, "VSTest Coverlet coverage requires test_coverage_collector"),
@@ -436,6 +390,4 @@ def layouts_tests(name, common):
         ("two_runners", {"test_protocol": "vstest", "test_runner": {":package": "Runner.dll", ":packages_core": "Runner.dll"}}, "test_runner accepts at most one package entry"),
         ("mtp_runner", {"test_protocol": "mtp", "test_runner": {":package": "Runner.dll"}}, "only supported by VSTest"),
         ("sharding", {"shard_count": 2}, "Executable tests do not yet support sharding"),
-    ]:
-        msbuild_graph_test(name = case, graph = ":graph", project = "App.csproj", tags = ["manual"], **attrs)
-        failure_test(name + "_" + case, ":" + case, message)
+    ])

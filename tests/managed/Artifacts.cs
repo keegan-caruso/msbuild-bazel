@@ -3,37 +3,32 @@ using System.Text.Json;
 
 public sealed class Artifacts : ArtifactFixture
 {
+    private static object ProtocolRequest(object testOptions) =>
+        new { entry = "app", assembly = "App", data = Array.Empty<object>(), testOptions };
+
     [Fact]
     public void ProtocolRejectsUnknownAndMissingProtocol()
     {
         foreach (var testOptions in new object[] { new { protocol = "unknown" }, new { } })
-            Assert.Contains("Unknown test protocol", Reject("test-protocol", new
-            {
-                entry = "app",
-                assembly = "App",
-                data = Array.Empty<object>(),
-                testOptions
-            }));
+            Assert.Contains("Unknown test protocol", Reject("test-protocol", ProtocolRequest(testOptions)));
     }
 
     [Fact]
     public void UnknownDiagnosticCommandIsRejected()
     {
         Write("launch.json", """{"command":"unexpected","target":"//:app"}""");
-        var result = Run(Dotnet, [ArtifactRunner, "unused"], env: new Dictionary<string, string?>
+        DotnetRun([ArtifactRunner, "unused"], env: new Dictionary<string, string?>
         {
             ["BUILD_WORKSPACE_DIRECTORY"] = Root,
             ["RULES_MSBUILD_LAUNCH_REQUEST"] = "request",
             ["RUNFILES_MANIFEST_FILE"] = Manifest(("request", PathOf("launch.json")))
-        });
-        Assert.NotEqual(0, result.Code);
-        Assert.Contains("Unknown diagnostic command", result.Stderr);
+        }).Reject("Unknown diagnostic command");
     }
 
     [Fact]
     public void ApplyRequiresPreparedAssets()
     {
-        Write("request.json", JsonSerializer.Serialize(new
+        Json("request.json", new
         {
             dotnet = Dotnet,
             runner = "runner",
@@ -42,17 +37,15 @@ public sealed class Artifacts : ArtifactFixture
             target = "Build",
             partitionRestore = "apply",
             inputs = Array.Empty<object>()
-        }));
-        var result = Run(Dotnet, [ArtifactRunner, "graph", PathOf("request.json")]);
-        Assert.NotEqual(0, result.Code);
-        Assert.Contains("requires prepared assets", result.Stderr);
+        });
+        DotnetRun([ArtifactRunner, "graph", PathOf("request.json")]).Reject("requires prepared assets");
         Assert.False(Directory.Exists(PathOf("output")));
     }
 
     [Fact]
     public void ProtocolRejectsInvalidShardEnvironment()
     {
-        var request = new { entry = "app", assembly = "App", data = Array.Empty<object>(), testOptions = new { protocol = "mtp" } };
+        var request = ProtocolRequest(new { protocol = "mtp" });
         foreach (var (total, index) in new[] { ("0", "0"), ("2", "-1"), ("2", "2"), ("bad", "0"), ("2", "") })
         {
             var env = new Dictionary<string, string?> { ["TEST_TOTAL_SHARDS"] = total, ["TEST_SHARD_INDEX"] = index };
@@ -85,8 +78,8 @@ public sealed class Artifacts : ArtifactFixture
                 return 0;
             }
             var host = Environment.GetEnvironmentVariable("DOTNET_ROOT");
-            if (host != {{JsonSerializer.Serialize(SDK)}}) return 21;
-            if (Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") != Path.Combine(host!, {{JsonSerializer.Serialize(Path.GetFileName(Dotnet))}})) return 22;
+            if (host != {{Serialize(SDK)}}) return 21;
+            if (Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") != Path.Combine(host!, {{Serialize(Path.GetFileName(Dotnet))}})) return 22;
             if (Environment.GetEnvironmentVariable("DOTNET_MULTILEVEL_LOOKUP") != "0") return 23;
             if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CORE_ROOT"))) return 24;
             if (!File.Exists("App.dll") || File.ReadAllText("input.txt") != "input") return 25;
@@ -141,20 +134,18 @@ public sealed class Artifacts : ArtifactFixture
         {
             foreach (var file in sources)
                 file.IsReadOnly = true;
-            Write("executable.json", JsonSerializer.Serialize(request with
+            Json("executable.json", request with
             {
                 testOptions = new { protocol = "executable", expectedExitCode = 7, outputDirectories = new[] { "out" } }
-            }));
-            var result = Run(Dotnet, [ArtifactRunner, "a b", "x'y"], env: new Dictionary<string, string?>(env)
+            });
+            DotnetRun([ArtifactRunner, "a b", "x'y"], env: new Dictionary<string, string?>(env)
             {
                 ["RULES_MSBUILD_LAUNCH_REQUEST"] = "request",
                 ["RUNFILES_MANIFEST_FILE"] = manifest,
                 ["TEST_UNDECLARED_OUTPUTS_DIR"] = PathOf("results")
-            });
-            Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+            }).Check();
             Assert.Equal("ok", Read("results/files/out/proof"));
-            var direct = Run(Dotnet, [ArtifactRunner, "test-protocol", PathOf("executable.json"), "a b", "x'y"], env: env);
-            Assert.True(direct.Code == 0, direct.Stdout + direct.Stderr);
+            DotnetRun([ArtifactRunner, "test-protocol", PathOf("executable.json"), "a b", "x'y"], env: env).Check();
             Invoke("test-protocol", request with { testOptions = new { protocol = "application" } }, "application", env: env);
             Invoke("test-protocol", request, env: env);
             for (var shard = 0; shard < 2; shard++)
@@ -218,24 +209,17 @@ public sealed class Artifacts : ArtifactFixture
             testOptions = new { protocol = "mtp", allowEmpty = true },
             runtimeHost = RuntimeHost
         };
-        Invoke("test-protocol", request, env: new()
+        Dictionary<string, string?> Shard(string status) => new()
         {
             ["RULES_MSBUILD_RUNFILES"] = manifest,
             ["TEST_TMPDIR"] = temp,
             ["TEST_TOTAL_SHARDS"] = "1",
             ["TEST_SHARD_INDEX"] = "0",
-            ["TEST_SHARD_STATUS_FILE"] = statusFile
-        });
+            ["TEST_SHARD_STATUS_FILE"] = status
+        };
+        Invoke("test-protocol", request, env: Shard(statusFile));
         Assert.True(File.Exists(statusFile));
-        Invoke("test-protocol", request, env: new()
-        {
-            ["RULES_MSBUILD_RUNFILES"] = manifest,
-            ["TEST_TMPDIR"] = temp,
-            ["TEST_TOTAL_SHARDS"] = "1",
-            ["TEST_SHARD_INDEX"] = "0",
-            ["TEST_SHARD_STATUS_FILE"] = "",
-            ["TEST_UNDECLARED_OUTPUTS_DIR"] = ""
-        });
+        Invoke("test-protocol", request, env: new(Shard("")) { ["TEST_UNDECLARED_OUTPUTS_DIR"] = "" });
     }
 
     [Fact]
@@ -301,7 +285,7 @@ public sealed class Artifacts : ArtifactFixture
             """);
         var bazel = PathOf("bazel");
         File.SetUnixFileMode(bazel, UnixFileMode.UserRead | UnixFileMode.UserExecute);
-        var (code, _, stderr) = Run(Dotnet, [ArtifactRunner, "explain", Root, "//:app"],
+        var (code, _, stderr) = DotnetRun([ArtifactRunner, "explain", Root, "//:app"],
             env: new Dictionary<string, string?> { ["RULES_MSBUILD_BAZEL"] = bazel });
         Assert.NotEqual(0, code);
         Assert.Contains("Process cancelled by SIG" + signal, stderr);
@@ -316,19 +300,19 @@ public sealed class Artifacts : ArtifactFixture
         Write("after.json", """
             {"mnemonic":"MSBuildGraph","targetLabel":"//:app","runner":"sandbox","cacheHit":false,"listedOutputs":["bazel-out/bin/app"],"inputs":[{"path":"App/Program.cs","digest":{"hash":"bbb"}}]}
             """);
-        var (explainCode, explainOut, explainErr) = Run(Dotnet, [ArtifactRunner, "explain", Root, "//:app", PathOf("before.json"), PathOf("after.json")]);
+        var (explainCode, explainOut, explainErr) = DotnetRun([ArtifactRunner, "explain", Root, "//:app", PathOf("before.json"), PathOf("after.json")]);
         Assert.True(explainCode == 0, explainOut + explainErr);
         Assert.Contains("MSBuildGraph", explainOut);
         Assert.Contains("App/Program.cs", explainOut);
 
         Write("after.json", Read("after.json") + new string(' ', 65536) + "\n" + Read("after.json"));
-        var comparison = Run(Dotnet, [ArtifactRunner, "explain", Root, "//:app", PathOf("before.json"), PathOf("after.json")]);
-        Assert.True(comparison.Code == 0, comparison.Stdout + comparison.Stderr);
+        var comparison = DotnetRun([ArtifactRunner, "explain", Root, "//:app", PathOf("before.json"), PathOf("after.json")]);
+        comparison.Check();
         Assert.Equal(2, comparison.Stdout.Split("MSBuildGraph //:app").Length - 1);
-        Assert.NotEqual(0, Run(Dotnet, [ArtifactRunner, "profile", Root, "//:app", PathOf("after.json")]).Code);
+        Assert.NotEqual(0, DotnetRun([ArtifactRunner, "profile", Root, "//:app", PathOf("after.json")]).Code);
 
         Write("src/App.dll", "payload");
-        var (installCode, installOut, installErr) = Run(Dotnet, [ArtifactRunner, "install", PathOf("src/App.dll"), PathOf("installed.dll")]);
+        var (installCode, installOut, installErr) = DotnetRun([ArtifactRunner, "install", PathOf("src/App.dll"), PathOf("installed.dll")]);
         Assert.True(installCode == 0, installOut + installErr);
         Assert.Equal("payload", Read("installed.dll"));
     }
@@ -342,7 +326,7 @@ public sealed class Artifacts : ArtifactFixture
     [Fact]
     public void HelpOptionDescribesUnifiedCommands()
     {
-        var (code, stdout, stderr) = Run(Dotnet, [ArtifactRunner, "--help"]);
+        var (code, stdout, stderr) = DotnetRun([ArtifactRunner, "--help"]);
         Assert.True(code == 0, stdout + stderr);
         Assert.Contains("validate-packages", stdout);
         Assert.Contains("test-protocol", stdout);

@@ -4,18 +4,17 @@ internal sealed partial class Qualification
 {
     private static void EditorCommand(Options options, bool zed)
     {
-        string Required(string key) => options.Value(key) ?? throw new ArgumentException("Missing --" + key);
-        string sdk = Required("sdk");
+        string sdk = options.Required("sdk");
         if (zed)
         {
-            string snapshot = Required("export"), server = Required("server");
+            string snapshot = options.Required("export"), server = options.Required("server");
             var log = options.Value("rpc-log");
             options.Paths(0);
             Console.WriteLine(ConfigureZed(snapshot, sdk, server, log));
         }
         else
         {
-            string report = Required("report"), workspace = Required("workspace"), output = Required("output");
+            string report = options.Required("report"), workspace = options.Required("workspace"), output = options.Required("output");
             options.Paths(0);
             Console.WriteLine(ExportSnapshot(report, workspace, sdk, output));
         }

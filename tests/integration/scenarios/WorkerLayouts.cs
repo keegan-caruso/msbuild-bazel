@@ -1,6 +1,6 @@
 internal sealed partial class Scenario
 {
-    void GraphLayouts()
+    public void GraphLayouts()
     {
         Copy(BuildFile + ".in", BuildFile);
         WorkerSync();
@@ -18,14 +18,12 @@ internal sealed partial class Scenario
                 "P2/P2.csproj|net10.0":"app",
             })
             """ + "\n");
-        string[] Inventory(string root) => Directory.GetFiles(root, "*", SearchOption.AllDirectories)
-            .Order().Select(f => $"{Path.GetRelativePath(root, f)} {Hash(f)} {FileModeBits(f)}").ToArray();
         void Compare()
         {
-            Bazel("build", "//:batch", "//:legacy", "--disk_cache=", "--remote_cache=");
+            Bazel(["build", "//:batch", "//:legacy", .. CacheFlags()]);
             const string batch = "bazel-bin/batch.layout";
-            Check(File.Exists(batch + "/lib/P0.dll") && File.Exists(batch + "/app/P2.dll") &&
-                Inventory(batch).SequenceEqual(Inventory("bazel-bin/legacy.layout")), "Batched layout bytes and modes");
+            Check(File.Exists(batch + "/lib/P0.dll") && File.Exists(batch + "/app/P2.dll"), "Missing batch output");
+            AssertTreeParity(batch, "bazel-bin/legacy.layout", TreeComparison.Exact);
         }
         Compare();
         Check(Read(WCode).Split("=> 1;").Length == 2, WCode);
@@ -51,7 +49,7 @@ internal sealed partial class Scenario
             """ + "\n");
         Bazel("build", "//:framework", "//:reverse", "//:web");
         const string root = "bazel-bin/framework.layout/", shared = root + "shared/Microsoft.NETCore.App/10.0.0/";
-        Check(Inventory(root).SequenceEqual(Inventory("bazel-bin/reverse.layout")), "Runtime layout depends on asset order");
+        AssertTreeParity(root, "bazel-bin/reverse.layout", TreeComparison.Exact);
         var info = Json(root + "runtime-build.json");
         string[] expected = ["P0.dll", "P1.dll"];
         Check(info["managed"]!.AsObject().Select(x => x.Key).Order().SequenceEqual(expected), info.ToString());
@@ -75,7 +73,7 @@ internal sealed partial class Scenario
         Check(Hash(shared + "P0.dll") != before, "Runtime layout did not change");
     }
 
-    void PackPublishHooks()
+    public void PackPublishHooks()
     {
         foreach (var project in new[] { W0, W1, W2 })
             WorkerProperty(project, "<PackageOutputPath>bin/$(Configuration)/$(TargetFramework)/</PackageOutputPath>");
@@ -98,7 +96,7 @@ internal sealed partial class Scenario
             app_graph(name="pack",target="Pack", retain_intermediates=True)
             app_graph(name="publish",target="Publish", retain_intermediates=True)
             """ + "\n");
-        Bazel("build", "//:pack", "//:publish", "--remote_cache=", "--disk_cache=", "--jobs=1");
+        Bazel(["build", "//:pack", "//:publish", .. QualificationFlags]);
         foreach (var target in hooks.Skip(1))
         {
             string dir = $"bazel-bin/{target.ToLowerInvariant()}.graph";
@@ -111,7 +109,7 @@ internal sealed partial class Scenario
         Check(File.Exists("bazel-bin/publish.graph/workspace/P2/bin/Release/net10.0/publish/P2.dll"), "Publish");
     }
 
-    void Preparation()
+    public void Preparation()
     {
         Copy("P2/Code.cs", "Other/Code.cs");
         Write("Other/Other.csproj", """
@@ -140,14 +138,9 @@ internal sealed partial class Scenario
         Check(!Directory.Exists("P0/obj") && !Directory.Exists("Other/bin"), "Restore leaked outputs");
         Bazel("run", "//:sync", "--", "--check");
         var before = WorkerOutputs();
-        Append(BuildFile, """
-            load(":graph.generated.bzl", "app_graph")
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary")
-            app_graph(name="graph")
-            msbuild_graph_binary(name="app", graph=":graph", project="P2/P2.csproj")
-            msbuild_graph_binary(name="other", graph=":graph", project="Other/Other.csproj")
-            """ + "\n");
-        foreach (var app in new[] { "app", "other" }) WorkerRun(1, name: app, flags: ["--disk_cache=", "--remote_cache="]);
+        WorkerApp();
+        Append(BuildFile, """msbuild_graph_binary(name="other", graph=":graph", project="Other/Other.csproj")""" + "\n");
+        foreach (var app in new[] { "app", "other" }) WorkerRun(1, name: app, flags: CacheFlags());
         var mapping = Json("mappings.json");
         mapping["entryProperties"] = new JsonObject { ["Other/Other.csproj"] = new JsonObject { ["FailRestore"] = "true" } };
         Save("mappings.json", mapping);

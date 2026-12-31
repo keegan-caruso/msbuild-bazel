@@ -8,31 +8,25 @@ public abstract class GraphFixture : ToolFixture
         if (count != 0) Contract = GraphChain.Create(Root, count, SdkVersion, Command);
     }
 
-    protected void RemoveDirectories(params string[] directories)
-    {
-        foreach (string directory in directories)
-            if (Directory.Exists(PathOf(directory))) Directory.Delete(PathOf(directory), true);
-    }
-
-    protected void Clean(bool restore = false)
+    protected void Clean(bool restore = false, params string[] extra)
     {
         foreach (string project in Directory.EnumerateDirectories(Root).Where(p => Directory.EnumerateFiles(p, "*.csproj").Any()))
-            foreach (string directory in restore ? new[] { "bin", "obj" } : new[] { "bin/Release/net11.0", "obj/Release/net11.0" })
-                if (Directory.Exists(Path.Combine(project, directory))) Directory.Delete(Path.Combine(project, directory), true);
+            RemoveDirectories(Path.Combine(project, restore ? "bin" : "bin/Release/net11.0"),
+                Path.Combine(project, restore ? "obj" : "obj/Release/net11.0"));
+        RemoveDirectories(extra);
     }
 
     protected JsonNode Build(string mode = "build", IDictionary<string, string?>? env = null, bool success = true, string target = "Build", string manifest = "contract.json", int projects = 3)
     {
         using var controls = new TemporaryFolder();
         string manifestPath = manifest == "contract.json" ? controls.At(manifest) : PathOf(manifest);
-        if (manifest == "contract.json") File.WriteAllText(manifestPath, Contract.ToJsonString());
+        if (manifest == "contract.json") Json(manifestPath, Contract);
         string reportPath = controls.At("report.json");
         List<string> args = [GraphRunner, mode, Root, manifestPath, reportPath];
         if (mode is "build" or "action") args.Add(target);
-        var result = Run(Dotnet, args, env: env);
-        Assert.True((result.Code == 0) == success, result.Stdout + result.Stderr);
-        if (!success) return JsonValue.Create(result.Stdout + result.Stderr)!;
-        var report = JsonNode.Parse(File.ReadAllText(reportPath))!;
+        var output = DotnetRun(args, env: env).Check(success);
+        if (!success) return JsonValue.Create(output)!;
+        var report = ReadJson(reportPath);
         if (mode is "build" or "action" && target != "DesignTimeBuild")
             Assert.Equal(projects, report["evaluatedProjects"]!.GetValue<int>());
         return report;
@@ -45,5 +39,4 @@ public abstract class GraphFixture : ToolFixture
     protected static void EqualOutputs(Dictionary<string, string> expected, Dictionary<string, string> actual) =>
         Assert.Equal(expected.OrderBy(p => p.Key), actual.OrderBy(p => p.Key));
     protected void Execute(int expected) => Assert.Equal(expected.ToString(), Command(PathOf("P2/bin/Release/net11.0/P2.dll")));
-    protected byte[] Bytes(string path) => File.ReadAllBytes(PathOf(path));
 }

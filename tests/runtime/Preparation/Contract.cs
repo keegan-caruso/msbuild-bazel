@@ -1,6 +1,3 @@
-using System.Text.Json.Nodes;
-using static System.IO.Path;
-
 internal static partial class Preparation
 {
     static void Contract(List<string> args)
@@ -53,6 +50,36 @@ internal static partial class Preparation
         return configured;
     }
 
+    static JsonObject RuntimeOutputs(string platform)
+    {
+        var manifest = Read(Combine(Upstream, "runtime_outputs.json"));
+        var projects = platform.StartsWith("linux-", StringComparison.Ordinal)
+            ? Read(Combine(Upstream, "runtime_linux_outputs.json")) : manifest["projects"]!.AsObject();
+        var parts = platform.Split('-');
+        var cultures = Strings(manifest["cultures"]);
+        var outputs = new JsonObject();
+        foreach (var (project, frameworks) in projects)
+        {
+            var variants = new JsonObject();
+            foreach (var (framework, template) in frameworks!.AsObject())
+            {
+                string key = template!.GetValue<string>();
+                string[] fragments = manifest["groups"]![key] is { } group ? Strings(group) : [key];
+                var paths = new JsonArray();
+                foreach (string fragment in fragments)
+                foreach (string pattern in Strings(manifest["templates"]![fragment] ?? throw new InvalidDataException(fragment)))
+                {
+                    var path = pattern.Replace("{name}", GetFileNameWithoutExtension(project)).Replace("{os}", parts[0]).Replace("{arch}", parts[1]);
+                    foreach (var culture in path.Contains("{culture}") ? cultures : [""])
+                        paths.Add("artifacts/bin/" + path.Replace("{culture}", culture));
+                }
+                variants[framework] = paths;
+            }
+            outputs[project] = variants;
+        }
+        return outputs;
+    }
+
     static JsonObject ExpandContract(string platform, bool restore, bool resolve, string? bindings = null)
     {
         bool linux = platform != "osx-arm64";
@@ -78,7 +105,7 @@ internal static partial class Preparation
             defaults["preparedRestore"] = true;
 
         mapping["projects"] = new JsonObject();
-        var outputs = Read(Combine(Upstream, linux ? "runtime_linux_outputs.json" : "runtime_outputs.json"));
+        var outputs = RuntimeOutputs(platform);
         foreach (var (project, frameworks) in outputs)
         {
             var binding = Project(mapping, project);
@@ -91,7 +118,7 @@ internal static partial class Preparation
                     (binding["frameworkOverrides"] ??= new JsonObject())[framework] = variant;
                 }
                 foreach (var path in paths!.AsArray())
-                    variant["outputFiles"]!.AsArray().Add(platform == "linux-x64" ? path!.ToString().Replace("arm64", "x64") : path!.ToString());
+                    variant["outputFiles"]!.AsArray().Add(path!.ToString());
             }
         }
 

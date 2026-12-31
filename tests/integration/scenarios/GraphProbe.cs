@@ -34,9 +34,6 @@ internal sealed partial class Scenario
         }
     }
 
-    private static string SdkProject(string properties = "", string items = "") =>
-        $"""<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework>{properties}</PropertyGroup>{items}</Project>""";
-
     private static JsonNode Chain(int count = 3, bool references = false, bool restored = false)
     {
         var graph = GraphChain.Create(Environment.CurrentDirectory, count, SdkVersion, args => Run(HostDotnet, args));
@@ -94,7 +91,7 @@ internal sealed partial class Scenario
         CheckTest();
 
         const string other = """System.Console.WriteLine("other");""";
-        Write("Other/Other.csproj", SdkProject("<OutputType>Exe</OutputType>"));
+        WriteProject("Other/Other.csproj", Exe);
         Write("Other/Code.cs", other);
         const string sync = """
             load("@rules_msbuild//msbuild:defs.bzl","msbuild_sync")

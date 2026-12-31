@@ -1,6 +1,6 @@
 internal sealed partial class Scenario
 {
-    private void SourceSdk()
+    public void SourceSdk()
     {
         const string arm = "linux-arm64", sdk = "11.0.101", runtime = "11.0.1";
         const string duplicate = "Duplicate SDK/runtime repository name", runtimeDuplicate = "Duplicate runtime repository name";

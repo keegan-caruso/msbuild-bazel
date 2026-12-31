@@ -1,6 +1,6 @@
 internal sealed partial class Scenario
 {
-    private void WorkspaceSdk()
+    public void WorkspaceSdk()
     {
         const string init = "@rules_msbuild//:init", global = "global.json", selected = "11.0.101";
         const string export = "exports_files([\"global.json\"])\n";

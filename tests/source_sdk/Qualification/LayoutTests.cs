@@ -10,19 +10,16 @@ internal sealed partial class Qualification
         string version = "", string files = "", string directories = "", string omitted = "", string lean = "")
     {
         Directory.CreateDirectory(root);
-        using (var file = File.Create(Combine(root, "sdk.tar.gz")))
-        using (var stream = new GZipStream(file, CompressionLevel.Fastest))
-        using (var tar = new TarWriter(stream))
+        using (var tar = Compressed(Combine(root, "sdk.tar.gz")))
         {
             foreach (var name in entries)
             {
-                using var data = new MemoryStream("payload"u8.ToArray());
                 if (name.EndsWith('/'))
                     tar.WriteEntry(new PaxTarEntry(TarEntryType.Directory, name) { Mode = (UnixFileMode)493 });
                 else if (name == link)
                     tar.WriteEntry(new PaxTarEntry(TarEntryType.SymbolicLink, name) { LinkName = target! });
                 else
-                    tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name) { DataStream = data });
+                    AddText(tar, name, "payload");
             }
         }
         var start = new ProcessStartInfo(Environment.ProcessPath!)

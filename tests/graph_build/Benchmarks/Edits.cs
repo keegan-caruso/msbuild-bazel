@@ -20,7 +20,7 @@ internal sealed partial class Qualification
         if (generated)
         {
             foreach (var engine in engines)
-                Edit(Combine(folder, engine, "Directory.Build.props"), "</PropertyGroup>",
+                EditFile(Combine(folder, engine, "Directory.Build.props"), "</PropertyGroup>",
                     "<DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences></PropertyGroup>");
             Dot(Rules, Tool("ProjectSync"), root, Combine(Sdk, "sdk", ReleaseSdkVersion), (string)contract["Entry"]!);
             contract = Read(Combine(root, "graph.generated.json"));
@@ -149,7 +149,7 @@ internal sealed partial class Qualification
                 name += "-" + sample;
             }
             byte[] original = File.ReadAllBytes(path);
-            var changedText = Replace(new UTF8Encoding(false, true).GetString(original), (string)edit["before"]!, after, unique: true);
+            var changedText = ReplaceAnchor(new UTF8Encoding(false, true).GetString(original), (string)edit["before"]!, after, unique: true);
             try
             {
                 Graph(name + "-baseline");
@@ -198,7 +198,7 @@ internal sealed partial class Qualification
             var stale = Combine(Directory.CreateDirectory(Combine(root, ".nuget")).FullName, "stale-marker");
             File.WriteAllText(stale, "old package expansion");
             File.WriteAllText(Combine(root, "P2/settings.json"), "{ // authored comment\n  \"value\": 1\n}\n");
-            Edit(Combine(root, Project("P2")), "</Project>", """<ItemGroup><None Update="settings.json" CopyToOutputDirectory="Always" /></ItemGroup></Project>""");
+            EditFile(Combine(root, Project("P2")), "</Project>", """<ItemGroup><None Update="settings.json" CopyToOutputDirectory="Always" /></ItemGroup></Project>""");
             contract["Projects"]![Project("P2")]!["Inputs"]!.AsArray().Add("P2/settings.json");
             string manifest = Combine(folder, state + ".json"), edits = Combine(folder, "edits.json"), results = Combine(folder, state + "-results");
             Write(manifest, contract);

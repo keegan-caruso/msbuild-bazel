@@ -1,10 +1,9 @@
 using System.Formats.Tar;
 using System.IO.Compression;
-using System.Text;
 
 internal sealed partial class Scenario
 {
-    private void SdkExtensionTests()
+    public void SdkExtension()
     {
         Write(BuildFile, "exports_files([\"global.json\"])\n");
         var step = 0;
@@ -21,30 +20,10 @@ internal sealed partial class Scenario
             Write("global.json", contents ?? """{"sdk":{"version":"10.0.400"}}""");
             var files = new JsonArray();
             foreach (var rid in new[] { "linux-arm64", "linux-x64", "osx-arm64", "osx-x64" })
-            {
-                files.Add(new JsonObject
-                {
-                    ["rid"] = rid,
-                    ["name"] = $"dotnet-sdk-{rid}.tar.gz",
-                    ["url"] = "https://example.invalid/sdk.tar.gz",
-                    ["hash"] = new string('0', 128),
-                });
-            }
+                files.Add(ReleaseFile(rid, $"dotnet-sdk-{rid}.tar.gz", "https://example.invalid/sdk.tar.gz", new string('0', 128)));
             var metadataPath = $"releases-{step}.json";
-            Save(metadataPath, new JsonObject
-            {
-                ["releases"] = new JsonArray(new JsonObject
-                {
-                    ["sdk"] = new JsonObject
-                    {
-                        ["version"] = metadataVersion,
-                        ["runtime-version"] = metadataRuntime,
-                        ["files"] = files,
-                    },
-                }),
-            });
-            var fullDeclaration = $"{declaration},metadata_urls=[{JsonSerializer.Serialize(SdkUri(metadataPath))}]";
-            Write(ModuleFile, SdkExtension + $"dotnet.sdk(name=\"dotnet\",{fullDeclaration})\nuse_repo(dotnet,\"dotnet\")\n");
+            Save(metadataPath, ReleaseMetadata(SyntheticRelease("sdk", metadataVersion, files, metadataRuntime)));
+            Write(ModuleFile, SdkExtensionModule + ModuleBuilder.Register("sdk", "dotnet", declaration, metadataPath));
             string[] args = ["query", "@dotnet//:all", "--lockfile_mode=off", ..options];
             if (error != null)
             {
@@ -73,7 +52,7 @@ internal sealed partial class Scenario
         CheckCase("version=\"99.0.100\"", error: "Release metadata must identify exactly one SDK");
     }
 
-    private void RuntimeRepositoryTests()
+    public void RuntimeRepository()
     {
         Write(BuildFile, "");
         var step = 0;
@@ -82,44 +61,14 @@ internal sealed partial class Scenario
         {
             step++;
             var archivePath = Path.GetFullPath($"runtime-{step}.tar.gz");
-            using (var fileStream = File.Create(archivePath))
-            using (var gzip = new GZipStream(fileStream, CompressionMode.Compress))
-            using (var tar = new TarWriter(gzip, TarEntryFormat.Pax))
-            {
-                var dotnetBytes = Encoding.UTF8.GetBytes("#!/bin/sh\nexit 0\n");
-                tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "dotnet")
-                {
-                    Mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
-                        | UnixFileMode.GroupRead | UnixFileMode.GroupExecute
-                        | UnixFileMode.OtherRead | UnixFileMode.OtherExecute,
-                    DataStream = new MemoryStream(dotnetBytes),
-                });
-                tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, $"shared/Microsoft.NETCore.App/{version}/marker")
-                {
-                    DataStream = new MemoryStream([]),
-                });
-            }
+            WriteTarGz(archivePath, TarEntryFormat.Pax,
+                [("dotnet", "#!/bin/sh\nexit 0\n", true), ($"shared/Microsoft.NETCore.App/{version}/marker", "", false)]);
             var hash = digest ?? Convert.ToHexStringLower(SHA512.HashData(File.ReadAllBytes(archivePath)));
             var metadataPath = $"releases-{step}.json";
-            Save(metadataPath, new JsonObject
-            {
-                ["releases"] = new JsonArray(new JsonObject
-                {
-                    ["runtime"] = new JsonObject
-                    {
-                        ["version"] = "42.0.7",
-                        ["files"] = new JsonArray(new JsonObject
-                        {
-                            ["rid"] = "linux-arm64",
-                            ["name"] = "dotnet-runtime-linux-arm64.tar.gz",
-                            ["url"] = SdkUri(archivePath),
-                            ["hash"] = hash,
-                        }),
-                    },
-                }),
-            });
+            var archive = ReleaseFile("linux-arm64", "dotnet-runtime-linux-arm64.tar.gz", SdkUri(archivePath), hash);
+            Save(metadataPath, ReleaseMetadata(SyntheticRelease("runtime", "42.0.7", new JsonArray(archive))));
             var body = declaration.Replace("METADATA", JsonSerializer.Serialize(SdkUri(metadataPath)));
-            Write(ModuleFile, SdkExtension + body + "\nuse_repo(dotnet,\"runtime\")\n");
+            Write(ModuleFile, SdkExtensionModule + body + "\nuse_repo(dotnet,\"runtime\")\n");
             string[] args = ["query", "deps(@runtime//:runtime)", "--lockfile_mode=off",
                 "--repository_cache=" + Path.Combine(Scratch, $"repo-cache-{step}")];
             if (error != null) Contains(Fails(args), error);
@@ -141,7 +90,7 @@ internal sealed partial class Scenario
             error: "Release metadata must identify exactly one aspnetcore");
     }
 
-    private void WindowsArchivesTests()
+    public void WindowsArchives()
     {
         var step = 0;
 
@@ -158,19 +107,13 @@ internal sealed partial class Scenario
                     stream.Write(data);
                 }
             }
-            return new JsonObject
-            {
-                ["rid"] = "win-x64",
-                ["name"] = name,
-                ["url"] = SdkUri(path),
-                ["hash"] = Convert.ToHexStringLower(SHA512.HashData(File.ReadAllBytes(path))),
-            };
+            return ReleaseFile("win-x64", name, SdkUri(path), Convert.ToHexStringLower(SHA512.HashData(File.ReadAllBytes(path))));
         }
 
         void WriteModule(string declaration)
         {
             Delete(ModuleLock);
-            Write(ModuleFile, "bazel_dep(name=\"platforms\",version=\"1.1.0\")\n" + SdkExtension + declaration + "\nuse_repo(dotnet,\"downloaded\")\n");
+            Write(ModuleFile, "bazel_dep(name=\"platforms\",version=\"1.1.0\")\n" + SdkExtensionModule + declaration + "\nuse_repo(dotnet,\"downloaded\")\n");
             Write(BuildFile, "");
         }
 
@@ -183,18 +126,7 @@ internal sealed partial class Scenario
             installer["name"] = "dotnet-sdk-win-x64.exe";
             installer["url"] = "https://example.invalid/installer.exe";
             var metadataPath = $"releases-{step}.json";
-            Save(metadataPath, new JsonObject
-            {
-                ["releases"] = new JsonArray(new JsonObject
-                {
-                    ["sdk"] = new JsonObject
-                    {
-                        ["version"] = "11.0.100",
-                        ["runtime-version"] = "11.0.0",
-                        ["files"] = new JsonArray(installer, archive),
-                    },
-                }),
-            });
+            Save(metadataPath, ReleaseMetadata(SyntheticRelease("sdk", "11.0.100", new JsonArray(installer, archive), "11.0.0")));
             WriteModule($"dotnet.sdk(name=\"downloaded\",version=\"11.0.100\",platforms=[\"win-x64\"],metadata_urls=[{JsonSerializer.Serialize(SdkUri(metadataPath))}])");
         }
 
@@ -283,17 +215,7 @@ internal sealed partial class Scenario
             distracting["url"] = "https://example.invalid/other.zip";
             var component = kind == "aspnetcore" ? "aspnetcore-runtime" : "runtime";
             var metadataPath = $"releases-{step}.json";
-            Save(metadataPath, new JsonObject
-            {
-                ["releases"] = new JsonArray(new JsonObject
-                {
-                    [component] = new JsonObject
-                    {
-                        ["version"] = "11.0.0",
-                        ["files"] = new JsonArray(distracting, archive),
-                    },
-                }),
-            });
+            Save(metadataPath, ReleaseMetadata(SyntheticRelease(component, "11.0.0", new JsonArray(distracting, archive))));
             WriteModule($"dotnet.runtime(name=\"downloaded\",version=\"11.0.0\",kind={JsonSerializer.Serialize(kind)},platforms=[\"win-x64\"],metadata_urls=[{JsonSerializer.Serialize(SdkUri(metadataPath))}])");
             var queryOut = Bazel("query", "kind(\"msbuild_runtime\", deps(@downloaded//:runtime))",
                 "--output=build", "--lockfile_mode=update");

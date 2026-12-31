@@ -1,6 +1,6 @@
 internal sealed partial class Scenario
 {
-    private void Providers()
+    public void Providers()
     {
         WindowsSdk();
         PackNumber();

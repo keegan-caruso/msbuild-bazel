@@ -6,27 +6,35 @@ public sealed class GraphSandboxInputs : ToolFixture
     public void DirectSandboxInputsFailClosedBeforeAnyPrivateWrites()
     {
         if (OperatingSystem.IsWindows()) return;
-        string outer = PathOf("execroot/_main"), root = PathOf("sandbox/processwrapper-sandbox/1/execroot/_main");
+        // Match the physical working directory returned by the child process on macOS (/var vs /private/var).
+        var root = RulesMSBuild.ShortDirectory.PhysicalPath(Root) + "/sandbox/processwrapper-sandbox/1/execroot/_main";
+        var outer = PathOf("execroot/_main");
         const string path = "App/App.csproj";
-        foreach (string parent in new[] { root, outer }) Directory.CreateDirectory(Path.Combine(parent, "App"));
-        File.WriteAllText(Path.Combine(outer, path), "<Project />");
-        File.CreateSymbolicLink(Path.Combine(root, path), Path.Combine(outer, path));
-        var inputs = new JsonArray(path);
+        static void Link(string directory, string relative, string source)
+        {
+            var destination = Path.Combine(directory, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.CreateSymbolicLink(destination, source);
+        }
+        Write(Path.Combine(outer, path), "<Project />");
+        Link(root, path, Path.Combine(outer, path));
+        static JsonNode Project(string file) => System.Text.Json.JsonSerializer.SerializeToNode(
+            new RulesMSBuild.ProjectContract([], [], Configurations: [
+                new([], [file], [file[..file.LastIndexOf('/')] + "/bin/Release/net11.0"])]))!;
+        var projects = new JsonObject { [path] = Project(path) };
+        var inputs = projects[path]!["Configurations"]![0]!["Inputs"]!.AsArray();
         var contract = new JsonObject
         {
             ["Version"] = 3, ["Entry"] = path, ["Entries"] = new JsonArray(path), ["Properties"] = new JsonObject(),
-            ["SdkVersion"] = SdkVersion, ["SharedInputs"] = new JsonArray(), ["ExternalProjects"] = new JsonObject(), ["BatchRestoreEligible"] = true,
-            ["Projects"] = new JsonObject { [path] = new JsonObject { ["Inputs"] = new JsonArray(), ["OutputDirectories"] = new JsonArray(),
-                ["Configurations"] = new JsonArray(new JsonObject { ["Properties"] = new JsonObject(), ["Inputs"] = inputs, ["OutputDirectories"] = new JsonArray("App/bin/Release/net11.0") }) } }
+            ["SdkVersion"] = SdkVersion, ["SharedInputs"] = new JsonArray(), ["ExternalProjects"] = new JsonObject(),
+            ["BatchRestoreEligible"] = true, ["Projects"] = projects
         };
         Dictionary<string, string?> assets = new() { ["RULES_MSBUILD_PARTITION_ASSETS"] = PathOf("assets") };
         void Reject(string message, string? cwd = null, string[]? references = null, bool prepared = false)
         {
-            Write("contract.json", contract.ToJsonString());
-            var result = Run(Dotnet, new[] { GraphRunner, "sandbox-action", SDK, PathOf("contract.json"), PathOf("out"), PathOf("plan") }.Concat(references ?? []), cwd ?? root,
-                new Dictionary<string, string?>(prepared ? assets : []) { ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1" });
-            Assert.NotEqual(0, result.Code);
-            Assert.Contains(message, result.Stderr);
+            Json("contract.json", contract);
+            DotnetRun(new[] { GraphRunner, "sandbox-action", SDK, PathOf("contract.json"), PathOf("out"), PathOf("plan") }.Concat(references ?? []), cwd ?? root,
+                new Dictionary<string, string?>(prepared ? assets : []) { ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1" }).Reject(message);
             foreach (string directory in new[] { outer, root })
                 foreach (string name in new[] { ".nuget", ".package-source", ".graph-refs", "App/obj" })
                     Assert.False(Path.Exists(Path.Combine(directory, name)), name);
@@ -34,16 +42,10 @@ public sealed class GraphSandboxInputs : ToolFixture
         }
         JsonObject External() => new() { ["Lib/Lib.csproj"] = new JsonObject { ["Framework"] = "net11.0", ["Implementation"] = "Lib/Lib.dll", ["Reference"] = "Lib/ref/Lib.dll", ["Symbols"] = "" } };
         Reject("requires a local Bazel sandbox", outer);
-        var projects = contract["Projects"]!.AsObject();
         foreach (var folder in new[] { "App", "APP/Child", "src/obj/Child", "src/Child" })
         {
             string file = folder + "/Child.csproj";
-            projects[file] = new JsonObject
-            {
-                ["Inputs"] = new JsonArray(), ["OutputDirectories"] = new JsonArray(),
-                ["Configurations"] = new JsonArray(new JsonObject { ["Properties"] = new JsonObject(),
-                    ["Inputs"] = new JsonArray(file), ["OutputDirectories"] = new JsonArray(folder + "/bin/Release/net11.0") })
-            };
+            projects[file] = Project(file);
             if (folder == "src/Child")
             {
                 Directory.CreateSymbolicLink(Path.Combine(root, "src"), Path.Combine(outer, "App"));
@@ -70,9 +72,8 @@ public sealed class GraphSandboxInputs : ToolFixture
         Reject("Expected a regular sandbox source: App/packages.lock.json", prepared: true);
         contract["SharedInputs"] = new JsonArray();
         contract["ExternalProjects"] = External();
-        foreach (string folder in new[] { outer, root }) Directory.CreateDirectory(Path.Combine(folder, "bazel-out"));
-        File.WriteAllText(Path.Combine(outer, "bazel-out/Lib.dll"), "input");
-        File.CreateSymbolicLink(Path.Combine(root, "bazel-out/Lib.dll"), PathOf("contract.json"));
+        Write(Path.Combine(outer, "bazel-out/Lib.dll"), "input");
+        Link(root, "bazel-out/Lib.dll", PathOf("contract.json"));
         Reject("Sandbox input link changed", references: ["bazel-out/Lib.dll", ".graph-refs/Lib/Lib.dll"], prepared: true);
         contract.Remove("PartitionReferences");
         contract.Remove("PackageDigests");
@@ -83,35 +84,31 @@ public sealed class GraphSandboxInputs : ToolFixture
         Reject("Symlinks are not supported");
         Directory.Delete(Path.Combine(root, "App/bin"));
         File.Delete(Path.Combine(root, path));
-        File.CreateSymbolicLink(Path.Combine(root, path), PathOf("contract.json"));
+        Link(root, path, PathOf("contract.json"));
         Reject("Sandbox input link changed");
         File.Delete(Path.Combine(root, path));
         Directory.Delete(Path.Combine(root, "App"));
         Directory.CreateSymbolicLink(Path.Combine(root, "App"), Path.Combine(outer, "App"));
         Reject("Symlinks are not supported");
         Directory.Delete(Path.Combine(root, "App"));
-        Directory.CreateDirectory(Path.Combine(root, "App"));
-        Directory.CreateDirectory(Path.Combine(root, "inside/App"));
-        File.WriteAllText(Path.Combine(root, "inside/App/App.csproj"), "<Project />");
-        File.CreateSymbolicLink(Path.Combine(root, path), Path.Combine(root, "inside/App/App.csproj"));
+        Write(Path.Combine(root, "inside/App/App.csproj"), "<Project />");
+        Link(root, path, Path.Combine(root, "inside/App/App.csproj"));
         Reject("Sandbox input link changed");
         File.Delete(Path.Combine(root, path));
-        File.CreateSymbolicLink(Path.Combine(root, path), Path.Combine(outer, path));
+        Link(root, path, Path.Combine(outer, path));
         string other = PathOf("other-execroot/_main");
-        Directory.CreateDirectory(Path.Combine(other, "App"));
-        File.WriteAllText(Path.Combine(other, "App/Other.cs"), "class Other {}");
-        File.CreateSymbolicLink(Path.Combine(root, "App/Other.cs"), Path.Combine(other, "App/Other.cs"));
+        Write(Path.Combine(other, "App/Other.cs"), "class Other {}");
+        Link(root, "App/Other.cs", Path.Combine(other, "App/Other.cs"));
         inputs.Add("App/Other.cs");
         Reject("Sandbox input link changed");
         inputs.RemoveAt(1);
         File.Delete(Path.Combine(root, "App/Other.cs"));
         string custom = PathOf("sandbox/custom-sandbox/nested/execroot/_main");
-        Directory.CreateDirectory(Path.Combine(custom, "App"));
-        File.CreateSymbolicLink(Path.Combine(custom, path), Path.Combine(other, "App/Other.cs"));
+        Link(custom, path, Path.Combine(other, "App/Other.cs"));
         Reject("Sandbox input link changed", custom);
         File.Delete(Path.Combine(custom, path));
-        File.WriteAllText(Path.Combine(other, path), "<Project />");
-        File.CreateSymbolicLink(Path.Combine(custom, path), Path.Combine(other, path));
+        Write(Path.Combine(other, path), "<Project />");
+        Link(custom, path, Path.Combine(other, path));
         contract["ExternalProjects"] = External();
         Reject("Missing sandbox references", custom);
 
@@ -132,23 +129,21 @@ public sealed class GraphSandboxInputs : ToolFixture
         inputs.RemoveAt(1);
         inputs.Add(mapped);
         File.WriteAllText(Path.Combine(outer, generated), "class Generated {}");
-        File.CreateSymbolicLink(Path.Combine(root, generated), PathOf("contract.json"));
+        Link(root, generated, PathOf("contract.json"));
         Reject("Sandbox input link changed", references: [generated, mapped]);
         Assert.False(Path.Exists(Path.Combine(root, mapped)));
 
         // Stop after sandbox preparation and before Restore so the fixture can
         // inspect the actual adjacency layout without running MSBuild.
-        Directory.CreateDirectory(Path.Combine(custom, "bazel-out"));
-        Directory.CreateDirectory(Path.Combine(other, "bazel-out"));
         string target = Path.Combine(other, "bazel-out/Lib.dll");
-        File.WriteAllText(target, "input");
-        File.CreateSymbolicLink(Path.Combine(custom, "bazel-out/Lib.dll"), target);
-        File.CreateSymbolicLink(Path.Combine(custom, generated), Path.Combine(outer, generated));
+        Write(target, "input");
+        Link(custom, "bazel-out/Lib.dll", target);
+        Link(custom, generated, Path.Combine(outer, generated));
         Reject("Sandbox input link changed", custom, [generated, mapped]);
         Assert.False(Path.Exists(Path.Combine(custom, mapped)));
         File.Delete(Path.Combine(custom, generated));
-        File.WriteAllText(Path.Combine(other, generated), "class Generated {}");
-        File.CreateSymbolicLink(Path.Combine(custom, generated), Path.Combine(other, generated));
+        Write(Path.Combine(other, generated), "class Generated {}");
+        Link(custom, generated, Path.Combine(other, generated));
         contract["DefinitionDigests"] = new JsonObject { [path] = new string('0', 64) };
         Reject("Graph definition changed", custom, [generated, mapped, "bazel-out/Lib.dll", ".graph-refs/Lib/Lib.dll"]);
         Assert.Equal(Path.Combine(other, generated), new FileInfo(Path.Combine(custom, mapped)).LinkTarget);

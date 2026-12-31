@@ -4,7 +4,7 @@ internal sealed partial class Scenario
         TLibrary = "src/Library/Library.csproj";
     string TraversalRaw => Scratch + "/raw/graph";
 
-    void Traversal()
+    public void Traversal()
     {
         Copy(BuildFile + ".in", BuildFile);
         Copy(Consumer, Scratch + "/authored");
@@ -15,13 +15,7 @@ internal sealed partial class Scenario
         Check(Hash(archive) == "2a624920738a53b661e3d4b27a169a66da2921d174c8c742f02db8da839f0295", archive);
         var baseline = TraversalBaseline(sdk, archive, Scratch + "/authored", Scratch + "/raw");
         TraversalSync();
-        Append(BuildFile, """
-            load(":graph.generated.bzl", "app_graph")
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test")
-            app_graph(name="graph")
-            msbuild_graph_binary(name="app", graph=":graph", project="src/App/App.csproj")
-            msbuild_graph_test(name="tests", graph=":graph", project="tests/Tests/Tests.csproj")
-            """ + "\n");
+        BuildFileBuilder.AppendApp("src/App/App.csproj", "tests", "tests/Tests/Tests.csproj");
         WorkerRun(1, flags: [Sandbox]);
         TraversalPrepared();
         Check(baseline.SequenceEqual(TraversalProducts(GraphWorkspace)), "Initial Traversal products");

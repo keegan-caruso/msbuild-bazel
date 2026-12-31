@@ -1,4 +1,7 @@
-internal sealed partial class Qualification
+global using static TarFixtures;
+global using static SafePaths;
+global using static Harness;
+internal sealed partial class Qualification : BazelRunner
 {
     private static string Here => Combine(Rules, "tests/source_sdk");
 

@@ -1,6 +1,6 @@
 internal sealed partial class Scenario
 {
-    void CachedSync()
+    public void CachedSync()
     {
         Write("Extra.input", "public static class Extra { public static int Value() => 1; }\n");
         Write(WCode, "public class P0 { public static int Value() => Extra.Value(); }\n");
@@ -35,9 +35,9 @@ internal sealed partial class Scenario
             command.Add("--");
             if (!publish) command.Add("--check");
             _ = stale ? Fails(command.ToArray()) : Bazel(command.ToArray());
-            var actions = Actions(Log(step)).Where(a => (string?)a["mnemonic"] == "MSBuildSyncPrepare").ToArray();
-            Check(actions.Length == count, step + " preparations " + actions.Length);
-            foreach (var action in actions)
+            var trace = new ExecutionTrace(Log(step));
+            trace.Expect(("MSBuildSyncPrepare", count));
+            foreach (var action in trace.For("MSBuildSyncPrepare"))
             {
                 var args = action["commandArgs"]!;
                 Check(Path.GetFileName((string)args[0]!) == "dotnet" && Path.GetFileName((string)args[1]!) == "ProjectSync.dll"
@@ -79,7 +79,7 @@ internal sealed partial class Scenario
         Check(current == WorkerOutputs(), "Baseline differs");
         var syncBuild = Read(BuildFile);
         WorkerApp();
-        WorkerRun(3, flags: ["--disk_cache=", "--remote_cache="]);
+        WorkerRun(3, flags: CacheFlags());
         Write(BuildFile, syncBuild);
         var body = Read(WCode);
         Write(WCode, "not valid C#\n");
