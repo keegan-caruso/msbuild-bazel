@@ -146,7 +146,7 @@ internal sealed partial class Qualification
         LockFanout(root, feed, inventory);
         Write(Combine(root, "mappings.json"), Mappings(true, useStatic ? "true" : null));
         File.AppendAllText(build, $"""
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_sync")
             {Restricted}
             msbuild_sync(name="sync", projects=["Entry/Entry.csproj"], mappings="mappings.json",
                          srcs=glob(["Entry/*","Leaf*/*","Middle*/*","global.json"]), package_lock="@nuget//:packages",
@@ -163,9 +163,15 @@ internal sealed partial class Qualification
         using var targets = File.CreateText(Combine(root, "targets.bazel"));
         targets.WriteLine("""load(":graph.generated.bzl", "app_graph")""");
         targets.WriteLine("""app_graph(name="whole", cache_restore=True, split_outputs=True)""");
-        for (int i = 1; i <= pairs; i++)
-            foreach (var name in new[] { "parts", "direct" })
-                targets.WriteLine($"""app_graph(name="{name}{(i == 1 ? "" : i)}", cache_restore=True, sandbox_inputs={name == "direct"}, partitions={Literal(groups)})""");
+        // Keep each comparison tied to its intended build flag. Otherwise two
+        // identically staged runs could be reported as staged versus direct.
+        foreach (var name in new[] { "parts", "direct" })
+        {
+            var value = name == "direct" ? "true" : "false";
+            targets.WriteLine($$"""config_setting(name="{{name}}_mode", flag_values={"@rules_msbuild//msbuild:sandbox_inputs":"{{value}}"})""");
+            for (int i = 1; i <= pairs; i++)
+                targets.WriteLine($$"""app_graph(name="{{name}}{{(i == 1 ? "" : i)}}", cache_restore=True, partitions={{Literal(groups)}}, env=select({":{{name}}_mode": {} }, no_match_error="Set --@rules_msbuild//msbuild:sandbox_inputs={{value}}"))""");
+        }
     }
 
     private const string IcedSha256 = "ebfe44e6fe66a921bbca2136cc750285965e0b8ecd4602f34050f8fbb6ea29a5";

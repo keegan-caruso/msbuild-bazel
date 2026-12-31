@@ -73,7 +73,6 @@ msbuild_contract(
     name = "contract",
     projects = ["App/App.csproj"],
     srcs = SOURCES,
-    qualification = "membership",
 )
 msbuild_graph(name = "graph", contract = ":contract")
 msbuild_graph_binary(name = "app", graph = ":graph", project = "App/App.csproj")

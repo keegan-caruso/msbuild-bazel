@@ -24,7 +24,7 @@ internal sealed partial class Scenario
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_package","msbuild_package_lock","msbuild_graph_binary", "msbuild_sync")
             {{NugetArchive("sdk", "Microsoft.DotNet.Arcade.Sdk", "1.0.0", archive)}}
             msbuild_package_lock(name="packages",packages=[":sdk"])
-            msbuild_sync(name="sync",qualification="auto",package_lock=":packages",mappings="mapping.json",projects=["App/App.csproj"])
+            msbuild_sync(name="sync",package_lock=":packages",mappings="mapping.json",projects=["App/App.csproj"])
 
             """;
         void Sync()

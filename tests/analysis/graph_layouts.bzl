@@ -2,8 +2,9 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
-load("//msbuild:defs.bzl", "MSBuildProductInfo", "MSBuildRuntimeInfo", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_output", "msbuild_graph_test", "msbuild_layout", "msbuild_runtime", "msbuild_runtime_layout")
+load("//msbuild:defs.bzl", "MSBuildProductInfo", "MSBuildRuntimeInfo", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_output", "msbuild_graph_test", "msbuild_layout", "msbuild_runtime", "msbuild_runtime_layout")
 load("//msbuild:graph.bzl", "msbuild_graph_generated")
+load("//msbuild/testing:defs.bzl", "msbuild_graph")
 load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "action_names", "assert_env", "assert_inputs", "assert_runfiles", "failure_cases", "failure_test", "paths", "request")
 
 def _publication(env, targets):

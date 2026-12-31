@@ -3,7 +3,7 @@ using System.IO.Compression;
 internal sealed partial class Qualification
 {
     private JsonNode Prepare(string root, int[] sizes, int kib, string plan, bool restricted, string? profile,
-                             bool executable, bool ordinary, bool sandbox, bool share, string sdkVersion = ReleaseSdkVersion)
+                             bool executable, bool ordinary, bool share, string sdkVersion = ReleaseSdkVersion)
     {
         Generate(root, sizes, kib, Rules, sdkVersion: sdkVersion);
         if (executable) Executable(root, true);
@@ -28,7 +28,6 @@ internal sealed partial class Qualification
             _ => "partitions=" + Literal(groups)
         };
         if (share) options += ", cache_restore=True";
-        if (sandbox) options += ", sandbox_inputs=True";
         if (restricted) File.AppendAllText(Combine(root, "MODULE.bazel"), "bazel_dep(name=\"platforms\", version=\"1.1.0\")\n");
         File.WriteAllText(Combine(root, "BUILD.bazel"), $"""
             load(":graph.generated.bzl", "app_graph")
@@ -109,7 +108,7 @@ internal sealed partial class Qualification
         Fresh(folder);
         string root = Combine(Resolved(folder), "workspace");
         string sdkVersion = seed != null ? SourceSdkVersion : archive != null ? ArchiveSdkVersion(archive) : ReleaseSdkVersion;
-        var graph = Prepare(root, sizes, kib, plan, restricted, profile, sdk, ordinary, sandbox, share, sdkVersion);
+        var graph = Prepare(root, sizes, kib, plan, restricted, profile, sdk, ordinary, share, sdkVersion);
         if (sdk) graph["sdk"] = seed == null ? ArchiveSdk(root, archive!, managed) : SourceSdk(root, seed);
         Write(Combine(folder, "graph.json"), graph);
         List<string> command = ["--batch", "--output_base=" + Combine(folder, "bazel")];
@@ -126,6 +125,7 @@ internal sealed partial class Qualification
                 command.Add("//:native_" + kind);
             }
         }
+        if (sandbox) command.Add("--@rules_msbuild//msbuild:sandbox_inputs=true");
         if (restricted) command.Add("--extra_execution_platforms=//:restricted");
         string[] edits = ["Entry", "Middle0", "Leaf0", "Leaf1"];
         var cases = sdk ? Cases(sizes) : new[] { "seed", "noop" }.Concat(edits).Concat(edits.Select(s => s + "-api")).Select(s => (s, 0));

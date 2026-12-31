@@ -1,8 +1,9 @@
 """Shared graph fixtures, inputs and execution policy."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "MSBuildBindingInfo", "MSBuildLayoutInfo", "msbuild_graph", "msbuild_graph_output", "msbuild_layout", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_tool")
+load("//msbuild:defs.bzl", "MSBuildBindingInfo", "MSBuildLayoutInfo", "msbuild_graph_output", "msbuild_layout", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_tool")
 load("//msbuild:graph.bzl", "graph_restore_rule", "msbuild_graph_generated")
+load("//msbuild/testing:defs.bzl", "msbuild_graph")
 load(":graph_coverage.bzl", "coverage_tests")
 load(":graph_layouts.bzl", "layouts_tests")
 load(":graph_partitions.bzl", "partitions_tests")

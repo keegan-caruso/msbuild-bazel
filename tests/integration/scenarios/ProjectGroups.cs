@@ -32,7 +32,8 @@ internal sealed partial class Scenario
         Write("mappings.json", """{"projectDefaults":{"properties":{"Flavor":"full"}}}""");
 
         var build = new BuildFileBuilder();
-        build.Load("graph", "project_group", "contract");
+        build.Load("graph", "project_group");
+        build.Add("""load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")""");
         build.DiamondGroups(imports: true);
         string declarations = build + """
             msbuild_contract(
@@ -168,14 +169,17 @@ internal sealed partial class Scenario
         groups.Load("graph", "project_group", "contract");
         groups.DiamondGroups();
         Write(BuildFile, groups + """
-            msbuild_contract(name = "membership", group = ":app", qualification = "membership")
-            msbuild_graph(name = "member_build", contract = ":membership", group = ":left", cache_restore = True)
-            msbuild_graph(name = "invalid_pack", contract = ":membership", group = ":left", target = "Pack",
+            msbuild_contract(name = "membership", group = ":app")
+            msbuild_graph(name = "member_build", contract = ":membership", group = ":left")
+            msbuild_graph(name = "member_publish", contract = ":membership", group = ":app", target = "Publish")
+            msbuild_graph(name = "member_pack", contract = ":membership", group = ":left", target = "Pack",
                 srcs = glob(["Left/*", "Leaf/*"]))
 
             """);
         CheckGroupActions("//:membership", "+group_contracts", "app", "leaf", "left", "right");
-        Contains(Fails("build", "//:invalid_pack", "--jobs=1"), "membership contracts require an ordinary Build target");
+        Bazel("build", "//:member_pack", "//:member_publish", "--jobs=1");
+        Check(File.Exists("bazel-bin/member_publish.graph/workspace/App/bin/Release/net11.0/publish/App.dll"),
+            "Membership Publish did not stage the executable");
 
         string leftContract = GroupContract("membership", "left");
         string digest = Hash(leftContract);
@@ -193,6 +197,74 @@ internal sealed partial class Scenario
         Write("Left/Extra.cs", "internal sealed class LeftExtra {}");
         CheckGroupActions("//:membership", "+group_contracts", "app", "left");
         Contains(Read(leftContract), "Left/Extra.cs");
+
+        const string leaf = "Leaf/Leaf.csproj";
+        Replace(leaf, "</PropertyGroup>", "<CustomBuildLabel>leaf</CustomBuildLabel></PropertyGroup>");
+
+        // Both declarations use filegroups. Analysis must inspect the resolved
+        // files before dropping source bodies from the Sync action.
+        Write("Directory.Build.props", "<Project />");
+        Append(BuildFile, """
+            filegroup(name = "plain_files", srcs = glob(["Leaf/*"]))
+            filegroup(name = "import_files", srcs = [":plain_files", "Directory.Build.props"])
+            msbuild_contract(name = "plain", projects = ["Leaf/Leaf.csproj"], srcs = [":plain_files"])
+            msbuild_contract(name = "full", projects = ["Leaf/Leaf.csproj"], srcs = [":plain_files"], full_sync = True)
+            msbuild_contract(name = "imports", projects = ["Leaf/Leaf.csproj"], srcs = [":import_files"])
+            msbuild_project_group(name = "with_props", projects = ["Leaf/Leaf.csproj"], framework = "net11.0",
+                srcs = [":plain_files"], shared_srcs = ["Directory.Build.props"])
+            msbuild_contract(name = "group_imports", group = ":with_props")
+            """);
+        var trace = Trace(Path.Combine(Temp, "membership-inputs.json"), ["build", "//:plain", "//:full", "//:imports", "//:group_imports", .. QualificationFlags]);
+        var syncs = trace.For("MSBuildSyncPrepare")
+            .ToDictionary(action => action["targetLabel"]!.ToString().Split(':').Last());
+        bool ReadsBody(string name) => syncs[name]["inputs"]!.AsArray().Any(input => (string?)input!["path"] == "Leaf/Code.cs");
+        Check(!ReadsBody("plain") && ReadsBody("full") && ReadsBody("imports") && ReadsBody("group_imports"),
+            "Only plain C# contracts should omit source bytes from Sync");
+
+        string plain = Read(leaf);
+        foreach (string element in new[]
+        {
+            """<PropertyGroup Condition="false"><Label>inactive</Label></PropertyGroup>""",
+            """<ItemGroup><Compile Remove="$(Generated)/*.cs" /></ItemGroup>""",
+            """<Import Project="unused.props" Condition="false" />""",
+            """<UsingTask TaskName="Unused" AssemblyFile="Unused.dll" Condition="false" />""",
+        })
+        {
+            Write(leaf, plain.Replace("</Project>", element + "</Project>"));
+            Contains(Fails("build", "//:plain"), "Compile membership requires plain C# SDK projects");
+        }
+        Write(leaf, plain.Replace("</PropertyGroup>", "<PublishAot>true</PublishAot></PropertyGroup>"));
+        Contains(Fails("build", "//:plain"), "Set full_sync = True on msbuild_contract and managed_sdk = False");
+
+        const string webProject = "Web/Web.csproj";
+        Write(webProject, """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <CustomBuildLabel>literal</CustomBuildLabel>
+              </PropertyGroup>
+            </Project>
+            """);
+        Write("Web/Program.cs", "System.Console.WriteLine(42);");
+        Append(BuildFile, """
+
+            msbuild_contract(name = "web", projects = ["Web/Web.csproj"], srcs = glob(["Web/*"]))
+            msbuild_graph(name = "web_build", contract = ":web")
+            msbuild_contract(name = "web_full", projects = ["Web/Web.csproj"], srcs = glob(["Web/*"]), full_sync = True)
+            msbuild_graph(name = "web_full_build", contract = ":web_full")
+            """);
+        ExecutionTrace WebBuild() => Trace(Path.Combine(Temp, "web-build.json"), ["build", "//:web_build", .. QualificationFlags]);
+        const string webAssembly = "bazel-bin/web_build.graph/workspace/Web/bin/Release/net11.0/Web.dll";
+        WebBuild();
+        string originalWeb = Hash(webAssembly);
+        Replace("Web/Program.cs", "42", "43");
+        WebBuild().Expect(("MSBuildSyncPrepare", 0), ("MSBuildGraph", 1));
+        Check(Hash(webAssembly) != originalWeb, "Web body edit must rebuild the assembly without running Sync");
+
+        Replace(webProject, ">literal<", ">$(Configuration)<");
+        Contains(Fails("build", "//:web"), "Set full_sync = True on msbuild_contract");
+        Bazel("build", "//:web_full_build", "--jobs=1");
+        Check(File.Exists("bazel-bin/web_full_build.graph/workspace/Web/bin/Release/net11.0/Web.dll"), "Full Sync Web build failed");
     }
 
     private static string GroupContract(string sync, string group) => $"bazel-bin/{sync}.sync-groups/{group}/graph.generated.json";

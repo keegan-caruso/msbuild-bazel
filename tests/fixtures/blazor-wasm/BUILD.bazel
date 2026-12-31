@@ -9,5 +9,4 @@ msbuild_sync(
     name = "sync",
     package_lock = "@nuget//:packages",
     projects = ["App/App.csproj"],
-    qualification = "auto",
 )

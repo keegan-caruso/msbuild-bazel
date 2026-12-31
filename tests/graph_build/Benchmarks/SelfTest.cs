@@ -72,7 +72,7 @@ internal sealed partial class Qualification
                 return new Result(0, """PROJECT_SYNC_PARTITIONS {"projects":[{"path":"Entry/Entry.csproj"}],"plan":{"groups":null}}""");
             }
         };
-        var whole = auto.Prepare(Combine(folder, "auto"), [2, 2], 0, "auto", false, null, true, false, false, false);
+        var whole = auto.Prepare(Combine(folder, "auto"), [2, 2], 0, "auto", false, null, true, false, false);
         Require((string)whole["benchmarkGroups"]!["grouped"]![0]! == Entry, "Automatic whole graph plan");
         using var server = CacheServer.Local(Combine(folder, "cache"), 1L << 30);
         Require((long)Phase(server, false)["cacheBytes"]! == 0 &&

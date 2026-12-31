@@ -1,7 +1,7 @@
 """Build the repository test tools without registering the SDK for analysis tests."""
 
 load("@rules_python//python:defs.bzl", "py_test")
-load("//msbuild/testing:defs.bzl", "bootstrap_project", "sdk_components")
+load("//msbuild/testing:internal.bzl", "bootstrap_project", "sdk_components")
 
 def _sdk_version(dotnet, files):
     root = dotnet.dirname + "/"

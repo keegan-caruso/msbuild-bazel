@@ -1,7 +1,7 @@
 """SDK policy and source declaration checks independent of repository fetching."""
 
 load("@rules_testing//lib:unit_test.bzl", "unit_test")
-load("//msbuild/testing:defs.bzl", "global_json_sdk", "select_sdk_version", "standalone_source")
+load("//msbuild/testing:internal.bzl", "global_json_sdk", "select_sdk_version", "standalone_source")
 load(":helpers.bzl", "failure_test")
 
 def _select(contents, version = "10.0.400"):

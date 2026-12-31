@@ -1,13 +1,14 @@
 """Project output layout selection through the public graph macro."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "MSBuildGraphInfo", "MSBuildPackageLockInfo", "msbuild_graph")
+load("//msbuild:defs.bzl", "MSBuildGraphInfo", "MSBuildPackageLockInfo")
 load("//msbuild:graph.bzl", "msbuild_graph_generated")
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 
 # Exercise the production metadata factory and the Sync boundary directly.
 # buildifier: disable=bzl-visibility
 load("//msbuild/private:group_metadata.bzl", "declare_group", "group_scopes", "group_selection_errors")
+load("//msbuild/testing:defs.bzl", "msbuild_graph")
 load(":graph_output_selection.bzl", "graph_output_selection_tests")
 load(":helpers.bzl", "action", "action_names", "assert_inputs", "dual_mode_test", "failure_cases", "failure_test", "paths", "platform_config", "request")
 
@@ -309,6 +310,7 @@ def _restore_sources(env, targets, direct):
     placeholders = [item["destination"] for item in data["inputs"] if item["source"] == ""]
     env.expect.that_collection(placeholders).contains_exactly(_source_paths(_SOURCE_COMPILE))
     build = assert_inputs(env, targets.build, _source_paths(_SOURCE_BUILD), ["tests/analysis/Library.cs"])
+    env.expect.that_str(build.env.get("RULES_MSBUILD_GRAPH_MANAGED_SDK", "")).equals("1")
     env.expect.that_bool("sandbox-action" in build.argv).equals(direct)
     if direct:
         env.expect.that_collection(build.argv).not_contains("tests/analysis/Group shared's file.cs")
@@ -333,13 +335,20 @@ def _source_tests(name):
     )
     for direct in [False, True]:
         target = "source_" + ("direct" if direct else "cached")
-        msbuild_graph(name = target, cache_restore = not direct, sandbox_inputs = direct, **dict(root, runner = ":osx_runner"))
+        msbuild_graph(name = target, cache_restore = False if direct else None, sandbox_inputs = direct, **dict(root, runner = ":osx_runner"))
         analysis_test(
             name = name + "_sources_restore_" + ("direct" if direct else "staged"),
             targets = {"build": ":" + target, "restore": ":source_cached_restore"},
             config_settings = platform_config(toolchains = [":osx_toolchain"], native_helpers = False),
             impl = lambda env, targets, direct = direct: _restore_sources(env, targets, direct),
         )
+
+def _managed_sdk_inputs(env, targets, managed):
+    for step in [action(targets.graph, "MSBuildGraph"), action(targets.restore, "MSBuildGraphRestore")]:
+        inputs = paths(step.inputs)
+        env.expect.that_collection(inputs).contains("tests/analysis/sdk.txt")
+        env.expect.that_bool("tests/analysis/templates/optional.txt" in inputs).equals(not managed)
+        env.expect.that_bool("RULES_MSBUILD_GRAPH_MANAGED_SDK" in step.env).equals(managed)
 
 def publication_tests(name):
     """Register default, selection and invalid producer contract controls.
@@ -351,11 +360,20 @@ def publication_tests(name):
     _product_tests(name)
     _metadata_tests(name)
     _source_tests(name)
+    for case, override in [("default", None), ("full", False), ("managed", True)]:
+        target = "sdk_selection_" + case
+        msbuild_graph(name = target, contract = ":product_leaf_contract", runner = ":osx_runner", managed_sdk = override, tags = ["manual"])
+        analysis_test(
+            name = name + "_" + target,
+            targets = {"graph": ":" + target, "restore": ":" + target + "_restore"},
+            config_settings = {"//command_line_option:extra_toolchains": [str(Label(":osx_toolchain"))]},
+            impl = lambda env, targets, managed = override != False: _managed_sdk_inputs(env, targets, managed),
+        )
     _group_contract(name = "publication_locked_contract", package_lock = ":package_lock", tags = ["manual"])
     common = {"contract": ":publication_contract", "runner": ":runner_payload", "split_outputs": True, "tags": ["manual"]}
     graph_output_selection_tests(name, graphs = {"none": ":publication_none", "app": ":publication_application", "library": ":publication_library"})
     for case, attrs, directories in [
-        ("default", {}, _DIRECTORIES),
+        ("default", {"split_outputs": None}, _DIRECTORIES),
         ("none", {"output_layouts": []}, []),
         ("application", {"output_layouts": [_PROJECTS[0]]}, [_DIRECTORIES[0]]),
         ("library", {"output_layouts": [_PROJECTS[1]]}, [_DIRECTORIES[1]]),

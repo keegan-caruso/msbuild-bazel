@@ -20,13 +20,11 @@ msbuild_contract(
         "App/App.csproj",
         "Tests/Tests.csproj",
     ],
-    qualification = "none",
 )
 
 msbuild_graph(
     name = "graph",
     contract = ":contract",
-    managed_sdk = True,
 )
 
 msbuild_graph_binary(
@@ -44,7 +42,6 @@ msbuild_graph_test(
 msbuild_graph(
     name = "publish_graph",
     contract = ":contract",
-    managed_sdk = True,
     target = "Publish",
 )
 

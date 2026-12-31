@@ -22,10 +22,11 @@ internal sealed partial class Scenario
             """ + "\n");
         Write(BuildFile, """
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild/testing:defs.bzl", baseline_sync = "msbuild_sync")
             load(":producer.bzl", "source_tree")
             source_tree(name="extra", src="Extra.input")
-            msbuild_sync(name="baseline", projects=["P2/P2.csproj"], mappings="mappings.json", inputs={":extra":"inputs"}, qualification="auto")
-            msbuild_sync(name="sync", projects=["P2/P2.csproj"], mappings="mappings.json", inputs={":extra":"inputs"}, srcs=glob(["P*/**", "global.json", "Directory.Build.*", "NuGet.Config"]), qualification="auto")
+            baseline_sync(name="baseline", projects=["P2/P2.csproj"], mappings="mappings.json", inputs={":extra":"inputs"}, qualification="auto")
+            msbuild_sync(name="sync", projects=["P2/P2.csproj"], mappings="mappings.json", inputs={":extra":"inputs"}, srcs=glob(["P*/**", "global.json", "Directory.Build.*", "NuGet.Config"]))
             """ + "\n");
         string Log(string step) => $"{Temp}/{step}.actions.json";
         void Prepare(string step, int count, bool publish = false, bool stale = false)
@@ -109,7 +110,7 @@ internal sealed partial class Scenario
             packages.lock(name="packages", lockfile="//:nuget.lock.json")
             use_repo(packages,"packages")
             """ + "\n");
-        Replace(BuildFile, "qualification=\"auto\"", "package_lock=\"@packages//:packages\", qualification=\"auto\"");
+        Replace(BuildFile, "inputs={", "package_lock=\"@packages//:packages\", inputs={");
         Baseline("packages", false);
         var valid = Read(BuildFile);
         foreach (var (name, srcs, error) in new[] { ("bad_generated", "\":extra\"", "use inputs for producers"), ("bad_empty", "", "requires a nonempty srcs") })

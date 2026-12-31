@@ -71,7 +71,7 @@ internal sealed partial class Scenario
         Write("App/Program.cs", "#if DEBUG\nSystem.Console.WriteLine(Api.Value);\n#else\n#error Expected Debug\n#endif");
         string Declarations(string version, bool complete = true)
         {
-            string text = "load(\"@rules_msbuild//msbuild:defs.bzl\",\"msbuild_nuget_package\",\"msbuild_package_lock\",\"msbuild_graph_binary\",\"msbuild_sync\")\n";
+            string text = "load(\"@rules_msbuild//msbuild:defs.bzl\",\"msbuild_nuget_package\",\"msbuild_package_lock\",\"msbuild_graph_binary\")\nload(\"@rules_msbuild//msbuild/testing:defs.bzl\", \"msbuild_sync\")\n";
             foreach (string name in new[] { "Core", "Api" })
             {
                 string archive = $"packages/{name}.{version}.nupkg";
@@ -103,6 +103,7 @@ internal sealed partial class Scenario
         Bazel("run", "//:sync");
         Append(BuildFile, graph + other);
         App(22); App(11, "other");
+        Bazel("build", "//:graph", "--output_groups=workspace");
         foreach (var (name, version) in new[] { ("App", "2.0.0"), ("Other", "1.0.0") })
         {
             var libraries = Json($"{GraphWorkspace}/{name}/bin/Debug/net11.0/{name}.deps.json")["libraries"]!.AsObject();
@@ -135,7 +136,7 @@ internal sealed partial class Scenario
         Contains(Fails("run", "//:sync"), "build/content assets");
         Write("shared/value.txt", "42");
         Write("App/Program.cs", "#if !PACKAGE_BUILD\n#error Missing restored package props\n#endif\nSystem.Console.WriteLine(Generated.Value); System.Console.WriteLine(System.IO.File.ReadAllText(\"message.txt\"));");
-        Write(BuildFile, Declarations("2.0.0").Replace("name=\"sync\",", "name=\"sync\",qualification=\"auto\",package_inputs=[\"shared/value.txt\"],"));
+        Write(BuildFile, Declarations("2.0.0").Replace("name=\"sync\",", "name=\"sync\",package_inputs=[\"shared/value.txt\"],"));
         var before = FileHashes("App").ToArray();
         Bazel("run", "//:sync"); Bazel("run", "//:sync", "--", "--check");
         AssertTreeParity("App", before, "Package sync changed authored inputs");
