@@ -17,6 +17,7 @@ mkdir -p "$OUTPUT"
 | --- | --- |
 | `downloaded SOURCE OUTPUT --slice=runtime-product --architecture=arm64 --distdir=DIRECTORY` | Prepare the pinned runtime graph from its verified source archive. The package update populates the directory for offline framework selection. |
 | `application WORKSPACE NATIVE` | Add the app and native declarations to a fresh copy of the managed workspace. |
+| `native-inputs SOURCE OUTPUT arm64` | Check the pinned source archive and bootstrap SDK, then write `OUTPUT/inputs.json`. Pass `OUTPUT` as `NATIVE` to `application` for Bazel-managed native source preparation. |
 | `native SOURCE OUTPUT --ninja --jobs=4` | Prepare CoreCLR under `OUTPUT/native`. Add `--product` for the complete runtime. Use `native-synthetic WORKSPACE REPORT` for edit and recovery controls in a prepared Bazel fixture. |
 | `native component OUTPUT/native OUTPUT/NAME NAME --ninja --jobs=4` | Prepare `libraries` and `host` separately for the complete runtime. Pass `OUTPUT` as `NATIVE` to `application`. |
 | `demo pack --workspace WORKSPACE --archive FILE` | Export a source-only checkpoint for `scripts/setup-runtime-demo.py`. The controller owns producer and consumer provisioning. |

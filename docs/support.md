@@ -189,6 +189,8 @@ On Debian 13 ARM64 with Bazel 9.4.0, a generated `--sdk-zstd` workspace reused t
 
 On that worker, [native preparation](../tests/runtime/README.md) with `native --product --ninja --jobs=4` and the `libraries` and `host` components reproduced all 26 staged files from the Python bridge at `55a69e0a`. The pinned runtime 10.0.16 archive supplied 7,812 source files. Ten `native-synthetic` controls passed, including source, header and flag edits, disk-cache restoration and retry after a missing header. Full runtime product parity and independent cache recovery remain open.
 
+On macOS ARM64 with SDK 11.0.101, `native-inputs SOURCE OUTPUT arm64` and `python3 scripts/source_runtime/native.py prepare OTHER_OUTPUT SOURCE arm64` produced byte-identical `inputs.json` files for the same 10.0.16 archive. The comparison covers the input declaration only. Run `bazelisk test //tests/suites:runtime_preparation` for the architecture, archive digest, SDK and existing-output checks.
+
 The Linux ARM64 strip test checks both runtime layouts against an ELF with debug data, preserving managed files and modes. The managed [runtime verifier](../tests/graph_build/upstream/verifier/Program.cs) matched the previous report for 172 managed and 16 native binaries, 180 loaded components and the missing-CoreCLR control. This used an adapted 10.0.16 download and producer copies with `pkg_tar`. Running `bazelisk test //:runtime_test --nocache_test_results` in a fresh output base with a shared disk cache reproduced the report byte for byte. A source build remains a separate gate.
 
 Run the portable controls with the repository's Bazel and SDK pins.
