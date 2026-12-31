@@ -32,6 +32,42 @@ internal sealed class GraphInputs : IDisposable
     internal ProjectCollection Collection => collection;
     internal bool OwnedOnly => contract.OwnedOnly;
 
+    internal IEnumerable<IntermediateOutput> Intermediates(string target)
+    {
+        foreach (var node in Graph.ProjectNodes)
+        {
+            if (IsExternal(node))
+            {
+                continue;
+            }
+            var project = node.ProjectInstance;
+            var projectRoot = Path.GetDirectoryName(project.FullPath)!;
+            string? Relative(string name)
+            {
+                var value = project.GetPropertyValue(name);
+                if (value.Length == 0)
+                {
+                    return null;
+                }
+                var full = Path.GetFullPath(value.Replace('\\', '/'), projectRoot);
+                return RelativePathComponents.LogicalRelative(Files.Root, Path.TrimEndingDirectorySeparator(full));
+            }
+
+            var intermediate = Relative("IntermediateOutputPath");
+            var publish = target == "Publish" ? Relative("PublishDir") : null;
+            if (intermediate is null || intermediate == Relative("OutputPath") || intermediate == publish ||
+                !For(node).OutputDirectories.Contains(intermediate, StringComparer.Ordinal))
+            {
+                continue;
+            }
+            var referenceFull = GraphProjectKind.ReferenceAssemblyPath(project);
+            var reference = referenceFull is null
+                ? null
+                : RelativePathComponents.LogicalRelative(Files.Root, Path.TrimEndingDirectorySeparator(referenceFull));
+            yield return new(intermediate, reference, publish);
+        }
+    }
+
     internal GraphInputs(GraphContract contract, GraphEvaluationOptions options)
     {
         var (root, sdkRoot, restored, _, debugSourceRoot, links, _, _) = options;

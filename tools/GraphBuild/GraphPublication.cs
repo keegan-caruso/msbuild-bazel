@@ -18,42 +18,6 @@ internal sealed record PublicationRequest(
 
 internal static class GraphPublication
 {
-    internal static IEnumerable<IntermediateOutput> Intermediates(GraphInputs inputs, string target)
-    {
-        foreach (var node in inputs.Graph.ProjectNodes)
-        {
-            if (inputs.IsExternal(node))
-            {
-                continue;
-            }
-            var project = node.ProjectInstance;
-            var projectRoot = Path.GetDirectoryName(project.FullPath)!;
-            string? Relative(string name)
-            {
-                var value = project.GetPropertyValue(name);
-                if (value.Length == 0)
-                {
-                    return null;
-                }
-                var full = Path.GetFullPath(value.Replace('\\', '/'), projectRoot);
-                return RelativePathComponents.LogicalRelative(inputs.Files.Root, Path.TrimEndingDirectorySeparator(full));
-            }
-
-            var intermediate = Relative("IntermediateOutputPath");
-            var publish = target == "Publish" ? Relative("PublishDir") : null;
-            if (intermediate is null || intermediate == Relative("OutputPath") || intermediate == publish ||
-                !inputs.For(node).OutputDirectories.Contains(intermediate, StringComparer.Ordinal))
-            {
-                continue;
-            }
-            var referenceFull = GraphProjectKind.ReferenceAssemblyPath(project);
-            var reference = referenceFull is null
-                ? null
-                : RelativePathComponents.LogicalRelative(inputs.Files.Root, Path.TrimEndingDirectorySeparator(referenceFull));
-            yield return new(intermediate, reference, publish);
-        }
-    }
-
     private sealed record Report(IntermediateOutput[]? intermediates);
 
     private sealed record Plan(string[] Files, string[] Directories, Dictionary<string, string[]>? Copies = null, string[]? References = null,

@@ -16,6 +16,10 @@ internal static class PartitionMetadata
 {
     internal sealed record Dependencies(string[] Names, Dictionary<string, string> Versions);
 
+    internal static ProjectConfiguration Configuration(ProjectContract project, string path) =>
+        project.Configurations is [var configuration] ? configuration :
+            throw new InvalidDataException("Expected exactly one partition configuration: " + path);
+
     internal static string RuntimeIdentity(string path, Dictionary<string, string>? cache = null)
     {
         if (cache is not null && cache.TryGetValue(path, out var existing))
@@ -39,7 +43,7 @@ internal static class PartitionMetadata
             throw new InvalidDataException("Expected exactly one owned partition project");
         }
         var owned = candidates[0];
-        var configuration = PartitionReferences.Configuration(owned.Value, owned.Key);
+        var configuration = Configuration(owned.Value, owned.Key);
         if (!configuration.CompilerReferencesComplete || contract.PartitionReferences is null)
         {
             yield break;

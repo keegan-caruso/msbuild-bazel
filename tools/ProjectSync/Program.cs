@@ -16,8 +16,7 @@ internal static class Program
 
         if (preparation is null)
         {
-            AddRuntimeCommand("runtime-sync", "Generate the standalone runtime contract and its input trees.", (sdk, request) => RuntimeSync.Run(sdk, request));
-            AddRuntimeCommand("runtime-project", "Project the standalone runtime's managed source closure.", (sdk, request) => RuntimeSync.Run(sdk, request, projectOnly: true));
+            AddRuntimeCommand("runtime-project", "Project the standalone runtime's managed source closure.", RuntimeSync.Project);
             AddRuntimeCommand("runtime-qualify", "Qualify the standalone runtime graph against its projected Build inputs.", RuntimeSync.Qualify);
 
             void AddRuntimeCommand(string name, string description, Action<string, string> run)

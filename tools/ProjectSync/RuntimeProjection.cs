@@ -137,9 +137,9 @@ internal sealed record RuntimeProjection(GraphContract Contract, string[] Restor
     }
 
     internal void Stage(string source, string[] restoreRoots, string[] buildRoots,
-        IReadOnlyDictionary<string, string> trees, IReadOnlyDictionary<string, string>? rootFiles = null)
+        IReadOnlyDictionary<string, string> trees, IReadOnlyDictionary<string, string> rootFiles)
     {
-        if (rootFiles is not null && !rootFiles.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(buildRoots))
+        if (!rootFiles.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(buildRoots))
         {
             throw new InvalidDataException("Expected one projected output for every runtime root file");
         }
@@ -149,12 +149,9 @@ internal sealed record RuntimeProjection(GraphContract Contract, string[] Restor
         }
         StageTrees("restore", Restore, restoreRoots);
         StageTrees("build", Build, buildRoots);
-        if (rootFiles is not null)
+        foreach (var (path, output) in rootFiles)
         {
-            foreach (var (path, output) in rootFiles)
-            {
-                Copy(path, output);
-            }
+            Copy(path, output);
         }
 
         void StageTrees(string stage, string[] paths, string[] roots)

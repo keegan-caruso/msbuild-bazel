@@ -266,7 +266,7 @@ internal static class GraphRunner
         RestoredInputs? prepared,
         BuildExecutionOutcome execution)
     {
-        var intermediates = GraphPublication.Intermediates(inputs, target)
+        var intermediates = inputs.Intermediates(target)
             .OrderBy(item => item.Directory, StringComparer.Ordinal)
             .ThenBy(item => item.Reference, StringComparer.Ordinal)
             .ThenBy(item => item.PublishDirectory, StringComparer.Ordinal)
