@@ -45,7 +45,7 @@ case "${RULES_MSBUILD_BAZEL_MODE:-server}" in
 esac
 
 if [[ ${OS:-} != Windows_NT ]]; then
-    check graph "${bazel[@]}" test //tests/suites:acceptance --jobs=2 --local_test_jobs=1 --test_output=all
+    check graph "${bazel[@]}" test //tests/suites:acceptance --jobs=2 --local_test_jobs=2 --test_output=all
     exit 0
 fi
 

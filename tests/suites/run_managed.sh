@@ -23,10 +23,14 @@ if [[ $case_name == self-test ]]; then
         case "/$file/" in
             //*|*/../*|/?:/*|*\\*) echo "Expected a workspace-relative input: $file" >&2; exit 1 ;;
         esac
-        target="$RULES_MSBUILD_TEST_ROOT/$file"
-        mkdir -p "${target%/*}"
-        cp -L "./$file" "$target"
+        [[ -f $file ]] || { echo "Expected a fixture file: $file" >&2; exit 1; }
     done
+    # Copy all declared files in one batch, following Bazel runfile symlinks.
+    if [[ $OSTYPE == darwin* ]]; then
+        COPYFILE_DISABLE=1 tar -chf - -- "$@" | tar -xf - -C "$RULES_MSBUILD_TEST_ROOT"
+    else
+        cp -L --parents -- "$@" "$RULES_MSBUILD_TEST_ROOT"
+    fi
     chmod -R u+w "$RULES_MSBUILD_TEST_ROOT"
     cd "$RULES_MSBUILD_TEST_ROOT"
     exec "$dotnet" "$assembly" self-test
