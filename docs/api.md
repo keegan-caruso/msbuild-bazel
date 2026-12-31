@@ -433,7 +433,7 @@ Assign every synchronized project exactly once; Bazel rejects group cycles durin
 
 ### Direct sandbox inputs
 
-Eligible macOS ARM64 and Linux (`linux-arm64`, `linux-x64`) partitions with `share_restore = True` or `cache_restore = True` read sources and boundary references directly through verified Bazel sandbox links by default. Set `sandbox_inputs = False` to force staging or `True` to require direct execution. Disable automatic selection globally with `--@rules_msbuild//msbuild:sandbox_inputs=false`.
+Partitions stage inputs by default so Bazel can schedule them remotely. On a local macOS ARM64 or Linux ARM64/x64 executor, pass `--@rules_msbuild//msbuild:sandbox_inputs=true` to enable direct sandbox reads for eligible synchronized partitions with `share_restore = True` or `cache_restore = True`. Set `sandbox_inputs = True` on an individual graph to require direct local execution or `False` to force staging even when the flag is enabled.
 
 Direct execution requires a local symlink sandbox, disjoint project folders (including siblings such as `src/App` and `src/Lib`) and standard `bin`/`obj` directories. Custom targets, remote execution and Windows remain outside its scope. With `share_restore = True`, `input_paths` can map a generated `.cs` file to a synchronized compiler input that is neither shared nor used as a definition. The runner creates verified links at mapped paths and groups boundary files when the SDK needs adjacent assemblies. Partitions still exclude directory mappings, authored file remaps and remapped project definitions.
 
@@ -469,7 +469,7 @@ Both modes require standard C# SDK projects and plain managed NuGet libraries. `
 
 #### Partitioning a locked graph
 
-After [reference inference](#reference-inference), eligible graphs with a nonempty plan default to planned partitions + portable `cache_restore` (plus direct sandbox reads on macOS ARM64) on plain `app_graph(name = "app")`. Pass `partitions = None`, `cache_restore = False`, or `sandbox_inputs = False` to override ([comparison](performance.md#inferred-locked-graph-defaults)). All packages must qualify for the reduced library layout. See [locked graph benchmark](performance.md#locked-graph-partitions).
+After [reference inference](#reference-inference), eligible graphs with a nonempty plan default to planned partitions + portable `cache_restore` with staged inputs on plain `app_graph(name = "app")`. Pass `partitions = None` or `cache_restore = False` to override ([comparison](performance.md#inferred-locked-graph-defaults)). All packages must qualify for the reduced library layout. See [locked graph benchmark](performance.md#locked-graph-partitions).
 
 ## SDKs
 

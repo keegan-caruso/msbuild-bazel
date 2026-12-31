@@ -66,7 +66,7 @@ internal sealed partial class Scenario
             string trace = Scratch + "/" + row + ".json";
             Bazel("build", "//:parts", "//:whole", "//:auto", "//:data_app", "//:copy", "//:smoke", "--output_groups=+diagnostics,+workspace", "--execution_log_json_file=" + trace);
             var nested = Json("bazel-bin/parts__other.graph/report.json");
-            Check((int?)nested["sandboxInputCount"] > 0, nested.ToString());
+            Check(nested["sandboxInputCount"] == null, nested.ToString());
             MatchTree("parts.graph/workspace", "whole.graph/workspace");
             foreach (string layout in new[] { "auto.app", "smoke.app" })
             {
@@ -94,6 +94,10 @@ internal sealed partial class Scenario
         Contains(Complete(manifest), "RUNFILES_DATA_OK");
         WorkerNode(other, "<!-- edit -->");
         Build("definition", "other");
+        Bazel("build", "//:parts", "--@rules_msbuild//msbuild:sandbox_inputs=true", "--output_groups=+diagnostics,+workspace");
+        var direct = Json("bazel-bin/parts__other.graph/report.json");
+        Check((int?)direct["sandboxInputCount"] > 0, direct.ToString());
+        MatchTree("parts.graph/workspace", "whole.graph/workspace");
     }
 
     private void StaticRestore()

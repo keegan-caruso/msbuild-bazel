@@ -45,7 +45,7 @@ internal sealed partial class Qualification
         byte[] before = File.ReadAllBytes(build), original = File.ReadAllBytes(source);
         string body = Replace(Encoding.UTF8.GetString(original), "=> 1;", "=> 42;");
         string api = Replace(body, " }", " public static int Extra() => 123; }");
-        string staging = lane == "staged" ? "sandbox_inputs=False, " : baseline != null ? "sandbox_inputs=True, " : "";
+        string staging = lane == "staged" ? "sandbox_inputs=False, " : "sandbox_inputs=True, ";
         string extra = lane == "default" ? "" : $", cache_restore=True, {staging}partitions={Literal(groups)}";
         try
         {
@@ -127,8 +127,8 @@ internal sealed partial class Qualification
                 if (seed) Check(compilerTasks == 73);
                 Check(!Path.Exists(Combine(folder, "cache/rules-msbuild/ac")));
                 if (baseline == null) Check(reports.All(r => !r.AsObject().Any(p => p.Key is "hits" or "misses" or "remote" or "materialization")));
-                if (lane == "staged") Check(reports.All(r => r["sandboxInputCount"] == null));
-                if (lane is "default" or "split" && seed && mac && RuntimeInformation.OSArchitecture == Architecture.Arm64)
+                if (lane is "staged" or "default") Check(reports.All(r => r["sandboxInputCount"] == null));
+                if (lane == "split" && seed && mac && RuntimeInformation.OSArchitecture == Architecture.Arm64)
                 {
                     Check(reports.All(r => (int?)r["sandboxInputCount"] > 0));
                     if (baseline == null) Check(reports.Sum(r => (int)r["directReferenceCount"]!) > 0);
