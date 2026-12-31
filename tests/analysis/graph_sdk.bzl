@@ -49,7 +49,7 @@ def _deterministic_bootstrap(env, target, bootstrap):
             env.expect.that_str(args[-3]).equals("1")
     else:
         command = " ".join(args)
-        env.expect.that_str(command).contains("-p:PathMap=")
+        env.expect.that_str(command).contains("-p:MapSources=true")
         env.expect.that_str(command).contains("-p:Deterministic=true")
 
 def _sdk_runner_exec_alignment(env, target):

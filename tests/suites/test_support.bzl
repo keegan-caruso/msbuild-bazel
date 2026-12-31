@@ -1,6 +1,6 @@
 """Build the repository test tools without registering the SDK for analysis tests."""
 
-load("//msbuild/testing:defs.bzl", "SHELL_TOOLCHAIN", "bootstrap_project", "sdk_components")
+load("//msbuild/testing:defs.bzl", "bootstrap_project", "sdk_components")
 
 def _sdk_version(dotnet, files):
     root = dotnet.dirname + "/"
@@ -30,7 +30,8 @@ def _adapter(ctx):
                 links.append(link)
             feed_files = links
             feed_dir = links[0].dirname
-    sdk = sdk_components(ctx.file.dotnet, ctx.files.sdk, _sdk_version(ctx.file.dotnet, ctx.files.sdk))
+    version = _sdk_version(ctx.file.dotnet, ctx.files.sdk)
+    sdk = sdk_components(ctx.file.dotnet, ctx.files.sdk, version)
     bootstrap_project(
         ctx,
         ctx.file.dotnet,
@@ -38,6 +39,7 @@ def _adapter(ctx):
         depset(feed_files, transitive = [ctx.attr.srcs[DefaultInfo].files]),
         [output],
         "MSBuildTestBootstrap",
+        sdk_version = version,
         sdk_files = sdk.managed,
         packages = feed_dir,
     )
@@ -45,7 +47,7 @@ def _adapter(ctx):
 
 _test_adapter = rule(
     implementation = _adapter,
-    toolchains = [SHELL_TOOLCHAIN],
+    toolchains = [],
     attrs = {
         "dotnet": attr.label(default = "@test_dotnet//:dotnet", allow_single_file = True, cfg = "exec"),
         "packages": attr.label(),

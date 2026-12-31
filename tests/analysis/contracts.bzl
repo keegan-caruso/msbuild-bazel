@@ -1,9 +1,8 @@
 """Exercise SDK and layout contracts through real Starlark actions."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("@rules_testing//lib:util.bzl", "testing_aspect")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
-load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "SHELL_TOOLCHAIN", "bootstrap_project", "sdk_components", "sdk_runtime", "workspace_selection_args")
+load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "bootstrap_project", "sdk_components", "sdk_runtime", "workspace_selection_args")
 load(":helpers.bzl", "action")
 
 def _generated_windows_sdk_impl(ctx):
@@ -20,46 +19,38 @@ def _generated_windows_sdk_impl(ctx):
 _generated_windows_sdk = rule(implementation = _generated_windows_sdk_impl, executable = True)
 
 def _bootstrap_impl(ctx):
-    output = ctx.actions.declare_directory(ctx.label.name)
-    bootstrap_project(ctx, ctx.file.dotnet, ctx.file.project, ctx.files.project, [output], "FixtureBootstrap", private_home = not ctx.attr.mapped, path_map = ctx.attr.mapped)
+    output = ctx.actions.declare_directory(ctx.label.name + " with spaces")
+    bootstrap_project(ctx, ctx.file.dotnet, ctx.file.project, ctx.attr.sources[DefaultInfo].files, [output], "FixtureBootstrap", sdk_version = "11.0.101", private_home = not ctx.attr.mapped, path_map = ctx.attr.mapped, sdk_files = ctx.attr.sdk[DefaultInfo].files)
     return [DefaultInfo(files = depset([output]))]
 
 _bootstrap = rule(
     implementation = _bootstrap_impl,
-    toolchains = [SHELL_TOOLCHAIN],
     attrs = {
         "dotnet": attr.label(allow_single_file = True, default = ":dotnet"),
         "project": attr.label(allow_single_file = True, default = ":App.csproj"),
         "mapped": attr.bool(),
+        "sources": attr.label(default = ":App.csproj", allow_files = True),
+        "sdk": attr.label(default = ":sdk_files"),
     },
 )
 
-def _commands_impl(ctx):
-    # The recording SDK substitutes only filesystem paths. Inspect the actual
-    # registered commands without compiling the SDK or executing a fake tool.
-    scripts = ["#!/usr/bin/env bash"]
-    for target in ctx.attr.bootstraps:
-        bootstrap = action(target, "FixtureBootstrap")
-        command = bootstrap.argv[bootstrap.argv.index("-c") + 1]
-        platform = "windows" if target.label.name.startswith("windows_") else "posix"
-        if "uname" in command or bootstrap.env.get("rules_msbuild_platform") != platform:
-            fail("Bootstrap must declare its platform without host detection")
-        scripts.append("fixture_%s() (\nexport rules_msbuild_platform=%s\n%s\n)" % (target.label.name, platform, command))
-    runtime = action(ctx.attr.runtime[0], "DotnetSdkRuntime")
-    scripts.append("fixture_runtime() (\n%s\n)" % runtime.argv[runtime.argv.index("-c") + 1])
-    scripts.append("check_environment() {\n" + "\n".join(["test \"$%s\" = '%s'" % (key, value) for key, value in DOTNET_ISOLATED_ENV.items()]) + "\n}")
-    output = ctx.actions.declare_file(ctx.label.name + ".sh")
-    ctx.actions.write(output, "\n\n".join(scripts) + "\n")
-    return [DefaultInfo(files = depset([output]))]
-
-_commands = rule(
-    implementation = _commands_impl,
-    attrs = {
-        "bootstraps": attr.label_list(aspects = [testing_aspect]),
-        "runtime": attr.label(aspects = [testing_aspect]),
-        "_allowlist_function_transition": attr.label(default = "@bazel_tools//tools/allowlists/function_transition_allowlist"),
-    },
-)
+def _bootstrap_contract(env, target):
+    step = action(target, "FixtureBootstrap")
+    windows = target.label.name.startswith("windows_")
+    mapped = "mapped" in target.label.name
+    env.expect.that_bool(step.argv[0].endswith("dotnet.exe" if windows else "dotnet")).equals(True)
+    env.expect.that_str(step.argv[1]).equals("exec")
+    env.expect.that_str(step.argv[2]).contains("sdk/11.0.101/MSBuild.dll")
+    env.expect.that_bool("-p:MapSources=true" in step.argv).equals(mapped)
+    env.expect.that_bool("-p:DebugType=None" in step.argv).equals(not mapped)
+    env.expect.that_bool("HOME" in step.env).equals(not mapped)
+    env.expect.that_bool("PROGRAMFILES(X86)" in step.env).equals(windows)
+    if not windows:
+        # Fixture projects live two directories below the execroot.
+        env.expect.that_str(step.env["XDG_RUNTIME_DIR"]).equals("../../" + step.env["DOTNET_CLI_HOME"])
+    for key, value in DOTNET_ISOLATED_ENV.items():
+        env.expect.that_str(step.env.get(key)).equals(value)
+    env.expect.that_bool(step.env["DOTNET_CLI_HOME"].endswith(" with spaces/.bootstrap")).equals(True)
 
 def _components(env, target):
     host = [file for file in target[DefaultInfo].files.to_list() if file.basename == "dotnet"][0]
@@ -149,15 +140,22 @@ def _windows_sdk_runtime(env, target):
         host.runfiles_host.dotnet.path,
     ])
     env.expect.that_bool(any([arg.endswith("space directory/reference file.dll") for arg in runtime.argv])).equals(True)
-    command = runtime.argv[runtime.argv.index("-c") + 1]
-    env.expect.that_str(command).contains('exec 3< "$1"')
-    env.expect.that_str(command).contains("file=\"${file%$cr}\"")
+    env.expect.that_collection(runtime.argv[:3]).contains_exactly([
+        "tests/analysis/dotnet",
+        "tests/analysis/Runner.dll",
+        "runtime",
+    ]).in_order()
+    env.expect.that_collection([file.short_path for file in runtime.inputs.to_list()]).contains_at_least([
+        "tests/analysis/Runner.dll",
+        "tests/analysis/shared/Microsoft.NETCore.App/mock",
+        host.runfiles_host.dotnet.short_path,
+    ])
 
 def contract_tests(name):
     """Register analysis checks and fixtures consumed by the shell and layout tests.
 
     Args:
-        name: SDK command manifest target.
+        name: Tool built with the SDK-only bootstrap.
     """
     _generated_windows_sdk(name = "windows_sdk", tags = ["manual"])
     native.filegroup(name = "windows_sdk_dotnet", srcs = [":windows_sdk"], output_group = "dotnet", tags = ["manual"])
@@ -165,10 +163,16 @@ def contract_tests(name):
     _bootstrap(name = "mapped_bootstrap", mapped = True, tags = ["manual"])
     _bootstrap(name = "windows_private_bootstrap", dotnet = ":windows_sdk_dotnet", tags = ["manual"])
     _bootstrap(name = "windows_mapped_bootstrap", dotnet = ":windows_sdk_dotnet", mapped = True, tags = ["manual"])
-    _commands(
+    for fixture in ["private_bootstrap", "mapped_bootstrap", "windows_private_bootstrap", "windows_mapped_bootstrap"]:
+        analysis_test(name = fixture + "_contract", target = ":" + fixture, impl = _bootstrap_contract)
+    _bootstrap(
         name = name,
-        bootstraps = [":private_bootstrap", ":mapped_bootstrap", ":windows_private_bootstrap", ":windows_mapped_bootstrap"],
-        runtime = ":fake_sdk_host",
+        dotnet = "@test_dotnet//:dotnet",
+        sdk = "@test_dotnet//:files",
+        project = "//tools/ArtifactTools:ArtifactTools.csproj",
+        sources = "//tools/ArtifactTools:sources",
+        mapped = True,
+        tags = ["manual"],
         visibility = ["//tests/suites:__pkg__"],
     )
     sdk_runtime(

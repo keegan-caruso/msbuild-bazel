@@ -1,8 +1,7 @@
-"""SDK-only bootstrap actions; deliberately independent of MSBuild toolchains."""
+"""Bootstrap tools directly with their SDK and stage runtimes using execution tools."""
 
-
-load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
-load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
+load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
+load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV")
 load(":product.bzl", "product", "product_attrs")
 load(":providers.bzl", "MSBuildRuntimeInfo")
 load(":sdk_components.bzl", "sdk_components_for_target")
@@ -17,7 +16,7 @@ _RUNNER_FILES = [
     "System.CommandLine.dll",
 ]
 
-def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_home = True, path_map = False, reuse_sdk_assemblies = False, packages = None, sdk_files = depset()):
+def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, sdk_version, private_home = True, path_map = False, reuse_sdk_assemblies = False, packages = None, sdk_files = depset()):
     """Build a managed tool against a local restore source.
 
     Args:
@@ -26,6 +25,7 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_h
         project: Tool project file.
         inputs: Project sources and optional package feed.
         sdk_files: SDK execution closure.
+        sdk_version: Exact directory containing MSBuild.dll under sdk/.
         outputs: One tree artifact or individual files in the same directory.
         mnemonic: Bazel action mnemonic.
         private_home: Set HOME to the action's scratch directory.
@@ -42,59 +42,92 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, private_h
         # sdk_runner declares individual files, without a PDB.
         env["DebugType"] = "None"
 
-    # NuGet's first-run mutex needs a writable temp directory even with a private HOME.
-    home = 'export HOME="$native_scratch" TMPDIR="$native_scratch"' if private_home else ""
+    # The SDK builds ArtifactTools itself. Pass paths as properties, keeping
+    # the project independent of the host shell and the execroot location.
+    wrapper = ctx.actions.declare_file(ctx.label.name + "." + mnemonic + ".proj")
+    ctx.actions.write(wrapper, _BOOTSTRAP_PROJECT)
+    output = outputs[0].path if outputs[0].is_directory else outputs[0].dirname
+    scratch = output + "/.bootstrap"
+    env.update(DOTNET_ISOLATED_ENV)
+    env.update({"DOTNET_CLI_HOME": scratch, "DOTNET_MULTILEVEL_LOOKUP": "0"})
+    if private_home:
+        env["HOME"] = scratch
+    if dotnet.extension != "exe":
+        # MSBuild runs Restore from the project directory. .NET 10 needs an
+        # existing writable directory for the NuGet migration mutex there.
+        depth = len(project.dirname.split("/")) if project.dirname else 0
+        env["XDG_RUNTIME_DIR"] = "../" * depth + scratch
+    if dotnet.extension == "exe":
+        env.update({
+            "USERPROFILE": scratch,
+            "APPDATA": scratch + "/appdata",
+            "LOCALAPPDATA": scratch + "/localappdata",
+            "PROGRAMFILES": scratch + "/programfiles",
+            "PROGRAMFILES(X86)": scratch + "/programfiles-x86",
+        })
+    arguments = [
+        # Run MSBuild without CLI first-use setup (including NuGet migrations).
+        "exec",
+        sdk_prefix(dotnet) + "sdk/" + sdk_version + "/MSBuild.dll",
+        wrapper.path,
+        "-nologo",
+        "-verbosity:minimal",
+        "-p:InputProject=" + project.path,
+        "-p:Destination=" + output,
+        "-p:Deterministic=true",
+        "-p:UseSharedCompilation=false",
+    ]
     if path_map:
-        setup = 'repository="$(native_path "$(dirname "$(dirname "$(dirname "$project")")")")"'
-        properties = '-p:PathMap="$native_scratch=/_/bootstrap%2C$repository=/_/rules_msbuild"'
+        arguments.append("-p:MapSources=true")
     else:
-        setup = """export DOTNET_MULTILEVEL_LOOKUP=0 NUGET_PACKAGES="$native_scratch/packages"
-cd "$scratch"
-"""
-        properties = "-p:DebugType=None"
+        arguments.append("-p:DebugType=None")
     if packages:
-        setup = 'feed="$(native_path "$PWD/$4")"\n' + setup
+        arguments.append("-p:LocalFeed=" + packages)
     if reuse_sdk_assemblies:
-        properties += " -p:UseAppHost=false -p:RulesMSBuildCopyEngine=false"
-    ctx.actions.run_shell(
-        toolchain = SHELL_TOOLCHAIN,
-        inputs = inputs,
+        arguments.extend(["-p:UseAppHost=false", "-p:RulesMSBuildCopyEngine=false"])
+    ctx.actions.run(
+        executable = dotnet,
+        inputs = depset([wrapper], transitive = [inputs]),
         tools = tools,
+        toolchain = None,
         execution_requirements = {"block-network": "1"},
-        env = env | {"rules_msbuild_platform": "windows" if dotnet.extension == "exe" else "posix"},
+        env = env,
         outputs = outputs,
-        arguments = [dotnet.path, project.path, outputs[0].path if outputs[0].is_directory else outputs[0].dirname] + ([packages] if packages else []),
-        command = """set -eu
-dotnet="$PWD/$1"
-project="$PWD/$2"
-output="$PWD/$3"
-scratch="$output/.bootstrap"
-mkdir -p "$output"
-mkdir "$scratch"
-trap 'rm -rf "$scratch"' EXIT
-mkdir -p "$scratch/empty"
-printf '%%s\\n' '<configuration><packageSources><clear/></packageSources><fallbackPackageFolders><clear/></fallbackPackageFolders></configuration>' > "$scratch/NuGet.Config"
-%s
-export DOTNET_ROOT="$(native_path "$(dirname "$dotnet")")" DOTNET_CLI_HOME="$native_scratch"
-%s
-%s
-%s
-run_dotnet build "$(native_path "$project")" -c Release -o "$(native_path "$output")" --nologo \\
-    -p:BaseIntermediateOutputPath="$native_scratch/obj/" -p:Deterministic=true -p:UseSharedCompilation=false \\
-    -p:RestoreSources="%s" -p:RestoreConfigFile="$native_scratch/NuGet.Config" -p:NuGetAudit=false %s
-""" % (windows_dotnet_shell_prelude(), shell_env_exports(DOTNET_ISOLATED_ENV), home, setup, "$feed" if packages else "$native_scratch/empty", properties),
+        arguments = arguments,
         mnemonic = mnemonic,
     )
+
+_BOOTSTRAP_PROJECT = """<Project DefaultTargets="Bootstrap">
+  <PropertyGroup>
+    <ProjectPath>$(MSBuildStartupDirectory)/$(InputProject)</ProjectPath>
+    <PublishDir>$(MSBuildStartupDirectory)/$(Destination)</PublishDir>
+    <Scratch>$(PublishDir)/.bootstrap</Scratch>
+    <Feed>$(Scratch)/empty</Feed>
+    <Feed Condition="'$(LocalFeed)' != ''">$(MSBuildStartupDirectory)/$(LocalFeed)</Feed>
+    <Config>$(Scratch)/NuGet.Config</Config>
+    <BuildProperties>CscEnvironment=DOTNET_ROOT=$(MSBuildBinPath)/../..;Configuration=Release;OutputPath=$(PublishDir)/;AppendTargetFrameworkToOutputPath=false;BaseIntermediateOutputPath=$(Scratch)/obj/;RestoreSources=$(Feed);RestoreConfigFile=$(Config);RestorePackagesPath=$(Scratch)/packages;NuGetAudit=false</BuildProperties>
+    <Repository>$([System.IO.Path]::GetFullPath('$(ProjectPath)/../../..'))</Repository>
+    <BuildProperties Condition="'$(MapSources)' == 'true'">$(BuildProperties);PathMap=$(Scratch)=/_/bootstrap%2C$(Repository)=/_/rules_msbuild</BuildProperties>
+  </PropertyGroup>
+  <Target Name="Bootstrap">
+    <MakeDir Directories="$(Scratch)/empty" />
+    <WriteLinesToFile File="$(Config)" Overwrite="true" Lines="&lt;configuration&gt;&lt;packageSources&gt;&lt;clear/&gt;&lt;/packageSources&gt;&lt;fallbackPackageFolders&gt;&lt;clear/&gt;&lt;/fallbackPackageFolders&gt;&lt;/configuration&gt;" />
+    <MSBuild Projects="$(ProjectPath)" Targets="Restore" Properties="$(BuildProperties)" />
+    <MSBuild Projects="$(ProjectPath)" Targets="Build" Properties="$(BuildProperties);Restore=false" />
+    <RemoveDir Directories="$(Scratch)" />
+  </Target>
+</Project>
+"""
 
 def _runner(ctx):
     outputs = [ctx.actions.declare_file(ctx.label.name + "/" + name) for name in _RUNNER_FILES]
     sdk = sdk_components_for_target(ctx.executable.dotnet, ctx.attr.sdk, ctx.attr.sdk_version)
-    bootstrap_project(ctx, ctx.executable.dotnet, ctx.file.project, ctx.attr.sources[DefaultInfo].files, outputs, "MSBuildRunnerBootstrap", path_map = True, sdk_files = sdk.managed)
+    bootstrap_project(ctx, ctx.executable.dotnet, ctx.file.project, ctx.attr.sources[DefaultInfo].files, outputs, "MSBuildRunnerBootstrap", sdk_version = ctx.attr.sdk_version, path_map = True, sdk_files = sdk.managed)
     return [DefaultInfo(files = depset(outputs)), OutputGroupInfo(runner = depset([outputs[0]]))]
 
 sdk_runner = rule(
     implementation = _runner,
-    toolchains = [SHELL_TOOLCHAIN],
+    toolchains = [],
     attrs = {
         "dotnet": attr.label(executable = True, cfg = "exec", allow_single_file = True, mandatory = True),
         "sdk": attr.label(mandatory = True, cfg = "exec"),
@@ -129,27 +162,14 @@ def _runtime(ctx):
     args.add_all(files, format_each = "%s" if root else "./%s")
     args.set_param_file_format("multiline")
     args.use_param_file("%s", use_always = True)
-    ctx.actions.run_shell(
-        toolchain = SHELL_TOOLCHAIN,
-        inputs = files,
+
+    # The target SDK can belong to a different OS. Only run execution tools.
+    artifact_action(
+        ctx,
+        inputs = [],
+        transitive = [files],
         outputs = [output],
-        arguments = [args],
-        command = """set -eu
-exec 3< "$1"
-IFS= read -r root <&3
-IFS= read -r output <&3
-cr="$(printf '\\r')"
-root="${root%$cr}/"
-output="${output%$cr}"
-mkdir -p "$output"
-while IFS= read -r file <&3; do
-file="${file%$cr}"
-relative="${file#"$root"}"
-test "$relative" != "$file"
-mkdir -p "$output/$(dirname "$relative")"
-cp -pL "$file" "$output/$relative"
-done
-""",
+        arguments = ["runtime", args],
         mnemonic = "DotnetSdkRuntime",
     )
     identity = product(ctx, ctx.attr.version, ctx.attr.sdk_version)
@@ -169,7 +189,7 @@ done
 
 sdk_runtime = rule(
     implementation = _runtime,
-    toolchains = [SHELL_TOOLCHAIN],
+    toolchains = ARTIFACT_TOOLCHAINS,
     attrs = product_attrs() | {
         "sdk_version": attr.string(),
         "dotnet": attr.label(allow_single_file = True, executable = True, cfg = "target", mandatory = True),
