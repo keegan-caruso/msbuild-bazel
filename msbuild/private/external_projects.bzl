@@ -187,7 +187,7 @@ def _select_contract(contract, selection, coordinated = False):
     return projected
 
 def _source_json(file):
-    return json.encode(file.path)
+    return json.encode(file.short_path)
 
 def _select_contract_action(ctx, contract_file, plan, outputs, grouped = False):
     artifact_action(
