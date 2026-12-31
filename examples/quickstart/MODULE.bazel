@@ -10,7 +10,6 @@ local_path_override(
 
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
 dotnet.sdk(
-    name = "dotnet",
     global_json = "//:global.json",
     platforms = [
         "linux-arm64",
@@ -20,6 +19,6 @@ dotnet.sdk(
         "win-x64",
     ],
 )
-use_repo(dotnet, "dotnet")
 
-register_toolchains("@dotnet//:all")
+# Optional direct access for bazel run @dotnet//:doctor.
+use_repo(dotnet, "dotnet")

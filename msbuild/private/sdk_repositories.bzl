@@ -86,6 +86,40 @@ def sdk_doctor(ctx, version, runtime, platforms, selection):
     ctx.template("doctor.sh", Label("//msbuild/source_sdk:preflight.sh"), {"# BAZEL_SDK_SELECTION": settings}, executable = True)
     return 'load(%s, "sh_binary")\n' % json.encode(str(Label("@rules_shell//shell:sh_binary.bzl")))
 
+def _registrations(repo, platform, prefix = "", native_runtime = False):
+    constraints = json.encode(sdk_constraint_names(platform))
+    suffix = platform.replace("-", "_")
+    sdk_type = json.encode(str(Label("//msbuild:toolchain_type")))
+    runtime_type = json.encode(str(Label("//msbuild:runtime_toolchain_type")))
+    base = "@" + repo + "//:sdk_"
+    rows = [
+        "toolchain(name=%s, toolchain=%s, toolchain_type=%s, exec_compatible_with=%s)" % (json.encode(prefix + "sdk_" + suffix), json.encode(base + "toolchain"), sdk_type, constraints),
+        "toolchain(name=%s, toolchain=%s, toolchain_type=%s, target_compatible_with=%s)" % (json.encode(prefix + "runtime_" + suffix), json.encode(base + "runtime_toolchain"), runtime_type, constraints),
+    ]
+    if native_runtime:
+        rows.append("toolchain(name=%s, toolchain=%s, toolchain_type=%s, exec_compatible_with=%s, target_compatible_with=%s)" % (json.encode(prefix + "native_runtime_" + suffix), json.encode(base + "native_runtime_toolchain"), runtime_type, constraints, constraints))
+    return rows
+
+def _sdk_toolchain_hub(ctx):
+    rows = ['package(default_visibility = ["//visibility:public"])']
+
+    # :all registers in lexical order. Keep declaration priority even when a
+    # dependency names its SDK before the root SDK alphabetically.
+    for index, (name, platforms) in enumerate(ctx.attr.sdks.items()):
+        prefix = "sdk_" + ("00000000" + str(index))[-8:] + "_"
+        if not platforms:
+            # Source and standalone variants expose their toolchains directly.
+            rows.extend(_registrations(name, "linux-arm64", prefix, native_runtime = True))
+        for platform in platforms:
+            rows.extend(_registrations(name + "_" + platform.replace("-", "_"), platform, prefix))
+    ctx.file("BUILD.bazel", "\n".join(rows) + "\n")
+    return ctx.repo_metadata(reproducible = True)
+
+sdk_toolchain_hub = repository_rule(
+    implementation = _sdk_toolchain_hub,
+    attrs = {"sdks": attr.string_list_dict()},
+)
+
 def _sdk_toolchains(ctx):
     rows = ['package(default_visibility = ["//visibility:public"])']
     rows.insert(0, sdk_doctor(ctx, ctx.attr.version, ctx.attr.runtime_version, ctx.attr.repositories.keys(), "downloaded"))
@@ -100,8 +134,7 @@ def _sdk_toolchains(ctx):
     for platform, repo in ctx.attr.repositories.items():
         constraints = json.encode(sdk_constraint_names(platform))
         name = platform.replace("-", "_")
-        rows.append("toolchain(name=%s, toolchain=%s, toolchain_type=%s, exec_compatible_with=%s)" % (json.encode("sdk_" + name), json.encode("@" + repo + "//:sdk_toolchain"), json.encode(str(ctx.attr._sdk_type)), constraints))
-        rows.append("toolchain(name=%s, toolchain=%s, toolchain_type=%s, target_compatible_with=%s)" % (json.encode("runtime_" + name), json.encode("@" + repo + "//:sdk_runtime_toolchain"), json.encode(str(ctx.attr._runtime_type)), constraints))
+        rows.extend(_registrations(repo, platform))
         rows.append("config_setting(name=%s, constraint_values=%s)" % (json.encode(name), constraints))
         choices[":" + name] = "@" + repo + "//:sdk_runtime"
         sdk_hosts[":" + name] = "@" + repo + "//:sdk_host"
@@ -122,7 +155,5 @@ sdk_toolchains = repository_rule(
         "version": attr.string(mandatory = True),
         "runtime_version": attr.string(mandatory = True),
         "_update": attr.label(default = Label("//msbuild/private:sdk-update.sh")),
-        "_sdk_type": attr.label(default = Label("//msbuild:toolchain_type")),
-        "_runtime_type": attr.label(default = Label("//msbuild:runtime_toolchain_type")),
     },
 )

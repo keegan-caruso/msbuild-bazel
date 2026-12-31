@@ -43,6 +43,11 @@ bazel_dep(name = "rules_python", version = "2.5.2", dev_dependency = True)
 python = use_extension("@rules_python//python/extensions:python.bzl", "python", dev_dependency = True)
 python.toolchain(python_version = "3.15")
 
+dotnet = use_extension("//msbuild:extensions.bzl", "dotnet")
+use_repo(dotnet, "dotnet_toolchains")
+
+register_toolchains("@dotnet_toolchains//:all")
+
 test_sdk = use_extension("//msbuild:extensions.bzl", "dotnet", dev_dependency = True)
 test_sdk.sdk(
     name = "test_dotnet",

@@ -4,7 +4,7 @@ load("//msbuild:native_tools.bzl", _native_tools_archive = "native_tools_archive
 load("//msbuild:nuget.bzl", _nuget = "nuget")
 load("//msbuild/private:global_json.bzl", "global_json_sdk")
 load("//msbuild/private:sdk_metadata.bzl", "resolve_runtime", "resolve_sdk", "runtime_selection", "sdk_platforms", "sdk_policy_version", "sdk_selection", "sdk_version", "select_sdk_version", "standalone_source")
-load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS", "sdk_archive", "sdk_constraint_names", "sdk_doctor", "sdk_toolchains")
+load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS", "sdk_archive", "sdk_constraint_names", "sdk_doctor", "sdk_toolchain_hub", "sdk_toolchains")
 load("//msbuild/source_runtime:repositories.bzl", "standalone_repositories")
 load("//msbuild/source_sdk:repositories.bzl", "source_repositories")
 
@@ -213,12 +213,11 @@ def _runtimes(ctx):
     update = ctx.getenv("RULES_MSBUILD_SDK_UPDATE", "").split(":", 1)[0]
     if update and update not in [sdk.name for mod in ctx.modules if mod.is_root for sdk in mod.tags.sdk]:
         fail("SDK update must name a dotnet.sdk declaration in the root module: " + update)
-    direct = []
-    dev = []
+    _reserve(names, "dotnet_toolchains")
+
+    # module_ctx visits the root first and omits non-root dev dependencies.
+    toolchains = {}
     for mod in ctx.modules:
-        if mod.is_root:
-            for tag in mod.tags.sdk + mod.tags.runtime:
-                (dev if ctx.is_dev_dependency(tag) else direct).append(tag.name)
         for sdk in mod.tags.sdk:
             _reserve(names, sdk.name)
             if bool(sdk.version) == bool(sdk.global_json):
@@ -230,6 +229,7 @@ def _runtimes(ctx):
                 if updating:
                     fail("Source SDK and runtime pins cannot roll forward. Edit the exact version instead.")
                 _developer_sdk(ctx, sdk, names)
+                toolchains[sdk.name] = []
                 continue
             version, metadata = _sdk_pin(ctx, sdk, policies, facts, updating)
             platforms = _platforms(sdk)
@@ -242,6 +242,7 @@ def _runtimes(ctx):
                 _reserve(names, name)
                 repositories[platform] = name
                 sdk_archive(name = name, version = version, runtime_version = locked["runtime"], platform = platform, **locked["platforms"][platform])
+            toolchains[sdk.name] = platforms
             sdk_toolchains(name = sdk.name, repositories = repositories, update_name = sdk.name if mod.is_root else "", version = version, runtime_version = locked["runtime"])
         for runtime in mod.tags.runtime:
             _reserve(names, runtime.name)
@@ -273,11 +274,12 @@ def _runtimes(ctx):
                 _runtime_archive(name = name, version = runtime.version, platform = platform, kind = runtime.kind or "coreclr", **locked["platforms"][platform])
             _runtime_aliases(name = runtime.name, repositories = repositories)
 
+    sdk_toolchain_hub(name = "dotnet_toolchains", sdks = toolchains)
+
+    # Imports are optional for SDK users. Leave use_repo choices to the caller.
     return ctx.extension_metadata(
         reproducible = True,
         facts = {"sdk-v1": facts, "runtime-v1": runtime_facts, "sdk-policy-v1": policies},
-        root_module_direct_deps = direct,
-        root_module_direct_dev_deps = dev,
     )
 
 _dotnet_runtime = tag_class(attrs = {
@@ -290,7 +292,7 @@ _dotnet_runtime = tag_class(attrs = {
 })
 
 _dotnet_sdk = tag_class(attrs = {
-    "name": attr.string(mandatory = True),
+    "name": attr.string(default = "dotnet"),
     "version": attr.string(),
     "global_json": attr.label(),
     "metadata_urls": attr.string_list(),
