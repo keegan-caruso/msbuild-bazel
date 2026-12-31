@@ -63,6 +63,9 @@ internal static partial class Preparation
         {
             defaults["properties"]!["TargetOS"] = "linux";
             defaults["properties"]!["TargetArchitecture"] = platform[6..];
+            // Match ProjectSync.RuntimeMappings. ILLink otherwise replaces the
+            // compiler's mapped PDB path with the absolute sandbox path.
+            defaults["properties"]!["DeterministicSourcePaths"] = "true";
             foreach (string name in new[] { "ManagedProjectToBuild", "MonoAotCrossCompiler", "SetScriptCommands", "AnyProject", "NonNetCoreAppProject" })
                 defaults["evaluationItems"]!.AsArray().Add(name);
             Merge(defaults["documents"]!, Read(Combine(Upstream, "runtime_test_documents.json")));

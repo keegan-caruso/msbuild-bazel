@@ -65,6 +65,8 @@ internal static partial class Preparation
         Require(!restore.ContainsKey("restoreReuseInputs") && restore["projectDefaults"]!["evaluationReuseInputs"] == null, "Unexpected restore reuse");
         var arm = ExpandContract("linux-arm64", true, true);
         var x64 = ExpandContract("linux-x64", true, true);
+        Require((string?)arm["projectDefaults"]!["properties"]!["DeterministicSourcePaths"] == "true",
+            "ILLink must preserve mapped symbol paths");
         Require((string?)x64["projectDefaults"]!["properties"]!["TargetArchitecture"] == "x64", "Expected x64");
         Require(JsonNode.DeepEquals(x64, JsonNode.Parse(arm.ToJsonString().Replace("arm64", "x64"))), "Unexpected x64 differences");
         const string vb = "src/libraries/Microsoft.VisualBasic.Core/src/Microsoft.VisualBasic.Core.vbproj";
