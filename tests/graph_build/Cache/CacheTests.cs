@@ -48,10 +48,12 @@ internal static class CacheTests
             catch (ArgumentException) { continue; }
             throw new InvalidOperationException("Accepted invalid cache URL");
         }
-        using var proxy = CacheServer.Proxy(cache.Url, false);
+        // Kestrel may reject an incomplete request before it reaches the handler.
+        // Keep its counters separate from the two complete PUT requests below.
+        using (var malformed = CacheServer.Proxy(cache.Url, false))
         using (var tcp = new TcpClient())
         {
-            await tcp.ConnectAsync(IPAddress.Loopback, new Uri(proxy.Url).Port);
+            await tcp.ConnectAsync(IPAddress.Loopback, new Uri(malformed.Url).Port);
             using var stream = tcp.GetStream();
             await stream.WriteAsync(Encoding.ASCII.GetBytes($"PUT {ac} HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nX-Trailer: "));
             tcp.Client.Shutdown(SocketShutdown.Send);
@@ -59,6 +61,7 @@ internal static class CacheTests
             string? line = await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5));
             Check(line == null || !line.Contains(" 200 "), "Accepted truncated chunk trailers");
         }
+        using var proxy = CacheServer.Proxy(cache.Url, false);
         using var chunked = new HttpRequestMessage(HttpMethod.Put, proxy.Url + cas) { Content = new ByteArrayContent(data) };
         chunked.Headers.TransferEncodingChunked = true;
         using var put = await client.SendAsync(chunked);
@@ -71,7 +74,7 @@ internal static class CacheTests
         proxy.Phase = "consumer";
         await Put(proxy.Url + cas, data, 403);
         Check(cache.Requests["consumer|PUT|403"] == 1 && cache.Requests["consumer|GET|200"] == 1 &&
-            cache.Reads["consumer|cas"] == 1 && proxy.Counts["PUT"] == 3 && proxy.Counts["PUTRequestBytes"] == data.Length * 2 &&
+            cache.Reads["consumer|cas"] == 1 && proxy.Counts["PUT"] == 2 && proxy.Counts["PUTRequestBytes"] == data.Length * 2 &&
             proxy.Counts["GETResponseBytes"] == data.Length && cache.GetBytes["consumer"] == data.Length, "Phase accounting");
         await ProxyResponses(ac, cas, client);
     }
