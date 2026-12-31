@@ -10,9 +10,17 @@ def _group_json(record):
         deps = record.deps,
     ))
 
-def _source_sets(srcs, shared, dependencies):
-    # Classify direct declaration Files once. All downstream scopes share the
-    # content and staging sets without enumerating their source closures.
+def source_sets(srcs, shared = [], dependencies = []):
+    """Classify authored inputs once for an ordinary contract or a group.
+
+    Args:
+      srcs: Direct authored source Files.
+      shared: Direct shared source Files.
+      dependencies: Direct ProjectGroupInfo providers.
+
+    Returns:
+      Content, staging and coverage sets shared by Sync, Restore and Build.
+    """
     local = list({file: True for file in srcs + shared})
     compile_files = tuple([file for file in local if file.extension == "cs"])
     non_compile = depset([file for file in local if file.extension != "cs"])
@@ -50,7 +58,7 @@ def declare_group(ctx, projects, srcs, shared, source_paths, shared_paths, depen
     owned_srcs = depset(srcs)
     shared_srcs = depset(shared)
     closure_srcs = depset(transitive = [owned_srcs, shared_srcs] + [dep.closure_srcs for dep in dependencies])
-    source_set = _source_sets(srcs, shared, dependencies)
+    source_set = source_sets(srcs, shared, dependencies)
     project_paths = sorted(projects)
     multiple = len(project_paths) > 1 or bool(dependencies)
     record = struct(

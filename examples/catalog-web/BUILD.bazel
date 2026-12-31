@@ -41,18 +41,14 @@ msbuild_contract(
 
 msbuild_graph(
     name = "build",
-    srcs = SOURCES,
     contract = ":contract",
     managed_sdk = True,
-    package_lock = "@nuget//:packages",
 )
 
 msbuild_graph(
     name = "publish",
-    srcs = SOURCES,
     contract = ":contract",
     managed_sdk = True,
-    package_lock = "@nuget//:packages",
     target = "Publish",
 )
 

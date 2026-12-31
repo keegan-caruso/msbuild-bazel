@@ -108,6 +108,31 @@ internal sealed partial class Scenario
         Assets(cleanTests, "tests", "Tests");
         Build([]);
 
+        // The ordinary contract supplies both source bytes and the package inventory.
+        // Repeating identical declarations remains valid, independent of source order.
+        Append(BuildFile, """
+
+            TEST_FILES = glob(["Tests/*"])
+            msbuild_contract(name="locked", projects=["Tests/Tests.csproj"], srcs=TEST_FILES+COMMON,
+                qualification="restore", package_lock=":lock_tests")
+            msbuild_graph(name="inherited_graph", contract=":locked", cache_restore=True)
+            msbuild_graph(name="explicit_graph", contract=":locked", srcs=COMMON+TEST_FILES,
+                package_lock=":lock_tests", cache_restore=False)
+            msbuild_graph(name="wrong_sources", contract=":locked", srcs=TEST_FILES)
+            msbuild_graph(name="extra_sources", contract=":locked", srcs=TEST_FILES+COMMON+["App/Program.cs"])
+            msbuild_graph(name="other_lock", contract=":locked", package_lock=":lock_app")
+            msbuild_graph(name="wrong_root", contract=":locked", source_root="Tests")
+
+            """);
+        Bazel("build", "//:inherited_graph", "//:explicit_graph", "--jobs=1");
+        Check(Cached("inherited") && !Cached("explicit"), "Expected cached and fresh ordinary Restore");
+        Check(JsonNode.DeepEquals(InventoryFiles("bazel-bin/inherited_graph.graph/workspace"),
+            InventoryFiles("bazel-bin/explicit_graph.graph/workspace")), "Inherited locked graph output parity");
+        foreach (string invalid in new[] { "wrong_sources", "extra_sources" })
+            Contains(Fails("build", "//:" + invalid, "--jobs=1"), "graph srcs must match the selected closure");
+        Contains(Fails("build", "//:other_lock", "--jobs=1"), "require the package lock selected by Sync");
+        Contains(Fails("build", "//:wrong_root", "--jobs=1"), "workspace-relative sources from Sync");
+
         Append(LibraryLock, "\n");
         Build(["app_graph_restore"]);
         Assets(cleanApp, "app", "Library");
