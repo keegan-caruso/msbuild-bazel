@@ -419,7 +419,9 @@ On macOS ARM64, `bazelisk test //tests/suites:managed_SyncInputs //tests/suites:
 
 ### Graph editor snapshots
 
-On macOS ARM64, `DesignTimeBuild` (`//tests/suites:design_time`) exports compiler inputs without compiling DLLs. Interactive Zed 1.28.1 + `csharp-ls` 0.29.0 verified hover, cross-project Go to Definition, preprocessor-symbol switching, and unsaved edits; the exporter now emits `graph.slnx` verified by MSBuild and `csharp-ls` canary loads. Manual refresh only (no writeback, analyzers, designers, or Windows launcher qualification). See [examples/graph-editor/README.md](../examples/graph-editor/README.md).
+The [managed exporter](../examples/graph-editor/README.md) writes a static `graph.slnx` from `DesignTimeBuild`. Run `bazelisk test //tests/suites:design_time //tests/suites:application_qualification` and the [cold and edited checks](../tests/graph_build/Applications/README.md). On macOS ARM64 with SDK 11.0.101, the managed self-test preserved literal compiler arguments, rejected ambiguous and in-tree exports, left the producer read-only and skipped invalid authored imports. It checked Zed arguments using a placeholder server.
+
+Earlier interactive checks with Zed 1.28.1 and `csharp-ls` 0.29.0 verified hover, cross-project Go to Definition, preprocessor-symbol switching and unsaved edits. Those results predate the managed exporter and the current 0.30.0 server pin. Refresh snapshots manually. Writeback, analyzers, designers and the Windows launcher remain unqualified.
 
 ### Local Debug watch and hot reload
 

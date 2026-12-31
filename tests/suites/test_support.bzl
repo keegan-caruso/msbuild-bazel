@@ -106,14 +106,13 @@ def _fixture_label(path):
         return "//tests/" + package + ":" + file
     return "//:" + path
 
-def fixture_test(name, src = None, data = [], sdk = False, project = None, artifacts = False):
+def fixture_test(name, src = None, data = [], project = None, artifacts = False):
     """Run a unittest module or managed qualification tool with declared inputs.
 
     Args:
         name: Bazel test name.
         src: Python entry point relative to the workspace.
         data: Additional workspace files or filegroup labels.
-        sdk: Supply the declared SDK for .NET subprocesses.
         artifacts: Supply the managed ArtifactTools commands.
         project: Repository-relative self-test project with a matching sources group.
     """
@@ -130,7 +129,7 @@ def fixture_test(name, src = None, data = [], sdk = False, project = None, artif
     if artifacts:
         inputs.append(":ArtifactTools")
         args.extend(["--artifacts", "$(rootpath :ArtifactTools)/ArtifactTools.dll"])
-    if sdk or project or artifacts:
+    if project or artifacts:
         inputs.extend(["@test_dotnet//:files", "@test_dotnet//:dotnet"])
         args.extend(["--dotnet", "$(rootpath @test_dotnet//:dotnet)"])
     py_test(

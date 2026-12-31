@@ -110,7 +110,7 @@ def contributor_tests(name = "contributor_tests"):
     fixture_test(
         name = "application_qualification",
         project = _GRAPH + "Applications/Applications.csproj",
-        data = [".bazelversion"],
+        data = [".bazelversion", "examples/graph-editor/server.sh"],
     )
     fixture_test(
         name = "cache_recovery",
