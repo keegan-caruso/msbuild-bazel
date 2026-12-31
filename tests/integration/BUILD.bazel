@@ -181,6 +181,18 @@ integration(
 )
 
 integration(
+    name = "cross_os_execution",
+    inherit = [
+        "RULES_MSBUILD_REMOTE_EXECUTOR",
+        "RULES_MSBUILD_REMOTE_TEST_EXECUTOR",
+    ],
+    platforms = [
+        "@platforms//os:osx",
+        "@platforms//cpu:aarch64",
+    ],
+)
+
+integration(
     name = "quickstart",
     steps = QUICKSTART,
 )

@@ -57,11 +57,16 @@ internal sealed partial class Scenario
         return $"""msbuild_nuget_package(name="{label}",package_id="{package}",version="{version}",archive="{Path.GetFileName(path)}",archive_sha256="{Hash(path)}",content_hash="{content}"{suffix})""";
     }
 
-    private void BoundTool(bool isolated)
+    private void PackNumber()
     {
         Write(Scratch + "/package/Number.csproj", SdkProject("<Version>1.0.0</Version>"));
         Write(Scratch + "/package/Code.cs", "public static class Number { public static int Value => 40; }");
         Run(HostDotnet, "pack", Scratch + "/package/Number.csproj", "-o", Consumer, "-p:UseSharedCompilation=false", "-p:NuGetAudit=false");
+    }
+
+    private void BoundTool(bool isolated)
+    {
+        PackNumber();
         Write("Helper/Helper.csproj", SdkProject(items: """<ItemGroup><PackageReference Include="Number" Version="1.0.0" /></ItemGroup>"""));
         Write("Helper/Code.cs", "public static class Helper { public static int Value() => Number.Value; }");
         Write("Tasks/Tasks.csproj", SdkProject("<CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>", """
