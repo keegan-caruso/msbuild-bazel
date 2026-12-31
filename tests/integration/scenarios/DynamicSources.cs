@@ -1,6 +1,6 @@
 internal sealed partial class Scenario
 {
-    private void DynamicSources()
+    public void DynamicSources()
     {
         DynamicSources(recursive: false);
         RestoreFixture();
@@ -37,7 +37,7 @@ internal sealed partial class Scenario
         QuickstartTargets();
         var generated = WorkerOutputs();
         string cache = Env("DYNAMIC_SOURCE_CACHE_URL");
-        string[] options = cache == "" ? WorkerFlags : [..WorkerFlags, "--remote_cache=" + cache, "--remote_cache_async=false", "--remote_download_outputs=all"];
+        string[] options = [Sandbox, .. CacheFlags(cache)];
         string? restored = null;
 
         void Exercise(string row, int expected)
@@ -48,13 +48,13 @@ internal sealed partial class Scenario
             Check((int)report["evaluatedProjects"]! >= 3 && !report.AsObject().ContainsKey("hits"), row);
             Check(generated == WorkerOutputs(), $"Generated graph changed during {row}");
             Copy("bazel-bin/graph.graph/report.json", $"{Temp}/{variant}-{row}.json");
-            if (row == "remote-recovery") RemoteHits(log, ("MSBuildGraphRestore", 1));
+            if (row == "remote-recovery") new ExecutionTrace(log).RemoteHits(("MSBuildGraphRestore", 1));
             else if (restored == null)
             {
                 restored = Hash(restore);
                 Check(!recursive || !Read(log).Contains("IgnoredTree.cs"), "Ignored tree in execution log");
             }
-            else Check(Hash(restore) == restored && !Actions(log).Any(a => (string?)a["mnemonic"] == "MSBuildGraphRestore"),
+            else Check(Hash(restore) == restored && !new ExecutionTrace(log).For("MSBuildGraphRestore").Any(),
                 $"Unexpected Restore during {row}");
         }
         static string[] Products() => (from project in new[] { "App", "Library", "Tests" }

@@ -3,7 +3,7 @@
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild/source_sdk:source_action.bzl", "sdk_layout", "sdk_zstd", "source_sdk")
 load("//msbuild/testing:internal.bzl", "NATIVE_TOOLS", "SHELL_TOOLCHAIN", "run_staged_graph")
-load(":helpers.bzl", "action", "failure_test", "request")
+load(":helpers.bzl", "action", "expose_output_groups", "failure_test", "request")
 
 _CommandInfo = provider("Files used by the graph command fixture.", fields = ["source", "tree", "output"])
 
@@ -146,8 +146,7 @@ def deferred_command_tests(name):
                 impl = lambda env, target, direct = direct, deferred = deferred, native = enabled, placeholder = case == "placeholder": _graph_args(env, target, direct, deferred, native, placeholder),
             )
     _archive_rule(name = "command_archive_input", tags = ["manual"])
-    for group in ["archive", "package"]:
-        native.filegroup(name = "command_" + group, srcs = [":command_archive_input"], output_group = group, tags = ["manual"])
+    expose_output_groups("command_archive_input", ["archive", "package"], prefix = "command")
     for large in [False, True]:
         target = name + "_sdk_" + ("large" if large else "empty")
         sdk_layout(

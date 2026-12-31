@@ -53,7 +53,7 @@ internal sealed partial class Qualification
         Fresh(output);
         string workspace = Combine(output, "bazel"), raw = Combine(output, "raw");
         SyntheticFixture(workspace, 4);
-        CopyTree(workspace, raw);
+        CopyWorkspace(workspace, raw);
         string[] startup = ["--output_base=" + Combine(output, "base"), "--ignore_all_rc_files"];
         if (Env("RULES_MSBUILD_BAZEL_MODE", "server") == "batch") startup = ["--batch", .. startup];
         var rows = new List<JsonNode>();
@@ -68,9 +68,9 @@ internal sealed partial class Qualification
             {
                 foreach (string edit in new[] { "cold", "noop", "body", "resource", "api" })
                 {
-                    if (edit == "body") Edit(leaf, "=> 1;", "=> 2;");
+                    if (edit == "body") EditFile(leaf, "=> 1;", "=> 2;");
                     if (edit == "resource") File.WriteAllText(resource, "changed");
-                    if (edit == "api") File.WriteAllText(leaf, Replace(original, "; }", "; public static int Added() => 3; }"));
+                    if (edit == "api") File.WriteAllText(leaf, ReplaceAnchor(original, "; }", "; public static int Added() => 3; }"));
                     string label = Combine(output, engine + "-" + edit), trace = label + ".execution.json";
                     string[] args = bazel
                         ? [.. startup, "build", "--jobs=2", "--disk_cache=", "--remote_cache=", "--output_groups=+diagnostics", "--execution_log_json_file=" + trace, "//:benchmark"]
@@ -87,7 +87,7 @@ internal sealed partial class Qualification
                     previous = implementation;
                     if (bazel)
                     {
-                        var actions = RecoveryTools.GraphActions(trace, "MSBuildGraph").Where(a => (bool?)a["cacheHit"] != true)
+                        var actions = ExecutionLogs.GraphActions(trace, "MSBuildGraph").Where(a => (bool?)a["cacheHit"] != true)
                             .Select(a => (string)a["targetLabel"]!).ToArray();
                         Require(actions.Length == (edit == "noop" ? 0 : 1), "Unexpected graph executions: " + label);
                         row["graphActions"] = JsonSerializer.SerializeToNode(actions);

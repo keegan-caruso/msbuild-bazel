@@ -1,7 +1,4 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Xml.Linq;
-using static System.IO.Path;
 
 internal static partial class Preparation
 {
@@ -20,40 +17,36 @@ internal static partial class Preparation
             .Order(StringComparer.Ordinal).ToArray();
         Require(assemblies.Length == 172 && assemblies.Distinct().Count() == 172, "Pinned upstream framework membership changed");
 
-        var temporary = Directory.CreateTempSubdirectory("runtime-product-inventory-");
-        try
+        using var temporary = new TemporaryDirectory("runtime-product-inventory-");
+        string scratch = temporary.FullName, root = Combine(scratch, "source");
+        CopyTree(source, root, name => name is ".git" or ".nuget" or "artifacts" || name.StartsWith("bazel-"));
+        var config = new XElement("configuration", new XElement("packageSources", new XElement("clear"),
+            new XElement("add", new XAttribute("key", "closed"), new XAttribute("value", feed))));
+        File.WriteAllText(Combine(root, "NuGet.config"), config.ToString(SaveOptions.DisableFormatting));
+        var env = new Dictionary<string, string>
         {
-            string scratch = temporary.FullName, root = Combine(scratch, "source");
-            CopyTree(source, root, name => name is ".git" or ".nuget" or "artifacts" || name.StartsWith("bazel-"));
-            var config = new XElement("configuration", new XElement("packageSources", new XElement("clear"),
-                new XElement("add", new XAttribute("key", "closed"), new XAttribute("value", feed))));
-            File.WriteAllText(Combine(root, "NuGet.config"), config.ToString(SaveOptions.DisableFormatting));
-            var env = new Dictionary<string, string>
-            {
-                ["DOTNET_ROOT"] = sdk, ["DOTNET_CLI_HOME"] = Combine(scratch, "home"), ["HOME"] = Combine(scratch, "home"),
-                ["NUGET_PACKAGES"] = Combine(scratch, "packages"), ["NUGET_HTTP_CACHE_PATH"] = Combine(scratch, "http"),
-                ["MSBUILDDISABLENODEREUSE"] = "1", ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1", ["DOTNET_NOLOGO"] = "1",
-            };
-            string[] properties = ["-p:Configuration=Release", "-p:TargetOS=linux", "-p:TargetArchitecture=" + architecture,
-                "-p:UseLocalTargetingRuntimePack=false", "-p:RestoreUseStaticGraphEvaluation=false"];
-            Run(dotnet, ["restore", Traversal, .. properties, "-p:NuGetAudit=false", "-p:RestoreLockedMode=true",
-                "-p:RestoreFallbackFolders=", "-p:RestoreAdditionalProjectFallbackFolders="], root, env, Combine(logs, "product-restore.log"));
+            ["DOTNET_ROOT"] = sdk, ["DOTNET_CLI_HOME"] = Combine(scratch, "home"), ["HOME"] = Combine(scratch, "home"),
+            ["NUGET_PACKAGES"] = Combine(scratch, "packages"), ["NUGET_HTTP_CACHE_PATH"] = Combine(scratch, "http"),
+            ["MSBUILDDISABLENODEREUSE"] = "1", ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1", ["DOTNET_NOLOGO"] = "1",
+        };
+        string[] properties = ["-p:Configuration=Release", "-p:TargetOS=linux", "-p:TargetArchitecture=" + architecture,
+            "-p:UseLocalTargetingRuntimePack=false", "-p:RestoreUseStaticGraphEvaluation=false"];
+        Run(dotnet, ["restore", Traversal, .. properties, "-p:NuGetAudit=false", "-p:RestoreLockedMode=true",
+            "-p:RestoreFallbackFolders=", "-p:RestoreAdditionalProjectFallbackFolders="], root, env, Combine(logs, "product-restore.log"));
 
-            JsonNode Query(string project, string target, string items, string? framework = null)
-            {
-                List<string> args = ["msbuild", project, "-nologo", "-verbosity:quiet", .. properties, "-t:" + target, "-getItem:" + items];
-                if (framework != null)
-                    args.AddRange(["-getProperty:TargetFileName,GenerateDocumentationFile,DebugType",
-                        "-p:TargetFramework=" + framework, "-p:BuildAllProjects=true"]);
-                return JsonNode.Parse(Run(dotnet, args, root, env))!;
-            }
-            var resolved = Query(Traversal, "ResolveP2PReferences", "ProjectReference");
-            Write(Combine(logs, "product-selection.json"), resolved);
-            return SelectProducers(root, assemblies, resolved, destination, mappings, (project, framework) =>
-                Query(project, project.StartsWith("src/coreclr/") ? "GetTargetPath" : "GetBinPlaceTargetFramework", "BinPlaceDir", framework),
-                architecture);
+        JsonNode Query(string project, string target, string items, string? framework = null)
+        {
+            List<string> args = ["msbuild", project, "-nologo", "-verbosity:quiet", .. properties, "-t:" + target, "-getItem:" + items];
+            if (framework != null)
+                args.AddRange(["-getProperty:TargetFileName,GenerateDocumentationFile,DebugType",
+                    "-p:TargetFramework=" + framework, "-p:BuildAllProjects=true"]);
+            return JsonNode.Parse(Run(dotnet, args, root, env))!;
         }
-        finally { temporary.Delete(true); }
+        var resolved = Query(Traversal, "ResolveP2PReferences", "ProjectReference");
+        Write(Combine(logs, "product-selection.json"), resolved);
+        return SelectProducers(root, assemblies, resolved, destination, mappings, (project, framework) =>
+            Query(project, project.StartsWith("src/coreclr/") ? "GetTargetPath" : "GetBinPlaceTargetFramework", "BinPlaceDir", framework),
+            architecture);
     }
 
     static string Relative(string root, string path)

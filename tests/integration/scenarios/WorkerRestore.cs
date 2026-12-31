@@ -2,7 +2,7 @@ using System.IO.Compression;
 
 internal sealed partial class Scenario
 {
-    void RestoreInputs()
+    public void RestoreInputs()
     {
         Write(BuildFile, """
             load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_sync")
@@ -49,8 +49,7 @@ internal sealed partial class Scenario
             WorkerRun(value, flags: [.. WorkerFlags, "--execution_log_json_file=" + log]);
             Check(Read(layout).TrimEnd('\n') == "yes\nP0", "Restore layout " + step);
             if (hit is null) return;
-            var rows = Actions(log).Where(a => (string?)a["mnemonic"] == "MSBuildGraphRestore" &&
-                (string?)a["targetLabel"] == "//:consumer_restore").ToArray();
+            var rows = new ExecutionTrace(log).For("MSBuildGraphRestore").Where(a => (string?)a["targetLabel"] == "//:consumer_restore").ToArray();
             Check((hit.Value || rows.Length == 1) && rows.All(a => ((bool?)a["cacheHit"] ?? false) == hit), "Restore cache " + step);
         }
         Build("seed", 1, false);
@@ -72,7 +71,7 @@ internal sealed partial class Scenario
         Check((int)Json("bazel-bin/consumer.graph/report.json")["evaluatedProjects"]! >= 1, "Missing evaluation");
     }
 
-    void PackageCopies()
+    public void PackageCopies()
     {
         Copy(BuildFile + ".in", BuildFile);
         Copy(SdkRoot(), Scratch + "/package-sdk");
@@ -103,7 +102,7 @@ internal sealed partial class Scenario
         {
             Write(BuildFile, $$"""
                 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_package","msbuild_package_lock", "msbuild_sync")
-                msbuild_nuget_package(name="package",package_id="Fixture.Copy",version="1.0.0",archive="{{archive}}",archive_sha256="{{Hash(archive)}}",content_hash="{{Convert.ToBase64String(SHA512.HashData(File.ReadAllBytes(archive)))}}")
+                {{NugetArchive("package", "Fixture.Copy", "1.0.0", archive)}}
                 msbuild_package_lock(name="packages",packages=[":package"])
                 msbuild_sync(name="sync",package_lock=":packages",projects=["P2/P2.csproj"],mappings="copies.json")
                 """ + "\n");

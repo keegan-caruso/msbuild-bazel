@@ -4,7 +4,7 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "MSBuildPackageInfo", "MSBuildPackageLockInfo", "msbuild_nuget_package", "msbuild_package_lock")
 load("//msbuild:nuget.bzl", "nuget_inventory")
 load("//msbuild/testing:defs.bzl", "msbuild_graph")
-load(":helpers.bzl", "action", "failure_test", "paths", "request")
+load(":helpers.bzl", "action", "dual_mode_test", "failure_test", "paths", "request")
 
 def _closures(env, targets):
     package = targets.package[MSBuildPackageInfo]
@@ -112,10 +112,4 @@ def packages_tests(name):
         package_lock = ":" + name + "_diamond",
         tags = ["manual"],
     )
-    analysis_test(name = name + "_managed_staging", target = ":" + name + "_graph", config_settings = {
-        str(Label("//msbuild:native_helpers")): False,
-    }, impl = lambda env, target: _staging(env, target, False))
-    analysis_test(name = name + "_unified_staging", target = ":" + name + "_graph", config_settings = {
-        "//command_line_option:extra_toolchains": [str(Label(":native_launcher_unified_" + platform)) for platform in ["osx", "linux_arm64", "linux_x64"]],
-        str(Label("//msbuild:native_helpers")): False,
-    }, impl = lambda env, target: _staging(env, target, True))
+    dual_mode_test(name + "_{mode}_staging", _staging, target = ":" + name + "_graph")

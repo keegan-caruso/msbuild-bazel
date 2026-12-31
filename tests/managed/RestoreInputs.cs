@@ -1,8 +1,6 @@
-using System.Security.Cryptography;
-using System.Text.Json;
 using RulesMSBuild;
 
-public sealed class RestoreInputs : InputFixture
+public sealed class RestoreInputs : ContractFixture
 {
     [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
     private static extern bool CreateHardLink(string name, string existing, nint securityAttributes);
@@ -14,7 +12,7 @@ public sealed class RestoreInputs : InputFixture
         var attributes = Directory.EnumerateFileSystemEntries(SDK, "*", SearchOption.AllDirectories)
             .ToDictionary(path => path, File.GetAttributes);
         var watched = new[] { "MSBuild.dll", dependency }.Select(name => Path.Combine(SelectedSdk, name))
-            .ToDictionary(path => path, path => SHA256.HashData(File.ReadAllBytes(path)));
+            .ToDictionary(path => path, path => Digest(path));
         using (var temp = new TemporaryFolder())
         {
             string managed = Directory.CreateDirectory(temp.At("managed-temp")).FullName;
@@ -36,17 +34,16 @@ public sealed class RestoreInputs : InputFixture
             }
             string selected = Path.Combine(declared, "sdk", SdkVersion);
             Assert.True(Path.Combine(selected, dependency).Length > 260);
-            var result = Run(Dotnet, [Runner, Root, selected, App, .. Resolve],
-                env: new Dictionary<string, string?> { ["DOTNET_ROOT"] = SDK, ["SystemTemp"] = managed, ["TEMP"] = managed, ["TMP"] = managed });
-            Assert.True(result.Code == 0, result.Stdout + result.Stderr);
-            Assert.True((bool)Configuration(Graph())["CompilerReferencesComplete"]!);
+            DotnetRun([Runner, Root, selected, App, .. Qualify],
+                env: new Dictionary<string, string?> { ["DOTNET_ROOT"] = SDK, ["SystemTemp"] = managed, ["TEMP"] = managed, ["TMP"] = managed }).Check();
+            Assert.True((bool)First()["CompilerReferencesComplete"]!);
             Assert.Empty(Directory.EnumerateFileSystemEntries(managed, "msbuild-view-*"));
             Assert.Empty(Directory.EnumerateFileSystemEntries(managed, "msb-*"));
         }
         foreach (var (path, mode) in attributes)
             Assert.Equal(mode, File.GetAttributes(path));
         foreach (var (path, digest) in watched)
-            Assert.Equal(digest, SHA256.HashData(File.ReadAllBytes(path)));
+            Assert.Equal(digest, Digest(path));
     }
 
     [Fact]
@@ -86,10 +83,8 @@ public sealed class RestoreInputs : InputFixture
             """);
         Sync();
         using var temp = new TemporaryFolder();
-        File.Move(PathOf(Contract), temp.At(Contract));
-        File.Delete(PathOf(Declaration));
-        var result = Run(Dotnet, [GraphRunner, "action", Root, temp.At(Contract), temp.At("report.json")]);
-        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        MoveContract(temp);
+        GraphAction(temp).Check();
     }
 
     [Fact]
@@ -115,7 +110,7 @@ public sealed class RestoreInputs : InputFixture
             ["RULES_MSBUILD_GRAPH_SINGLE_NODE"] = "1",
             ["DOTNET_ROOT"] = SDK
         };
-        Sync(mapping, Resolve, entry: entry, env: environment);
+        Sync(mapping, Qualify, entry: entry, env: environment);
         environment["ProbeExpected"] = "yes";
         environment["RULES_MSBUILD_GRAPH_ARGS"] = """["-p:ProbeValue=first","/P:probevalue=second","-property:ProbeValue=third","/Property:PROBEVALUE=a = b"]""";
         foreach (string mode in new[] { "prepare", "action" })
@@ -126,8 +121,7 @@ public sealed class RestoreInputs : InputFixture
             List<string> args = [GraphRunner, mode, workspace, PathOf(Contract), temp.At("report.json")];
             if (mode == "prepare")
                 args.Add(temp.At("output"));
-            var result = Run(Dotnet, args, env: environment);
-            Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+            DotnetRun(args, env: environment).Check();
         }
     }
 
@@ -141,16 +135,14 @@ public sealed class RestoreInputs : InputFixture
             },
             ToolProperties: new() { ["CustomTool"] = ".graph-tools/custom/tool" },
             EntryProperties: new() { [App] = new() { ["EntryValue"] = "fixed" } });
-        Write(Contract, JsonSerializer.Serialize(contract));
+        Json(Contract, contract);
         void Reject(string argument, string message)
         {
             var env = new Dictionary<string, string?>
             {
-                ["RULES_MSBUILD_GRAPH_ARGS"] = JsonSerializer.Serialize(new[] { argument })
+                ["RULES_MSBUILD_GRAPH_ARGS"] = Serialize(new[] { argument })
             };
-            var result = Run(Dotnet, [GraphRunner, "action", Root, PathOf(Contract), PathOf("report.json")], env: env);
-            Assert.NotEqual(0, result.Code);
-            Assert.Contains(message, result.Stderr);
+            GraphAction(env: env).Reject(message);
         }
         Reject("-t:Clean", "Unsupported graph argument");
         Reject("-p:Missing", "Unsupported graph argument");
@@ -175,11 +167,11 @@ public sealed class RestoreInputs : InputFixture
         var inputs = Strings(Graph()["Restore"]!["Inputs"]);
         Assert.Contains("Program.cs", inputs);
         Assert.Contains(App, inputs);
-        string generated = Read(Declaration);
+        string generated = Read(Bzl);
         Assert.Contains("Program.cs", generated.Split("prepared_restore = struct(")[1]);
         Sync(new { projectDefaults = new { preparedRestore = true } }, flags);
         Assert.DoesNotContain("Program.cs", Strings(Graph()["Restore"]!["Inputs"]));
-        Assert.DoesNotContain("Program.cs", Read(Declaration).Split("prepared_restore = struct(")[1]);
+        Assert.DoesNotContain("Program.cs", Read(Bzl).Split("prepared_restore = struct(")[1]);
         var disabled = new { preparedRestore = false };
         foreach (object mapping in new[] { new { projectDefaults = disabled }, Mapping(App, disabled) })
         {

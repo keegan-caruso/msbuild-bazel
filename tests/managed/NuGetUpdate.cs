@@ -32,8 +32,8 @@ public sealed class NuGetUpdate : NuGetFixture
               <Target Name="Build" />
             </Project>
             """);
-        var result = Run(Dotnet, args);
-        var output = result.Stdout + result.Stderr;
+        var result = DotnetRun(args);
+        var output = result.Output;
         Assert.NotEqual(0, result.Code);
         Assert.Contains("existing locks were left unchanged", output);
         Assert.Contains("bridge/Bridge.vcxproj (RestoreProjectStyle=Unknown)", output);
@@ -108,7 +108,7 @@ public sealed class NuGetUpdate : NuGetFixture
             """);
         var args = Update(Root, "src/lib/App.csproj");
         ExpectSuccess(args);
-        var manifest = JsonNode.Parse(Read("nuget.lock.json"))!;
+        var manifest = ReadJson("nuget.lock.json");
         Assert.NotNull(manifest["configDigests"]!["src/lib/NuGet.Config"]);
         Assert.Contains("src/lib/packages.lock.json", manifest["lockFiles"]!.AsArray().Select(item => item!.GetValue<string>()));
         ExpectSuccess([.. args, "--check"]);
@@ -132,18 +132,18 @@ public sealed class NuGetUpdate : NuGetFixture
               </Target>
             </Project>
             """);
-        var result = Run(Dotnet, Update(Root, "App.csproj"));
+        var result = DotnetRun(Update(Root, "App.csproj"));
         Assert.NotEqual(0, result.Code);
-        Assert.Contains("NuGet config changed", result.Stdout + result.Stderr);
+        Assert.Contains("NuGet config changed", result.Output);
         Assert.Equal(original, Read("nuget.lock.json"));
         Assert.Equal(EmptySources, Read("nuget.config"));
 
         if (!File.Exists(PathOf("NuGet.Config")))
         {
             Write("NuGet.Config", EmptySources);
-            var ambiguous = Run(Dotnet, Update(Root, "App.csproj"));
+            var ambiguous = DotnetRun(Update(Root, "App.csproj"));
             Assert.NotEqual(0, ambiguous.Code);
-            Assert.Contains("unambiguous authored root", ambiguous.Stdout + ambiguous.Stderr);
+            Assert.Contains("unambiguous authored root", ambiguous.Output);
             Assert.Equal(original, Read("nuget.lock.json"));
         }
     }

@@ -8,7 +8,7 @@ filegroup(
 )
 
 exports_files(
-    glob([
+    ["upstream/wpf/native.json"] + glob([
         "*.cs.txt",
         "*.py",
         "upstream/*.json",
@@ -49,8 +49,7 @@ qualification_sources(
     directory = "Cache",
     shared = [
         "upstream/Qualification/Products.cs",
-        "//tests/runtime:Measurement/RecoveryTools.cs",
-        "//tests/source_sdk:Qualification/QualificationHost.cs",
+        "//tests/support:harness_sources",
     ],
 )
 
@@ -63,8 +62,7 @@ filegroup(
 
 _APP = [
     "//tests/managed:GraphChain.cs",
-    "//tests/runtime:Measurement/RecoveryTools.cs",
-    "//tests/source_sdk:Qualification/QualificationHost.cs",
+    "//tests/support:harness_sources",
 ]
 
 qualification_sources(
@@ -84,7 +82,7 @@ qualification_sources(
     directory = "DesktopQualification",
     shared = [
         "//tests/desktop/packs:WinFormsProducts.cs.txt",
-        "//tests/runtime:Measurement/RecoveryTools.cs",
+        "//tests/support:harness_sources",
     ],
 )
 
@@ -96,6 +94,7 @@ qualification_sources(
         "Cache/Guard.cs",
         "//tests/runtime:Measurement/RecoveryTools.cs",
         "//tests/runtime:Preparation/RuntimePins.cs",
+        "//tests/support:harness_sources",
         "//tools/ProjectSync:StarlarkLiteral.cs",
     ],
 )

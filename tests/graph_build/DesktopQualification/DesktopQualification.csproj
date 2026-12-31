@@ -10,7 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="*.cs" />
-    <Compile Include="../../runtime/Measurement/RecoveryTools.cs" />
     <Compile Include="../../desktop/packs/WinFormsProducts.cs.txt" />
+    <Compile Include="../../support/*.cs" />
   </ItemGroup>
 </Project>

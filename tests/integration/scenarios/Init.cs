@@ -3,7 +3,7 @@ internal sealed partial class Scenario
     private string InitModule(string module) =>
         FixtureSdk(module, $"version = \"11.0.101\", platforms = [\"{Rid}\"],");
 
-    private void Init()
+    public void Init()
     {
         const string init = "@rules_msbuild//:init", build = "BUILD.bazel", defs = "graph.generated.bzl";
         const string global = "global.json", module = "MODULE.bazel", mappings = "mappings.json";

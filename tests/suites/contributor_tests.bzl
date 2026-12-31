@@ -42,76 +42,38 @@ def contributor_tests(name = "contributor_tests"):
         args = ["$(rootpath //tests/analysis:sdk_commands)", "$(rootpath @test_dotnet//:dotnet)"],
         data = ["//tests/analysis:sdk_commands", "@test_dotnet//:dotnet", "@test_dotnet//:files"],
     )
-    fixture_test(
-        name = "source_sdk_sdk_benchmark",
-        project = _GRAPH + "Benchmarks/Benchmarks.csproj",
-        data = [
-            ".bazelversion",
-            "global.json",
-            "scripts/toolchains.json",
-            _SDK + "sdk_declarations.bzl",
-            "//msbuild/source_sdk:pin-linux-arm64-11.json",
-        ],
-    )
-    fixture_test(
-        name = "source_sdk_qualification",
-        artifacts = True,
-        project = _SDK + "Qualification/Qualification.csproj",
-        data = _TEMPLATES + [
-            "global.json",
-            ".bazelversion",
-            "//tests/source_sdk:scenarios",
-        ],
-    )
-    fixture_test(
-        name = "runtime_qualification",
-        project = _UPSTREAM + "Qualification/Qualification.csproj",
-        data = _PREPARATION,
-    )
-    fixture_test(
-        name = "runtime_preparation",
-        project = "tests/runtime/Preparation/Preparation.csproj",
-        data = _NATIVE + _PREPARATION + [
-            "//containers:debian-trixie.lock.json",
-            "//msbuild/source_runtime:10.0.16/source.json",
-            "//msbuild/source_runtime:10.0.16/linux-arm64/nuget.lock.json",
-            "//tests/graph_build:runtime_verifier",
-            "scripts/toolchains.json",
-        ],
-    )
-    fixture_test(
-        name = "runtime_measurement",
-        project = "tests/runtime/Measurement/Measurement.csproj",
-        data = [".bazelversion"],
-    )
-    fixture_test(
-        name = "runtime_host",
-        project = "tests/host_tooling/RuntimeHost/RuntimeHost.csproj",
-        data = [
-            ".bazelversion",
-            "global.json",
-            "//msbuild:debian-trixie.sha256",
-            "//containers:debian-trixie.lock.json",
-            "examples/source-runtime-app/source.json",
-            "scripts/toolchains.json",
-            "scripts/setup-source-runtime.sh",
-            "scripts/setup-runtime-demo.sh",
-            "scripts/source_runtime/bazel-options.sh",
-            "scripts/source_runtime/extract-rules.sh",
-            "scripts/source_runtime/relay.sh",
-            "tests/host_tooling/RuntimeHost/container.sh",
-        ],
-    )
-    fixture_test(
-        name = "application_qualification",
-        project = _GRAPH + "Applications/Applications.csproj",
-        data = [".bazelversion", "examples/graph-editor/server.sh"],
-    )
-    fixture_test(
-        name = "cache_recovery",
-        project = _GRAPH + "Cache/Cache.csproj",
-        data = [".bazelversion"],
-    )
+    preparation = _NATIVE + _PREPARATION + [
+        "//containers:debian-trixie.lock.json",
+        "//msbuild/source_runtime:10.0.16/source.json",
+        "//msbuild/source_runtime:10.0.16/linux-arm64/nuget.lock.json",
+        "//tests/graph_build:runtime_verifier",
+        "scripts/toolchains.json",
+    ]
+    host = [
+        ".bazelversion",
+        "global.json",
+        "//msbuild:debian-trixie.sha256",
+        "//containers:debian-trixie.lock.json",
+        "examples/source-runtime-app/source.json",
+        "scripts/toolchains.json",
+        "scripts/setup-source-runtime.sh",
+        "scripts/setup-runtime-demo.sh",
+        "scripts/source_runtime/bazel-options.sh",
+        "scripts/source_runtime/extract-rules.sh",
+        "scripts/source_runtime/relay.sh",
+        "tests/host_tooling/RuntimeHost/container.sh",
+    ]
+    for target, project, inputs in [
+        ("source_sdk_sdk_benchmark", _GRAPH + "Benchmarks", [".bazelversion", "global.json", "scripts/toolchains.json", _SDK + "sdk_declarations.bzl", "//msbuild/source_sdk:pin-linux-arm64-11.json"]),
+        ("source_sdk_qualification", _SDK + "Qualification", _TEMPLATES + ["global.json", ".bazelversion", "//tests/source_sdk:scenarios"]),
+        ("runtime_qualification", _UPSTREAM + "Qualification", _PREPARATION),
+        ("runtime_preparation", "tests/runtime/Preparation", preparation),
+        ("runtime_measurement", "tests/runtime/Measurement", [".bazelversion"]),
+        ("runtime_host", "tests/host_tooling/RuntimeHost", host),
+        ("application_qualification", _GRAPH + "Applications", [".bazelversion", "examples/graph-editor/server.sh"]),
+        ("cache_recovery", _GRAPH + "Cache", [".bazelversion"]),
+    ]:
+        fixture_test(name = target, project = project + "/" + project.split("/")[-1] + ".csproj", data = inputs, artifacts = target == "source_sdk_qualification")
     runtime_strip_test(name = "source_sdk_runtime_strip")
     suites = {
         "host_tooling": [":cache_recovery", ":runtime_host"],

@@ -44,7 +44,7 @@ qualification_sources(
     directory = "Preparation",
     shared = [
         "//tests/graph_build:upstream/verifier/Program.cs",
-        "Measurement/RecoveryTools.cs",
+        "//tests/support:harness_sources",
         "//tools/ArtifactTools:NativeVersions.cs",
         "//tools/ProjectSync:StarlarkLiteral.cs",
     ],
@@ -53,5 +53,8 @@ qualification_sources(
 qualification_sources(
     name = "runtime_measurement",
     directory = "Measurement",
-    shared = ["//tests/graph_build:upstream/Qualification/Products.cs"],
+    shared = [
+        "//tests/graph_build:upstream/Qualification/Products.cs",
+        "//tests/support:harness_sources",
+    ],
 )

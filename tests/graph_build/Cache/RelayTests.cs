@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -7,19 +6,18 @@ internal static partial class Relay
 {
     internal static void Test(string tempDirectory)
     {
-        static void Check(bool value, string message) { if (!value) throw new InvalidDataException(message); }
-        Check(Endpoint("https://cache.example:8443/path", false) == ("cache.example", 8443), "HTTPS endpoint");
-        Check(Endpoint("https://cache.example", false).Port == 443 && Endpoint("http://cache.example", true).Port == 80, "Default relay port");
+        Require(Endpoint("https://cache.example:8443/path", false) == ("cache.example", 8443), "HTTPS endpoint");
+        Require(Endpoint("https://cache.example", false).Port == 443 && Endpoint("http://cache.example", true).Port == 80, "Default relay port");
         foreach (string url in new[] { "http://cache.example", "https://127.0.0.1", "https://user:secret@cache.example", "https://bad%20host", "https://cache.example?q=1", "https://cache.example#fragment" })
         {
             bool rejected = false;
             try { Endpoint(url, false); } catch (ArgumentException) { rejected = true; }
-            Check(rejected, "Accepted invalid relay endpoint: " + url);
+            Require(rejected, "Accepted invalid relay endpoint: " + url);
         }
         string hosts = Path.Combine(tempDirectory, "relay-hosts");
         File.WriteAllText(hosts, "127.0.0.1 localhost # cache.example");
         MapHost(hosts, "cache.example"); MapHost(hosts, "cache.example");
-        Check(File.ReadAllText(hosts) == "127.0.0.1 localhost # cache.example\n127.0.0.1 cache.example\n", "Repeated host mapping");
+        Require(File.ReadAllText(hosts) == "127.0.0.1 localhost # cache.example\n127.0.0.1 cache.example\n", "Repeated host mapping");
         if (!Socket.OSSupportsUnixDomainSockets) return;
         // Bazel runfiles/temp roots can exceed AF_UNIX's small path limit.
         string sockets = Path.Combine(OperatingSystem.IsWindows() ? Path.GetTempPath() : "/tmp", "msb-relay-" + Guid.NewGuid().ToString("N")[..12]);
@@ -45,16 +43,16 @@ internal static partial class Relay
                 var response = Task.Run(async () =>
                 {
                     byte[] request = await Receive(target, limit.Token);
-                    Check(request.SequenceEqual(bytes), "Relay request bytes changed");
+                    Require(request.SequenceEqual(bytes), "Relay request bytes changed");
                     Array.Reverse(request);
                     await Send(target, request, limit.Token);
                     target.Shutdown(SocketShutdown.Send);
                 });
                 await Send(client, bytes, limit.Token); client.Shutdown(SocketShutdown.Send);
-                Check((await Receive(client, limit.Token)).SequenceEqual(bytes.Reverse()), "Relay response bytes changed");
+                Require((await Receive(client, limit.Token)).SequenceEqual(bytes.Reverse()), "Relay response bytes changed");
                 await response;
             }
-            Check(!File.Exists(path), "Listener left its socket behind");
+            Require(!File.Exists(path), "Listener left its socket behind");
             foreach (bool reverse in new[] { false, true })
             {
                 await Drain(reverse, 0); // An open peer cannot retain a half-closed connection forever.
@@ -74,16 +72,16 @@ internal static partial class Relay
                 var pump = Pump(left, right, TimeSpan.FromMilliseconds(180), limit.Token);
                 request.Shutdown(SocketShutdown.Send);
                 var watch = Stopwatch.StartNew();
-                Check((await Receive(response, limit.Token)).Length == 0, "Half-close was not forwarded");
+                Require((await Receive(response, limit.Token)).Length == 0, "Half-close was not forwarded");
                 for (int i = 0; i < chunks; i++)
                 {
                     await Task.Delay(60, limit.Token);
                     await Send(response, [(byte)'x'], limit.Token);
                     byte[] value = new byte[1];
-                    Check(await request.ReceiveAsync(value, SocketFlags.None, limit.Token) == 1 && value[0] == 'x', "Reverse drain lost progress");
+                    Require(await request.ReceiveAsync(value, SocketFlags.None, limit.Token) == 1 && value[0] == 'x', "Reverse drain lost progress");
                 }
                 await pump.WaitAsync(limit.Token);
-                Check(watch.Elapsed >= TimeSpan.FromMilliseconds(chunks == 6 ? 350 : 100) && watch.Elapsed < TimeSpan.FromSeconds(3), "Drain was not bounded or extended");
+                Require(watch.Elapsed >= TimeSpan.FromMilliseconds(chunks == 6 ? 350 : 100) && watch.Elapsed < TimeSpan.FromSeconds(3), "Drain was not bounded or extended");
             }
         }
 
@@ -97,10 +95,10 @@ internal static partial class Relay
                 left.SendBufferSize = right.SendBufferSize = request.ReceiveBufferSize = 4096;
                 var pump = Pump(left, right, TimeSpan.FromMilliseconds(180), limit.Token);
                 request.Shutdown(SocketShutdown.Send);
-                Check((await Receive(response, limit.Token)).Length == 0, "Blocked test half-close");
+                Require((await Receive(response, limit.Token)).Length == 0, "Blocked test half-close");
                 var write = Send(response, new byte[8 * 1024 * 1024], limit.Token);
                 await pump.WaitAsync(TimeSpan.FromSeconds(3));
-                Check(!limit.IsCancellationRequested, "Blocked drain exceeded its own deadline");
+                Require(!limit.IsCancellationRequested, "Blocked drain exceeded its own deadline");
                 limit.Cancel();
                 try { await write; } catch (Exception error) when (error is OperationCanceledException or SocketException) { }
             }

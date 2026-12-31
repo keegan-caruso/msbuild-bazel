@@ -1,7 +1,4 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text.Json.Nodes;
-using static System.IO.Path;
 
 internal static partial class Preparation
 {
@@ -26,7 +23,7 @@ internal static partial class Preparation
             "test" => ["//:app_test", "//:runtime_test"],
             _ => throw new ArgumentException("Expected build, test or run")
         };
-        var command = RecoveryTools.Bazel(Root, (string)state["workspace"]!,
+        var command = BazelRunner.Command(Root, (string)state["workspace"]!,
             ["--nosystem_rc", "--nohome_rc", "--noworkspace_rc", "--output_base=" + Combine(output, "bazel"),
              action, .. targets, "--jobs=1", "--strategy=MSBuildGraph=linux-sandbox"]);
         foreach (var (key, value) in saved) command.Environment[key] = (string?)value;
@@ -67,7 +64,7 @@ internal static partial class Preparation
         void Stage(string name, Action<string> action)
         {
             if (completed.Any(item => (string?)item == name)) return;
-            Require(new DriveInfo(GetFullPath(volume)).AvailableFreeSpace >= 12L << 30, "At least 12 GiB physical host headroom is required");
+            RequireSpace(new DriveInfo(GetFullPath(volume)), 12, "At least 12 GiB physical host headroom is required");
             Console.WriteLine("Source runtime: " + name);
             var start = Stopwatch.StartNew();
             var log = Combine(output, "reports", name + ".log");
@@ -130,35 +127,31 @@ internal static partial class Preparation
 
     static void TestLinuxSetup()
     {
-        var folder = Directory.CreateTempSubdirectory();
-        try
+        using var folder = new TemporaryDirectory();
+        var output = folder.FullName;
+        var wrapper = Combine(output, "bazelisk.sh");
+        File.WriteAllText(wrapper, "owned");
+        var state = new JsonObject
         {
-            var output = folder.FullName;
-            var wrapper = Combine(output, "bazelisk.sh");
-            File.WriteAllText(wrapper, "owned");
-            var state = new JsonObject
+            ["workspace"] = Combine(output, "workspace"), ["bazelCacheReadOnly"] = true, ["bazelWrapperSha256"] = Digest(wrapper),
+            ["environment"] = new JsonObject
             {
-                ["workspace"] = Combine(output, "workspace"), ["bazelCacheReadOnly"] = true, ["bazelWrapperSha256"] = Digest(wrapper),
-                ["environment"] = new JsonObject
-                {
-                    ["RULES_MSBUILD_BAZELISK"] = wrapper, ["RULES_MSBUILD_BAZEL"] = "/retired", ["USE_BAZEL_VERSION"] = "9.4.0",
-                    ["DOTNET_CLI_USE_MSBUILD_SERVER"] = "true", ["MSBUILDUSESERVER"] = "1"
-                }
-            };
-            var run = LinuxCommand(output, state, "run", ["--describe-runtime", "argument with spaces"]);
-            Require(run.WorkingDirectory == Combine(output, "workspace") && run.ArgumentList.Contains("//:app") &&
-                run.ArgumentList.TakeLast(3).SequenceEqual(["--", "--describe-runtime", "argument with spaces"]), "Run arguments");
-            foreach (var action in new[] { "build", "run", "test" })
-            {
-                var cmd = LinuxCommand(output, state, action, []);
-                Require(cmd.FileName == wrapper && cmd.Environment["RULES_MSBUILD_BAZEL"] == wrapper &&
-                    cmd.Environment["USE_BAZEL_VERSION"] == "9.4.0" && cmd.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] == "false" &&
-                    cmd.Environment["MSBUILDUSESERVER"] == "0", "Saved environment");
-                if (action == "test") Require(cmd.ArgumentList.Contains("--nocache_test_results") && cmd.ArgumentList.Contains("//:runtime_test"), "Test arguments");
+                ["RULES_MSBUILD_BAZELISK"] = wrapper, ["RULES_MSBUILD_BAZEL"] = "/retired", ["USE_BAZEL_VERSION"] = "9.4.0",
+                ["DOTNET_CLI_USE_MSBUILD_SERVER"] = "true", ["MSBUILDUSESERVER"] = "1"
             }
-            File.WriteAllText(wrapper, "changed");
-            Reject(() => LinuxCommand(output, state, "build", []), "missing or changed");
+        };
+        var run = LinuxCommand(output, state, "run", ["--describe-runtime", "argument with spaces"]);
+        Require(run.WorkingDirectory == Combine(output, "workspace") && run.ArgumentList.Contains("//:app") &&
+            run.ArgumentList.TakeLast(3).SequenceEqual(["--", "--describe-runtime", "argument with spaces"]), "Run arguments");
+        foreach (var action in new[] { "build", "run", "test" })
+        {
+            var cmd = LinuxCommand(output, state, action, []);
+            Require(cmd.FileName == wrapper && cmd.Environment["RULES_MSBUILD_BAZEL"] == wrapper &&
+                cmd.Environment["USE_BAZEL_VERSION"] == "9.4.0" && cmd.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] == "false" &&
+                cmd.Environment["MSBUILDUSESERVER"] == "0", "Saved environment");
+            if (action == "test") Require(cmd.ArgumentList.Contains("--nocache_test_results") && cmd.ArgumentList.Contains("//:runtime_test"), "Test arguments");
         }
-        finally { folder.Delete(true); }
+        File.WriteAllText(wrapper, "changed");
+        Reject(() => LinuxCommand(output, state, "build", []), "missing or changed");
     }
 }

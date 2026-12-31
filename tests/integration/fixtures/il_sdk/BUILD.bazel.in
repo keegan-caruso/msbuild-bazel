@@ -1,4 +1,0 @@
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_update")
-load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_sync")
-msbuild_sync(name = "sync", projects = ["App/App.csproj"], package_lock = "@packages//:packages", qualification = "auto", mappings = "mappings.json")
-msbuild_nuget_update(name = "update_packages", projects = ["App/App.csproj"], mappings = "mappings.json")

@@ -2,7 +2,7 @@ using System.IO.Compression;
 
 internal sealed partial class Scenario
 {
-    private void GeneratedPackage()
+    public void GeneratedPackage()
     {
         WindowsSdk();
         void Project(string folder, string project, string code, params string[] extraOutputs)
@@ -58,21 +58,16 @@ internal sealed partial class Scenario
         Contains(Fails("run", app), "must be Bazel action outputs");
     }
 
-    private void PackageLocks()
+    public void PackageLocks()
     {
         string archives = Path.Combine(Consumer, "packages"), host = Path.GetFullPath(Env("INTEGRATION_HOST"), runfiles);
         Directory.CreateDirectory(archives);
         foreach (var (version, value) in new[] { ("1.0.0", 11), ("2.0.0", 22) })
-            foreach (string name in new[] { "Core", "Api" })
-            {
-                string dir = Scratch + "/" + name + version;
-                Write($"{dir}/{name}.csproj", $"<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net11.0</TargetFramework><Version>{version}</Version></PropertyGroup>" +
-                    (name == "Api" ? $"<ItemGroup><PackageReference Include=\"Core\" Version=\"{version}\" /></ItemGroup>" : "") + "</Project>");
-                Write(dir + "/Code.cs", name == "Core" ? $"public static class Core {{ public static int Value => {value}; }}" :
-                    "public static class Api { public static int Value => Core.Value; }");
-                Run(host, "pack", $"{dir}/{name}.csproj", "-o", archives, "-p:RestoreSources=" + archives,
-                    "-p:NuGetAudit=false", "-p:UseSharedCompilation=false");
-            }
+        {
+            PackPackage("Core", version, archives, $"public static class Core {{ public static int Value => {value}; }}", host: host);
+            PackPackage("Api", version, archives, "public static class Api { public static int Value => Core.Value; }",
+                $"""<ItemGroup><PackageReference Include="Core" Version="{version}" /></ItemGroup>""", host);
+        }
         Write("App/Program.cs", "#if DEBUG\nSystem.Console.WriteLine(Api.Value);\n#else\n#error Expected Debug\n#endif");
         string Declarations(string version, bool complete = true)
         {
@@ -80,8 +75,7 @@ internal sealed partial class Scenario
             foreach (string name in new[] { "Core", "Api" })
             {
                 string archive = $"packages/{name}.{version}.nupkg";
-                text += $"msbuild_nuget_package(name=\"{name}\",package_id=\"{name}\",version=\"{version}\",archive=\"{archive}\",archive_sha256=\"{Hash(archive)}\",content_hash=\"{Convert.ToBase64String(SHA512.HashData(File.ReadAllBytes(archive)))}\"," +
-                    (name == "Api" && complete ? "deps=[\":Core\"]" : "") + ")\n";
+                text += NugetArchive(name, name, version, archive, name == "Api" && complete ? ",deps=[\":Core\"]" : "") + "\n";
             }
             return text + "msbuild_package_lock(name=\"packages\",packages=[\":Api\"])\nmsbuild_sync(name=\"sync\",projects=[\"App/App.csproj\"],configuration=\"Debug\",framework=\"net11.0\",package_lock=\":packages\")\n";
         }
@@ -109,6 +103,7 @@ internal sealed partial class Scenario
         Bazel("run", "//:sync");
         Append(BuildFile, graph + other);
         App(22); App(11, "other");
+        Bazel("build", "//:graph", "--output_groups=workspace");
         foreach (var (name, version) in new[] { ("App", "2.0.0"), ("Other", "1.0.0") })
         {
             var libraries = Json($"{GraphWorkspace}/{name}/bin/Debug/net11.0/{name}.deps.json")["libraries"]!.AsObject();
@@ -127,28 +122,24 @@ internal sealed partial class Scenario
         Write("NuGet.Config", $"<configuration><packageSources><add key=\"ambient\" value=\"{archives}\"/></packageSources></configuration>");
         string missing = Fails("run", "//:sync");
         Check(missing.Contains("NU1101") || missing.Contains("NU1102"), missing);
-        using (var package = ZipFile.Open("packages/Api.2.0.0.nupkg", ZipArchiveMode.Update))
-            foreach (var (path, text) in new[] {
-                ("buildTransitive/Api.props", "<Project><PropertyGroup><DefineConstants>$(DefineConstants);PACKAGE_BUILD</DefineConstants></PropertyGroup></Project>"),
-                ("buildTransitive/Api.targets", """
-                    <Project><ItemGroup><Content Include="$(MSBuildThisFileDirectory)message.txt" Link="message.txt" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
-                    <Target Name="GeneratePackageCode" BeforeTargets="CoreCompile">
-                    <Error Condition="!Exists('$(MSBuildProjectDirectory)/../shared/value.txt')" Text="Missing declared package input value.txt"/>
-                    <ReadLinesFromFile File="$(MSBuildProjectDirectory)/../shared/value.txt"><Output TaskParameter="Lines" PropertyName="GeneratedValue"/></ReadLinesFromFile>
-                    <WriteLinesToFile File="$(IntermediateOutputPath)Package.g.cs" Lines="public static class Generated { public static int Value =&gt; $(GeneratedValue)%3B }" Overwrite="true"/>
-                    <ItemGroup><Compile Include="$(IntermediateOutputPath)Package.g.cs" /></ItemGroup></Target></Project>
-                    """), ("buildTransitive/message.txt", "package-content") })
-            {
-                using var writer = new StreamWriter(package.CreateEntry(path).Open()); writer.Write(text);
-            }
+        WriteZip("packages/Api.2.0.0.nupkg", ZipArchiveMode.Update,
+            ("buildTransitive/Api.props", "<Project><PropertyGroup><DefineConstants>$(DefineConstants);PACKAGE_BUILD</DefineConstants></PropertyGroup></Project>"),
+            ("buildTransitive/Api.targets", """
+                <Project><ItemGroup><Content Include="$(MSBuildThisFileDirectory)message.txt" Link="message.txt" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+                <Target Name="GeneratePackageCode" BeforeTargets="CoreCompile">
+                <Error Condition="!Exists('$(MSBuildProjectDirectory)/../shared/value.txt')" Text="Missing declared package input value.txt"/>
+                <ReadLinesFromFile File="$(MSBuildProjectDirectory)/../shared/value.txt"><Output TaskParameter="Lines" PropertyName="GeneratedValue"/></ReadLinesFromFile>
+                <WriteLinesToFile File="$(IntermediateOutputPath)Package.g.cs" Lines="public static class Generated { public static int Value =&gt; $(GeneratedValue)%3B }" Overwrite="true"/>
+                <ItemGroup><Compile Include="$(IntermediateOutputPath)Package.g.cs" /></ItemGroup></Target></Project>
+                """), ("buildTransitive/message.txt", "package-content"));
         Write(BuildFile, Declarations("2.0.0").Replace("name=\"sync\",", "name=\"sync\",qualification=\"none\","));
         Contains(Fails("run", "//:sync"), "build/content assets");
         Write("shared/value.txt", "42");
         Write("App/Program.cs", "#if !PACKAGE_BUILD\n#error Missing restored package props\n#endif\nSystem.Console.WriteLine(Generated.Value); System.Console.WriteLine(System.IO.File.ReadAllText(\"message.txt\"));");
-        Write(BuildFile, Declarations("2.0.0").Replace("name=\"sync\",", "name=\"sync\",qualification=\"auto\",package_inputs=[\"shared/value.txt\"],"));
+        Write(BuildFile, Declarations("2.0.0").Replace("name=\"sync\",", "name=\"sync\",package_inputs=[\"shared/value.txt\"],"));
         var before = FileHashes("App").ToArray();
         Bazel("run", "//:sync"); Bazel("run", "//:sync", "--", "--check");
-        Check(before.SequenceEqual(FileHashes("App")), "Package sync changed authored inputs");
+        AssertTreeParity("App", before, "Package sync changed authored inputs");
         Append(BuildFile, graph);
         string[] output = BazelStdout("run", "//:app").Split('\n', StringSplitOptions.TrimEntries);
         Check(output.Contains("42") && output.Contains("package-content"), "Generated package output");

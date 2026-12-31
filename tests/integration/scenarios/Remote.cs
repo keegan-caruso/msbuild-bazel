@@ -53,7 +53,7 @@ internal sealed partial class Scenario
             Check((int)report["evaluatedProjects"]! >= nodes && !report.AsObject().ContainsKey("hits"), report.ToString());
             if (kind != "SDK") Check((bool)report["preparedRestore"]!, "Expected prepared Restore");
             if (!proof) Check(File.ReadLines(events).Any(l => JsonNode.Parse(l)!["testResult"] != null), "Missing test result");
-            if (consumer && row == phase) RemoteHits(log, ("MSBuildGraph", 1));
+            if (consumer && row == phase) new ExecutionTrace(log).RemoteHits(("MSBuildGraph", 1));
             var files = complete ? InventoryFiles(GraphWorkspace, "bazel-bin/graph.graph/intermediates") : InventoryFiles(GraphWorkspace);
             Check(files.Count > 0, "No recovered files");
             if (proof) Check(Hash(GraphWorkspace + "/Utility/out/proof.txt") == Hash(GraphWorkspace + "/Consumer/bin/Release/net10.0/proof.txt"), "Proof copy");
@@ -87,13 +87,12 @@ internal sealed partial class Scenario
     {
         foreach (string project in new[] { "src/Library", "src/App", "tests/Tests" })
             Check(Read($"bazel-bin/graph.graph/intermediates/{project}/obj/Release/net10.0/import-state.txt").Trim() == "True", project);
-        var actions = Actions(log);
-        JsonNode[] Select(string name) => actions.Where(a => (string?)a["mnemonic"] == name).ToArray();
+        var trace = new ExecutionTrace(log);
         bool Hit(JsonNode a) => (bool?)a["cacheHit"] == true;
         JsonNode? Summary(JsonNode[] rows) => JsonSerializer.SerializeToNode(rows.Select(a => new { cacheHit = Hit(a), runner = (string?)a["runner"] }));
-        var restore = Select("MSBuildGraphRestore");
-        var graph = Select("MSBuildGraph");
-        Check(Select("TestRunner").Any(a => !Hit(a)), "Tests must execute afresh");
+        var restore = trace.For("MSBuildGraphRestore").ToArray();
+        var graph = trace.For("MSBuildGraph").ToArray();
+        Check(trace.Executed("TestRunner").Any(), "Tests must execute afresh");
         Check(graph.Length == 1 && Hit(graph[0]) == (row == "consumer"), "Unexpected graph execution " + row);
         record["machine"] = Environment.MachineName;
         record["workspace"] = Consumer;
@@ -109,7 +108,7 @@ internal sealed partial class Scenario
             "Require an independent relocated consumer");
         if (row is "consumer" or "fresh-build")
         {
-            RemoteHits(log, ("MSBuildGraphRestore", 1));
+            trace.RemoteHits(("MSBuildGraphRestore", 1));
             return;
         }
         Check(restore.All(Hit), "Unexpected Restore after edit");

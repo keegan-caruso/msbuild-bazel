@@ -13,12 +13,7 @@ internal static partial class Program
 
     static bool Compiled(JsonNode node) => node.Strings("OutputDirectories").Any() || node.Strings("OutputFiles").Any();
 
-    static string ReplaceOne(string text, string from, string to)
-    {
-        var parts = text.Split(from);
-        Require(parts.Length == 2, "Expected one occurrence of " + from);
-        return parts[0] + to + parts[1];
-    }
+    static string ReplaceOne(string text, string from, string to) => ReplaceAnchor(text, from, to, unique: true);
 
     static string Instrument(string original, string marker)
     {
@@ -74,7 +69,7 @@ internal static partial class Program
         public GraphEdit(string root, string marker)
         {
             path = Combine(root, marker);
-            Fresh(path);
+            RequireFresh(path);
             generated = new SavedFile(Combine(root, Generated));
             generated.Edit(Instrument(generated.Text, marker));
         }

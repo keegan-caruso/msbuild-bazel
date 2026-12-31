@@ -1,9 +1,6 @@
-using System.Diagnostics;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text.Json.Nodes;
-using static System.IO.Path;
 
 internal static partial class Preparation
 {
@@ -74,7 +71,7 @@ internal static partial class Preparation
                 Require(owned is bootstrap or seedBase || GetFullPath(owned).StartsWith(preparation + "/"), "Unexpected cleanup path");
                 string oldBase = owned is bootstrap or seedBase ? owned : Combine(owned, "sync-bazel");
                 if (Directory.Exists(oldBase))
-                    RunProcess(RecoveryTools.Bazel(Root, Root, ["--output_base=" + oldBase, "shutdown"]));
+                    RunProcess(BazelRunner.Command(Root, Root, ["--output_base=" + oldBase, "shutdown"]));
                 Directory.Delete(owned, true);
             }
             action(Evidence(name) + ".log");
@@ -85,7 +82,7 @@ internal static partial class Preparation
         Step("tools", log =>
         {
             Require(Run(Combine(SdkRoot, "dotnet"), ["--version"], Root, log: log).Trim() == SdkVersion, "Unexpected SDK version");
-            var bazel = RunProcess(RecoveryTools.Bazel(Root, Root, ["--version"]), log).Trim();
+            var bazel = RunProcess(BazelRunner.Command(Root, Root, ["--version"]), log).Trim();
             Require(bazel == "bazel " + version || bazel == "bazel " + version + "- (@non-git)", "Unexpected Bazel version");
         });
         using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
@@ -104,14 +101,14 @@ internal static partial class Preparation
             Step("acquisition", log =>
             {
                 string trace = Base + "/evidence/acquisition.execution.json";
-                ProcessStartInfo Bazel(params string[] command) => RecoveryTools.Bazel(Root, consumer + "/workspace",
+                ProcessStartInfo Bazel(params string[] command) => BazelRunner.Command(Root, consumer + "/workspace",
                     ["--nosystem_rc", "--nohome_rc", "--noworkspace_rc", "--output_base=" + bootstrap, .. command]);
                 try
                 {
                     RunProcess(Bazel("build", "//:packages", "//:graph_runner", "--jobs=1", "--disk_cache=",
                         "--remote_cache=" + cache, "--remote_cache_async=false", "--remote_download_outputs=all", "--remote_upload_local_results=false",
                         "--repository_cache=" + Base + "/repository-cache", "--lockfile_mode=error", "--execution_log_json_file=" + trace), log);
-                    Require(!RecoveryTools.GraphActions(trace, "MSBuildGraph", "MSBuildGraphRestore", "RuntimeNative").Any(),
+                    Require(!ExecutionLogs.GraphActions(trace, "MSBuildGraph", "MSBuildGraphRestore", "RuntimeNative").Any(),
                         "Acquisition must not build the managed/native graph");
                 }
                 finally { RunProcess(Bazel("shutdown")); }

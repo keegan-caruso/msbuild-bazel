@@ -6,67 +6,30 @@ load("//msbuild:graph.bzl", "msbuild_graph_generated")
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo")
 load("//msbuild/testing:defs.bzl", "msbuild_graph")
 load("//msbuild/testing:internal.bzl", "MSBuildGraphRestoreInfo", "RunnerSdkInfo")
+load(":graph_publication.bzl", "ordinary_consumer")
 load(":helpers.bzl", "action", "failure_test")
 
 def _payload(ctx):
     return {"sdk": ctx.attr.payload[DefaultInfo].files, "sdk_identity": {file: True for file in ctx.files.payload}}
 
-def _sync_view_impl(ctx):
-    original = ctx.attr.original[ProjectGroupContractsInfo]
-    contract = ctx.attr.original[DefaultInfo].files.to_list()[0]
-    return [DefaultInfo(files = depset([contract])), ProjectGroupContractsInfo(
-        label = ctx.label,
-        group = original.group,
-        contracts = original.contracts,
-        plans = original.plans,
-        selection_errors = original.selection_errors,
-        configuration = original.configuration,
-        framework = original.framework,
-        dotnet = original.dotnet,
-        sdk_version = original.sdk_version,
-        package_lock = original.package_lock,
-        restore_sources_only = original.restore_sources_only,
-        compile_placeholders = original.compile_placeholders,
-        **_payload(ctx),
-    )]
+def _view_impl(ctx):
+    original = ctx.attr.original
+    files = original[DefaultInfo]
+    overrides = _payload(ctx)
+    if ProjectGroupContractsInfo in original:
+        provider_type = ProjectGroupContractsInfo
+        overrides["label"] = ctx.label
+        files = DefaultInfo(files = depset([files.files.to_list()[0]]))
+    elif MSBuildGraphRestoreInfo in original:
+        provider_type = MSBuildGraphRestoreInfo
+    else:
+        provider_type = MSBuildGraphInfo
+    source = original[provider_type]
+    fields = {key: getattr(source, key) for key in dir(source) if key not in ["to_json", "to_proto"]}
+    return [files, provider_type(**(fields | overrides))]
 
-_sync_view = rule(implementation = _sync_view_impl, attrs = {
-    "original": attr.label(providers = [ProjectGroupContractsInfo], default = ":product_leaf_contract"),
-    "payload": attr.label(mandatory = True, cfg = "exec"),
-})
-
-def _graph_view_impl(ctx):
-    graph = ctx.attr.original[MSBuildGraphInfo]
-    return [ctx.attr.original[DefaultInfo], MSBuildGraphInfo(
-        target = graph.target,
-        directory = graph.directory,
-        boundary = graph.boundary,
-        artifacts = graph.artifacts,
-        intermediates = graph.intermediates,
-        contract = graph.contract,
-        dotnet = graph.dotnet,
-        projects = graph.projects,
-        coverage_sources = graph.coverage_sources,
-        **_payload(ctx),
-    )]
-
-_graph_view = rule(implementation = _graph_view_impl, attrs = {
-    "original": attr.label(providers = [MSBuildGraphInfo], default = ":product_leaf"),
-    "payload": attr.label(mandatory = True, cfg = "exec"),
-})
-
-def _restore_view_impl(ctx):
-    restore = ctx.attr.original[MSBuildGraphRestoreInfo]
-    return [ctx.attr.original[DefaultInfo], MSBuildGraphRestoreInfo(
-        directory = restore.directory,
-        contract = restore.contract,
-        runner = restore.runner,
-        scope = getattr(restore, "scope", None),
-        **_payload(ctx),
-    )]
-
-_restore_view = rule(implementation = _restore_view_impl, attrs = {
-    "original": attr.label(providers = [MSBuildGraphRestoreInfo], default = ":safe_restore"),
+_view = rule(implementation = _view_impl, attrs = {
+    "original": attr.label(mandatory = True, providers = [[ProjectGroupContractsInfo], [MSBuildGraphInfo], [MSBuildGraphRestoreInfo]]),
     "payload": attr.label(mandatory = True, cfg = "exec"),
 })
 
@@ -98,9 +61,8 @@ def sdk_identity_tests(name):
     for variant in ["reordered", "different"]:
         payload = ":" + name + "_" + variant
         prefix = name + "_" + variant
-        _sync_view(name = prefix + "_sync", payload = payload, tags = ["manual"])
-        _graph_view(name = prefix + "_external", payload = payload, tags = ["manual"])
-        _restore_view(name = prefix + "_restore", payload = payload, tags = ["manual"])
+        for kind, original in [("sync", ":product_leaf_contract"), ("external", ":product_leaf"), ("restore", ":safe_restore")]:
+            _view(name = prefix + "_" + kind, original = original, payload = payload, tags = ["manual"])
         _runner_view(name = prefix + "_runner", payload = payload, tags = ["manual"])
         common = {"runner": ":runner_payload", "split_outputs": True, "tags": ["manual"]}
         msbuild_graph(name = prefix + "_group", contract = ":" + prefix + "_sync", group = ":product_leaf_contract", **common)
@@ -108,18 +70,7 @@ def sdk_identity_tests(name):
         msbuild_graph_generated(name = prefix + "_prepared", contract = "contract.json", srcs = ["App.csproj", "Source.cs"], restore = ":" + prefix + "_restore", **dict(common, split_outputs = False))
         msbuild_graph(name = prefix + "_direct", contract = ":product_leaf_contract", runner = ":" + prefix + "_runner", cache_restore = False, sandbox_inputs = True, split_outputs = True, tags = ["manual"])
         msbuild_graph(name = prefix + "_cached", contract = ":product_leaf_contract", runner = ":" + prefix + "_runner", cache_restore = True, split_outputs = True, tags = ["manual"])
-        msbuild_graph_generated(
-            name = prefix + "_ordinary_external",
-            contract = "contract.json",
-            srcs = ["App.csproj"],
-            entry_projects = ["Consumer/Consumer.csproj"],
-            project_references = {"Consumer/Consumer.csproj": ["Leaf/Leaf.csproj"], "Leaf/Leaf.csproj": []},
-            project_inputs = {"Consumer/Consumer.csproj": [], "Leaf/Leaf.csproj": []},
-            external_projects = [":" + prefix + "_external"],
-            project_outputs = {"Consumer/Consumer.csproj|net11.0": ["consumer", "Consumer.dll", "Library"], "Leaf/Leaf.csproj|net11.0": ["Leaf/bin/Release/net11.0", "Leaf.dll", "Library"]},
-            project_artifacts = {"Consumer/Consumer.csproj|net11.0": ["consumer/ref/Consumer.dll", "consumer/Consumer.pdb"], "Leaf/Leaf.csproj|net11.0": ["Leaf/obj/Release/net11.0/ref/Leaf.dll", "Leaf/bin/Release/net11.0/Leaf.pdb"]},
-            **common,
-        )
+        ordinary_consumer(prefix + "_ordinary_external", ":" + prefix + "_external")
         for case, message in [
             ("group", "Group Build and Restore require the SDK selected by Sync"),
             ("group_external", "External group Build must use the consumer SDK"),

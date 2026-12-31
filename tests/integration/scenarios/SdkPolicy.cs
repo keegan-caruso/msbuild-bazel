@@ -1,6 +1,6 @@
 internal sealed partial class Scenario
 {
-    private void SdkPolicy()
+    public void SdkPolicy()
     {
         string module = Read(ModuleFile);
         const string metadata = "policy-metadata.json", policyKey = "sdk-policy-v1", latest = "@latest_patch//:files";
@@ -14,7 +14,7 @@ internal sealed partial class Scenario
         }
         var data = new JsonObject { ["releases"] = releases };
         Save(metadata, data);
-        Write(ModuleFile, SdkExtension);
+        Write(ModuleFile, SdkExtensionModule);
         Write(BuildFile, """exports_files(glob(["*.json"]))""");
         var expected = new JsonObject();
         string PolicyKey(string version, string policy, bool preview) =>
@@ -22,7 +22,7 @@ internal sealed partial class Scenario
         void Case(string name, string version, string rollForward, bool allowPrerelease, string selected)
         {
             Write(name + ".json", JsonSerializer.Serialize(new { sdk = new { version, rollForward, allowPrerelease } }));
-            Append(ModuleFile, $"dotnet.sdk(name=\"{name}\",global_json=\"//:{name}.json\",platforms=[\"{Rid}\"],metadata_urls=[\"{SdkUri(metadata)}\"])\nuse_repo(dotnet,\"{name}\")\n");
+            Append(ModuleFile, ModuleBuilder.Register("sdk", name, $"global_json=\"//:{name}.json\"", metadata, Rid));
             if (rollForward != "disable") expected[PolicyKey(version, rollForward, allowPrerelease)] = selected;
         }
         Case("patch", "10.0.100", "patch", true, "10.0.100");

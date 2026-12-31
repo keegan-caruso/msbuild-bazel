@@ -1,6 +1,8 @@
+global using static SafePaths;
+global using static Harness;
 using System.Runtime.InteropServices;
 
-internal sealed partial class Qualification
+internal sealed partial class Qualification : BazelRunner
 {
     private static string Here => Combine(Rules, "tests/graph_build");
     private static string Sdk => Env("RULES_MSBUILD_DOTNET_ROOT", GetDirectoryName(Environment.ProcessPath!)!);
@@ -39,13 +41,6 @@ internal sealed partial class Qualification
         }
     }
 
-    private static void Replace(string file, string oldValue, string newValue)
-    {
-        string text = File.ReadAllText(file);
-        Require(text.Contains(oldValue), "Missing edit anchor in " + file);
-        File.WriteAllText(file, text.Replace(oldValue, newValue));
-    }
-
     private static string NewRoot(string path)
     {
         Require(new DirectoryInfo(path).LinkTarget is null, "Expected a fresh directory");
@@ -56,14 +51,7 @@ internal sealed partial class Qualification
     private static string Module(string workspace)
     {
         File.Copy(Combine(Rules, "global.json"), Combine(workspace, "global.json"));
-        File.WriteAllText(Combine(workspace, "MODULE.bazel"), $"""
-            module(name="graph_client")
-            bazel_dep(name="rules_msbuild",version="0.0.0")
-            local_path_override(module_name="rules_msbuild",path={Literal(Rules)})
-            dotnet=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet")
-            {Declaration}use_repo(dotnet,"dotnet")
-            register_toolchains("@dotnet//:all")
-            """);
+        File.WriteAllText(Combine(workspace, "MODULE.bazel"), WorkspaceFixtures.SdkModule("graph_client", Literal(Rules), Declaration.TrimEnd()));
         return Combine(workspace, "BUILD.bazel");
     }
 
@@ -72,15 +60,13 @@ internal sealed partial class Qualification
         string browser = desktop ? "" : options.Value("browser") ?? throw new ArgumentException("Expected --browser CHROME");
         string node = desktop ? "" : options.Value("node") ?? "node";
         string root = NewRoot(options.Paths(1).Single()), workspace = Combine(root, "workspace");
-        CopyTree(Combine(Rules, "tests/fixtures", desktop ? "avalonia" : "blazor-wasm"), workspace);
-        Replace(Combine(workspace, "MODULE.bazel"), "\"RULES_PATH\"", Literal(Rules));
-        Result Invoke(string label, params string[] args) =>
-            Run(workspace, ["--ignore_all_rc_files", "--output_base=" + Combine(root, "bazel"), .. args], Combine(root, label + ".log"), 1200);
-        try
+        CopyWorkspace(Combine(Rules, "tests/fixtures", desktop ? "avalonia" : "blazor-wasm"), workspace);
+        EditFile(Combine(workspace, "MODULE.bazel"), "\"RULES_PATH\"", Literal(Rules), all: true);
+        using (var session = new BazelSession(this, workspace, ["--ignore_all_rc_files", "--output_base=" + Combine(root, "bazel")], root, 1200))
         {
             string[] caches = desktop ? [] : ["--remote_cache=", "--disk_cache="];
-            Invoke("sync", ["run", "//:sync", "--jobs=2", .. caches]);
-            if (!desktop) Invoke("sync-check", "run", "//:sync", "--jobs=2", "--", "--check");
+            session.Invoke("sync", ["run", "//:sync", "--jobs=2", .. caches]);
+            if (!desktop) session.Invoke("sync-check", "run", "//:sync", "--jobs=2", "--", "--check");
             File.AppendAllText(Combine(workspace, "BUILD.bazel"), "\nload(\":graph.generated.bzl\", \"app_graph\")\n" +
                 (desktop ? """
                     load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary")
@@ -94,31 +80,31 @@ internal sealed partial class Qualification
                 var pin = Read(Combine(workspace, "nuget.lock.json"))["packages"]!.AsArray()
                     .Single(p => string.Equals((string)p!["id"]!, id, StringComparison.OrdinalIgnoreCase))!;
                 string version = (string)pin["version"]!;
-                string archive = Invoke("archives", "cquery", "@nuget//:archives", "--output=files").Output.Split('\n')
+                string archive = session.Invoke("archives", "cquery", "@nuget//:archives", "--output=files").Output.Split('\n')
                     .Select(line => line.Trim()).Single(line => GetFileName(line) == $"{id}.{version}.nupkg");
-                string execRoot = Invoke("root", "info", "execution_root").Output.Trim();
+                string execRoot = session.Invoke("root", "info", "execution_root").Output.Trim();
                 string path = Combine(execRoot, archive);
                 Require(Digest(path) == (string)pin["sha256"]!, "Static asset package mismatch");
                 System.IO.Compression.ZipFile.ExtractToDirectory(path, Combine(assets, ".nuget", id, version));
-                CopyTree(Combine(workspace, "App/wwwroot"), Combine(assets, "App/wwwroot"));
+                CopyWorkspace(Combine(workspace, "App/wwwroot"), Combine(assets, "App/wwwroot"));
             }
             string? original = null;
             List<object> runs = [];
             string prefix = desktop ? "desktop-v" : "wasm-v";
             foreach (string label in new[] { prefix + "1", prefix + "2" })
             {
-                if (original != null) Replace(Combine(workspace, desktop ? "App/MainWindow.axaml" : "App/Counter.razor"), prefix + "1", label);
+                if (original != null) EditFile(Combine(workspace, desktop ? "App/MainWindow.axaml" : "App/Counter.razor"), prefix + "1", label, all: true);
                 string graph = Combine(workspace, "bazel-bin", desktop ? "graph.graph" : "build.graph");
                 string staged = Combine(graph, "workspace");
                 if (desktop)
                 {
-                    var run = Invoke(label, "run", "--jobs=2", "//:app");
+                    var run = session.Invoke(label, "run", "--jobs=2", "//:app");
                     string receipt = $"platform=NSWindow content={label} clicks=2";
                     Require(run.Lines.Contains(receipt), receipt);
                 }
                 else
                 {
-                    Invoke(label, ["build", "//:build", "--jobs=2", "--output_groups=+intermediates", .. caches, $"--execution_log_json_file={Combine(root, label + "-execution.json")}"]);
+                    session.Invoke(label, ["build", "//:build", "--jobs=2", "--output_groups=+intermediates", .. caches, $"--execution_log_json_file={Combine(root, label + "-execution.json")}"]);
                     var report = Read(Combine(graph, "report.json"));
                     Require((int)report["compilerTasks"]! == 1, "Expected one compiler task");
                     Write(Combine(root, label + "-graph.json"), report);
@@ -141,10 +127,9 @@ internal sealed partial class Qualification
                 }
                 Console.WriteLine($"{label} passed two clicks, assembly {dll}");
             }
-            Invoke(desktop ? "sync-check" : "edited-sync-check", "run", "//:sync", "--jobs=2", "--", "--check");
+            session.Invoke(desktop ? "sync-check" : "edited-sync-check", "run", "//:sync", "--jobs=2", "--", "--check");
             if (!desktop) Write(Combine(root, "summary.json"), new { sdk = "11.0.101", bazel = Version,
                 packages = Read(Combine(workspace, "nuget.lock.json"))["packages"]!.AsArray().Count, runs });
         }
-        finally { Invoke("shutdown", "shutdown"); }
     }
 }

@@ -11,7 +11,7 @@ public sealed class GraphQualify : GraphFixture
         var before = Inspect();
         Assert.Equal(Contract["Projects"]!.AsObject().Select(p => p.Key).Order(), before.Select(p => p.Key).Order());
         Write("P0/Code.cs", "public class P0 { public static int Value() => 2; }");
-        Assert.True(JsonNode.DeepEquals(before, Inspect()));
+        EqualJson(before, Inspect());
         Write("P0/Extra.cs", "public class Extra {}");
         Assert.Contains("Undeclared graph input", Build("inspect", success: false).ToString());
         File.Delete(PathOf("P0/Extra.cs"));

@@ -11,10 +11,17 @@ internal static partial class Desktop
               </PropertyGroup>
             </Project>
             """;
+        string wpf = Combine(Graph, "upstream/wpf");
+        Require(Harness.JsonDigest(Harness.ReadMapping(Combine(wpf, "native.json"))) ==
+            "8934bd1e6e4a3d733a506369d9ac691c8b2e1035d5179b0ec1a6b890472bfe5e", "WPF native mapping changed");
         foreach (string name in new[] { "Build", "Runtime", "Verify" })
         {
+            // Compile in the disposable project, away from the per-user dotnet runfile cache.
             string dir = Fresh(Combine(root, "check-" + name));
-            Copy(Combine(Graph, "upstream/wpf", name + ".cs"), Combine(dir, name + ".cs"));
+            var driver = Combine(wpf, name + ".cs");
+            Copy(driver, Combine(dir, name + ".cs"));
+            Require(File.ReadLines(driver).Contains("#:include ../../../support/Harness.cs"), "Missing WPF harness include");
+            Copy(Combine(Root, "tests/support/Harness.cs"), Combine(dir, "Harness.cs"));
             Put(Combine(dir, "Check.csproj"), project);
             Compile(dir, "Check");
         }
@@ -64,10 +71,7 @@ internal static partial class Desktop
 
     static void CheckWpfPack(string root)
     {
-        string tool = Fresh(Combine(root, "tool"));
-        foreach (string file in new[] { "Directory.Build.props", "WpfPacks.csproj", "WpfPacks.cs.txt", "PackMetadata.cs.txt" })
-            Copy(Combine(Packs, file), Combine(tool, file));
-        string executable = Compile(tool, "WpfPacks");
+        string executable = CompilePackTool(Fresh(Combine(root, "tool")), "WpfPacks", "PackMetadata.cs.txt");
         string app = Fresh(Combine(root, "probe"));
         Put(Combine(app, "Probe.csproj"), """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>""");
         Put(Combine(app, "Program.cs"), "public class Probe { public int Value => 1; }");

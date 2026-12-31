@@ -28,7 +28,7 @@ internal sealed partial class Qualification
         Require(kib == 0 || Shake256.IsSupported, "Nonempty benchmark payloads require SHAKE256 support on Linux");
         Fresh(root);
         File.Copy(Combine(Rules, "global.json"), Combine(root, "global.json"));
-        if (sdkVersion != ReleaseSdkVersion) Edit(Combine(root, "global.json"), ReleaseSdkVersion, sdkVersion);
+        if (sdkVersion != ReleaseSdkVersion) EditFile(Combine(root, "global.json"), ReleaseSdkVersion, sdkVersion);
         string projectRoot = Combine(root, incrementalPrefix ?? "");
         var projects = new Dictionary<string, object>();
         var closure = new Dictionary<string, string[]>();
@@ -106,16 +106,8 @@ internal sealed partial class Qualification
     private static void FanoutModule(string root, string rules)
     {
         string platform = OperatingSystem.IsWindows() ? $",platforms=[{Literal(System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier)}]" : "";
-        File.WriteAllText(Combine(root, "MODULE.bazel"), $"""
-            module(name="graph_publication")
-            bazel_dep(name="rules_msbuild",version="0.0.0")
-            local_path_override(module_name="rules_msbuild",path={Literal(Resolved(rules).Replace('\\', '/'))})
-            dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
-            dotnet.sdk(name="dotnet",global_json="//:global.json"{platform})
-            use_repo(dotnet, "dotnet")
-            register_toolchains("@dotnet//:all")
-
-            """);
+        File.WriteAllText(Combine(root, "MODULE.bazel"), WorkspaceFixtures.SdkModule("graph_publication", Literal(Resolved(rules).Replace('\\', '/')),
+            $"""dotnet.sdk(name="dotnet",global_json="//:global.json"{platform})"""));
     }
 
     private void Publish(Options options)
@@ -131,7 +123,7 @@ internal sealed partial class Qualification
     private const string Restricted = """platform(name="restricted", parents=["@platforms//host"], constraint_values=["@rules_msbuild//msbuild:restricted_ipc"])""";
     private static void Executable(string root, bool version)
     {
-        Edit(Combine(root, Entry), "<PropertyGroup>", "<PropertyGroup><OutputType>Exe</OutputType><UseAppHost>false</UseAppHost>");
+        EditFile(Combine(root, Entry), "<PropertyGroup>", "<PropertyGroup><OutputType>Exe</OutputType><UseAppHost>false</UseAppHost>");
         File.WriteAllText(Combine(root, "Entry/Program.cs"), version
             ? "System.Console.WriteLine($\"{Entry.Value()} {System.Environment.Version}\");\n"
             : "System.Console.WriteLine(Entry.Value());\n");
@@ -196,7 +188,7 @@ internal sealed partial class Qualification
             use_repo(nuget,"nuget")
 
             """);
-        Edit(Combine(projectRoot, Project("Leaf1")), "</ItemGroup>", """<PackageReference Include="Iced" Version="1.17.0"/></ItemGroup>""");
+        EditFile(Combine(projectRoot, Project("Leaf1")), "</ItemGroup>", """<PackageReference Include="Iced" Version="1.17.0"/></ItemGroup>""");
         File.AppendAllText(Combine(projectRoot, "Leaf1/Code.cs"), "public class UsePackage {public static System.Type Data => typeof(Iced.Intel.Decoder);}\n");
         Executable(projectRoot, false);
         Dot(root, "restore", projectPrefix + Entry, "--source", feed, "--packages", Combine(root, ".cache/packages"), "--use-lock-file", "-m:1", "-p:NuGetAudit=false");

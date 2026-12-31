@@ -4,19 +4,6 @@ using System.Security.Cryptography;
 
 internal sealed partial class Qualification
 {
-    private static void FixtureArchive(string archive, params (string Name, string Text)[] entries)
-    {
-        Directory.CreateDirectory(GetDirectoryName(archive)!);
-        using var file = File.Create(archive);
-        using var stream = new GZipStream(file, CompressionLevel.Fastest);
-        using var tar = new TarWriter(stream);
-        foreach (var (name, text) in entries)
-        {
-            using var data = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text));
-            tar.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, name) { DataStream = data });
-        }
-    }
-
     private static void TestArchives(string root)
     {
         var project = Combine(root, "sdk.proj");

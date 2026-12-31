@@ -37,8 +37,8 @@ internal sealed partial class Scenario
         if (package)
         {
             string path = Scratch + "/package";
-            Write(path + "/Package.csproj", SdkProject("<PackageId>ReadOnly.Probe</PackageId>",
-                """<ItemGroup><None Include="ReadOnly.Probe.targets" Pack="true" PackagePath="buildTransitive/" /></ItemGroup>"""));
+            WriteProject(path + "/Package.csproj", "<PackageId>ReadOnly.Probe</PackageId>",
+                """<ItemGroup><None Include="ReadOnly.Probe.targets" Pack="true" PackagePath="buildTransitive/" /></ItemGroup>""");
             Write(path + "/Code.cs", "public static class PackageApi { public static int Value => 7; }");
             Write(path + "/ReadOnly.Probe.targets", """
                 <Project><Target Name="TryPackageWrite" BeforeTargets="CoreCompile" Condition="'$(AttemptPackageWrite)' == 'true'">
@@ -94,7 +94,7 @@ internal sealed partial class Scenario
             var report = Json(GraphReport);
             Check((bool)report["preparedRestore"]!, report.ToString());
             if (package) Check((bool)report["readOnlyPreparedPackages"]! && File.Exists(GraphWorkspace + "/P2/bin/Release/net11.0/Package.dll"), report.ToString());
-            int runs = Actions(trace).Count(a => (string?)a["mnemonic"] == "MSBuildGraphRestore" && (bool?)a["cacheHit"] != true);
+            int runs = new ExecutionTrace(trace).Executed("MSBuildGraphRestore").Count();
             Check(runs == (row is "seed" or "props" ? 1 : 0), $"{row}: {runs} Restore actions");
         }
         if (package)
@@ -106,7 +106,7 @@ internal sealed partial class Scenario
 
     private void ForwardedTypes()
     {
-        Write("Probe.csproj", SdkProject("<DefaultItemExcludes>$(DefaultItemExcludes);request.txt</DefaultItemExcludes>", """
+        WriteProject("Probe.csproj", "<DefaultItemExcludes>$(DefaultItemExcludes);request.txt</DefaultItemExcludes>", """
             <ItemGroup>
               <AdditionalFiles Include="types.txt" />
               <ForwardedType Include="$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/types.txt'))">
@@ -114,7 +114,7 @@ internal sealed partial class Scenario
               </ForwardedType>
             </ItemGroup>
             <Import Project="Gen.targets" />
-            """));
+            """);
         Write("types.txt", "Generated");
         Write("Gen.targets", """
             <Project><Target Name="CreateCompileSourceForForwardedTypes" BeforeTargets="CoreCompile">
