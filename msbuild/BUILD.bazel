@@ -45,6 +45,20 @@ filegroup(
     visibility = ["//:__pkg__"],
 )
 
+constraint_setting(name = "managed_graph_environment")
+
+constraint_value(
+    name = "debian13_managed_graph",
+    constraint_setting = ":managed_graph_environment",
+)
+
+constraint_setting(name = "native_runtime_environment")
+
+constraint_value(
+    name = "debian13_native_runtime",
+    constraint_setting = ":native_runtime_environment",
+)
+
 constraint_setting(name = "worker_environment")
 
 constraint_value(

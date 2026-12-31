@@ -98,8 +98,11 @@ internal sealed partial class Scenario
         foreach (var label in new[] { "//:native", "//:full" })
             Contains(Fails("aquery", label, generic, "--lockfile_mode=off"), "While resolving toolchains for target " + label);
 
+        const string native = generic + ",@rules_msbuild//msbuild/source_native:native_runtime_platform";
+        Contains(Fails("aquery", "//:full", native, "--lockfile_mode=off"), "While resolving toolchains for target //:full");
+
         var raw = BazelStdout("aquery", "mnemonic(\"MSBuild(Graph|GraphRestore|GraphBootstrap|Layout|NativeToolchainPackages|NativeToolchainArchive)|RuntimeNative|SourceSdk(Build|Component.*|Assemble)\", set(//:packages //:graph //:restore //:tool_layout //:bootstrap //:native //:full //:split))",
-            "--output=jsonproto", "--lockfile_mode=off", generic + ",@rules_msbuild//msbuild/source_native:source_build_platform");
+            "--output=jsonproto", "--lockfile_mode=off", native + ",@rules_msbuild//msbuild/source_native:source_build_platform");
         var graph = JsonNode.Parse(raw)!;
         var labels = graph["targets"]!.AsArray().ToDictionary(
             row => row!["id"]!.GetValue<int>(),
@@ -114,7 +117,7 @@ internal sealed partial class Scenario
         {
             ["//:full"] = worker,
             ["//:split"] = worker,
-            ["//:native"] = worker,
+            ["//:native"] = new(worker) { ["rules-msbuild-worker"] = "native_runtime_worker" },
             ["//:packages"] = new() { ["block-network"] = "1" },
             ["//:tool_layout"] = [],
             ["//:bootstrap"] = new() { ["block-network"] = "1" },
@@ -132,10 +135,11 @@ internal sealed partial class Scenario
                 row => row!["value"]!.GetValue<string>());
             Check(actual.Count == want.Count && want.All(kv => actual.TryGetValue(kv.Key, out var v) && v == kv.Value),
                 $"Unexpected executionInfo for {label}: {JsonSerializer.Serialize(actual)}");
-            if (label is "//:native" or "//:full" or "//:split")
+            if (label is "//:full" or "//:split")
                 Contains(action["executionPlatform"]!.ToString(), "//msbuild/source_native:source_build_platform");
             if (label == "//:native")
             {
+                Contains(action["executionPlatform"]!.ToString(), "//msbuild/source_native:native_runtime_platform");
                 var args = action["arguments"]!.AsArray().Select(item => item!.GetValue<string>()).ToArray();
                 Check(args[2] == "--worker" && args[3].EndsWith("/msbuild/debian-trixie.sha256", StringComparison.Ordinal)
                     && args[4] == "sdk/sdk.txt" && args[5] == "Source.cs" && args[6].EndsWith("/native.generated/runtime.tar", StringComparison.Ordinal),

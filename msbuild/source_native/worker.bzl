@@ -1,8 +1,16 @@
 """Execution constraints for pinned source-build workers."""
 
-SOURCE_WORKER = [
+MANAGED_WORKER = [
     str(Label("@platforms//os:linux")),
     str(Label("@platforms//cpu:aarch64")),
+    str(Label("//msbuild:debian13_managed_graph")),
+]
+
+NATIVE_WORKER = MANAGED_WORKER + [
+    str(Label("//msbuild:debian13_native_runtime")),
+]
+
+SOURCE_WORKER = NATIVE_WORKER + [
     str(Label("//msbuild:debian13_source_build")),
 ]
 

@@ -498,7 +498,15 @@ Source producers require an execution platform with the Debian worker constraint
 register_execution_platforms("@rules_msbuild//msbuild/source_native:source_build_platform")
 ```
 
-The platform advertises Linux ARM64, `@rules_msbuild//msbuild:debian13_source_build` and two [execution properties](https://bazel.build/reference/be/platforms#platform.exec_properties). Configure the executor to match `rules-msbuild-worker=source_build_worker` and `rules-msbuild-lock=<SHA-256 of the package lock>` to the corresponding `//containers:source_build_worker` image. Registration declares an available worker. It does not start a container or configure an executor. For custom routing, register your own platform with the same constraints and the properties your scheduler requires.
+All three platforms in `@rules_msbuild//msbuild/source_native` advertise Linux ARM64 and two [execution properties](https://bazel.build/reference/be/platforms#platform.exec_properties). Route by `rules-msbuild-worker` (the image target in `//containers`) and `rules-msbuild-lock` (SHA-256 of the shared package lock). Each tier includes the constraints of the preceding tiers.
+
+| Platform | Worker | Added capability in `@rules_msbuild//msbuild` |
+| --- | --- | --- |
+| `managed_graph_platform` | `managed_graph_worker` | `debian13_managed_graph` |
+| `native_runtime_platform` | `native_runtime_worker` | `debian13_native_runtime` |
+| `source_build_platform` | `source_build_worker` | `debian13_source_build` |
+
+Register smaller tiers first when available. Downloaded SDK actions can still use ordinary compatible execution platforms. Native runtime compilation requires at least the native tier. SDK preparation and production require the source tier. Registration declares an available worker. It does not start a container or configure an executor. For custom routing, register your own platform with the same constraints and the properties your scheduler requires.
 
 With exact SDK `11.0.101`, `dotnet.sdk` can select the following compiler and runtime combinations while keeping `use_repo(dotnet, "dotnet")` and `register_toolchains("@dotnet//:all")`. Standalone runtime and source SDK actions share the [Debian 13 ARM64 worker](support.md#debian-13-arm64-worker-image).
 

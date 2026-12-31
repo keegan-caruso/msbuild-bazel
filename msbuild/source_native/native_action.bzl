@@ -1,7 +1,7 @@
 """CMake bootstrap on the pinned Linux worker."""
 
 load("@rules_msbuild//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_graph", "msbuild_graph_layout")
-load("@rules_msbuild//msbuild/source_native:worker.bzl", "SOURCE_WORKER")
+load("@rules_msbuild//msbuild/source_native:worker.bzl", "NATIVE_WORKER")
 
 _TOOLCHAIN = "@rules_msbuild//msbuild:toolchain_type"
 
@@ -34,7 +34,7 @@ def _native_runtime(ctx):
 
 native_runtime = rule(
     implementation = _native_runtime,
-    exec_compatible_with = SOURCE_WORKER,
+    exec_compatible_with = NATIVE_WORKER,
     attrs = {
         "products": attr.string_dict(default = {"coreclr": "libcoreclr.so", "jit": "libclrjit.so", "host": "corerun"}),
         "driver_assembly": attr.string(default = "Task"),

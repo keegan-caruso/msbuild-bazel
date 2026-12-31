@@ -2,7 +2,7 @@ load("@rules_distroless//distroless:defs.bzl", "cacerts")
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_image_index")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_binary")
-load("@worker_packages//:packages.bzl", "PACKAGES")
+load("@worker_packages//:packages.bzl", "LAYERS")
 load(":worker_layer.bzl", "worker_layer")
 
 exports_files([
@@ -21,16 +21,14 @@ py_binary(
     legacy_create_init = False,
 )
 
-# Use explicit architecture labels so macOS can assemble a Linux rootfs.
-# CMake already requires the library dependencies of libarchive-tools.
-worker_layer(
-    name = "packages",
-    tars = [
-        "@debian_trixie//%s/arm64:data" % name
-        for name in PACKAGES
-        if name != "libarchive-tools"
-    ],
-)
+# Each package appears in exactly one layer. The dev image adds bsdtar.
+[
+    worker_layer(
+        name = tier + "_packages",
+        tars = ["@debian_trixie//%s/arm64:data" % name for name in packages],
+    )
+    for tier, packages in LAYERS.items()
+]
 
 cacerts(
     name = "certificates",
@@ -45,20 +43,27 @@ py_binary(
     legacy_create_init = False,
 )
 
-genrule(
-    name = "worker_configuration",
-    srcs = [
-        "debian-trixie.lock.json",
-        "@debian_trixie//libc6-dev/arm64:data",
-    ],
-    outs = ["worker_configuration.tar"],
-    cmd = "$(execpath :shim) $@ $(SRCS)",
-    tags = ["manual"],
-    tools = [":shim"],
-)
+[
+    genrule(
+        name = tier + "_configuration",
+        srcs = srcs,
+        outs = [tier + "_configuration.tar"],
+        cmd = "$(execpath :shim) $@ " + tier + (" $(SRCS)" if srcs else ""),
+        tags = ["manual"],
+        tools = [":shim"],
+    )
+    for tier, srcs in {
+        "managed": [],
+        "native": [
+            "debian-trixie.lock.json",
+            "@debian_trixie//libc6-dev/arm64:data",
+        ],
+        "source": [],
+    }.items()
+]
 
 oci_image(
-    name = "source_build_worker",
+    name = "managed_graph_worker",
     architecture = "arm64",
     cmd = ["/bin/bash"],
     env = {
@@ -69,9 +74,31 @@ oci_image(
     os = "linux",
     tags = ["manual"],
     tars = [
-        ":packages",
+        ":managed_packages",
         ":certificates",
-        ":worker_configuration",
+        ":managed_configuration",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+oci_image(
+    name = "native_runtime_worker",
+    base = ":managed_graph_worker",
+    tags = ["manual"],
+    tars = [
+        ":native_packages",
+        ":native_configuration",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+oci_image(
+    name = "source_build_worker",
+    base = ":native_runtime_worker",
+    tags = ["manual"],
+    tars = [
+        ":source_packages",
+        ":source_configuration",
     ],
     visibility = ["//visibility:public"],
 )
