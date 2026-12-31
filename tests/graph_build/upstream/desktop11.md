@@ -1,46 +1,38 @@
-# Desktop source controls
+# .NET 11 desktop source graphs (experimental)
 
-Use the [manual workflow](../../../.github/workflows/desktop.yml) with
-`framework=both`, `winforms` or `wpf`. Each Windows x64 runner builds the
-selected solution with upstream `build.cmd`. The optional `tests` and
-`graph` inputs default to false. Download the public logs, binlogs and
-hashes within seven days.
+Experimental Windows x64 builds of pinned `dotnet/winforms` and `dotnet/wpf` sources using Bazel, MSBuild, and C++/CLI helper mappings.
 
-| Repository | v11.0.0 commit | Arcade SDK | Entry point |
-| --- | --- | --- | --- |
-| [WinForms](https://github.com/dotnet/winforms/tree/b49a70610a82133a395227d80efce1ed2c296131) | b49a7061 | 11.0.0-beta.26480.113 | Winforms.sln |
-| [WPF](https://github.com/dotnet/wpf/tree/ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f) | ae7ab9b2 | 11.0.0-beta.26461.115 | Microsoft.Dotnet.Wpf.sln |
+## Prerequisites (Windows Server 2025 x64)
 
-Both repositories use SDK `11.0.100-rc.1.26425.128`. Keep the pinned
-NuGet.config files and feeds. Use VS 2026 with MSBuild 18.7 or newer,
-managed desktop, C++, the Windows SDK, ATL and CMake. WPF also needs MFC
-and C++/CLI. Bazel verifies the SDK and WPF prerequisite archives.
+- Visual Studio 2026 Build Tools with MSVC **14.51.36260** (x64), VC145 redistributable **14.52.37025**, Windows 11 SDK + D3D redistributable, and Git Bash (`BAZEL_SH`).
+- SDK **11.0.101** (`DOTNET_ROOT`) and Bazelisk on `PATH`.
 
-## Windows Bazel graphs
+## WPF PresentationFramework and runtime graph (C++/CLI)
 
-On a fresh Windows runner with Git Bash, Bazelisk 1.31.0 on PATH
-and a writable D: drive, run one target per machine.
-The [targets](../../desktop/BUILD.bazel) use short paths under D: and
-require physical runfiles. The example enables both optional checks.
+```powershell
+$bazel = (Get-Command bazelisk.exe).Source
+& $bazel build //tests/desktop:win_WindowsBase
 
-```sh
-export BAZEL_SH='C:/Program Files/Git/usr/bin/bash.exe'
-export DESKTOP_GRAPH=true DESKTOP_TESTS=true MSYS2_ARG_CONV_EXCL='//'
-bazelisk --output_base=D:/desktop run --enable_runfiles //tests/desktop:wpf
-# For WinForms select //tests/desktop:winforms on a fresh runner.
+# 27-project PresentationFramework graph:
+& "$env:DOTNET_ROOT/dotnet.exe" run --file tests/graph_build/upstream/wpf/Build.cs -- D:\w C:\VS $bazel bazel-bin/tests/desktop/win_WindowsBase.json
+
+# Verify generated C# sources, PDB streams, and markup:
+& "$env:DOTNET_ROOT/dotnet.exe" run --file tests/graph_build/upstream/wpf/Verify.cs -- D:\w
+
+# 91-project WPF runtime graph:
+& "$env:DOTNET_ROOT/dotnet.exe" run --file tests/graph_build/upstream/wpf/Build.cs -- D:\r C:\VS $bazel bazel-bin/tests/desktop/win_WindowsBase.json --runtime
 ```
 
-- `graph` runs Init, Build, a warm repeat and Sync `--check` in fresh
-  source archives. Review SHA-256 differences in each products.csv.
-- `tests` runs the upstream unit suites. With both flags the [verifier](../../desktop/Desktop.cs)
-  reruns each suite with only its product DLL replaced, checking the loaded
-  path, hash and test totals. Other dependencies come from the control.
+[wpf/Build.cs](wpf/Build.cs) verifies pinned WPF/SDK/Perl archives, publishes net472 `PresentationBuildTasks`, builds `DesktopGraphHost`, resolves NuGet packages, and binds MSVC/Windows SDK/IJW tool layouts via `msbuild_tool`.
 
-WinForms selects the Forms library and Drawing and Visual Basic facades.
-An empty `NetFrameworkMinimum` excludes System.Drawing.Common's net462
-target, which would use installed reference assemblies. WPF builds
-WindowsBase and PresentationBuildTasks using verified Perl. It also sets
-`RunNetFrameworkApiCompat=false` so offline restore agrees with the lock.
-The managed-only control checks that PresentationCore and PresentationFramework
-stop at DirectWriteForwarder when VC inputs are absent.
-The upstream solutions retain their original settings.
+## Managed desktop probes (macOS ARM64 / Windows x64)
+
+Generate mappings with `bazelisk build //tests/desktop:win_System.Windows.Forms` (or `//tests/desktop:win_WindowsBase`), extract the pinned source archive, then run:
+
+```sh
+bazel run @rules_msbuild//:init -- --project "$PROJECT" --mappings mappings.json
+bazel build //:app --jobs=2
+bazel run //:sync -- --check
+```
+
+Detailed historical pin tables and RC1 logs are preserved at [`bf9f3fed`](https://github.com/keegan-caruso/msbuild-bazel/blob/bf9f3fed/tests/graph_build/upstream/desktop11.md).
