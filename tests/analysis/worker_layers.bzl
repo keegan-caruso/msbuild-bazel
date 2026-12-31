@@ -7,7 +7,8 @@ def _check(env):
     managed = LAYERS["managed"]
     native = LAYERS["native"]
     source = LAYERS["source"]
-    all_packages = managed + native + source
+    debug = LAYERS["debug"]
+    all_packages = managed + native + source + debug
     env.expect.that_int(len({name: True for name in all_packages})).equals(len(all_packages))
     env.expect.that_collection(all_packages).not_contains("libarchive-tools")
     env.expect.that_collection(managed).contains_at_least([
@@ -31,9 +32,13 @@ def _check(env):
         "gpg",
         "gpgv",
         "libbrotli-dev",
-        "liblldb-22-dev",
-        "lldb-22",
         "pigz",
+    ])
+    env.expect.that_collection(debug).contains_at_least([
+        "liblldb-22",
+        "liblldb-22-dev",
+        "libpython3.13",
+        "lldb-22",
         "python3-lldb-22",
     ])
 

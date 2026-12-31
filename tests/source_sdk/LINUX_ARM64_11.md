@@ -40,6 +40,6 @@ bash scripts/managed.sh tests/graph_build/Benchmarks/Benchmarks.csproj sdk "$wor
 
 ## Check SOS with LLDB 22
 
-Inside the `source_build_worker` image (with `lldb-22` installed), build SOS from the pinned VMR and verify LLDB loads the plugin and registers the `sos` command.
+Inside the full `apple_container_dev` image, build SOS from the pinned VMR and verify LLDB loads the plugin and registers the `sos` command.
 
 For historical bootstrap preparation and per-repository experiments, see [`e798193b`](https://github.com/keegan-caruso/msbuild-bazel/blob/e798193bf4c18fdbcac70492c1c6138f156bb8bf/tests/source_sdk/LINUX_ARM64_11.md) and [`d72b3ecf`](https://github.com/keegan-caruso/msbuild-bazel/blob/d72b3ecfd7e335b522e6abbb92aa91fe7cc92cd6/tests/source_sdk/LINUX_ARM64_11.md).

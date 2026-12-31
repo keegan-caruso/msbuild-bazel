@@ -25,7 +25,7 @@ py_binary(
     legacy_create_init = False,
 )
 
-# Each package appears in exactly one layer. The dev image adds bsdtar.
+# Each package appears in exactly one layer. The dev image adds LLDB and bsdtar.
 [
     worker_layer(
         name = tier + "_packages",
@@ -137,7 +137,7 @@ pkg_tar(
 )
 
 pkg_tar(
-    name = "source_configuration",
+    name = "debug_configuration",
     create_parents = False,
     mode = "0777",
     mtime = 0,
@@ -181,10 +181,7 @@ oci_image(
     name = "source_build_worker",
     base = ":native_runtime_worker",
     tags = ["manual"],
-    tars = [
-        ":source_packages",
-        ":source_configuration",
-    ],
+    tars = [":source_packages"],
     visibility = ["//visibility:public"],
 )
 
@@ -206,6 +203,8 @@ oci_image(
     },
     tags = ["manual"],
     tars = [
+        ":debug_packages",
+        ":debug_configuration",
         "@debian_trixie//libarchive-tools/arm64:data",
         ":bazelisk",
     ],

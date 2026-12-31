@@ -48,6 +48,15 @@ _NATIVE = [
     "zlib1g-dev",
 ]
 
+_SOURCE = [
+    "curl",
+    "git",
+    "gpg",
+    "gpgv",
+    "libbrotli-dev",
+    "pigz",
+]
+
 def _packages(ctx):
     ctx.file("BUILD.bazel", "")
     ctx.file("packages.bzl", "LAYERS = %s\n" % repr(ctx.attr.layers))
@@ -69,12 +78,15 @@ def _images(ctx):
     packages = {p["name"]: p for p in lock["packages"]}
     managed = _closure(packages, _MANAGED)
     native = managed | _closure(packages, _NATIVE)
+    source = native | _closure(packages, _SOURCE)
+    debug = _closure(packages, ["liblldb-22-dev"])
     _packages_repo(
         name = "worker_packages",
         layers = {
             "managed": sorted(managed),
             "native": sorted([p for p in native if p not in managed]),
-            "source": sorted([p for p in packages if p not in native and p != "libarchive-tools"]),
+            "source": sorted([p for p in source if p not in native]),
+            "debug": sorted([p for p in debug if p not in source]),
         },
     )
     pin = json.decode(ctx.read(Label("//:scripts/toolchains.json")))["bazelisk"]["platforms"]["linux-arm64"]
