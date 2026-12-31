@@ -9,32 +9,6 @@ internal static class Program
         Environment.SetEnvironmentVariable(CppHelperBinding.RestorePhase, null);
         var root = CliHost.CreateRoot("Execute fresh MSBuild static graphs and publish declared outputs.");
 
-        var publish = CliHost.CreateCommand("publish", "Publish verified outputs from a staged graph directory.");
-        var pubContract = new Argument<string>("contract");
-        var pubStaging = new Argument<string>("staging");
-        var pubOutput = new Argument<string>("output");
-        var pubTarget = new Argument<string>("target");
-        var pubRetain = new Argument<string>("retain");
-        var pubPlan = new Argument<string?>("plan") { DefaultValueFactory = _ => null };
-        publish.Add(pubContract);
-        publish.Add(pubStaging);
-        publish.Add(pubOutput);
-        publish.Add(pubTarget);
-        publish.Add(pubRetain);
-        publish.Add(pubPlan);
-        publish.SetAction(parseResult =>
-        {
-            GraphPublication.Publish(new(
-                parseResult.GetRequiredValue(pubContract),
-                parseResult.GetRequiredValue(pubStaging),
-                parseResult.GetRequiredValue(pubOutput),
-                parseResult.GetRequiredValue(pubTarget),
-                parseResult.GetRequiredValue(pubRetain) == "1",
-                parseResult.GetValue(pubPlan) is { } path and not "-" ? path : null));
-            return 0;
-        });
-        root.Add(publish);
-
         var sandboxAction = CliHost.CreateCommand("sandbox-action", "Run a direct local Bazel sandbox build.", passthrough: true);
         var sandboxSdk = new Argument<string>("sdk");
         var sandboxContract = new Argument<string>("contract");
