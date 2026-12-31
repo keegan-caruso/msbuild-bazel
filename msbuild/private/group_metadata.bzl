@@ -92,6 +92,8 @@ def declare_group(ctx, projects, srcs, shared, source_paths, shared_paths, depen
         source_node = closure_node(plan, srcs + shared, [dep.source_node for dep in dependencies]),
         source_set = source_set,
         records = records,
+        custom_outputs = any([getattr(product, "output", None) for product in projects.values()]) or
+                         any([dep.custom_outputs for dep in dependencies]),
         direct_deps = tuple([(dep.label, dep.plan) for dep in dependencies]),
         multiple_projects = multiple,
         plan = plan,

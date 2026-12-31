@@ -290,7 +290,7 @@ def _group_products(info, graphs):
 def _group_paths(path, metadata, configuration):
     folder = path.rpartition("/")[0]
     prefix = folder + "/" if folder else ""
-    directory = prefix + "bin/" + configuration + "/" + metadata.framework
+    directory = getattr(metadata, "output", None) or prefix + "bin/" + configuration + "/" + metadata.framework
     implementation = directory + "/" + metadata.assembly
     reference = prefix + "obj/" + configuration + "/" + metadata.framework + "/ref/" + metadata.assembly
     return directory, implementation, reference, implementation.removesuffix(".dll") + ".pdb"
