@@ -155,7 +155,7 @@ msbuild_graph_test(
 
 ### Providers
 
-`MSBuildGraphInfo`, `MSBuildLayoutInfo`, `MSBuildBindingInfo`, `MSBuildPackageInfo`, `MSBuildPackageLockInfo`, `MSBuildRuntimeInfo`, `MSBuildProductInfo`.
+See [Starlark provider compatibility](providers.md) for the supported fields, optional values and a downstream rule example.
 
 ## Build flags
 
