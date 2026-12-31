@@ -60,7 +60,7 @@ from `results.json` and medians from stdout.
 
 ### Build-time graph controls
 
-On macOS or Linux, use the pinned SDK for the driver and set `RULES_MSBUILD_BAZELISK`
+On 64-bit Linux, use the pinned SDK for the driver and set `RULES_MSBUILD_BAZELISK`
 to the Bazelisk executable. The fixture registers the pinned downloaded SDK as a
 Bazel toolchain. For the 73-project fixture, populate a local feed with the pinned
 Iced package. The fixture validates the archive digest, generates native project
@@ -99,8 +99,19 @@ records, Build reports, RSS samples and file manifests in `DIR`. Seed, no-op and
 read-only recovery must match by output path, SHA-256 and Unix mode. The body
 edit changes the application output. The source membership edit adds a C# file
 after restoring the original body. Wall time includes batch Bazel startup and
-analysis. The sampled peak sums RSS across the Bazel command and visible
-descendants, including shared pages and excluding unrelated processes.
+analysis.
+
+Both `incremental` and `sdk` require 64-bit Linux. For each batch command a
+fresh helper records the kernel RSS high-water mark (`commandMaxRssBytes`
+or `maxRssBytes`). Separately, `processTree` samples the command and its
+visible descendants through `/proc` about every 100 ms. The peak sum counts
+shared pages in each process and can miss short-lived workers. Compare
+`bytesByRoleAtPeak` for simultaneous values. The entries in `peakBytesByRole`
+can come from different samples. Neither field includes command lines.
+
+Nonempty fan-out payloads require .NET SHAKE256 support. On filesystems
+without fs-verity, `verify-packages` reports why the kernel immutability
+control could not run.
 
 Add `--warm-noops N` to measure repeated no-ops after the standard batch no-op.
 The driver starts a persistent Bazel server in the seeded output base and runs

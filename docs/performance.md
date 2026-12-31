@@ -194,6 +194,8 @@ Same-guest read-only recovery took 101.64 and 102.78 s with seven cache hits per
 
 ## Graph benchmark controls
 
+The [process measurement controls](../benchmarks/README.md#build-time-graph-controls) in `//tests/suites:source_sdk_sdk_benchmark` cover concurrent descendant RSS, compiler attribution and fs-verity outcomes. The standalone `self-test` passed on macOS ARM64 with simulated process data and empty payloads. Live sampling runs only on Linux. Use [the driver at `55a69e0a`](https://github.com/keegan-caruso/msbuild-bazel/tree/55a69e0a3a51d872fca17b530202d2292c92a9e9/tests/graph_build/Benchmarks) for historical macOS sampling.
+
 On macOS ARM64 with SDK 11.0.101, `bash scripts/managed.sh tests/graph_build/Benchmarks/Benchmarks.csproj self-test` verified the [SDK 10.0.405 fixture](../benchmarks/README.md#synthetic-controls), alternating runner order and rejection of mismatched declarations using simulated processes. This control generated inputs without running benchmark builds.
 
 On macOS ARM64 with SDK 11.0.100, the [managed driver](../benchmarks/README.md#managed-graph-benchmarks) passed `synthetic --projects 3 --samples 1` with authored and generated conservative contracts. In `lanes`, two edits each with warm and clean MSBuild matched graph outputs by path and SHA-256. Restore was timed separately. The `publish --width 3 --kib 3 --split` fixture matched the previous generator at `aa338c15` across 104 files, comparing parsed JSON and Starlark and all other bytes directly. These controls check the harness and leave full SDK production and HTTP recovery timings at their recorded revisions.

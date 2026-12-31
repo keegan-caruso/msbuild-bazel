@@ -3,7 +3,6 @@ global using System.Text;
 internal sealed partial class Qualification
 {
     private static string Here => Combine(Rules, "tests/graph_build");
-    private static string Host => Combine(Here, "benchmark_host.py");
     private static readonly string Sdk = Resolved(Env("RULES_MSBUILD_DOTNET_ROOT", GetDirectoryName(Environment.ProcessPath!)!));
     private static string Dotnet => Combine(Sdk, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
     private static string Tool(string name) => GetFullPath(Env("RULES_MSBUILD_" + name.ToUpperInvariant(),
@@ -13,6 +12,8 @@ internal sealed partial class Qualification
     {
         Environment.SetEnvironmentVariable("DOTNET_ROOT", Sdk);
         Environment.SetEnvironmentVariable("DOTNET_HOST_PATH", Dotnet);
+        if (args is ["--measure", var output, var executable, .. var arguments])
+            return MeasureChild(output, executable, arguments);
         if (args is ["runtime" or "avalonia", ..])
         {
             bool runtime = args[0] == "runtime";

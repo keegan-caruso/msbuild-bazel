@@ -9,7 +9,6 @@ _GRAPH = "tests/graph_build/"
 _UPSTREAM = _GRAPH + "upstream/"
 _FIXTURE_HOST = _GRAPH + "fixture_host.py"
 
-_BENCH = [_GRAPH + file for file in ["process_memory.py", "benchmark_host.py"]]
 _TEMPLATES = ["//msbuild/source_sdk:pin-linux-arm64-11.json"] + [_SDK + file for file in [
     "pin.json",
     "pin-linux-x64.json",
@@ -37,7 +36,6 @@ _INPUTS = {
     "benchmarks/measure": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/snapshot.py"],
     "benchmarks/sustained": [_FIXTURE_HOST, ".bazelversion", "benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
     "source_sdk/worker_layer": ["//containers:worker_layer.py"],
-    "source_sdk/process_memory": _BENCH,
     "host_tooling/source_runtime": _RUNTIME_HOST,
 }
 
@@ -58,11 +56,10 @@ def contributor_tests(name = "contributor_tests"):
     fixture_test(
         name = "source_sdk_sdk_benchmark",
         project = _GRAPH + "Benchmarks/Benchmarks.csproj",
-        data = _BENCH + [
+        data = [
             ".bazelversion",
             "global.json",
             "scripts/toolchains.json",
-            _FIXTURE_HOST,
             _SDK + "sdk_declarations.bzl",
             "//msbuild/source_sdk:pin-linux-arm64-11.json",
         ],

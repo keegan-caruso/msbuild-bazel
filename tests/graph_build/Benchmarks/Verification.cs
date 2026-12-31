@@ -63,7 +63,7 @@ internal sealed partial class Qualification
                     rows.Add(row.DeepClone());
                 }
             }
-            string reason = OperatingSystem.IsLinux() ? Run(folder, [Host, "immutable", Combine(folder, "immutable-control")], executable: Python).Output.Trim() : "Linux required";
+            string reason = Immutable(Combine(folder, "immutable-control"));
             summary["rows"] = rows;
             summary["freshProcessPerSample"] = true;
             summary["immutableControl"] = reason == "verified"

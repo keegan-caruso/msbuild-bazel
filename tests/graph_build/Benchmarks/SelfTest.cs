@@ -14,8 +14,13 @@ internal sealed partial class Qualification
         Require(RuntimeVersion(SourceSdkVersion) == "11.0.1" && RuntimeVersion(RetainedArchiveSdkVersion) == "11.0.0",
             "Current source and retained archive runtime identities differ");
         var root = Combine(folder, "fixture");
-        Generate(root, [2, 2], 1, Rules, split: true);
-        Require(Digest(Combine(root, "Leaf0/Payload.bin")) == "e0d0ce5b7562a183e69d8f5e946527dd66df1fe5c72882bb3ffa59caf3c77758", "Payload changed");
+        // The portable graph controls also run where .NET lacks SHAKE256.
+        int kib = OperatingSystem.IsLinux() || System.Security.Cryptography.Shake256.IsSupported ? 1 : 0;
+        Generate(root, [2, 2], kib, Rules, split: true);
+        string payload = Combine(root, "Leaf0/Payload.bin");
+        Require(kib == 0 ? new FileInfo(payload).Length == 0 :
+            Digest(payload) == "e0d0ce5b7562a183e69d8f5e946527dd66df1fe5c72882bb3ffa59caf3c77758" &&
+            Digest(Combine(root, "Leaf1/Payload.bin")) == "c7ffb36b2c3948ed580e9a927ff36ec65ea4f3ad19328296cdb4b949718e002d", "Payload changed");
         var sourceFixture = Combine(folder, "source-fixture");
         Generate(sourceFixture, [1, 1], 0, Rules, sdkVersion: SourceSdkVersion);
         foreach (var (path, version) in new[] { (root, ReleaseSdkVersion), (sourceFixture, SourceSdkVersion) })
@@ -70,7 +75,6 @@ internal sealed partial class Qualification
         {
             simulate = start =>
             {
-                if (start.FileName == Python) return new Result(0, "");
                 Require(start.ArgumentList.Contains("--partition-report"), "Missing partition report");
                 return new Result(0, """PROJECT_SYNC_PARTITIONS {"projects":[{"path":"Entry/Entry.csproj"}],"plan":{"groups":null}}""");
             }
@@ -80,11 +84,66 @@ internal sealed partial class Qualification
         using var server = CacheServer.Local(Combine(folder, "cache"), 1L << 30);
         Require((long)Phase(server, false)["cacheBytes"]! == 0 &&
             (int)Phase(server, true)["uploads"]! == 0, "Cache phase statistics");
+        TestMeasurement(folder);
         TestSynthetic(folder);
         TestIncrementalLayouts(Combine(folder, "incremental"));
         TestProducer(Combine(folder, "current"));
         Console.WriteLine("PASS graph benchmark controls");
     });
+
+    private void TestMeasurement(string folder)
+    {
+        foreach (string command in new[] { "/sdk/csc", "/sdk/vbc", "/sdk/VBCSCompiler", "/sdk/dotnet\0/sdk/vbc.dll", "dotnet\0exec\0/sdk/VBCSCompiler.dll" })
+            Require(ProcessTree.Role(command) == "compiler", "Compiler attribution");
+        Require(ProcessTree.Role("/bin/cp\0/sdk/csc\0/sdk/vbc.dll") == "other" &&
+            ProcessTree.Role("dotnet\0GraphBuild.dll\0/sdk/csc.dll") == "graph", "Compiler inputs counted as processes");
+
+        string proc = Combine(folder, "proc");
+        void ProcessRow(int pid, int parent, long pages, string command)
+        {
+            string directory = Directory.CreateDirectory(Combine(proc, pid.ToString())).FullName;
+            File.WriteAllText(Combine(directory, "stat"), $"{pid} (a ) name) R {parent} {string.Concat(Enumerable.Repeat("0 ", 19))}{pages}");
+            File.WriteAllText(Combine(directory, "cmdline"), command);
+        }
+        const int page = 16384;
+        ProcessRow(10, 1, 9, "/bin/java");
+        ProcessRow(11, 10, 7, "dotnet\0exec\0/x/GraphBuild.dll");
+        ProcessRow(12, 11, 5, "dotnet\0restore\0secret.csproj");
+        ProcessRow(13, 11, 6, "dotnet\0/x/csc.dll");
+        ProcessRow(14, 1, 100, "unrelated");
+        Directory.CreateDirectory(Combine(proc, "15"));
+        var tree = new ProcessTree();
+        tree.Sample(99, proc, page);
+        Require(tree.samples == 0 && tree.peakSummedRssBytes == null, "Missing root");
+        tree.Sample(10, proc, page);
+        ProcessRow(11, 10, 8, "dotnet\0GraphBuild.dll");
+        ProcessRow(12, 1, 5, "dotnet\0restore");
+        tree.Sample(10, proc, page);
+        var peak = tree.bytesByRoleAtPeak;
+        Require(tree.samples == 2 && tree.peakSummedRssBytes == 27 * page && tree.processesAtPeak == 4 &&
+            peak["bazel"] == 9 * page && peak["graph"] == 7 * page && peak["restore"] == 5 * page && peak["compiler"] == 6 * page &&
+            tree.peakBytesByRole["graph"] == 8 * page && !Literal(tree).Contains("secret"), "Concurrent RSS by role");
+
+        Require(CheckVerity(0, () => 1) == "verified" && CheckVerity(95, () => throw new InvalidOperationException()) == "ENOTSUP",
+            "Kernel write refusal or unsupported filesystem");
+        Reject(() => CheckVerity(0, () => 0), "fs-verity");
+        Reject(() => CheckVerity(0, () => 13), "fs-verity");
+        if (!OperatingSystem.IsLinux()) return;
+        string path = Combine(folder, "measurement.json");
+        int RunSample(string command) => Run(folder, [typeof(Qualification).Assembly.Location, "--measure", path, "/bin/bash", "-c", command],
+            executable: Dotnet, success: null).Status;
+        Require(RunSample("exit 37") == 37 && !Path.Exists(path), "Failed child published a measurement");
+        Require(RunSample("""/bin/bash -c 'printf -v buffer "%8388608s" ""; sleep 0.6; :' & wait $!""") == 0, "Live sample failed");
+        var measurement = Read(path);
+        var live = measurement[2]!;
+        Require((double)measurement[0]! > 0 && (long)measurement[1]! > 0 && (int)live["processesAtPeak"]! >= 2 &&
+            (long)live["peakSummedRssBytes"]! > 8388608 &&
+            live["bytesByRoleAtPeak"]!.AsObject().Sum(pair => (long)pair.Value!) == (long)live["peakSummedRssBytes"]!, "Live descendant RSS");
+        string control = Combine(folder, "immutable");
+        string result = Immutable(control);
+        Require(File.ReadAllText(control) == "original", "Damaged immutable probe");
+        Print(new { measurement, immutableControl = result });
+    }
 
     private static void TestSynthetic(string folder)
     {
