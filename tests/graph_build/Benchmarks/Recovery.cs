@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
 
 internal sealed partial class Qualification
 {
@@ -70,9 +69,7 @@ internal sealed partial class Qualification
                     "--remote_upload_local_results=" + (readOnly ? "false" : "true"), "--execution_log_json_file=" + trace];
                 if (OperatingSystem.IsLinux()) command.Add("--strategy=MSBuildGraph=linux-sandbox");
                 string log = Combine(folder, name + ".log");
-                bool mac = OperatingSystem.IsMacOS();
-                double seconds = Math.Round(Timed(() => Run(root, mac ? ["-l", Bazel, .. command] : [.. command], log,
-                    executable: mac ? "/usr/bin/time" : null)), 3);
+                double seconds = Math.Round(Timed(() => Run(root, [.. command], log)), 3);
                 var cache = Phase(server, readOnly);
                 string output = Combine(root, "bazel-bin"), workspace = Combine(output, "recovery.graph/workspace");
                 var files = Directory.GetFiles(workspace, "*", SearchOption.AllDirectories).ToDictionary(
@@ -111,7 +108,6 @@ internal sealed partial class Qualification
                 })!;
                 if (recovery)
                     foreach (string key in new[] { "acReads", "casReads" }) row[key] = cache[key]!.DeepClone();
-                if (mac) row["maxRssBytes"] = long.Parse(Regex.Match(File.ReadAllText(log), @"(\d+)\s+maximum resident set size").Groups[1].Value);
                 if (seed)
                 {
                     var runner = Directory.EnumerateFiles(Combine(outputBase, "execroot/_main/bazel-out"), "GraphBuild.dll", SearchOption.AllDirectories)
@@ -134,7 +130,7 @@ internal sealed partial class Qualification
                 Check(!Path.Exists(Combine(folder, "cache/rules-msbuild/ac")));
                 if (baseline == null) Check(reports.All(r => !r.AsObject().Any(p => p.Key is "hits" or "misses" or "remote" or "materialization")));
                 if (lane is "staged" or "default") Check(reports.All(r => r["sandboxInputCount"] == null));
-                if (lane == "split" && seed && mac && RuntimeInformation.OSArchitecture == Architecture.Arm64)
+                if (lane == "split" && seed && OperatingSystem.IsMacOS() && RuntimeInformation.OSArchitecture == Architecture.Arm64)
                 {
                     Check(reports.All(r => (int?)r["sandboxInputCount"] > 0));
                     if (baseline == null) Check(reports.Sum(r => (int)r["directReferenceCount"]!) > 0);

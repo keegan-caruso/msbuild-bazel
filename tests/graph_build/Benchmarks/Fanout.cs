@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+
 internal sealed partial class Qualification
 {
     private const string Entry = "Entry/Entry.csproj";
@@ -23,6 +25,7 @@ internal sealed partial class Qualification
     private void Generate(string root, int[] sizes, int kib, string rules, bool split = false, bool keep = false, string? incrementalPrefix = null, string sdkVersion = ReleaseSdkVersion)
     {
         Require(sizes.Length >= 2 && sizes.All(n => n > 0) && kib >= 0, "Invalid fan-out dimensions");
+        Require(kib == 0 || Shake256.IsSupported, "Nonempty benchmark payloads require SHAKE256 support on Linux");
         Fresh(root);
         File.Copy(Combine(Rules, "global.json"), Combine(root, "global.json"));
         if (sdkVersion != ReleaseSdkVersion) Edit(Combine(root, "global.json"), ReleaseSdkVersion, sdkVersion);
@@ -63,8 +66,12 @@ internal sealed partial class Qualification
         }
 
         var leaves = Leaves(0, sizes.Sum());
-        foreach (var leaf in leaves) Add(leaf, []);
-        Run(root, [Host, "payloads", projectRoot, leaves.Length.ToString(), kib.ToString()], executable: Python);
+        foreach (var leaf in leaves)
+        {
+            Add(leaf, []);
+            byte[] payload = kib == 0 ? [] : Shake256.HashData(Encoding.UTF8.GetBytes(leaf), checked(kib * 1024));
+            File.WriteAllBytes(Combine(projectRoot, leaf, "Payload.bin"), payload);
+        }
         var middle = Enumerable.Range(0, sizes.Length).Select(i => $"Middle{i}").ToArray();
         int first = 0;
         for (int i = 0; i < sizes.Length; i++)

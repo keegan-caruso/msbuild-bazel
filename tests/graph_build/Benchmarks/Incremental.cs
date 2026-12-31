@@ -4,7 +4,6 @@ internal sealed partial class Qualification
 
     private void Incremental(Options options)
     {
-        if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Incremental controls require a POSIX host");
         int projects = options.Positive("projects") ?? 1000;
         int warmNoops = options.Positive("warm-noops") ?? 0;
         var feed = options.Value("feed");
@@ -25,6 +24,7 @@ internal sealed partial class Qualification
             "Expected at least five projects or --projects 73 with a local --feed");
         string[] extra = [.. options.Values("bazel-option")];
         string folder = options.Paths(1)[0];
+        Require(OperatingSystem.IsLinux() && Environment.Is64BitProcess, "Incremental controls require 64-bit Linux");
         Fresh(folder);
         folder = Resolved(folder);
         string root = Combine(folder, "workspace");
@@ -142,8 +142,7 @@ internal sealed partial class Qualification
                 string profile = Combine(folder, name + ".profile.gz");
                 string[] args = ["--batch", .. startup, .. build, "--execution_log_json_file=" + trace, "--profile=" + profile, .. extra];
                 Write(Combine(folder, name + ".command.json"), new { cwd = root, executable = Bazel, args });
-                Run(root, [Host, "measure", measurement, Bazel, .. args], log, executable: Python);
-                var memory = Read(measurement);
+                var memory = Measure(root, measurement, args, log);
                 var cache = Phase(server, readOnly);
                 var actions = RecoveryTools.ExecutionLog(trace, [], ["mnemonic", "cacheHit", "targetLabel", "listedOutputs"]).ToArray();
                 var actionCounts = actions.GroupBy(a => (string)a["mnemonic"]!).ToDictionary(g => g.Key,

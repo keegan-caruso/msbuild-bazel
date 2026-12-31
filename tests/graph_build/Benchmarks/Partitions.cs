@@ -102,7 +102,7 @@ internal sealed partial class Qualification
         bool share = sdk && options.Flag("share-restore"), ordinary = sdk && options.Flag("ordinary-restore");
         bool sandbox = sdk && options.Flag("sandbox-inputs"), compact = sdk && options.Flag("compact-jvm");
         string[] extra = sdk ? [.. options.Values("bazel-option")] : [];
-        Require(!sdk || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS(), "Native SDK benchmarks require macOS or Linux");
+        Require(!sdk || OperatingSystem.IsLinux() && Environment.Is64BitProcess, "SDK benchmarks require 64-bit Linux");
         Require(!sdk || ((seed == null) != (archive == null) && !(seed != null && managed)), "Expected --source-workspace or --archive [--managed-only]");
         Require(!(share && ordinary) && (!(share || sandbox) || plan is not ("plain" or "whole")), "Invalid partition options");
         string folder = options.Paths(1)[0];
@@ -145,8 +145,7 @@ internal sealed partial class Qualification
             if (sdk)
             {
                 var measurement = Combine(folder, name + ".memory.json");
-                Run(root, [Host, "measure", measurement, Bazel, .. command, "--profile=" + trace], executable: Python);
-                memory = Read(measurement);
+                memory = Measure(root, measurement, [.. command, "--profile=" + trace]);
                 elapsed = (double)memory[0]!;
             }
             else elapsed = Timed(() => Run(root, [.. command, "--profile=" + trace]));
