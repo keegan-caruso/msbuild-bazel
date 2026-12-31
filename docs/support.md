@@ -44,6 +44,8 @@ On Ubuntu 26.04 ARM64, the four manual remote-cache integration producers (`comp
 
 ### Debian 13 ARM64 worker image
 
+On macOS ARM64 with Bazel 9.4.0, `bazelisk test //tests/integration:execution_requirements //tests/analysis:deferred_commands_vmr` rejected a generic Linux ARM64 platform for standalone native and VMR builds. With the [source worker platform](api.md#choose-the-sdk-and-application-runtime) available, the nested query verified the selected platform, package lock digest and network restriction on native, full SDK and component actions. This tests scheduling metadata only.
+
 On macOS ARM64, [build and run the developer image](../CONTRIBUTING.md#linux-on-apple-silicon) with Bazel 9.4.0. The lock pins 211 packages from the September 1, 2026 Debian snapshot and 14 from the [LLVM project’s trixie repository](https://apt.llvm.org/trixie/). The guest loaded Clang, LLD and LLDB 22.1.8, resolved their shared libraries and linked and ran a C++ program using LLD.
 
 ```sh

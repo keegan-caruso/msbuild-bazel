@@ -29,6 +29,10 @@ use_repo(
 
 register_toolchains("//msbuild:restricted_ipc_toolchain")
 
+worker_lock = use_repo_rule("//msbuild/source_native:worker.bzl", "worker_lock")
+
+worker_lock(name = "msbuild_worker_lock")
+
 bazel_dep(name = "rules_python", version = "2.5.2", dev_dependency = True)
 
 python = use_extension("@rules_python//python/extensions:python.bzl", "python", dev_dependency = True)

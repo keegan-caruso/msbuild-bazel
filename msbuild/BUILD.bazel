@@ -45,6 +45,13 @@ filegroup(
     visibility = ["//:__pkg__"],
 )
 
+constraint_setting(name = "worker_environment")
+
+constraint_value(
+    name = "debian13_source_build",
+    constraint_setting = ":worker_environment",
+)
+
 # Some sandboxes allow new processes but forbid MSBuild worker pipes.
 constraint_setting(name = "msbuild_ipc")
 

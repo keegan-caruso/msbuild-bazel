@@ -492,6 +492,14 @@ Run `bazel run @dotnet//:doctor` (or `-- --storage` for a read-only `external`/`
 
 ### Choose the SDK and application runtime
 
+Source producers require an execution platform with the Debian worker constraint. In a workspace running on the [Debian image](support.md#debian-13-arm64-worker-image), add this to `MODULE.bazel` as the source examples do.
+
+```starlark
+register_execution_platforms("@rules_msbuild//msbuild/source_native:source_build_platform")
+```
+
+The platform advertises Linux ARM64, `@rules_msbuild//msbuild:debian13_source_build` and two [execution properties](https://bazel.build/reference/be/platforms#platform.exec_properties). Configure the executor to match `rules-msbuild-worker=source_build_worker` and `rules-msbuild-lock=<SHA-256 of the package lock>` to the corresponding `//containers:source_build_worker` image. Registration declares an available worker. It does not start a container or configure an executor. For custom routing, register your own platform with the same constraints and the properties your scheduler requires.
+
 With exact SDK `11.0.101`, `dotnet.sdk` can select the following compiler and runtime combinations while keeping `use_repo(dotnet, "dotnet")` and `register_toolchains("@dotnet//:all")`. Standalone runtime and source SDK actions share the [Debian 13 ARM64 worker](support.md#debian-13-arm64-worker-image).
 
 | Options on `dotnet.sdk` | Compiler | App runtime & packs |

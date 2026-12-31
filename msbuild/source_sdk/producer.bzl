@@ -1,5 +1,6 @@
 """Source SDK actions run with a separate controller to avoid toolchain cycles."""
 
+load("@rules_msbuild//msbuild/source_native:worker.bzl", "SOURCE_WORKER")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo", "msbuild_runtime")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "unified_artifact_tools")
@@ -54,6 +55,7 @@ grep -F '[GNUPG:] VALIDSIG A30E1CAFB4BBD279FEC7E47CFDBF53C24DB4872E ' "$HOME/sig
 
 _prepare_sdk = rule(
     implementation = _prepare,
+    exec_compatible_with = SOURCE_WORKER,
     toolchains = [NATIVE_TOOLS, SHELL_TOOLCHAIN],
     attrs = {
         "source": attr.label(allow_single_file = True, mandatory = True),

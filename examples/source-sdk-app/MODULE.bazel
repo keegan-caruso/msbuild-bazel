@@ -15,3 +15,5 @@ dotnet.source_sdk(
 use_repo(dotnet, "dotnet")
 
 register_toolchains("@dotnet//:all")
+
+register_execution_platforms("@rules_msbuild//msbuild/source_native:source_build_platform")

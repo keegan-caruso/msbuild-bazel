@@ -18,3 +18,5 @@ dotnet.source_runtime(
 use_repo(dotnet, dotnet = "standalone")
 
 register_toolchains("@dotnet//:pack_sdk_registered", "@dotnet//:pack_sdk_runtime_registered")
+
+register_execution_platforms("@rules_msbuild//msbuild/source_native:source_build_platform")
