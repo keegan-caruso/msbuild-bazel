@@ -2,6 +2,31 @@
 
 load(":closure.bzl", "closure_node")
 load(":coverage.bzl", "merge_coverage_sources")
+load(":paths.bzl", "safe_relative_path")
+
+def authored_paths(files, *, root_only = False):
+    """Validate authored inputs and return their unique workspace-relative paths.
+
+    Args:
+      files: Resolved source files, including filegroup members.
+      root_only: Publishing Sync still emits labels relative to the root package.
+
+    Returns:
+      Sorted logical paths used by Sync and group plans.
+    """
+    paths = {}
+    for file in files:
+        # Prepared Sync reads each path from the execroot. Only workspace
+        # sources have the same logical and physical relative path there.
+        path = file.short_path
+        if file.is_directory or not file.is_source or file.owner.repo_name or file.path != path or not safe_relative_path(path):
+            fail("Expected an authored workspace source, use inputs for producers: " + path)
+        if root_only and file.owner.package:
+            fail("Publishing Sync requires authored files from the root Bazel package: " + path)
+        if path in ["graph.generated.json", "graph.generated.bzl"]:
+            fail("Exclude graph.generated.json and graph.generated.bzl from sync srcs")
+        paths[path] = True
+    return sorted(paths)
 
 def _group_json(record):
     return json.encode(record.label) + ":" + json.encode(struct(
@@ -25,19 +50,19 @@ def source_sets(srcs, shared = [], dependencies = []):
     compile_files = tuple([file for file in local if file.extension == "cs"])
     non_compile = depset([file for file in local if file.extension != "cs"])
     local_files = depset(local)
-    local_staging = depset([(file, file.path) for file in local])
-    local_content_staging = depset([(file, file.path) for file in local if file.extension != "cs"])
+    local_staging = depset([(file, file.short_path) for file in local])
+    local_content_staging = depset([(file, file.short_path) for file in local if file.extension != "cs"])
     return struct(
-        plain_cs = all([file.extension in ["cs", "csproj"] or file.path == "global.json" for file in local]) and
+        plain_cs = all([file.extension in ["cs", "csproj"] or file.short_path == "global.json" for file in local]) and
                    all([dep.source_set.plain_cs for dep in dependencies]),
         content = depset(transitive = [non_compile] + [dep.source_set.content for dep in dependencies]),
         staging = depset(transitive = [local_staging] + [dep.source_set.staging for dep in dependencies]),
-        placeholders = depset(transitive = [depset([(None if file.extension == "cs" else file, file.path) for file in local])] + [dep.source_set.placeholders for dep in dependencies]),
+        placeholders = depset(transitive = [depset([(None if file.extension == "cs" else file, file.short_path) for file in local])] + [dep.source_set.placeholders for dep in dependencies]),
         content_staging = depset(transitive = [local_content_staging] + [dep.source_set.content_staging for dep in dependencies]),
         build_files = depset(transitive = [local_files] + [dep.source_set.content for dep in dependencies]),
         build_staging = depset(transitive = [local_staging] + [dep.source_set.content_staging for dep in dependencies]),
         own_compile = compile_files,
-        coverage = merge_coverage_sources({file.path: file for file in compile_files}, [dep.source_set.coverage for dep in dependencies]),
+        coverage = merge_coverage_sources({file.short_path: file for file in compile_files}, [dep.source_set.coverage for dep in dependencies]),
     )
 
 def declare_group(ctx, projects, srcs, shared, source_paths, shared_paths, dependencies):
@@ -65,7 +90,8 @@ def declare_group(ctx, projects, srcs, shared, source_paths, shared_paths, depen
     multiple = len(project_paths) > 1 or bool(dependencies)
     record = struct(
         label = label,
-        name = ctx.label.name,
+        # A contract can reach //Library:group and //App:group together.
+        name = ctx.label.package + ":" + ctx.label.name if ctx.label.package else ctx.label.name,
         products = tuple([(path, projects[path]) for path in project_paths]),
         projects = tuple(project_paths),
         sources = tuple(sorted({path: True for path in source_paths + shared_paths})),

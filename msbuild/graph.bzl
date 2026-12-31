@@ -439,7 +439,7 @@ def _register_graph(ctx, prepare):
             coverage_sources[relative] = file
     if source_set:
         if selection:
-            coverage_sources.update({file.path: file for file in source_set.own_compile})
+            coverage_sources.update({file.short_path: file for file in source_set.own_compile})
         else:
             coverage_dependencies.append(source_set.coverage)
     remapped = []

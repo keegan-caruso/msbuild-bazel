@@ -1,6 +1,6 @@
 """Declare the projects and source inputs that make up an MSBuild group."""
 
-load("//msbuild/private:group_metadata.bzl", _declare_group = "declare_group")
+load("//msbuild/private:group_metadata.bzl", "authored_paths", _declare_group = "declare_group")
 load("//msbuild/private:paths.bzl", "safe_relative_path")
 
 ProjectGroupInfo = provider(
@@ -43,27 +43,15 @@ ProjectGroupContractsInfo = provider(
     },
 )
 
-def _authored_paths(ctx, files):
-    paths = {}
-    for file in files:
-        if file.is_directory or not file.is_source or file.owner.repo_name != ctx.label.repo_name or file.owner.package or file.path != file.owner.name:
-            fail("Project group sources must be authored files from the root Bazel package: " + file.path)
-        if not safe_relative_path(file.path):
-            fail("Graph source requires a safe workspace-relative destination: " + file.path)
-        if file.path in ["graph.generated.json", "graph.generated.bzl"]:
-            fail("Exclude graph.generated.json and graph.generated.bzl from sync srcs")
-        paths[file.path] = True
-    return sorted(paths)
-
 def _project_group_impl(ctx):
-    if ctx.label.package or ctx.label.repo_name:
-        fail("msbuild_project_group belongs in the main workspace root BUILD file")
+    if ctx.label.repo_name:
+        fail("msbuild_project_group requires the main workspace")
     label = str(ctx.label)
     dependencies = [dep[ProjectGroupInfo] for dep in ctx.attr.deps]
     srcs = ctx.files.srcs
     shared = ctx.files.shared_srcs
-    src_paths = _authored_paths(ctx, srcs)
-    shared_paths = _authored_paths(ctx, shared)
+    src_paths = authored_paths(srcs)
+    shared_paths = authored_paths(shared)
     project_paths = sorted(ctx.attr.projects)
     if project_paths != [path for path in src_paths if path.endswith(".csproj")]:
         fail("Project group must name each .csproj exactly once in projects and include it in srcs: " + label)

@@ -41,7 +41,7 @@ internal static class GraphEvaluation
         var view = options.View;
         var packageBuild = options.PackageBuild;
         var mappings = options.ResolvedMappings;
-        var inventory = new EvaluationInventory();
+        var inventory = new EvaluationInventory(options.ContractOnly && options.DeclaredSources is not null);
         // Only an explicit global choice on a single reviewed entry can
         // change the NuGet walk used by both qualification and cached Restore.
         var lockedStaticRestore = packageBuild && options.ResolveReferences && entries.Length == 1 &&

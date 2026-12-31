@@ -149,8 +149,8 @@ msbuild_inspect = rule(
 )
 
 def _sync_impl(ctx):
-    if ctx.label.package:
-        fail("Declare Sync and contracts in the workspace root BUILD file")
+    if ctx.label.package and ctx.attr._publish:
+        fail("Declare Sync in the workspace root BUILD file")
     if ctx.attr.nuget_update and ctx.attr.srcs:
         fail("NuGet updates resolve packages explicitly; srcs caching is only for msbuild_sync")
     tc = ctx.toolchains[_TOOLCHAIN]
