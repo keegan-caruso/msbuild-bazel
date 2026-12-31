@@ -89,6 +89,43 @@ For custom `OutputPath` or `BaseOutputPath`, set `output_paths = {"App/App.cspro
 
 Declare files tested by `Exists(...)` or found by `$([MSBuild]::GetPathOfFileAbove(...))` in the probing group’s `srcs` or `shared_srcs`. Use a separate marker file for probes because split builds omit dependency `.cs` files. Missing files, wildcard paths, and other filesystem functions are unsupported. Use `full_sync = True` for conditions or expressions in otherwise plain C# snapshots.
 
+### One target per C# project
+
+For single-framework projects that support split builds, declare the projects and one shared contract in the root `BUILD.bazel`. Each macro adds its `.csproj` to `srcs` and derives both Sync and Build edges from `deps`.
+
+```starlark
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_binary", "msbuild_contract", "msbuild_library", "msbuild_test")
+
+msbuild_library(
+    name = "lib",
+    project = "Library/Library.csproj",
+    framework = "net11.0",
+    srcs = glob(["Library/*.cs"]),
+)
+
+msbuild_binary(
+    name = "app",
+    project = "App/App.csproj",
+    framework = "net11.0",
+    srcs = glob(["App/*.cs"]),
+    deps = [":lib"],
+)
+
+msbuild_test(
+    name = "tests",
+    project = "Tests/Tests.csproj",
+    framework = "net11.0",
+    srcs = glob(["Tests/*.cs"]),
+    deps = [":lib"],
+)
+
+msbuild_contract(name = "contract", groups = [":app_group", ":tests_group"])
+```
+
+Build `//:lib` for the library layout, run `//:app`, or test `//:tests`. If Tests references App instead of Library, change its `deps` to `[":app"]`. Each macro creates `<name>_group` for the contract and `<name>_graph` for the build. List the root groups in the contract. To use a different contract name, set `contract` on every project in that graph.
+
+Use `shared_srcs` for shared inputs, `assembly_name` for a custom assembly basename and `output_path` for its final directory. Binaries and executable tests default to `output_type = "Exe"` and also accept `"WinExe"`. Pass test options directly to `msbuild_test`. With `test_protocol = "vstest"`, the default output type is `"Library"`.
+
 ### Automatic qualification
 
 For package-free C# projects using `Microsoft.NET.Sdk` or `Microsoft.NET.Sdk.Web`, an ordinary `msbuild_contract` tracks `.cs` paths without reading source contents during Sync. Build, Pack and Publish still read the contents. This optimization applies to snapshots containing only `.csproj`, `.cs` and optional `global.json` files. Project files may declare literal properties of any name and simple `Compile` and `ProjectReference` items. Conditions, expressions, authored imports, tasks and targets are excluded.
