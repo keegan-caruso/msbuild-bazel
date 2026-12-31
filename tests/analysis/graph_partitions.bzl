@@ -3,7 +3,7 @@
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
-load("//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_output", "msbuild_graph_test")
+load("//msbuild:defs.bzl", "MSBuildGraphInfo", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_output", "msbuild_graph_test")
 load("//msbuild:graph.bzl", "msbuild_graph_generated", "msbuild_graph_runner")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 load("//msbuild/testing:defs.bzl", "msbuild_graph")
@@ -123,6 +123,16 @@ def _deep_reference_inputs(env, targets):
     for target, project, dependency in [(targets.outer, "Outer", "Inner"), (targets.inner, "Inner", "Leaf")]:
         versions = request(target, ".publication.json")["Versions"]
         env.expect.that_collection(versions[project + "/" + project + ".dll"].keys()).contains_exactly([dependency + ".csproj"])
+
+def _packaging_partitions(env, targets, target):
+    env.expect.that_str(targets.lib[MSBuildGraphInfo].target).equals("Build")
+    env.expect.that_str(targets.app[MSBuildGraphInfo].target).equals(target)
+    graph = targets.graph[MSBuildGraphInfo]
+    env.expect.that_str(graph.target).equals(target)
+    expected = ["App.csproj|net10.0"]
+    if target == "Pack":
+        expected.append("Library.csproj|net10.0")
+    env.expect.that_collection(graph.projects.keys()).contains_exactly(expected)
 
 def _automatic_partitions(env, targets):
     prefix = "tests/analysis/"
@@ -359,6 +369,24 @@ def partitions_tests(name, common):
         },
         impl = _automatic_partitions,
     )
+
+    # The library sorts first but receives only Build from the SDK. The
+    # aggregate still represents the application target requested by the user.
+    for target in ["Pack", "Publish"]:
+        prefix = "dispatch_" + target.lower()
+        msbuild_graph_generated(
+            name = prefix,
+            target = target,
+            target_roots = {target: ["App.csproj"]},
+            publish_outputs = {"App.csproj|net10.0": ["app/publish", "App.dll", "Exe"]},
+            automatic_partitions = {"dependency": ["Library.csproj"], "root": ["App.csproj"]},
+            **auto,
+        )
+        analysis_test(
+            name = name + "_" + prefix,
+            targets = {"graph": ":" + prefix, "lib": ":" + prefix + "__dependency", "app": ":" + prefix + "__root"},
+            impl = lambda env, targets, target = target: _packaging_partitions(env, targets, target),
+        )
     msbuild_graph_output(name = "grouped_ref", project = "Library.csproj", graph = ":grouped", artifact = "reference", tags = ["manual"])
     msbuild_graph_binary(name = "grouped_app", project = "App.csproj", graph = ":grouped", tags = ["manual"])
     analysis_test(name = name + "_partitions", targets = {"graph": ":grouped", "app": ":grouped__app", "lib": ":grouped__lib", "reference": ":grouped_ref", "launch": ":grouped_app"}, impl = _partitions)
