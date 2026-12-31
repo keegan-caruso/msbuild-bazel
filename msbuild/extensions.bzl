@@ -154,7 +154,7 @@ def _pack_selection_impl(ctx):
     doctor = sdk_doctor(ctx, "11.0.101", "11.0.1 standalone", ["linux-arm64"], "components-standalone" if ctx.attr.source else "downloaded-standalone")
     ctx.file("BUILD.bazel", doctor + """load(%s, "runtime_pack_sdk")
 package(default_visibility = ["//visibility:public"])
-sdk_doctor_command(name = "doctor", script = "doctor.sh")
+sh_binary(name = "doctor", srcs = ["doctor.sh"])
 runtime_pack_sdk(
     name = "sdk",
     base = %s,
