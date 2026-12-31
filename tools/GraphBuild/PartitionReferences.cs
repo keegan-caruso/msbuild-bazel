@@ -2,10 +2,6 @@ namespace RulesMSBuild.GraphBuild;
 
 internal static class PartitionReferences
 {
-    internal static ProjectConfiguration Configuration(ProjectContract project, string path) =>
-        project.Configurations is [var configuration] ? configuration :
-            throw new InvalidDataException("Expected exactly one partition configuration: " + path);
-
     private static Dictionary<string, ExternalProject> Products(IEnumerable<ExternalProject> bindings)
     {
         var products = new Dictionary<string, ExternalProject>(StringComparer.Ordinal);
@@ -28,7 +24,7 @@ internal static class PartitionReferences
         var products = Products(external.Values);
         foreach (var (path, binding) in external)
         {
-            var outputs = Configuration(contract.Projects[path], path).OutputDirectories;
+            var outputs = PartitionMetadata.Configuration(contract.Projects[path], path).OutputDirectories;
             var slash = binding.Implementation.LastIndexOf('/');
             var implDir = slash > 0 ? binding.Implementation[..slash] : "";
             if (edges[path].Any(child => !external.ContainsKey(child)) ||
@@ -47,7 +43,7 @@ internal static class PartitionReferences
                 projects.Add(path, project);
                 continue;
             }
-            var configuration = Configuration(project, path);
+            var configuration = PartitionMetadata.Configuration(project, path);
             // External reference assemblies are now declared Bazel inputs.
             // Preserve the exact compiler selection qualified by ProjectSync.
             Dictionary<string, string>? updatedReferences = configuration.CompilerReferences;
@@ -116,7 +112,7 @@ internal static class PartitionReferences
             ExternalProjects.StageDependencyCopies(
                 inputs.Files,
                 binding,
-                Configuration(contract.Projects[path], path).DependencyCopies,
+                PartitionMetadata.Configuration(contract.Projects[path], path).DependencyCopies,
                 products,
                 destinationPrefix: ".graph-refs/",
                 isAllowedDestination: null,

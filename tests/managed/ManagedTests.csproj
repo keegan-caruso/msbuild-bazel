@@ -14,6 +14,7 @@
     <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.4" />
     <Compile Include="../../tools/ProjectSync/RuntimeMappings.cs;../../tools/ProjectSync/RuntimeProjection.cs;../../tools/ProjectSync/SyncFiles.cs" />
     <Compile Include="../../tools/ProjectSync/FileObservation.cs;../../tools/ProjectSync/NuGetRestoreMetadata.cs;../../tools/OutputOwnershipIndex.cs;../../tools/GraphBuild/OutputOwnership.cs;../../tools/NoLinkTree.cs;../../tools/ConfiguredProjectKey.cs" />
+    <Compile Include="../../tools/GraphBuild/ContractFiles.cs;../../tools/GraphBuild/GraphPublication.cs;../../tools/GraphBuild/PartitionMetadata.cs" />
     <Reference Include="Microsoft.Build" HintPath="$(MSBuildBinPath)/Microsoft.Build.dll" />
     <Reference Include="Microsoft.Build.Framework" HintPath="$(MSBuildBinPath)/Microsoft.Build.Framework.dll" />
   </ItemGroup>

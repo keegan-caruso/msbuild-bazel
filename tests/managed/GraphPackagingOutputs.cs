@@ -22,8 +22,14 @@ public sealed class GraphPackagingOutputs : ToolFixture
     {
         foreach (string path in files) Write(staging + "/workspace/" + path, path);
     }
-    private string Publish(string staging, string output, string target = "Build", bool retain = false, string? plan = null, bool success = true) =>
-        Invoke(GraphRunner, success, ["publish", PathOf("contract.json"), PathOf(staging), PathOf(output), target, retain ? "1" : "0", .. plan == null ? Array.Empty<string>() : new[] { PathOf(plan) }]);
+    private string Publish(string staging, string output, string target = "Build", bool retain = false, string? plan = null, bool success = true)
+    {
+        void PublishGraph() => RulesMSBuild.GraphBuild.GraphPublication.Publish(new(
+            PathOf("contract.json"), PathOf(staging), PathOf(output), target, retain, plan == null ? null : PathOf(plan)));
+        if (!success) return Assert.Throws<InvalidDataException>(PublishGraph).Message;
+        PublishGraph();
+        return "";
+    }
     private string[] Files(string path) => Directory.Exists(PathOf(path)) ? Directory.EnumerateFiles(PathOf(path), "*", SearchOption.AllDirectories)
         .Select(p => Path.GetRelativePath(PathOf(path), p).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray() : [];
 

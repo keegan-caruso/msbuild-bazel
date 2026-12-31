@@ -270,13 +270,18 @@ public sealed class RuntimeRecipes : ToolFixture
         Execute("runtime-qualify", qualification);
         Assert.True((bool)JsonNode.Parse(Read("scoped.json"))!["Projects"]![project]!["Configurations"]![0]!["CompilerReferencesComplete"]!);
 
-        projection["Contract"] = PathOf("full.json");
-        foreach (var (stage, _) in projection["Trees"]!.AsObject().ToArray())
-        {
+        // Compare transported inputs with a clean projection of the original source.
+        projection["RootFiles"]!["global.json"] = PathOf("control/root/global.json");
+        projection["Config"] = PathOf("control/root/NuGet.config");
+        projection["Inventory"] = PathOf("control/inventory.json");
+        foreach (var stage in projection["Trees"]!.AsObject().Select(pair => pair.Key).ToArray())
             projection["Trees"]![stage] = PathOf("control/" + stage);
-        }
-        projection.Remove("RootFiles");
-        Execute("runtime-sync", projection);
+        Execute("runtime-project", projection);
+        var control = (JsonObject)shared.DeepClone();
+        control["Trees"] = new JsonObject { ["src"] = PathOf("control/build/src"), ["eng"] = PathOf("control/build/eng") };
+        foreach (string field in new[] { "RootFiles", "Config", "Inventory" }) control[field] = projection[field]!.DeepClone();
+        control["Contract"] = PathOf("full.json");
+        Execute("runtime-qualify", control);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(Read("full.json")), JsonNode.Parse(Read("scoped.json"))));
 
         var inventory = JsonNode.Parse(Read("projected/inventory.json"))!;
