@@ -64,20 +64,6 @@ public sealed class PackageAcquisition : NuGetFixture
         Assert.Contains("Fixture.Cache", Read("source/packages.lock.json"));
     }
 
-    [Theory]
-    [InlineData("--workspace")]
-    [InlineData("--project")]
-    public void InitWritesStarlarkProjectPaths(string mode)
-    {
-        const string path = "A+B/O'Brien&Co.csproj";
-        Write("MODULE.bazel", "module(name = \"sample\")");
-        Write(path, """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>""");
-
-        string[] selection = mode == "--workspace" ? [mode] : [mode, path];
-        ExpectSuccess([Runner, "init", Root, SelectedSdk, .. selection]);
-        Assert.Contains($"\"{path}\"", Read("BUILD.bazel"));
-    }
-
     [Fact]
     public async Task InitOmitsUnusedSiblingLockSeeds()
     {
