@@ -191,7 +191,17 @@ internal sealed partial class Scenario
               </ItemGroup>
             </Project>
             """);
-        Write("CustomApp/Program.cs", "System.Console.WriteLine(CustomSource.Value);");
+        Write("CustomApp/Program.cs", """
+            System.Console.WriteLine(Api.Read());
+            public static class Api { public static int Read() => CustomSource.Value; }
+            """);
+        Write("CustomTests/CustomTests.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../CustomApp/CustomApp.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write("CustomTests/Program.cs", "return Api.Read() == 42 ? 0 : 1;");
         Write(BuildFile, """
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract", "msbuild_graph", "msbuild_graph_layout", "msbuild_project_group")
             LIB = "CustomSource/CustomSource.csproj"
@@ -201,16 +211,34 @@ internal sealed partial class Scenario
             msbuild_project_group(name = "app", projects = [APP], framework = "net11.0", deps = [":library"],
                 srcs = glob(["CustomApp/*"]), shared_srcs = ["Custom.props", "Custom.tag"],
                 executable_projects = [APP], output_paths = {APP: "custom/app/net11.0"})
-            msbuild_contract(name = "custom", group = ":app")
+            TESTS = "CustomTests/CustomTests.csproj"
+            msbuild_project_group(name = "tests", projects = [TESTS], framework = "net11.0", deps = [":app"],
+                srcs = glob(["CustomTests/*"]), executable_projects = [TESTS])
+            msbuild_contract(name = "custom", group = ":tests")
             msbuild_graph(name = "lib_build", contract = ":custom", group = ":library", split_outputs = True)
             msbuild_graph(name = "app_build", contract = ":custom", group = ":app", split_outputs = True,
                 external_projects = [":lib_build"])
             msbuild_graph_layout(name = "custom_delivery", graph = ":app_build", project = APP)
+            msbuild_graph(name = "tests_build", contract = ":custom", group = ":tests", split_outputs = True,
+                external_projects = [":app_build"])
+            msbuild_graph_layout(name = "custom_tests", graph = ":tests_build", project = TESTS)
             """);
-        Bazel("build", "//:custom_delivery", "--jobs=1", "--@rules_msbuild//msbuild:sandbox_inputs");
+        Bazel("build", "//:custom_delivery", "//:custom_tests", "--jobs=1", "--@rules_msbuild//msbuild:sandbox_inputs");
         Check(Run(HostDotnet, "bazel-bin/custom_delivery.layout/CustomApp.dll").Trim() == "42", "Custom output delivery");
+        Run(HostDotnet, "bazel-bin/custom_tests.layout/CustomTests.dll");
+        Check((int?)Json("bazel-bin/tests_build.graph/report.json")["compilerTasks"] == 1,
+            "Tests recompiled the executable dependency");
         Check(File.Exists("bazel-bin/lib_build.graph/files/custom/library/Release/net11.0/CustomSource.dll"), "Custom BaseOutputPath");
         Check(File.Exists("bazel-bin/app_build.graph/files/custom/app/net11.0/CustomApp.dll"), "Custom OutputPath");
+        foreach (var suffix in new[] { ".runtimeconfig.json", ".deps.json" })
+        {
+            Check(File.Exists("bazel-bin/custom_delivery.layout/CustomApp" + suffix), "Missing executable product " + suffix);
+            Check(!File.Exists("bazel-bin/custom_tests.layout/CustomApp" + suffix), "Unexpected executable copy " + suffix);
+        }
+        Replace("CustomApp/CustomApp.csproj", "</Project>", """
+            <ItemGroup><None Update="feature.tag" CopyToOutputDirectory="Always" /></ItemGroup></Project>
+            """);
+        Contains(Fails("build", "//:custom_tests", "--jobs=1"), "Project requires a standard reference boundary");
         Replace(BuildFile, "custom/app/net11.0", "../escape");
         Contains(Fails("build", "//:custom", "--nobuild"), "Expected a workspace-relative output directory");
     }
