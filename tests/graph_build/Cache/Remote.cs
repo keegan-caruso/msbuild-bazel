@@ -63,6 +63,10 @@ internal sealed partial class Qualification
     {
         var hashes = new JsonObject();
         var build = Combine(client, "BUILD.bazel");
+        // The released Windows remote worker uses native helpers only.
+        if (OperatingSystem.IsWindows())
+            File.WriteAllText(build, File.ReadAllText(build).Replace("project = \"Tests/Tests.csproj\"",
+                "assembly = \"Tests/bin/Release/net11.0/Tests.dll\""));
         if (tools != null || OperatingSystem.IsWindows())
             File.WriteAllText(build, "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_layout\")\n" + File.ReadAllText(build) +
                 "\nmsbuild_layout(name=\"layout\", paths={\"global.json\": \"sdk.json\"})\n");

@@ -114,7 +114,9 @@ Output groups: `+diagnostics` (`report.json`, plus `report.binlog` when `debug_b
 
 ### `msbuild_graph_binary` and `msbuild_graph_test`
 
-Run or test a `project` (+ optional `framework`) or explicit `assembly` path from a `graph`:
+Select a `project` from a `Build` or `Publish` graph. Set `framework` when the project targets multiple frameworks. For an ordinary `msbuild_contract`, binaries, tests and single-project layouts read the evaluated assembly name and directory from the contract at execution time.
+
+Generated and split group graphs validate configured projects during analysis. Use split Build outputs for `native_runfiles` and `msbuild_graph_output(project = ...)`. For graphs without project metadata, binaries and tests also accept an explicit workspace-relative `assembly` path instead of `project`.
 
 ```starlark
 msbuild_graph_binary(name = "app", graph = ":graph", project = "App/App.csproj")

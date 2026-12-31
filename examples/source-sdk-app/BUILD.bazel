@@ -31,25 +31,20 @@ msbuild_graph(
 
 msbuild_graph_binary(
     name = "app",
-    assembly = "App/bin/Release/net11.0/App.dll",
     graph = ":graph",
+    project = "App/App.csproj",
 )
 
 msbuild_graph_test(
     name = "tests",
-    assembly = "Tests/bin/Release/net11.0/Tests.dll",
     graph = ":graph",
+    project = "Tests/Tests.csproj",
 )
 
 msbuild_graph(
     name = "publish_graph",
     contract = ":contract",
     managed_sdk = True,
-    publish_outputs = {"App/App.csproj|net11.0": [
-        "App/bin/Release/net11.0/publish",
-        "App.dll",
-        "Exe",
-    ]},
     target = "Publish",
 )
 
