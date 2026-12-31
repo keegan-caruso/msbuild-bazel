@@ -88,7 +88,9 @@ sdk_selection_tests(name = "sdk_selection")
 filegroup(
     name = "starlark_sources",
     testonly = True,
-    srcs = ["BUILD.bazel"] + glob(["*.bzl"]),
+    srcs = [
+        "BUILD.bazel",
+    ] + glob(["*.bzl"]),
     visibility = ["//:__pkg__"],
 )
 
