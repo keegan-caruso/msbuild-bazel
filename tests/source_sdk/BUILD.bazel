@@ -8,7 +8,10 @@ filegroup(
 )
 
 exports_files(
-    glob([
+    [
+        "runtime_strip_test.sh",
+        "strip_debug.c",
+    ] + glob([
         "*.json",
         "*.py",
         "patches/*.patch",

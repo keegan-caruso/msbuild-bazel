@@ -1,0 +1,88 @@
+"""A debug runtime supplied both as a single tree and as selected SDK roots."""
+
+load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cpp_toolchain", "use_cc_toolchain")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
+load("//tests/suites:graph_probes.bzl", "real_sdk")
+load(":runtime_strip.bzl", "stripped_runtime")
+
+def _controller_impl(ctx):
+    return [ctx.toolchains["//msbuild:toolchain_type"]]
+
+_controller = rule(
+    implementation = _controller_impl,
+    cfg = real_sdk,
+    toolchains = ["//msbuild:toolchain_type"],
+    attrs = {"_allowlist_function_transition": attr.label(default = "@bazel_tools//tools/allowlists/function_transition_allowlist")},
+)
+
+def _debug_runtime(ctx):
+    cc = find_cpp_toolchain(ctx)
+    prefix = ctx.label.name
+    if ctx.attr.direct:
+        tree = None
+        dotnet = ctx.actions.declare_file(prefix + "/dotnet")
+        shared = ctx.actions.declare_directory(prefix + "/shared")
+        outputs = [dotnet, shared]
+        root = dotnet.dirname
+        direct = struct(dotnet = dotnet, files = depset(outputs))
+        outputs.append(ctx.actions.declare_file(prefix + "/unrelated"))
+    else:
+        tree = ctx.actions.declare_directory(prefix)
+        outputs = [tree]
+        root = tree.path
+        direct = None
+    ctx.actions.run_shell(
+        inputs = [ctx.file.source],
+        tools = cc.all_files,
+        outputs = outputs,
+        arguments = [cc.compiler_executable, root, ctx.file.source.path],
+        command = """set -eu
+mkdir -p "$2/shared"
+"$1" -c -g -fdebug-prefix-map="$PWD"=. "$3" -o "$2/dotnet"
+cp "$2/dotnet" "$2/shared/runtime.so"
+printf MZdebug > "$2/shared/managed.dll"
+printf debug > "$2/shared/managed.pdb"
+chmod 555 "$2/dotnet"
+chmod 444 "$2"/shared/*
+""" + ('touch "$2/unrelated"' if direct else ""),
+    )
+    files = depset(outputs)
+    return [DefaultInfo(files = files), MSBuildRuntimeInfo(
+        directory = tree,
+        runfiles_host = direct,
+        files = files,
+        entry_point = "dotnet",
+        launch_mode = "dotnet",
+        runtime_identifier = "linux-arm64",
+        version = "11.0.1",
+        environment = {},
+    )]
+
+_debug = rule(
+    implementation = _debug_runtime,
+    attrs = {"source": attr.label(allow_single_file = True), "direct": attr.bool()},
+    toolchains = use_cc_toolchain(),
+    fragments = ["cpp"],
+)
+
+def runtime_strip_test(name):
+    """Execute the qualification action against an ELF with debug sections.
+
+    Args:
+        name: Test target.
+    """
+    _controller(name = "strip_controller", tags = ["manual"], testonly = True)
+    for source in ["tree", "direct"]:
+        _debug(name = "debug_" + source, source = "//tests/source_sdk:strip_debug.c", direct = source == "direct", tags = ["manual"], testonly = True)
+        stripped_runtime(name = "strip_" + source, controller = ":strip_controller", runtime = ":debug_" + source, tags = ["manual"], testonly = True)
+
+    # Compare against the very same exec-configured input the strip action read.
+    native.filegroup(name = "strip_input", srcs = [":strip_tree"], output_group = "debug", tags = ["manual"], testonly = True)
+    sh_test(
+        name = name,
+        srcs = ["//tests/source_sdk:runtime_strip_test.sh"],
+        args = ["$(rootpath :strip_input)", "$(rootpath :strip_tree)", "$(rootpath :strip_direct)"],
+        data = [":strip_input", ":strip_tree", ":strip_direct"],
+        target_compatible_with = ["@platforms//os:linux", "@platforms//cpu:aarch64"],
+    )

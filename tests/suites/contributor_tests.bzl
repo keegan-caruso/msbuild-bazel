@@ -1,6 +1,7 @@
 """Fast source SDK controls and contributor script tests."""
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//tests/source_sdk:strip_fixture.bzl", "runtime_strip_test")
 load(":test_support.bzl", "fixture_test")
 
 _SDK = "tests/source_sdk/"
@@ -9,7 +10,7 @@ _UPSTREAM = _GRAPH + "upstream/"
 _FIXTURE_HOST = _GRAPH + "fixture_host.py"
 
 _BENCH = [_GRAPH + file for file in ["process_memory.py", "benchmark_host.py"]]
-_TEMPLATES = ["//msbuild/source_sdk:source_action.bzl", "//msbuild/source_sdk:pin-linux-arm64-11.json"] + [_SDK + file for file in [
+_TEMPLATES = ["//msbuild/source_sdk:pin-linux-arm64-11.json"] + [_SDK + file for file in [
     "pin.json",
     "pin-linux-x64.json",
     "runtime_strip.bzl",
@@ -38,7 +39,6 @@ _INPUTS = {
     "benchmarks/measure": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/snapshot.py"],
     "benchmarks/sustained": [_FIXTURE_HOST, ".bazelversion", "benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
     "source_sdk/worker_layer": ["//containers:worker_layer.py"],
-    "source_sdk/runtime_strip": [_SDK + "runtime_strip.bzl", _SDK + "starlark_fixture.py"],
     "source_sdk/process_memory": _BENCH,
     "host_tooling/cross_host_recovery": _RECOVERY + [_GRAPH + "cross_host_recovery.py", _GRAPH + "private_http_cache.py"],
     "host_tooling/linux_action_recovery": _RECOVERY,
@@ -83,9 +83,6 @@ def contributor_tests(name = "contributor_tests"):
             "global.json",
             ".bazelversion",
             "//tests/source_sdk:scenarios",
-            _SDK + "test_sdk_pack_layout.py",
-            _SDK + "starlark_fixture.py",
-            "//msbuild/private:sdk_layout_files.bzl",
         ],
     )
     fixture_test(
@@ -123,10 +120,11 @@ def contributor_tests(name = "contributor_tests"):
         project = _GRAPH + "Applications/Applications.csproj",
         data = [".bazelversion"],
     )
+    runtime_strip_test(name = "source_sdk_runtime_strip")
     suites = {
         "applications": [":application_qualification"],
         "runtime": [":runtime_host", ":runtime_measurement", ":runtime_preparation", ":runtime_qualification"],
-        "source_sdk": [":source_sdk_qualification", ":source_sdk_sdk_benchmark", ":managed_SourceSdkArchiveTests", "//tests/analysis:sdk_declarations"],
+        "source_sdk": [":source_sdk_runtime_strip", ":source_sdk_qualification", ":source_sdk_sdk_benchmark", ":managed_SourceSdkArchiveTests", "//tests/analysis:sdk_declarations", "//tests/analysis:sdk_layouts"],
         "sdk_contracts": [":sdk_contracts_sdk_bootstrap"],
     }
     for key, data in _INPUTS.items():
