@@ -193,6 +193,48 @@ internal sealed partial class Scenario
             }
         }
 
+        // A transitive SDK sorts first by name, but both toolchains must
+        // resolve to the root declaration without importing its repository.
+        var pin = $"platforms=[\"win-x64\"],metadata_urls=[{JsonSerializer.Serialize(SdkUri("releases-1.json"))}]";
+        Write("dependency/MODULE.bazel", $$"""
+            module(name="dependency",version="1.0")
+            bazel_dep(name="rules_msbuild",version="0.0.0")
+            dotnet=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet")
+            dotnet.sdk(name="aaa",version="11.0.100",{{pin}})
+            dev=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet",dev_dependency=True)
+            dev.sdk(version="invalid")
+            """);
+        Write("global.json", """{"sdk":{"version":"11.0.100","rollForward":"disable"}}""");
+        Write("automatic.bzl", """
+            _sdk = "@rules_msbuild//msbuild:toolchain_type"
+            _runtime = "@rules_msbuild//msbuild:runtime_toolchain_type"
+            def _check(ctx):
+                for file in [ctx.toolchains[_sdk].dotnet, ctx.toolchains[_runtime].runtime.directory]:
+                    if "dotnet_win_x64" not in file.path:
+                        fail("wrong SDK selected: " + file.path)
+            automatic = rule(implementation = _check, toolchains = [_sdk, _runtime])
+            """);
+        Write(BuildFile, """
+            load(":automatic.bzl", "automatic")
+            exports_files(["global.json"])
+            platform(name="windows",constraint_values=["@platforms//os:windows","@platforms//cpu:x86_64"])
+            automatic(name="check")
+            """);
+        foreach (string selection in new[] { "global_json=\"//:global.json\"", "version=\"11.0.100\"" })
+        {
+            var module = "bazel_dep(name=\"platforms\",version=\"1.1.0\")\n" + SdkExtensionModule + $$"""
+                bazel_dep(name="dependency",version="1.0")
+                local_path_override(module_name="dependency",path="dependency")
+                dotnet.sdk({{selection}},{{pin}})
+
+                """;
+            Write(ModuleFile, module);
+            Bazel("build", "//:check", "--extra_execution_platforms=//:windows", "--platforms=//:windows");
+            var tidy = Bazel("mod", "tidy");
+            Check(!Read(ModuleFile).Contains("use_repo", StringComparison.Ordinal) &&
+                !tidy.Contains("use_repo", StringComparison.Ordinal), tidy + Read(ModuleFile));
+        }
+
         // 2. SDK zip requires dotnet.exe layout.
         WriteSdk(new Dictionary<string, byte[]>
         {

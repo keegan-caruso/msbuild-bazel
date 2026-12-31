@@ -38,6 +38,11 @@ worker_pins = use_repo_rule("//containers:worker_pins.bzl", "worker_pins")
 
 worker_pins(name = "msbuild_worker_pins")
 
+dotnet = use_extension("//msbuild:extensions.bzl", "dotnet")
+use_repo(dotnet, "dotnet_toolchains")
+
+register_toolchains("@dotnet_toolchains//:all")
+
 test_sdk = use_extension("//msbuild:extensions.bzl", "dotnet", dev_dependency = True)
 test_sdk.sdk(
     name = "test_dotnet",

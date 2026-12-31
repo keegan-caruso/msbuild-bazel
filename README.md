@@ -22,9 +22,7 @@ Requires [Bazelisk](https://github.com/bazelbuild/bazelisk) (Bazel **9.4.0**, .N
    )
 
    dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
-   dotnet.sdk(name = "dotnet", version = "11.0.101")
-   use_repo(dotnet, "dotnet")
-   register_toolchains("@dotnet//:all")
+   dotnet.sdk(version = "11.0.101")
    ```
 
 2. Initialize an existing `.csproj` workspace (or try [examples/quickstart](examples/quickstart/README.md)):
