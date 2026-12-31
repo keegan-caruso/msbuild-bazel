@@ -21,7 +21,7 @@ internal sealed partial class Scenario
             source_tree = rule(implementation=_tree, attrs={"src": attr.label(allow_single_file=True)})
             """ + "\n");
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_sync")
             load(":producer.bzl", "source_tree")
             source_tree(name="extra", src="Extra.input")
             msbuild_sync(name="baseline", projects=["P2/P2.csproj"], mappings="mappings.json", inputs={":extra":"inputs"}, qualification="auto")

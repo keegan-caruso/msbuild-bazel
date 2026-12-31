@@ -195,9 +195,13 @@ internal static class GraphEvaluation
         {
             throw new InvalidDataException("Reference inference requires reviewed SDK projects without custom build logic: " + relativePath);
         }
+        if (options.CompileMembership && project.GetPropertyValue("PublishAot").Equals("true", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("NativeAOT requires a full SDK and offline Restore. Use a mapped or locked contract with managed_sdk = False: " + relativePath);
+        }
         if (options.CompileMembership && !SupportsCompileMembership(project, relativePath, documents))
         {
-            throw new InvalidDataException("Compile membership requires plain C# SDK projects with literal properties and items and no authored imports or targets: " + relativePath);
+            throw new InvalidDataException("Compile membership requires plain C# SDK projects with literal properties and items and no authored imports or targets. Supply mappings for full qualification: " + relativePath);
         }
         var (declared, generated) = CollectProjectInputs(project, relativePath, cpp, documents, binding, context);
 
@@ -434,7 +438,7 @@ internal static class GraphEvaluation
             xml.Elements().All(group => !group.HasAttributes && (group.Name.LocalName switch
             {
                 "PropertyGroup" => group.Elements().All(property => !property.HasElements && !property.HasAttributes &&
-                    IsLiteral(property.Value) && property.Name.LocalName is "TargetFramework" or "OutputType" or "UseAppHost" or
+                    IsLiteral(property.Value) && property.Name.LocalName is "TargetFramework" or "TargetFrameworks" or "AssemblyName" or "OutputType" or "UseAppHost" or
                         "Nullable" or "ImplicitUsings" or "LangVersion" or "EnableDefaultCompileItems" or "NoWarn" or "TreatWarningsAsErrors"),
                 "ItemGroup" => group.Elements().All(item => !item.HasElements && string.IsNullOrWhiteSpace(item.Value) &&
                     item.Name.LocalName is "Compile" or "ProjectReference" && item.Attributes().All(attribute =>

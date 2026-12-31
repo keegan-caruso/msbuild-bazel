@@ -2,7 +2,7 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 
 # Exercise SDK runtime assembly without executing the fake SDK.
-load("//msbuild/testing:defs.bzl", "sdk_runtime", "sdk_runtime_toolchain")
+load("//msbuild/testing:internal.bzl", "sdk_runtime", "sdk_runtime_toolchain")
 load(":contracts.bzl", "contract_tests")
 load(":deferred_commands.bzl", "deferred_command_tests")
 load(":graph.bzl", "graph_tests")

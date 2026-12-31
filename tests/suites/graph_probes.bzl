@@ -2,7 +2,7 @@
 
 load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_graph_test")
 load("//msbuild:graph.bzl", "msbuild_graph_generated")
-load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV")
+load("//msbuild/testing:internal.bzl", "DOTNET_ISOLATED_ENV")
 load(":managed.bzl", "direct_probe")
 
 def _fixture_impl(ctx):
@@ -75,7 +75,6 @@ def _inputs(name, paths):
         srcs = [":" + name],
         source_root = native.package_name() + "/" + name + "/workspace",
         contract = ":" + name + "_contract",
-        runner = "//tools/GraphBuild:runner",
         managed_sdk = True,
         **_MANUAL,
     )

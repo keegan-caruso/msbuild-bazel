@@ -1,6 +1,6 @@
 """Compose and inspect unpacked Windows Desktop trees using the registered SDK."""
 
-load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "bootstrap_project")
+load("//msbuild/testing:internal.bzl", "DOTNET_ISOLATED_ENV", "bootstrap_project")
 
 _SDK = Label("//msbuild:toolchain_type")
 

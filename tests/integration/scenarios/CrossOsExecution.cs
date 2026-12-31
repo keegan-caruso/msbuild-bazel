@@ -84,7 +84,7 @@ internal sealed partial class Scenario
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync", "msbuild_nuget_package", "msbuild_package_lock")
             {{NugetArchive("number", "Number", "1.0.0", "Number.1.0.0.nupkg")}}
             msbuild_package_lock(name="lock", packages=[":number"])
-            msbuild_sync(name="sync", projects=["App/App.csproj"], qualification="auto", mappings="mapping.json", package_lock=":lock")
+            msbuild_sync(name="sync", projects=["App/App.csproj"], mappings="mapping.json", package_lock=":lock")
 
             """);
         Remote("package-sync", "run", ["//:sync"], "MSBuildNugetExtract");

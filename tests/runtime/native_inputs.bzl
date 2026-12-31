@@ -1,6 +1,6 @@
 """Declared preparation for the pinned Debian 13 ARM64 native runtime producers."""
 
-# Copied into the qualification workspace, outside //msbuild/testing:defs.bzl visibility.
+# Copied into the qualification workspace, outside //msbuild/testing:internal.bzl visibility.
 # buildifier: disable=bzl-visibility
 load("@rules_msbuild//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "artifact_action")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")

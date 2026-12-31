@@ -47,7 +47,7 @@ internal static partial class Program
         });
         var kind = settings ? "Exe" : "Library";
         return $$"""
-            msbuild_graph(name="{{label}}",runner=":graph_runner",contract="{{dir}}/contract.json",source_root="{{dir}}",srcs=["{{dir}}/{{entry}}","{{dir}}/{{program}}"],project_outputs={"{{entry}}|net10.0":["bin/Release/net10.0","{{name}}.dll","{{kind}}"]})
+            msbuild_graph(name="{{label}}",contract="{{dir}}/contract.json",source_root="{{dir}}",srcs=["{{dir}}/{{entry}}","{{dir}}/{{program}}"],project_outputs={"{{entry}}|net10.0":["bin/Release/net10.0","{{name}}.dll","{{kind}}"]})
             msbuild_graph_layout(name="{{label}}_layout",graph=":{{label}}",project="{{entry}}",framework="net10.0")
             """;
     }

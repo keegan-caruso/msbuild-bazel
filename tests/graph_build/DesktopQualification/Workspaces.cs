@@ -289,7 +289,7 @@ internal static partial class Desktop
         Write(Combine(work, "mappings.json"), mappings);
         Pin(work, SdkRc);
         File.AppendAllText(Combine(work, "BUILD.bazel"), (forms == null ? Sync : "") + $"""
-            msbuild_sync(name="sync",projects=["WpfApp/WpfApp.csproj"],mappings="mappings.json",package_lock="@wpf_graph//:wpf_packages",qualification="auto",inputs={Encode(inputs)})
+            msbuild_sync(name="sync",projects=["WpfApp/WpfApp.csproj"],mappings="mappings.json",package_lock="@wpf_graph//:wpf_packages",inputs={Encode(inputs)})
             """ + "\n");
     }
 }

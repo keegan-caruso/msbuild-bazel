@@ -20,13 +20,11 @@ msbuild_contract(
         "App/App.csproj",
         "Tests/Tests.csproj",
     ],
-    qualification = "membership",
 )
 
 msbuild_graph(
     name = "graph",
     contract = ":contract",
-    managed_sdk = True,
 )
 
 msbuild_graph_binary(

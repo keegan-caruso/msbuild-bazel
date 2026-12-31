@@ -42,7 +42,7 @@ def source_runtime_application(name, projects, native_files, provenance, referen
     msbuild_runtime(name = host, layout = ":" + runtime, entry_point = "dotnet", runtime_identifier = runtime_identifier, version = "10.0.16", env = {"RUNTIME_PROVIDER": "source"})
     if reference_packs:
         msbuild_package_lock(name = name + "_reference_packs", packages = reference_packs)
-    msbuild_graph(name = build, runner = ":graph_runner", contract = "app/contract.json", source_root = "app", srcs = ["app/App.csproj", "app/Program.cs"], **({"package_lock": ":" + name + "_reference_packs"} if reference_packs else {}))
+    msbuild_graph(name = build, contract = "app/contract.json", source_root = "app", srcs = ["app/App.csproj", "app/Program.cs"], **({"package_lock": ":" + name + "_reference_packs"} if reference_packs else {}))
     msbuild_graph_binary(name = name, graph = ":" + build, assembly = "bin/Release/net10.0/App.dll", runtime_host = ":" + host)
     native.filegroup(name = files, srcs = [":" + name])
     msbuild_graph_test(name = name + "_test", graph = ":" + build, assembly = "bin/Release/net10.0/App.dll", runtime_host = ":" + host, args = ["--verify-product"])
@@ -64,7 +64,6 @@ def runtime_product_test(name, runtime, graph, app, package, native_files, runti
     checker = name + "_verifier"
     msbuild_graph(
         name = checker + "_build",
-        runner = ":graph_runner",
         contract = "verifier/contract.json",
         source_root = "verifier",
         srcs = ["verifier/Verify.csproj", "verifier/Program.cs"],
