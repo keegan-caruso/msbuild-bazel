@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Compare two built ProjectSync payloads. Reports and fixtures stay outside Git.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/preparation_fixture.sh"
 if [[ $# -lt 3 ]]; then
     echo 'Usage: preparation_benchmark.sh OUTPUT BASELINE/ProjectSync.dll CANDIDATE/ProjectSync.dll [ROOT_COUNTS...]' >&2
     exit 2
@@ -15,30 +16,8 @@ sdk_version=$("$sdk_root/dotnet" --version)
 mkdir "$output"
 printf 'roots,projects,phase,sample,runner,seconds\n' > "$output/timings.csv"
 for size in "$@"; do
-    case $size in ''|*[!0-9]*) echo 'Root counts must be positive integers' >&2; exit 2 ;; esac
-    if ((size<1)); then echo 'Root counts must be positive integers' >&2; exit 2; fi
     workspace="$output/$size"
-    mkdir "$workspace"
-    entries=()
-    for ((i=0; i<3+size; i++)); do
-        if ((i<3)); then
-            name=Shared$i
-            dependency=Shared$((i+1))
-        else
-            name=Root$((i-3))
-            dependency=Shared0
-            entries+=("$name/$name.csproj")
-        fi
-        mkdir "$workspace/$name"
-        {
-            printf '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>'
-            if ((i!=2)); then
-                printf '<ItemGroup><ProjectReference Include="../%s/%s.csproj" /></ItemGroup>' "$dependency" "$dependency"
-            fi
-            printf '</Project>'
-        } > "$workspace/$name/$name.csproj"
-        printf 'public class %s { public int Value() => 1; }\n' "$name" > "$workspace/$name/Code.cs"
-    done
+    prepare_projects "$workspace" "$size"
     for phase in sync qualified; do
         flags=(--package-build)
         if [[ $phase == qualified ]]; then flags+=(--resolve-references); fi
