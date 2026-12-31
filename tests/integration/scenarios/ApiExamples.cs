@@ -29,7 +29,9 @@ internal sealed partial class Scenario
             msbuild_graph(name = "forced", contract = ":contract", cache_restore = True)
             msbuild_graph(name = "split", contract = ":contract", split_outputs = True)
             """);
-        Contains(Fails("build", "//:forced"), "cache_restore requires a partition plan");
+        Contains(Fails("build", "//:forced"), OperatingSystem.IsWindows()
+            ? "cache_restore requires ordinary POSIX partitions with plain synchronized SDK projects"
+            : "cache_restore requires a partition plan");
         Contains(Fails("build", "//:split"), "split_outputs requires Build with configured project_outputs");
 
         var workspace = Example("reference.md", "msbuild_workspace");
