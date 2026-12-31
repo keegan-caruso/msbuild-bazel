@@ -12,7 +12,7 @@ exports_files(
         "Inventory.csproj.txt",
         "RawTimingLog.cs.txt",
         "subset_slices.json",
-    ] + glob(["*.py"]),
+    ],
     visibility = ["//tests/suites:__pkg__"],
 )
 

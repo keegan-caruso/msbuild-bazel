@@ -97,7 +97,7 @@ See [standalone tools](../CONTRIBUTING.md#standalone-tools) and [Starlark tools]
 
 On Apple silicon, `bash scripts/build-apple-container-image.sh` staged the verified Linux SDK and Bazelisk archives. Both the image build and the guest reported Bazel 9.3.3. In that Ubuntu 26.04 ARM64 image, `bash scripts/run-apple-container.sh bazelisk test //tests/suites:fast_unit_tests --jobs=2 --local_test_jobs=1` passed all 10 fast tests with the [prebuilt image settings](../CONTRIBUTING.md#linux-on-apple-silicon).
 
-A fresh Ubuntu guest with only Bazelisk staged resolved the SDK through `//tests/suites:dotnet` and passed `//tests/suites:host_tooling_source_runtime`. The prebuilt guest passed that target and four tooling tests covering runtime demo setup and lifecycle, JIT handoff and desktop launcher selection. These checks cover preparation and launcher selection. Full source builds, Windows and Linux x64 were outside this run.
+A fresh Ubuntu guest with only Bazelisk staged resolved the SDK through `//tests/suites:dotnet` and passed the [former runtime host tests](https://github.com/keegan-caruso/msbuild-bazel/blob/18c1366c/tests/host_tooling/test_source_runtime.py). The prebuilt guest also passed the runtime demo, JIT handoff and desktop launcher checks. See [current runtime preparation checks](#sdk-and-runtime-preparation-checks) for source builds.
 
 With Bazel 9.4.0 and SDK 11.0.101 on macOS ARM64, `bazelisk test //tests/analysis:all //tests/suites:starlark_lint //tests/integration:{execution_requirements,nuget_hierarchy,project_groups,source_sdk} --jobs=2 --local_test_jobs=1` passed. Analysis checked that graph settings ignore the former `--action_env` overrides and artifact actions use `C.UTF-8` and UTC. The nested tests covered NuGet XML suppression and grouped preparation locally.
 
@@ -187,20 +187,26 @@ The standalone native runtime and the VMR SDK target the [Debian 13 ARM64 worker
 
 On Debian 13 ARM64 with Bazel 9.4.0, a generated `--sdk-zstd` workspace reused the source-built 11.0.101 installer as `//:sdk`. Building `//:sdk_zstd //:sdk_zstd_provenance //:layout_zstd //:layout` reproduced the Python 3.15.2 compressor’s 321,674,970 bytes exactly. Gzip and zstd extracted identical files. With the smoke app bound to the zstd layout, a source edit changed the assembly. A fresh output base recovered compression, extraction and the edited graph from disk cache and reran the app on 11.0.1. This check reused an installer and a local cache. It did not rebuild the SDK or exercise remote execution.
 
-On that worker, [native preparation](../tests/runtime/README.md) with `native --product --ninja --jobs=4` and the `libraries` and `host` components reproduced all 26 staged files from the Python bridge at `55a69e0a`. The pinned runtime 10.0.16 archive supplied 7,812 source files. Ten `native-synthetic` controls passed, including source, header and flag edits, disk-cache restoration and retry after a missing header. Full runtime product parity and independent cache recovery remain open.
+**Runtime 10.0.16 from source.** The [setup and demo commands](../tests/runtime/README.md) use the pinned SDK. On Debian 13 ARM64 in Apple Container (4 CPUs, 12 GiB), run `bash scripts/setup-source-runtime.sh OUTPUT` with a fresh directory, then repeat with `--resume` and `--test`. For cache recovery, supply `--cache-url` on the first run. The worker uses Clang 22. Linux mappings enable `DeterministicSourcePaths` so ILLink preserves mapped symbol paths. Without it, 108 DLLs and 18 PDBs differed between staging directories.
 
-On macOS ARM64 with SDK 11.0.101, `native-inputs SOURCE OUTPUT arm64` and `python3 scripts/source_runtime/native.py prepare OTHER_OUTPUT SOURCE arm64` produced byte-identical `inputs.json` files for the same 10.0.16 archive. The comparison covers the input declaration only. Run `bazelisk test //tests/suites:runtime_preparation` for the architecture, archive digest, SDK and existing-output checks.
+At [the comparison revision](https://github.com/keegan-caruso/msbuild-bazel/tree/51f705cc), Bazel 9.4.0 and SDK 11.0.101 built the unsigned IL product from [the pinned source](../examples/source-runtime-app/source.json). Managed `native-inputs SOURCE OUTPUT arm64` matched the [Python preparation](https://github.com/keegan-caruso/msbuild-bazel/blob/51f705cc/scripts/source_runtime/native.py) byte for byte. Both builds used the same generated ProjectSync inputs and separate output bases. All 649 layout files matched by path, mode and SHA-256. Both packages hashed to `793d4711909472da98b11d9f4df5d72dd60654f5d942cd5d8774a199ee5304ed`. The app loaded 172 framework members. The [verifier](../tests/graph_build/upstream/verifier/Program.cs) checked the package, runtime-only execution and failure without CoreCLR.
 
-The Linux ARM64 strip test checks both runtime layouts against an ELF with debug data, preserving managed files and modes. The managed [runtime verifier](../tests/graph_build/upstream/verifier/Program.cs) matched the previous report for 172 managed and 16 native binaries, 180 loaded components and the missing-CoreCLR control. This used an adapted 10.0.16 download and producer copies with `pkg_tar`. Running `bazelisk test //:runtime_test --nocache_test_results` in a fresh output base with a shared disk cache reproduced the report byte for byte. A source build remains a separate gate.
+| Control | Observed result |
+| --- | --- |
+| Edit the `PipeOptions.cs` constructor with unchanged build flags | One managed graph, one runtime layout and one package rebuilt. Only the Pipelines DLL and PDB changed. A fresh edited build without caches matched. Reverting restored the original layout and package. |
+| Stop the producer and start another guest on the same Mac | A fresh workspace and output base recovered all 18 build actions with `--experimental_remote_require_cached` and a read-only HTTP cache. No local product builds or uploads. |
+| Run `bazelisk test //:app_test //:runtime_test --nocache_test_results` in the consumer | Both tests executed. The package, layout and verifier report matched the producer. The cache served four more action hits, including two XML generation steps. |
+
+These checks cover separate guests on one physical host, selected runtime APIs and the Linux ARM64 strip test. The Apple controller tests simulate container operations. The product checks ran inside the guests.
 
 Run the portable controls with the repository's Bazel and SDK pins.
 
 ```bash
 bazelisk test //tests/suites:source_sdk_tests //tests/suites:runtime_tests \
-  //tests/suites:host_tooling_source_runtime //tests/suites:cache_recovery
+  //tests/suites:cache_recovery
 ```
 
-The [SDK driver](../tests/source_sdk/README.md), [runtime preparation and measurement tools](../tests/runtime/README.md) and [graph qualification commands](../tests/graph_build/upstream/README.md) use SDK 11.0.101. Bazel builds their self-tests with the declared SDK. For standalone runs, `scripts/managed.sh` uses `RULES_MSBUILD_DOTNET_ROOT` or asks Bazelisk for the pinned SDK. Python handles host setup and selected fixtures. The [optional zstd handoff](../tests/source_sdk/LINUX_ARM64_11.md#smaller-transfers) uses the declared zstd 1.5.7 CLI.
+The [SDK driver](../tests/source_sdk/README.md), [runtime preparation and measurement tools](../tests/runtime/README.md) and [graph qualification commands](../tests/graph_build/upstream/README.md) use SDK 11.0.101. Bazel builds their self-tests with the declared SDK. For standalone runs, `scripts/managed.sh` uses `RULES_MSBUILD_DOTNET_ROOT` or asks Bazelisk for the pinned SDK. Selected fixtures and the default Apple image import still use Python. The [optional zstd handoff](../tests/source_sdk/LINUX_ARM64_11.md#smaller-transfers) uses the declared zstd 1.5.7 CLI.
 
 For the prior Ubuntu package catalogs and archive-based native inputs, use the [historical preparation instructions](https://github.com/keegan-caruso/msbuild-bazel/blob/e798193b/docs/support.md#sdk-and-runtime-preparation-checks).
 
