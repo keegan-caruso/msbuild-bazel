@@ -43,13 +43,30 @@ msbuild_graph_layout = _msbuild_graph_layout
 
 msbuild_graph_output = _msbuild_graph_output
 
-def _project(name, project, framework, output_type, expose, *, contract = ":contract", srcs = [], shared_srcs = [], deps = [], assembly_name = None, output_path = None, **kwargs):
+def _project_contract(name, contract):
+    if contract != None:
+        return contract
+    if not native.package_name():
+        return ":contract"
+    msbuild_contract(
+        name = name + "_contract",
+        group = ":" + name + "_group",
+        tags = ["manual"],
+        visibility = ["//visibility:private"],
+    )
+    return ":" + name + "_contract"
+
+def _project(name, project, framework, output_type, expose, *, contract = None, srcs = [], shared_srcs = [], deps = [], assembly_name = None, output_path = None, **kwargs):
     require_static(project = project, srcs = srcs, deps = deps, output_type = output_type)
     references = [native.package_relative_label(dep) for dep in deps]
     project_label = native.package_relative_label(project)
+    project = project_label.package + "/" + project_label.name if project_label.package else project_label.name
+    visibility = kwargs.get("visibility")
 
     # A contract depends only on groups. Builds consume the contract and the
     # dependency builds, never their launchers, test targets or layouts.
+    # Keep testonly on the exposed target so production and test projects
+    # can still share a contract.
     msbuild_project_group(
         name = name + "_group",
         projects = [project],
@@ -62,16 +79,16 @@ def _project(name, project, framework, output_type, expose, *, contract = ":cont
         executable_projects = [project] if output_type == "Exe" else [],
         winexe_projects = [project] if output_type == "WinExe" else [],
         tags = ["manual"],
-        visibility = ["//visibility:private"],
+        visibility = visibility,
     )
     msbuild_graph(
         name = name + "_graph",
-        contract = contract,
+        contract = _project_contract(name, contract),
         group = ":" + name + "_group",
         external_projects = [dep.same_package_label(dep.name + "_graph") for dep in references],
         split_outputs = True,
         tags = ["manual"],
-        visibility = ["//visibility:private"],
+        visibility = visibility,
     )
     expose(name = name, graph = ":" + name + "_graph", project = project, framework = framework, **kwargs)
 
@@ -80,9 +97,10 @@ def msbuild_library(name, project, framework, **kwargs):
 
     Args:
         name: Public layout target. Also declares <name>_group and <name>_graph.
-        project: Workspace-relative .csproj path, automatically included in srcs.
+        project: Package-relative .csproj path, automatically included in srcs.
         framework: Single target framework.
-        **kwargs: srcs, shared_srcs, deps (direct project labels), contract (default :contract),
+        **kwargs: srcs, shared_srcs, deps (direct project labels), contract (default :contract at the root,
+            a private contract per project in subpackages),
             assembly_name, output_path and layout attributes.
     """
     _project(name, project, framework, "Library", msbuild_graph_layout, **kwargs)
@@ -92,7 +110,7 @@ def msbuild_binary(name, project, framework, output_type = "Exe", **kwargs):
 
     Args:
         name: Public runnable target.
-        project: Workspace-relative .csproj path.
+        project: Package-relative .csproj path.
         framework: Single target framework.
         output_type: Exe or WinExe.
         **kwargs: Same project options as msbuild_library and msbuild_graph_binary attributes.
@@ -107,7 +125,7 @@ def msbuild_test(name, project, framework, test_protocol = "executable", output_
 
     Args:
         name: Public test target.
-        project: Workspace-relative .csproj path.
+        project: Package-relative .csproj path.
         framework: Single target framework.
         test_protocol: executable, mtp or vstest.
         output_type: Exe or WinExe. VSTest also accepts Library, its default.

@@ -84,7 +84,7 @@ Declare files tested by `Exists(...)` or found by `$([MSBuild]::GetPathOfFileAbo
 
 ### One target per C# project
 
-For single-framework projects that support split builds, declare the projects and one shared contract in the root `BUILD.bazel`. Each macro adds its `.csproj` to `srcs` and derives both Sync and Build edges from `deps`.
+For single-framework projects that support split builds, you can declare the projects and one shared contract in the root `BUILD.bazel`. Each macro adds its `.csproj` to `srcs` and derives both Sync and Build edges from `deps`.
 
 ```starlark
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_binary", "msbuild_contract", "msbuild_library", "msbuild_test")
@@ -119,6 +119,40 @@ Build `//:lib` for the library layout, run `//:app`, or test `//:tests`. If Test
 
 Use `shared_srcs` for shared inputs, `assembly_name` for a custom assembly basename and `output_path` for its final directory. Binaries and executable tests default to `output_type = "Exe"` and also accept `"WinExe"`. Pass test options directly to `msbuild_test`. With `test_protocol = "vstest"`, the default output type is `"Library"`.
 
+#### Separate Bazel packages
+
+In a subpackage, each project macro creates a private `<name>_contract` by default. Use package-relative paths for `project`, file labels for sources and target labels for direct project dependencies. Export shared files from their owning package, for example `exports_files(["global.json"])` at the root.
+
+```starlark
+# Library/BUILD.bazel
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_library")
+
+msbuild_library(
+    name = "library",
+    srcs = ["Message.cs"],
+    framework = "net11.0",
+    project = "Library.csproj",
+    shared_srcs = ["//:global.json"],
+    visibility = ["//App:__pkg__"],
+)
+
+# App/BUILD.bazel
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_binary")
+
+msbuild_binary(
+    name = "app",
+    srcs = ["Program.cs"],
+    framework = "net11.0",
+    project = "App.csproj",
+    shared_srcs = ["//:global.json"],
+    deps = ["//Library:library"],
+)
+```
+
+Run `//App:app`. To allow a test project in `//Tests` to depend on the app, give the app `visibility = ["//Tests:__pkg__"]`. Each project's visibility also applies to its group and graph. As in the root package, `testonly` applies to the exposed target only. To customize Sync, pass `contract` explicitly and declare an `msbuild_contract` that includes the project's group.
+
+Lower-level `msbuild_project_group` and `msbuild_contract` declarations use workspace-relative project paths, such as `Library/Library.csproj`. Commands that publish generated files still require the root package.
+
 ### Automatic qualification
 
 For package-free C# projects using `Microsoft.NET.Sdk` or `Microsoft.NET.Sdk.Web`, an ordinary `msbuild_contract` tracks `.cs` paths without reading source contents during Sync. Build, Pack and Publish still read the contents. This optimization applies to snapshots containing only `.csproj`, `.cs` and optional `global.json` files. Project files may declare literal properties of any name and simple `Compile` and `ProjectReference` items. Conditions, expressions, authored imports, tasks and targets are excluded.
@@ -145,7 +179,7 @@ Set an option to `False` to disable it. Explicit `True` requires compatible inpu
 
 For a synchronized Traversal graph, use `app_graph(name = "pack", target = "Pack", partitions = "auto", split_outputs = True)`. The same options work with `Build` and `Publish`. Eligible C# projects own their outputs. Nested `dirs.proj` files and multi-target outer builds add no separate output partitions. When a reference changes global properties or a dependency needs multiple configurations across partitions, the planner keeps the graph together. Request `--output_groups=workspace` to materialize the combined tree.
 
-For a split Build, select each group from the same contract and list its direct dependency builds in `external_projects`. The groups supply their sources. Use `executable_projects` for `Exe` and `winexe_projects` for `WinExe`. Tests can reference an executable group that produces a reference assembly and standard symbols.
+For a split Build, list direct dependency builds in `external_projects`. Groups can share a contract or use separate contracts with the same declared dependency groups, SDK, configuration, framework override, package lock and Sync evaluation inputs. The groups supply their sources. Use `executable_projects` for `Exe` and `winexe_projects` for `WinExe`. Tests can reference an executable group that produces a reference assembly and standard symbols.
 
 ```starlark
 msbuild_graph(
