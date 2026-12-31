@@ -24,9 +24,17 @@ internal static class GraphStarlarkEmitter
         // Contract enrichment and planner validation are shared by both output
         // modes. Only Starlark-specific discovery and rendering can be skipped.
         var selection = BuildSelection(evaluated, qualified, contract, runtimeOutputs, artifacts, options);
+        var publishOutputs = CollectPublishOutputs(evaluated);
+        // Only whole-workspace consumers need execution-time lookup. Keep the
+        // embedded partition contracts and scoped group contracts unchanged.
+        var workspaceContract = options.GroupPlan is null ? selection.Contract with
+        {
+            ProjectOutputs = runtimeOutputs,
+            PublishOutputs = publishOutputs
+        } : selection.Contract;
         if (options.ContractOnly)
         {
-            return new StarlarkEmission(null, selection.Contract, selection.PartitionGraph, selection.Plan);
+            return new StarlarkEmission(null, workspaceContract, selection.PartitionGraph, selection.Plan);
         }
 
         var outputRoot = options.OutputRoot;
@@ -42,14 +50,13 @@ internal static class GraphStarlarkEmitter
 
         var runtimeCopies = CollectRuntimeCopies(runtimeOutputs, artifacts, qualified.DependencyCopies);
         var runfiles = CollectRunfiles(evaluated, qualified, runtimeOutputs);
-        var publishOutputs = CollectPublishOutputs(evaluated);
         var managedSdk = graph.ProjectNodes.All(node =>
             node.ProjectInstance.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
             !node.ProjectInstance.GetPropertyValue("PublishAot").Equals("true", StringComparison.OrdinalIgnoreCase));
 
         var (selectionArguments, automaticBuild) = RenderSelectionArguments(
             evaluated, qualified, selection.Contract, sources, selection.Partition, selection.Plan, options);
-        var (_, finalContract, partitionGraph, plan, partitionable) = selection;
+        var (_, _, partitionGraph, plan, partitionable) = selection;
         var guards = BuildMacroGuards(qualified.CachedPackages,
             partitionable && (qualified.CachedPackages || view?.DefaultPackageLock is null),
             automaticBuild && plan?.Groups is not null);
@@ -86,7 +93,7 @@ internal static class GraphStarlarkEmitter
             (view?.DefaultPackageLock is null ? "" : "        package_lock = " + StarlarkLiteral.Serialize(view.DefaultPackageLock) + ",\n") +
             PreparedRestoreInputs(qualified.Restore, view) +
             "    )\n";
-        return new StarlarkEmission(text, finalContract, partitionGraph, plan);
+        return new StarlarkEmission(text, workspaceContract, partitionGraph, plan);
     }
 
     internal static Dictionary<string, string[]> CollectRuntimeOutputs(EvaluatedGraph evaluated)
