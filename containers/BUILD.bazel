@@ -74,6 +74,18 @@ pkg_tar(
         "sbin": "usr/sbin",
         "lib": "usr/lib",
         "etc/localtime": "../usr/share/zoneinfo/Etc/UTC",
+    },
+    tags = ["manual"],
+)
+
+pkg_tar(
+    name = "test_configuration",
+    create_parents = False,
+    mode = "0777",
+    mtime = 0,
+    portable_mtime = False,
+    stamp = 0,
+    symlinks = {
         "usr/bin/sh": "bash",
         "usr/bin/awk": "mawk",
     },
@@ -150,7 +162,6 @@ pkg_tar(
 oci_image(
     name = "managed_graph_worker",
     architecture = "arm64",
-    cmd = ["/bin/bash"],
     env = {
         "LANG": "C.UTF-8",
         "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
@@ -167,10 +178,23 @@ oci_image(
 )
 
 oci_image(
-    name = "native_runtime_worker",
+    name = "managed_test_worker",
     base = ":managed_graph_worker",
+    cmd = ["/bin/bash"],
     tags = ["manual"],
     tars = [
+        ":test_packages",
+        ":test_configuration",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+oci_image(
+    name = "native_runtime_worker",
+    base = ":managed_test_worker",
+    tags = ["manual"],
+    tars = [
+        ":archive_packages",
         ":native_packages",
         ":native_configuration",
     ],
