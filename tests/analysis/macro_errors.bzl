@@ -15,7 +15,7 @@ def _cases():
     }
     for option, macro, value, attrs in [
         ("cache_restore", msbuild_graph, False, dict(contract = contract)),
-        ("tests", msbuild_workspace, [], dict(project = "App.csproj")),
+        ("tests", msbuild_workspace, {}, dict(apps = {"app": "App.csproj"})),
     ]:
         attrs[option] = select({"//conditions:default": value})
         cases["select_" + option] = (macro, attrs, option + " must be known during macro expansion and cannot use select()")
@@ -24,6 +24,28 @@ def _cases():
     for option in ["qualification_cache", "seed_build_cache", "contract_only", "package_build", "resolve_references", "infer_references", "compile_membership"]:
         for flag in [True, False]:
             cases[option + "_" + str(flag)] = (msbuild_sync, {"projects": projects, option: flag}, option + " was retired")
+    for case, attrs, message in [
+        ("project", dict(project = "App.csproj"), "does not accept project"),
+        ("library", dict(library = True), "does not accept library"),
+        ("tests_list", dict(tests = ["Tests.csproj"]), "tests must be a dictionary"),
+        ("duplicate_project", dict(apps = {"a": "One.csproj"}, libraries = {"b": "One.csproj"}), "distinct workspace entry projects"),
+        ("test_options", dict(tests = {"unit": "Unit.csproj"}, test_options = {"unit": {}}), "Unknown test project in test_options: unit"),
+    ]:
+        cases["workspace_" + case] = (msbuild_workspace, attrs, message)
+    for target, attrs in [
+        ("a", dict(apps = {"a": "One.csproj"}, tests = {"a": "Two.csproj"})),
+        ("a_publish", dict(apps = {"a": "One.csproj", "a_publish": "Two.csproj"})),
+        ("tests", dict(tests = {"tests": "One.csproj", "b": "Two.csproj"})),
+        ("sync", dict(libraries = {"sync": "One.csproj"})),
+        ("graph_sources", dict(libraries = {"graph_sources": "One.csproj"})),
+        ("publish_graph_sources", dict(apps = {"publish_graph_sources": "One.csproj"})),
+        ("graph_partition_restore", dict(apps = {"graph_partition_restore": "One.csproj"})),
+        ("graph__contracts", dict(tests = {"graph__contracts": "One.csproj"})),
+        ("graph__pinned__restore", dict(apps = {"graph__pinned__restore": "One.csproj"})),
+        ("graph__projects/0", dict(libraries = {"graph__projects/0": "One.csproj"})),
+        ("probe", dict(apps = {"probe": "One.csproj"})),
+    ]:
+        cases["workspace_conflict_" + target.replace("/", "_")] = (msbuild_workspace, attrs, "Conflicting msbuild_workspace target: " + target)
     return cases
 
 _CASES = _cases()
