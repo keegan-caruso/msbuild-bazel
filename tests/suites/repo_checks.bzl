@@ -3,7 +3,7 @@
 load("@rules_pkg//pkg:providers.bzl", "PackageFilesInfo")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV")
+load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "MSBuildSdkLayoutInfo")
 
 def dotnet_tool_check(name, project, srcs):
     """Run -warnaserror Release build and dotnet format check inside Bazel.
@@ -30,25 +30,39 @@ def dotnet_tool_check(name, project, srcs):
         ],
     )
 
-_METADATA = attr.label(default = Label(":release_metadata"), executable = True, cfg = "exec")
+_METADATA = {
+    "_metadata": attr.label(default = Label(":release_metadata"), allow_single_file = True, cfg = "exec"),
+    "_sdk": attr.label(default = "@test_dotnet//:files", providers = [MSBuildSdkLayoutInfo], cfg = "exec"),
+}
+
+def _metadata(ctx, arguments, **kwargs):
+    sdk = ctx.attr._sdk[MSBuildSdkLayoutInfo]
+    ctx.actions.run(
+        executable = sdk.dotnet,
+        tools = depset([ctx.file._metadata], transitive = [sdk.host_runtime]),
+        arguments = [ctx.file._metadata.path + "/Release.dll"] + arguments,
+        env = DOTNET_ISOLATED_ENV,
+        **kwargs,
+    )
 
 def _native_tools_publish_impl(ctx):
     binaries = ctx.actions.declare_directory(ctx.label.name + "/bin")
     licenses = ctx.actions.declare_directory(ctx.label.name + "/licenses")
     rid = ctx.actions.declare_file(ctx.label.name + "/RID")
     sums = ctx.actions.declare_file(ctx.label.name + "/SHA256SUMS")
+    dotnet = ctx.attr._sdk[MSBuildSdkLayoutInfo].dotnet
     packages = ctx.files.packages
     if ctx.attr.packages and not packages:
         fail("Native tools require a nonempty package feed when packages is specified")
     sources = depset(ctx.files.projects + ctx.files.srcs).to_list()
     ctx.actions.run_shell(
         inputs = sources + ctx.files.license_files + packages,
-        tools = depset([ctx.executable.dotnet], transitive = [ctx.attr.sdk[DefaultInfo].files]),
+        tools = depset([dotnet], transitive = [ctx.attr._sdk[DefaultInfo].files]),
         # The Unix AOT targets spawn sh, clang and the host linker.
-        env = DOTNET_ISOLATED_ENV | ({} if ctx.executable.dotnet.extension == "exe" else {"PATH": "/usr/bin:/bin"}),
+        env = DOTNET_ISOLATED_ENV | ({} if dotnet.extension == "exe" else {"PATH": "/usr/bin:/bin"}),
         outputs = [binaries, licenses, rid],
         arguments = [
-            ctx.executable.dotnet.path,
+            dotnet.path,
             rid.dirname,
             str(len(sources)),
             str(len(packages)),
@@ -118,8 +132,8 @@ cp "$pack/THIRD-PARTY-NOTICES.TXT" "$output/licenses/runtime-notices.txt"
         execution_requirements = {"no-remote": "1", "no-cache": "1", "block-network" if packages else "requires-network": "1"},
         mnemonic = "MSBuildNativeToolsPublish",
     )
-    ctx.actions.run(
-        executable = ctx.executable._metadata,
+    _metadata(
+        ctx,
         arguments = ["checksums", sums.path, binaries.path],
         inputs = [binaries],
         outputs = [sums],
@@ -131,13 +145,10 @@ cp "$pack/THIRD-PARTY-NOTICES.TXT" "$output/licenses/runtime-notices.txt"
 
 _native_tools_publish = rule(
     implementation = _native_tools_publish_impl,
-    attrs = {
-        "_metadata": _METADATA,
-        "dotnet": attr.label(default = "@test_dotnet//:dotnet", executable = True, allow_single_file = True, cfg = "exec"),
+    attrs = _METADATA | {
         "license_files": attr.label_list(allow_files = True, mandatory = True),
         "packages": attr.label(allow_files = [".nupkg"]),
         "projects": attr.label_list(allow_files = [".csproj"], mandatory = True),
-        "sdk": attr.label(default = "@test_dotnet//:files", cfg = "exec"),
         "srcs": attr.label_list(allow_files = True, mandatory = True),
     },
 )
@@ -171,8 +182,8 @@ _source_files = rule(
 def _registry_files_impl(ctx):
     source = ctx.actions.declare_file(ctx.label.name + "/source.json")
     version = ctx.attr.version
-    ctx.actions.run(
-        executable = ctx.executable._metadata,
+    _metadata(
+        ctx,
         arguments = ["source", source.path, version, ctx.file.archive.path],
         inputs = [ctx.file.archive],
         outputs = [source],
@@ -188,13 +199,12 @@ def _registry_files_impl(ctx):
 
 _registry_files = rule(
     implementation = _registry_files_impl,
-    attrs = {
+    attrs = _METADATA | {
         "version": attr.string(mandatory = True),
         "archive": attr.label(allow_single_file = True, mandatory = True),
         "module_file": attr.label(allow_single_file = True, mandatory = True),
         "metadata": attr.label(allow_single_file = True, mandatory = True),
         "presubmit": attr.label(allow_single_file = True, mandatory = True),
-        "_metadata": _METADATA,
     },
 )
 
@@ -207,8 +217,8 @@ def _release_bundle_impl(ctx):
             files[name].path
             for name in ["RID", ".", "licenses", "SHA256SUMS"]
         ]
-    ctx.actions.run(
-        executable = ctx.executable._metadata,
+    _metadata(
+        ctx,
         arguments = arguments,
         inputs = ctx.files.archives + ctx.files.native,
         outputs = [output],
@@ -218,12 +228,26 @@ def _release_bundle_impl(ctx):
 
 _release_bundle = rule(
     implementation = _release_bundle_impl,
-    attrs = {
+    attrs = _METADATA | {
         "archives": attr.label_list(mandatory = True),
         "native": attr.label(providers = [PackageFilesInfo]),
-        "_metadata": _METADATA,
     },
 )
+
+def _bundle_test(name, bundle, command, args = [], data = [], tags = []):
+    sh_test(
+        name = name,
+        size = "small",
+        srcs = ["run_tool.sh"],
+        args = [
+            "$(rootpath @test_dotnet//:dotnet)",
+            "$(rootpath :release_metadata)/Release.dll",
+            command,
+            "$(rootpath :%s)" % bundle,
+        ] + args,
+        data = [":" + bundle, ":release_metadata", "@test_dotnet//:dotnet", "@test_dotnet//:files"] + data,
+        tags = tags,
+    )
 
 def release_bundle(name, srcs, module_file, metadata, presubmit, tags = []):
     """Package the public rules and registry entry for the current module.
@@ -270,6 +294,14 @@ def release_bundle(name, srcs, module_file, metadata, presubmit, tags = []):
     )
     _release_bundle(name = name, archives = [":" + name + "_source", ":" + name + "_registry"], tags = tags)
 
+    _bundle_test(
+        name + "_test",
+        name,
+        "check-source",
+        args = [version, "$(rootpaths :%s_files)" % name],
+        data = [":" + name + "_files", ":" + name + "_registry_files"],
+    )
+
 def native_tools_bundle(name, tags = [], **kwargs):
     """Publish the host executables and package them alongside their licenses.
 
@@ -293,3 +325,6 @@ def native_tools_bundle(name, tags = [], **kwargs):
         native = ":" + name + "_publish",
         tags = tags,
     )
+
+    # Publishing requires the host linker and Native AOT packages.
+    _bundle_test(name + "_bundle_test", name, "check-native", tags = tags)

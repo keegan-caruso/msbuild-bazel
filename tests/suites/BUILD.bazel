@@ -1,7 +1,6 @@
-load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("//tests/suites:test_support.bzl", "test_adapter")
+load("//tests/suites:test_support.bzl", "managed_tool", "test_adapter")
 load("//tests/tooling:bazel_tests.bzl", "tooling_tests")
 load(":contributor_tests.bzl", "contributor_tests")
 load(":graph_probes.bzl", "graph_probes")
@@ -167,24 +166,20 @@ native_tools_bundle(
     tags = ["manual"],
 )
 
-# Publishing requires a host linker and the Native AOT package feed.
-py_test(
-    name = "native_tools_bundle_test",
-    size = "small",
-    srcs = ["native_tools_bundle_test.py"],
-    args = ["$(rootpath :native_tools)"],
-    data = [":native_tools"],
-    legacy_create_init = False,
-    python_version = "3.15",
-    tags = ["manual"],
+filegroup(
+    name = "release_sources",
+    srcs = [
+        "Release/BundleTests.cs",
+        "Release/Program.cs",
+        "Release/Release.csproj",
+        "//tools:FileDigests.cs",
+    ],
 )
 
-py_binary(
+managed_tool(
     name = "release_metadata",
-    srcs = ["release_metadata.py"],
-    legacy_create_init = False,
-    main = "release_metadata.py",
-    python_version = "3.15",
+    srcs = ":release_sources",
+    project = "Release/Release.csproj",
     tags = ["manual"],
 )
 
@@ -202,16 +197,6 @@ release_bundle(
     module_file = "//:MODULE.bazel",
     presubmit = "//:.bcr/presubmit.yml",
     tags = ["manual"],
-)
-
-py_test(
-    name = "release_bundle_test",
-    size = "small",
-    srcs = ["release_bundle_test.py"],
-    args = ["$(rootpath :release_bundle)"],
-    data = [":release_bundle"],
-    legacy_create_init = False,
-    python_version = "3.15",
 )
 
 [
