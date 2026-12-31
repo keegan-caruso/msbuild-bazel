@@ -75,11 +75,11 @@ msbuild_contract(
     srcs = SOURCES,
     qualification = "membership",
 )
-msbuild_graph(name = "graph", contract = ":contract", srcs = SOURCES)
+msbuild_graph(name = "graph", contract = ":contract")
 msbuild_graph_binary(name = "app", graph = ":graph", assembly = "App/bin/Release/net11.0/App.dll")
 ```
 
-For locked NuGet packages (see [examples/catalog-web](../examples/catalog-web/README.md)), declare `msbuild_nuget_update(name = "update_packages", projects = [...])`, run `bazel run //:update_packages`, add `nuget.lock(name = "nuget", lockfile = "//:nuget.lock.json")` to `MODULE.bazel`, and pass `package_lock = "@nuget//:packages"` to both `msbuild_contract` and `msbuild_graph`.
+For locked NuGet packages (see [examples/catalog-web](../examples/catalog-web/README.md)), declare `msbuild_nuget_update(name = "update_packages", projects = [...])`, run `bazel run //:update_packages`, add `nuget.lock(name = "nuget", lockfile = "//:nuget.lock.json")` to `MODULE.bazel`, and pass `package_lock = "@nuget//:packages"` to `msbuild_contract`. The graph inherits the source snapshot and lock. Declare `bindings`, `input_paths`, and additional package inventories explicitly.
 
 ## Next steps
 
