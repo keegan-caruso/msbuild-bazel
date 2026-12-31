@@ -221,6 +221,18 @@ func TestProtectedElementsAndTestAttributes(t *testing.T) {
 	}
 }
 
+func TestLauncherOptionsOnLibraryConversion(t *testing.T) {
+	for _, kind := range []string{"msbuild_library", "msbuild_graph_layout"} {
+		f, err := rule.LoadData("BUILD.bazel", "", []byte(marker+"\nmsbuild_binary(name = \"app\", args = [\"--verbose\"])\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := reconcile([]*rule.Rule{rule.NewRule(kind, "app")}, f); err == nil || !strings.Contains(err.Error(), "args") {
+			t.Fatalf("invalid conversion to %s: %v", kind, err)
+		}
+	}
+}
+
 func TestContractConfigurationAndPackageRepository(t *testing.T) {
 	f, err := rule.LoadData("BUILD.bazel", "", []byte(`# gazelle:msbuild_package_lock @deps//:packages
 # gazelle:msbuild_publish true
