@@ -262,7 +262,8 @@ public sealed class WorkspaceInspection : ToolFixture
         Write("dirs.proj", """
             <Project Sdk="Microsoft.Build.Traversal">
               <ItemGroup>
-                <ProjectReference Include="$(Selected)/**/*.csproj" Exclude="src/Skip/**/*.csproj" Condition="'$(Configuration)'=='Release'" />
+                <ProjectReference Include="$(Selected)/**/*.csproj" Exclude="src/Skip/**/*.csproj"
+                                  Condition="'$(Configuration)'=='Release' And Exists('src/Keep/A.csproj')" />
                 <ProjectReference Include="Missing.csproj" Condition="'$(Configuration)'!='Release'" />
               </ItemGroup>
             </Project>
