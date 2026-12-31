@@ -2,32 +2,24 @@ internal sealed partial class Qualification
 {
     internal static void QuickTest(string tempDirectory)
     {
-        static void Reject(Action check)
-        {
-            try { check(); }
-            catch (InvalidDataException) { return; }
-            throw new InvalidOperationException("Accepted mismatched recovery evidence");
-        }
         var execution = Combine(tempDirectory, "remote.json");
-        var action = new JsonObject { ["mnemonic"] = "MSBuildGraph", ["runner"] = "remote", ["digest"] = new JsonObject { ["hash"] = "key" } };
-        var forced = new JsonObject { ["mnemonic"] = "TestRunner", ["runner"] = "remote" };
-        string Validate(string strategy)
+        const string local = "linux-sandbox", hit = "remote cache hit";
+        foreach (var (strategy, graphRunner, testRunner, cached, error) in new (string, string, string, bool?, string?)[]
         {
+            ("remote", "remote", "remote", null, null), ("remote", "remote", "remote", true, "TestRunner"),
+            ("remote", "remote", local, false, "TestRunner"), ("recover", "remote", local, false, "MSBuildGraph"),
+            ("recover", hit, local, false, null), ("recover", hit, local, true, "TestRunner")
+        })
+        {
+            var action = new JsonObject { ["mnemonic"] = "MSBuildGraph", ["runner"] = graphRunner, ["digest"] = new JsonObject { ["hash"] = "key" } };
+            var forced = new JsonObject { ["mnemonic"] = "TestRunner", ["runner"] = testRunner };
+            if (graphRunner == hit) action["cacheHit"] = true;
+            if (cached.HasValue) forced["cacheHit"] = cached.Value;
             File.WriteAllText(execution, action.ToJsonString() + "\n" + forced.ToJsonString());
-            return RemoteActions(execution, strategy, true, false);
+            string Validate() => RemoteActions(execution, strategy, true, false);
+            if (error == null) Require(Validate() == "key", "Remote graph digest omitted for " + strategy);
+            else Reject(() => Validate(), "unexpected " + error);
         }
-        Require(Validate("remote") == "key", "Remote graph digest omitted");
-        forced["cacheHit"] = true;
-        Reject(() => Validate("remote"));
-        forced["cacheHit"] = false;
-        forced["runner"] = "linux-sandbox";
-        Reject(() => Validate("remote"));
-        Reject(() => Validate("recover"));
-        action["runner"] = "remote cache hit";
-        action["cacheHit"] = true;
-        Require(Validate("recover") == "key", "Cache recovery");
-        forced["cacheHit"] = true;
-        Reject(() => Validate("recover"));
 
         var path = Combine(tempDirectory, "report.json");
         var seed = JsonNode.Parse("""{"revision":"revision","nonce":"nonce","inputTree":{},"toolchainPins":{}}""")!.AsObject();
@@ -50,12 +42,12 @@ internal sealed partial class Qualification
         var artifact = JsonNode.Parse("""{"app.dll":{"sha256":"bytes","mode":365}}""")!.AsObject();
         Require(Compare(artifact, artifact) == 1, "Output entries");
         Reject(() => Compare(artifact, new JsonObject()));
-        var changed = artifact.DeepClone().AsObject();
-        changed["app.dll"]!["mode"] = 292;
-        Reject(() => Compare(artifact, changed));
-        changed = artifact.DeepClone().AsObject();
-        changed["app.dll"]!["sha256"] = "different";
-        Reject(() => Compare(artifact, changed));
+        foreach (var (field, value) in new (string, JsonNode)[] { ("mode", 292), ("sha256", "different") })
+        {
+            var changed = artifact.DeepClone().AsObject();
+            changed["app.dll"]![field] = value;
+            Reject(() => Compare(artifact, changed));
+        }
         if (!OperatingSystem.IsWindows())
         {
             var root = Directory.CreateDirectory(Combine(tempDirectory, "graph")).FullName;
@@ -80,16 +72,19 @@ internal sealed partial class Qualification
             var tree = Check("consumer");
             Require(tree.Count == 4 && (string?)tree["workspace/link"]!["link"] == "app.dll" &&
                 (string?)tree["workspace/app.dll"]!["sha256"] == Digest(Combine(workspace, "app.dll")), "Declared graph tree");
-            test["cacheHit"] = true;
-            Reject(() => Check("consumer"));
-            test["cacheHit"] = false;
-            graph["cacheHit"] = false;
-            Reject(() => Check("consumer"));
-            Reject(() => Check("edit"));
-            bootstrap["cacheHit"] = false;
-            Check("edit");
-            graph["cacheHit"] = true;
-            Reject(() => Check("edit"));
+            foreach (var (phase, testHit, graphHit, bootstrapHit, error) in new (string, bool, bool, bool, string?)[]
+            {
+                ("consumer", true, true, true, "Forced test"), ("consumer", false, false, true, "graph action"),
+                ("edit", false, false, true, "runner cache"), ("edit", false, false, false, null),
+                ("edit", false, true, false, "graph action")
+            })
+            {
+                test["cacheHit"] = testHit;
+                graph["cacheHit"] = graphHit;
+                bootstrap["cacheHit"] = bootstrapHit;
+                if (error == null) Check(phase);
+                else Reject(() => Check(phase), error);
+            }
             graph["cacheHit"] = false;
             runner["digest"]!["hash"] = new string('f', 64);
             Reject(() => Check("edit"));

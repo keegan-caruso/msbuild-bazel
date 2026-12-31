@@ -1,198 +1,30 @@
 [
-  {
-    "id": "Microsoft.Extensions.Hosting",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.hosting/10.0.16/microsoft.extensions.hosting.10.0.16.nupkg",
-    "sha256": "864603f46812689f84d565ffd8972c5e09b04a73424d9cc3ad3aae604097242b",
-    "content_hash": "MkD8a5px20PsTWUfqsBnvZMCdRmcaxdNbzDGIw9IPPvIbAsrqRfsi+07yBICV8JtE3v9oVswmonqWMN5tOQUvw=="
-  },
-  {
-    "id": "Microsoft.Extensions.Options",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.options/10.0.16/microsoft.extensions.options.10.0.16.nupkg",
-    "sha256": "4f90d08579dc7791da395cfa5943823d4f8f8e031150250e0ed5a2a8d1998680",
-    "content_hash": "xN3TO/A+XCGlvFJ9vutoQ2bTEn8OrOTNoGblQi5X47rK4IU6NsDg14zQNp1CohZ6RQzImjagiLtW4JyRPTaSpQ=="
-  },
-  {
-    "id": "Microsoft.Extensions.Primitives",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.primitives/10.0.16/microsoft.extensions.primitives.10.0.16.nupkg",
-    "sha256": "940c23bf8d7b27a99bbcb2b2dd07de4f93914e24cfa0494c8bfb921350913ff4",
-    "content_hash": "Yv6PosjZIHRa+VnwdToyyt0kKyDVopF3vK8WgsC+Li1Da4jFvllJGkPb9nwz/Heeju2FsRHIvYr7Ai6BaAqAdQ=="
-  },
-  {
-    "id": "Microsoft.Extensions.DependencyInjection.Abstractions",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.dependencyinjection.abstractions/10.0.16/microsoft.extensions.dependencyinjection.abstractions.10.0.16.nupkg",
-    "sha256": "21dad509c3aadc685fbc2582c0025cd47b8e8aac3e22298c427b6a88e8713b9a",
-    "content_hash": "MI/Dy0Hbif8ZuVgmyT0gpWqq2S4GpY6+sJZANPif7/DYJJEir9SrkMM8pSOEX8OGVssZXXOLGdEk/rwV7T3o3A=="
-  },
-  {
-    "id": "Microsoft.Extensions.Logging",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.logging/10.0.16/microsoft.extensions.logging.10.0.16.nupkg",
-    "sha256": "4cb643f4088572091563fb31a78ef8a3160812dbee03db234a1cedb29f81994e",
-    "content_hash": "bomdLTVFEHkPSROXbggnIGOP1pKdlkUi1kTPJ0wX5LvPFfM/ObwJOhWZdTalkYjECK89/D+jT5KB+H7UFgiheA=="
-  },
-  {
-    "id": "Microsoft.Extensions.Logging.Abstractions",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.logging.abstractions/10.0.16/microsoft.extensions.logging.abstractions.10.0.16.nupkg",
-    "sha256": "9723ec98158c42bdaded0c849fd3549e8aad48333ec001c46b0d133f8b06f4e4",
-    "content_hash": "++HN+rnxyyQH5oUJs6YFFbSl8a+94zKRcXVnuMm22UAqtDvFj+Ky1Smbiq8h9vgFrGQPYgwaK3Bp+Lu9WJztFw=="
-  },
-  {
-    "id": "Microsoft.Extensions.DependencyInjection",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.dependencyinjection/10.0.16/microsoft.extensions.dependencyinjection.10.0.16.nupkg",
-    "sha256": "68bb743999b51a8133e3471ddd26b6f362147b07f523114a37eff5e7b34898f7",
-    "content_hash": "eHE/ZD1/vMDC79eJRVy9OPfh12ljE0i8/BPbd2PiI4DlNxI+23cD5GoVzTB9h9vHZEhKzIdfasW5veuvtOb83w=="
-  },
-  {
-    "id": "Microsoft.Extensions.Logging.EventSource",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.logging.eventsource/10.0.16/microsoft.extensions.logging.eventsource.10.0.16.nupkg",
-    "sha256": "f87e5d534ac510688c47e7f637b69253b50506551f8f68ffe106973617eb1ccd",
-    "content_hash": "C3/sIF3LQf5eVrjQSfyXRWn/Akt04wUevheifaB9Hq8covlj4a0H8WwVDqY80xQ/cL2RZuFHD2jCHP8loEzXkA=="
-  },
-  {
-    "id": "Microsoft.Extensions.Logging.EventLog",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.logging.eventlog/10.0.16/microsoft.extensions.logging.eventlog.10.0.16.nupkg",
-    "sha256": "6f13a7ebbad7aa02ec59867341f8ea00b378ee9f9598e309ef3ea198d90039d0",
-    "content_hash": "7QvHA8fvzUQdlut4bF6KU/LYyjoVuv1cMhmyuittdkCs6mR60RLdp95fCwYHjvUSq9GF3NYA+kCUx+mp+fhB6g=="
-  },
-  {
-    "id": "System.Diagnostics.EventLog",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/system.diagnostics.eventlog/10.0.16/system.diagnostics.eventlog.10.0.16.nupkg",
-    "sha256": "31ef7d4222a92bac17588bc7fac47f9db30d307f826aae17e5b04ee9bf266a68",
-    "content_hash": "yTJB7kD0T3mzBt7V2N/BB5Toj/tqnSYCIRdPRqsUvyX8EiTgcoJ81whhAOWxEyXv88Ah3N3KeL6GglrZ+NGEmg=="
-  },
-  {
-    "id": "Microsoft.Extensions.Logging.Debug",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.logging.debug/10.0.16/microsoft.extensions.logging.debug.10.0.16.nupkg",
-    "sha256": "e9603330f3400a14ca8fac7914a3f532786e6c34f254b4a50f9be425a2afdd95",
-    "content_hash": "xolBHGwLAmnf153oxKzyQCLk9RW71XPkxLCgqT0x70WfKahHurVv44YG4lducldX5qkduSI/JN69scXsJVcoPQ=="
-  },
-  {
-    "id": "Microsoft.Extensions.Logging.Console",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.logging.console/10.0.16/microsoft.extensions.logging.console.10.0.16.nupkg",
-    "sha256": "8865079f024389f95982883a94d1e3141e973c6d8ae8ec233ef9889fd8df936d",
-    "content_hash": "Bs05AB1nAXBffmWF+DOXmArjntABaVtqW3O6T7ANFftKyMk2BVb+KWfAT8I/7GJpWq191Meh2ipkmCOgqaATew=="
-  },
-  {
-    "id": "Microsoft.Extensions.Logging.Configuration",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.logging.configuration/10.0.16/microsoft.extensions.logging.configuration.10.0.16.nupkg",
-    "sha256": "5ef48182cfc4d7296fdbc37ea8fa0a3af063bf5a763364e9e446238b100a77a4",
-    "content_hash": "5SuKRqELe48Zbwll3tehrgFa2qKFVO/N8XBg7DcODLoNB7DR1+ymYujGQHwFpJa04E+Bf4QzQ5uZWMWTAAisWA=="
-  },
-  {
-    "id": "Microsoft.Extensions.Options.ConfigurationExtensions",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.options.configurationextensions/10.0.16/microsoft.extensions.options.configurationextensions.10.0.16.nupkg",
-    "sha256": "179ce08e0e1749cce6c206c5220e6672a15c44f13ff83ce880a16b7eb885a080",
-    "content_hash": "G7KbXu6oRhLOyqczSyys7lq/3Zj9PUKUzGAM0XJ5pAF6Sa8klhk+7ayQUwLxsn575wYq+w9DbBBVDsfCkfvLuQ=="
-  },
-  {
-    "id": "Microsoft.Extensions.Configuration.Binder",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.configuration.binder/10.0.16/microsoft.extensions.configuration.binder.10.0.16.nupkg",
-    "sha256": "b430b89ca1c845e225b5090a8a51a91dc97ff48f50a5b6965c247fe9e6ec063f",
-    "content_hash": "jailUyL6LWl9FHTt21LhJD7dV9jNdnDJJ/G1ZPAUud8lZ7UiduCaT6zFRy7QcVTa44o5B94LXElpXGaCLLWFmg=="
-  },
-  {
-    "id": "Microsoft.Extensions.Configuration",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.configuration/10.0.16/microsoft.extensions.configuration.10.0.16.nupkg",
-    "sha256": "353fa15cecc5e0156fc017335194a747df4d30f2123b270ba8209b2f5f06be41",
-    "content_hash": "CtRfFY8nmMiiAZP+qI0hkruVPeZs7dWzFa4adVwqkvFk+W5EZcB0co2sbWMZKRYchN1LGZD+Naniu5sKCZLUkw=="
-  },
-  {
-    "id": "Microsoft.Extensions.Configuration.Abstractions",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.configuration.abstractions/10.0.16/microsoft.extensions.configuration.abstractions.10.0.16.nupkg",
-    "sha256": "5ffe86c373eda2bb35c8f73397359058f638200f6f874dc082d35dcacaa98b5d",
-    "content_hash": "hZk+7x96oFoavrc3hwJNIy8AznZC1PmZYplXqXm+E2asOMDxvgJ0EafF1ZV91YQ4HYQpBRkWLYjaO+ola3CYZg=="
-  },
-  {
-    "id": "Microsoft.Extensions.Hosting.Abstractions",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.hosting.abstractions/10.0.16/microsoft.extensions.hosting.abstractions.10.0.16.nupkg",
-    "sha256": "f83d6101903d74690cbca026e10826076c13f657623d5e3eb679b8b6dbfbdbef",
-    "content_hash": "XgQUsQxVXzktTYVVArYd2B7calSLbrnDG63pkxZTrwQZf9JQuPOEUgu+0AISc/Ft80hLT6seYSu2EsTErsiA2w=="
-  },
-  {
-    "id": "Microsoft.Extensions.FileProviders.Abstractions",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.fileproviders.abstractions/10.0.16/microsoft.extensions.fileproviders.abstractions.10.0.16.nupkg",
-    "sha256": "06f6a2cecf2632b4b84a25401e8eda1afd3dcba00715b0e8b0f4360ba5ecaa71",
-    "content_hash": "xf2fKepj1ydEQKmWX5Htg5aumtXPl4sjrMfhI/TodecTa4o9SHCu1j3z9kcmsCvXwQ2cseBJkCNVi6k47SeQjw=="
-  },
-  {
-    "id": "Microsoft.Extensions.Diagnostics.Abstractions",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.diagnostics.abstractions/10.0.16/microsoft.extensions.diagnostics.abstractions.10.0.16.nupkg",
-    "sha256": "eb65ca09d8f1cd6d7b5454517a07a599d6a85d640dd41e1633de6447f9bcc142",
-    "content_hash": "NjuM41butgulfyux+ARrp8NCAHjsYXV2quz2PsdCe9J3Wf6yGNauwlW/cNJFhwrK8Au9ZKjszM1FJsqzet/Xzg=="
-  },
-  {
-    "id": "Microsoft.Extensions.FileProviders.Physical",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.fileproviders.physical/10.0.16/microsoft.extensions.fileproviders.physical.10.0.16.nupkg",
-    "sha256": "ab8a1abfcebebf9567ea434eb386a107df31484675fad535112edff02256d8b3",
-    "content_hash": "dFeZCfdIo4G0JNo+Z8+Gf9sNID+BpI5cL0IeDgWFE9GoAErxgBjpkFtTBhZ5HIauJ71g3Cu+EeLq3cV3IYz2rw=="
-  },
-  {
-    "id": "Microsoft.Extensions.FileSystemGlobbing",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.filesystemglobbing/10.0.16/microsoft.extensions.filesystemglobbing.10.0.16.nupkg",
-    "sha256": "bca766df46d7b6954a5ef73c5aa4f9b6d5d54b5a858d544c047710953ef6f2e1",
-    "content_hash": "3HUyGsAXYO69YrrQTsfmGfCcXi9c+6nqWr72RrnOtEgvq+AaH2OQ3FG0PQlaeEoNjNyV5gpqzl2BsNu6qlws0A=="
-  },
-  {
-    "id": "Microsoft.Extensions.Diagnostics",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.diagnostics/10.0.16/microsoft.extensions.diagnostics.10.0.16.nupkg",
-    "sha256": "699619bfbbc8929538ae2d2ba5f5c63dd476300dc3ea49fcafa45f1871ab8a2f",
-    "content_hash": "/nd/XwsAqppv2GoTM/X3smubOog6o/tqYAAo8MM7AIwq+5DZxxEeK9V3s2ijZ8xnKqZNED+43Tfg28YpHszgvg=="
-  },
-  {
-    "id": "Microsoft.Extensions.Configuration.UserSecrets",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.configuration.usersecrets/10.0.16/microsoft.extensions.configuration.usersecrets.10.0.16.nupkg",
-    "sha256": "35c9bba6357a7eabad959f67c6755b16f3e4b35662b52e1edba4ca4eff8fc8f0",
-    "content_hash": "GvM68Zec3MoTyuNwcbAfw2JytGT/RUSsL5uiGnBRQHAcUdVrqO06i8gMpDp4HmTrQh6QRxYvsOrNwek9CdVn2A=="
-  },
-  {
-    "id": "Microsoft.Extensions.Configuration.Json",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.configuration.json/10.0.16/microsoft.extensions.configuration.json.10.0.16.nupkg",
-    "sha256": "e29d2fa8cff310f3fb19a780d73c63053d92b468ff9d71fabf7876fc6a6d593b",
-    "content_hash": "zvolQcH2rxYCtEDyB9V6aGmQJUV42AG3ePngNmE4w5slQP0jjmMDqegLbrVPSFtYaLZyNHiLjzQ8JuvIcqV3hQ=="
-  },
-  {
-    "id": "Microsoft.Extensions.Configuration.FileExtensions",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.configuration.fileextensions/10.0.16/microsoft.extensions.configuration.fileextensions.10.0.16.nupkg",
-    "sha256": "32828cc14b31bdb576a8a10aeca5e1f3121b3c53798317c76c9e75e398139229",
-    "content_hash": "Y3hBXIFtV2aA4Euzpda3O7797+IEm8s0Bp0msH1vryoysHf4CvfRDlIWHwVKTDitmiuQOZjtXR9S6LN1ZxdwPg=="
-  },
-  {
-    "id": "Microsoft.Extensions.Configuration.EnvironmentVariables",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.configuration.environmentvariables/10.0.16/microsoft.extensions.configuration.environmentvariables.10.0.16.nupkg",
-    "sha256": "08ee507706781fed32bb75086cc3ada78bf863035ac496fcb4d697a59bcbce65",
-    "content_hash": "MeL2acZkkBt0QKgtKXug1Gn5SLCitdkxmBNHmWpv0Oswwn3gaaffQtiinWZ08rRi5506Ztn6KqZ0frhEuQKBmQ=="
-  },
-  {
-    "id": "Microsoft.Extensions.Configuration.CommandLine",
-    "version": "10.0.16",
-    "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.configuration.commandline/10.0.16/microsoft.extensions.configuration.commandline.10.0.16.nupkg",
-    "sha256": "6c65b67f61f76feb3b4154df2df51d9adf84c50548508f17dd867643edfe5455",
-    "content_hash": "jCWvxe9gMloCRU6IziVW1ep4BHQEwgrosVDahJVmoGizz+y02txnEKy3fxNVLHUrY5zsCPjxUsR4mFC31BZkRQ=="
-  }
+  {"id": "Microsoft.Extensions.Hosting", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.hosting/10.0.16/microsoft.extensions.hosting.10.0.16.nupkg", "sha256": "864603f46812689f84d565ffd8972c5e09b04a73424d9cc3ad3aae604097242b", "content_hash": "MkD8a5px20PsTWUfqsBnvZMCdRmcaxdNbzDGIw9IPPvIbAsrqRfsi+07yBICV8JtE3v9oVswmonqWMN5tOQUvw=="},
+  {"id": "Microsoft.Extensions.Options", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.options/10.0.16/microsoft.extensions.options.10.0.16.nupkg", "sha256": "4f90d08579dc7791da395cfa5943823d4f8f8e031150250e0ed5a2a8d1998680", "content_hash": "xN3TO/A+XCGlvFJ9vutoQ2bTEn8OrOTNoGblQi5X47rK4IU6NsDg14zQNp1CohZ6RQzImjagiLtW4JyRPTaSpQ=="},
+  {"id": "Microsoft.Extensions.Primitives", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.primitives/10.0.16/microsoft.extensions.primitives.10.0.16.nupkg", "sha256": "940c23bf8d7b27a99bbcb2b2dd07de4f93914e24cfa0494c8bfb921350913ff4", "content_hash": "Yv6PosjZIHRa+VnwdToyyt0kKyDVopF3vK8WgsC+Li1Da4jFvllJGkPb9nwz/Heeju2FsRHIvYr7Ai6BaAqAdQ=="},
+  {"id": "Microsoft.Extensions.DependencyInjection.Abstractions", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.dependencyinjection.abstractions/10.0.16/microsoft.extensions.dependencyinjection.abstractions.10.0.16.nupkg", "sha256": "21dad509c3aadc685fbc2582c0025cd47b8e8aac3e22298c427b6a88e8713b9a", "content_hash": "MI/Dy0Hbif8ZuVgmyT0gpWqq2S4GpY6+sJZANPif7/DYJJEir9SrkMM8pSOEX8OGVssZXXOLGdEk/rwV7T3o3A=="},
+  {"id": "Microsoft.Extensions.Logging", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.logging/10.0.16/microsoft.extensions.logging.10.0.16.nupkg", "sha256": "4cb643f4088572091563fb31a78ef8a3160812dbee03db234a1cedb29f81994e", "content_hash": "bomdLTVFEHkPSROXbggnIGOP1pKdlkUi1kTPJ0wX5LvPFfM/ObwJOhWZdTalkYjECK89/D+jT5KB+H7UFgiheA=="},
+  {"id": "Microsoft.Extensions.Logging.Abstractions", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.logging.abstractions/10.0.16/microsoft.extensions.logging.abstractions.10.0.16.nupkg", "sha256": "9723ec98158c42bdaded0c849fd3549e8aad48333ec001c46b0d133f8b06f4e4", "content_hash": "++HN+rnxyyQH5oUJs6YFFbSl8a+94zKRcXVnuMm22UAqtDvFj+Ky1Smbiq8h9vgFrGQPYgwaK3Bp+Lu9WJztFw=="},
+  {"id": "Microsoft.Extensions.DependencyInjection", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.dependencyinjection/10.0.16/microsoft.extensions.dependencyinjection.10.0.16.nupkg", "sha256": "68bb743999b51a8133e3471ddd26b6f362147b07f523114a37eff5e7b34898f7", "content_hash": "eHE/ZD1/vMDC79eJRVy9OPfh12ljE0i8/BPbd2PiI4DlNxI+23cD5GoVzTB9h9vHZEhKzIdfasW5veuvtOb83w=="},
+  {"id": "Microsoft.Extensions.Logging.EventSource", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.logging.eventsource/10.0.16/microsoft.extensions.logging.eventsource.10.0.16.nupkg", "sha256": "f87e5d534ac510688c47e7f637b69253b50506551f8f68ffe106973617eb1ccd", "content_hash": "C3/sIF3LQf5eVrjQSfyXRWn/Akt04wUevheifaB9Hq8covlj4a0H8WwVDqY80xQ/cL2RZuFHD2jCHP8loEzXkA=="},
+  {"id": "Microsoft.Extensions.Logging.EventLog", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.logging.eventlog/10.0.16/microsoft.extensions.logging.eventlog.10.0.16.nupkg", "sha256": "6f13a7ebbad7aa02ec59867341f8ea00b378ee9f9598e309ef3ea198d90039d0", "content_hash": "7QvHA8fvzUQdlut4bF6KU/LYyjoVuv1cMhmyuittdkCs6mR60RLdp95fCwYHjvUSq9GF3NYA+kCUx+mp+fhB6g=="},
+  {"id": "System.Diagnostics.EventLog", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/system.diagnostics.eventlog/10.0.16/system.diagnostics.eventlog.10.0.16.nupkg", "sha256": "31ef7d4222a92bac17588bc7fac47f9db30d307f826aae17e5b04ee9bf266a68", "content_hash": "yTJB7kD0T3mzBt7V2N/BB5Toj/tqnSYCIRdPRqsUvyX8EiTgcoJ81whhAOWxEyXv88Ah3N3KeL6GglrZ+NGEmg=="},
+  {"id": "Microsoft.Extensions.Logging.Debug", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.logging.debug/10.0.16/microsoft.extensions.logging.debug.10.0.16.nupkg", "sha256": "e9603330f3400a14ca8fac7914a3f532786e6c34f254b4a50f9be425a2afdd95", "content_hash": "xolBHGwLAmnf153oxKzyQCLk9RW71XPkxLCgqT0x70WfKahHurVv44YG4lducldX5qkduSI/JN69scXsJVcoPQ=="},
+  {"id": "Microsoft.Extensions.Logging.Console", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.logging.console/10.0.16/microsoft.extensions.logging.console.10.0.16.nupkg", "sha256": "8865079f024389f95982883a94d1e3141e973c6d8ae8ec233ef9889fd8df936d", "content_hash": "Bs05AB1nAXBffmWF+DOXmArjntABaVtqW3O6T7ANFftKyMk2BVb+KWfAT8I/7GJpWq191Meh2ipkmCOgqaATew=="},
+  {"id": "Microsoft.Extensions.Logging.Configuration", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.logging.configuration/10.0.16/microsoft.extensions.logging.configuration.10.0.16.nupkg", "sha256": "5ef48182cfc4d7296fdbc37ea8fa0a3af063bf5a763364e9e446238b100a77a4", "content_hash": "5SuKRqELe48Zbwll3tehrgFa2qKFVO/N8XBg7DcODLoNB7DR1+ymYujGQHwFpJa04E+Bf4QzQ5uZWMWTAAisWA=="},
+  {"id": "Microsoft.Extensions.Options.ConfigurationExtensions", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.options.configurationextensions/10.0.16/microsoft.extensions.options.configurationextensions.10.0.16.nupkg", "sha256": "179ce08e0e1749cce6c206c5220e6672a15c44f13ff83ce880a16b7eb885a080", "content_hash": "G7KbXu6oRhLOyqczSyys7lq/3Zj9PUKUzGAM0XJ5pAF6Sa8klhk+7ayQUwLxsn575wYq+w9DbBBVDsfCkfvLuQ=="},
+  {"id": "Microsoft.Extensions.Configuration.Binder", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.configuration.binder/10.0.16/microsoft.extensions.configuration.binder.10.0.16.nupkg", "sha256": "b430b89ca1c845e225b5090a8a51a91dc97ff48f50a5b6965c247fe9e6ec063f", "content_hash": "jailUyL6LWl9FHTt21LhJD7dV9jNdnDJJ/G1ZPAUud8lZ7UiduCaT6zFRy7QcVTa44o5B94LXElpXGaCLLWFmg=="},
+  {"id": "Microsoft.Extensions.Configuration", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.configuration/10.0.16/microsoft.extensions.configuration.10.0.16.nupkg", "sha256": "353fa15cecc5e0156fc017335194a747df4d30f2123b270ba8209b2f5f06be41", "content_hash": "CtRfFY8nmMiiAZP+qI0hkruVPeZs7dWzFa4adVwqkvFk+W5EZcB0co2sbWMZKRYchN1LGZD+Naniu5sKCZLUkw=="},
+  {"id": "Microsoft.Extensions.Configuration.Abstractions", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.configuration.abstractions/10.0.16/microsoft.extensions.configuration.abstractions.10.0.16.nupkg", "sha256": "5ffe86c373eda2bb35c8f73397359058f638200f6f874dc082d35dcacaa98b5d", "content_hash": "hZk+7x96oFoavrc3hwJNIy8AznZC1PmZYplXqXm+E2asOMDxvgJ0EafF1ZV91YQ4HYQpBRkWLYjaO+ola3CYZg=="},
+  {"id": "Microsoft.Extensions.Hosting.Abstractions", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.hosting.abstractions/10.0.16/microsoft.extensions.hosting.abstractions.10.0.16.nupkg", "sha256": "f83d6101903d74690cbca026e10826076c13f657623d5e3eb679b8b6dbfbdbef", "content_hash": "XgQUsQxVXzktTYVVArYd2B7calSLbrnDG63pkxZTrwQZf9JQuPOEUgu+0AISc/Ft80hLT6seYSu2EsTErsiA2w=="},
+  {"id": "Microsoft.Extensions.FileProviders.Abstractions", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.fileproviders.abstractions/10.0.16/microsoft.extensions.fileproviders.abstractions.10.0.16.nupkg", "sha256": "06f6a2cecf2632b4b84a25401e8eda1afd3dcba00715b0e8b0f4360ba5ecaa71", "content_hash": "xf2fKepj1ydEQKmWX5Htg5aumtXPl4sjrMfhI/TodecTa4o9SHCu1j3z9kcmsCvXwQ2cseBJkCNVi6k47SeQjw=="},
+  {"id": "Microsoft.Extensions.Diagnostics.Abstractions", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.diagnostics.abstractions/10.0.16/microsoft.extensions.diagnostics.abstractions.10.0.16.nupkg", "sha256": "eb65ca09d8f1cd6d7b5454517a07a599d6a85d640dd41e1633de6447f9bcc142", "content_hash": "NjuM41butgulfyux+ARrp8NCAHjsYXV2quz2PsdCe9J3Wf6yGNauwlW/cNJFhwrK8Au9ZKjszM1FJsqzet/Xzg=="},
+  {"id": "Microsoft.Extensions.FileProviders.Physical", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.fileproviders.physical/10.0.16/microsoft.extensions.fileproviders.physical.10.0.16.nupkg", "sha256": "ab8a1abfcebebf9567ea434eb386a107df31484675fad535112edff02256d8b3", "content_hash": "dFeZCfdIo4G0JNo+Z8+Gf9sNID+BpI5cL0IeDgWFE9GoAErxgBjpkFtTBhZ5HIauJ71g3Cu+EeLq3cV3IYz2rw=="},
+  {"id": "Microsoft.Extensions.FileSystemGlobbing", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.filesystemglobbing/10.0.16/microsoft.extensions.filesystemglobbing.10.0.16.nupkg", "sha256": "bca766df46d7b6954a5ef73c5aa4f9b6d5d54b5a858d544c047710953ef6f2e1", "content_hash": "3HUyGsAXYO69YrrQTsfmGfCcXi9c+6nqWr72RrnOtEgvq+AaH2OQ3FG0PQlaeEoNjNyV5gpqzl2BsNu6qlws0A=="},
+  {"id": "Microsoft.Extensions.Diagnostics", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.diagnostics/10.0.16/microsoft.extensions.diagnostics.10.0.16.nupkg", "sha256": "699619bfbbc8929538ae2d2ba5f5c63dd476300dc3ea49fcafa45f1871ab8a2f", "content_hash": "/nd/XwsAqppv2GoTM/X3smubOog6o/tqYAAo8MM7AIwq+5DZxxEeK9V3s2ijZ8xnKqZNED+43Tfg28YpHszgvg=="},
+  {"id": "Microsoft.Extensions.Configuration.UserSecrets", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.configuration.usersecrets/10.0.16/microsoft.extensions.configuration.usersecrets.10.0.16.nupkg", "sha256": "35c9bba6357a7eabad959f67c6755b16f3e4b35662b52e1edba4ca4eff8fc8f0", "content_hash": "GvM68Zec3MoTyuNwcbAfw2JytGT/RUSsL5uiGnBRQHAcUdVrqO06i8gMpDp4HmTrQh6QRxYvsOrNwek9CdVn2A=="},
+  {"id": "Microsoft.Extensions.Configuration.Json", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.configuration.json/10.0.16/microsoft.extensions.configuration.json.10.0.16.nupkg", "sha256": "e29d2fa8cff310f3fb19a780d73c63053d92b468ff9d71fabf7876fc6a6d593b", "content_hash": "zvolQcH2rxYCtEDyB9V6aGmQJUV42AG3ePngNmE4w5slQP0jjmMDqegLbrVPSFtYaLZyNHiLjzQ8JuvIcqV3hQ=="},
+  {"id": "Microsoft.Extensions.Configuration.FileExtensions", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.configuration.fileextensions/10.0.16/microsoft.extensions.configuration.fileextensions.10.0.16.nupkg", "sha256": "32828cc14b31bdb576a8a10aeca5e1f3121b3c53798317c76c9e75e398139229", "content_hash": "Y3hBXIFtV2aA4Euzpda3O7797+IEm8s0Bp0msH1vryoysHf4CvfRDlIWHwVKTDitmiuQOZjtXR9S6LN1ZxdwPg=="},
+  {"id": "Microsoft.Extensions.Configuration.EnvironmentVariables", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.configuration.environmentvariables/10.0.16/microsoft.extensions.configuration.environmentvariables.10.0.16.nupkg", "sha256": "08ee507706781fed32bb75086cc3ada78bf863035ac496fcb4d697a59bcbce65", "content_hash": "MeL2acZkkBt0QKgtKXug1Gn5SLCitdkxmBNHmWpv0Oswwn3gaaffQtiinWZ08rRi5506Ztn6KqZ0frhEuQKBmQ=="},
+  {"id": "Microsoft.Extensions.Configuration.CommandLine", "version": "10.0.16", "url": "https://api.nuget.org/v3-flatcontainer/microsoft.extensions.configuration.commandline/10.0.16/microsoft.extensions.configuration.commandline.10.0.16.nupkg", "sha256": "6c65b67f61f76feb3b4154df2df51d9adf84c50548508f17dd867643edfe5455", "content_hash": "jCWvxe9gMloCRU6IziVW1ep4BHQEwgrosVDahJVmoGizz+y02txnEKy3fxNVLHUrY5zsCPjxUsR4mFC31BZkRQ=="}
 ]

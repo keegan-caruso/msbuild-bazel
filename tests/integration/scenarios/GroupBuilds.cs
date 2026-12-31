@@ -1,73 +1,106 @@
 internal sealed partial class Scenario
 {
-    private const string GroupBuildDeclarations = """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout",
-                 "msbuild_project_group")
-            load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")
+    private enum DiamondVariant { Standard, TwoApps, MixedOutputs, SharedSource, DirectReferences, Recovery, Independent }
 
-            msbuild_project_group(name = "leaf", projects = ["Leaf/Leaf.csproj"], framework = "net11.0",
-                srcs = glob(["Leaf/*"]))
-            msbuild_project_group(name = "left", projects = ["Left/Left.csproj"], framework = "net11.0",
-                srcs = glob(["Left/*"]), deps = [":leaf"])
-            msbuild_project_group(name = "right", projects = ["Right/Right.csproj"], framework = "net11.0",
-                srcs = glob(["Right/*"]), deps = [":leaf"])
-            msbuild_project_group(name = "app", projects = ["App/App.csproj"], framework = "net11.0",
-                srcs = glob(["App/*"]), deps = [":left", ":right"], executable_projects = ["App/App.csproj"])
+    private static string DiamondBuild(DiamondVariant variant = DiamondVariant.Standard, bool selected = false,
+        bool inlineRestore = false, string? package = null)
+    {
+        bool second = variant == DiamondVariant.TwoApps;
+        bool mapped = variant == DiamondVariant.DirectReferences;
+        bool recovery = variant is DiamondVariant.Recovery or DiamondVariant.Independent;
+        var build = new BuildFileBuilder();
+        build.Load("graph", "graph_binary", "graph_layout", "graph_output", "project_group");
+        build.Add("""load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")""");
+        if (package != null)
+        {
+            build.Load("nuget_package", "package_lock");
+            build.Add(package);
+            build.Add("""msbuild_package_lock(name = "lock", packages = [":number"])""");
+        }
 
-            msbuild_contract(name = "scoped", group = ":app", qualification = "membership")
+        string apps = build.DiamondGroups(variant);
+        string controlRestore = package == null ? "" : ", cache_restore = False";
+        string settings = package != null ? """package_lock = ":lock", mappings = "mappings.json" """ :
+            mapped ? """qualification = "none", mappings = "mappings.json" """ : "qualification = \"none\"";
+        string scoped = package != null || mapped || variant == DiamondVariant.MixedOutputs ? settings : "qualification = \"membership\"";
+        build.Add($"""msbuild_contract(name = "scoped", group = ":app", {scoped})""");
+        string split = inlineRestore ? "split_outputs = True, cache_restore = False" : "split_outputs = True";
+        foreach (var group in new[] { "leaf", "left", "right", "app" })
+        {
+            string layouts = group == "app" ? apps : group == "left" && second ? """["Left/Left.csproj"]""" : "[]";
+            string selection = selected ? $", output_layouts = {layouts}" : "";
+            string deps = group == "leaf" ? "" : group == "app" ?
+                """, external_projects = [":left_build", ":right_build"]""" : """, external_projects = [":leaf_build"]""";
+            build.Add($"""msbuild_graph(name = "{group}_build"{selection}, contract = ":scoped", group = ":{group}", {split}{deps})""");
+        }
 
-            msbuild_graph(name = "leaf_build", contract = ":scoped", group = ":leaf", split_outputs = True)
-            msbuild_graph(name = "left_build", contract = ":scoped", group = ":left", split_outputs = True,
-                external_projects = [":leaf_build"])
-            msbuild_graph(name = "right_build", contract = ":scoped", group = ":right", split_outputs = True,
-                external_projects = [":leaf_build"])
-            msbuild_graph(name = "app_build", contract = ":scoped", group = ":app", split_outputs = True,
-                external_projects = [":left_build", ":right_build"])
-
-            SOURCES = glob(["App/*", "Leaf/*", "Left/*", "Right/*"])
-            msbuild_contract(name = "whole_contract", projects = ["App/App.csproj"], srcs = SOURCES,
-                qualification = "none")
-            msbuild_graph(name = "whole", contract = ":whole_contract", srcs = SOURCES,
-                project_outputs = {"App/App.csproj|net11.0": ["App/bin/Release/net11.0", "App.dll", "Exe"]})
+        string extra = variant switch
+        {
+            DiamondVariant.Recovery or DiamondVariant.Independent => ", \"Independent/*\", \"Extra/*\"",
+            DiamondVariant.SharedSource => ", \"Common/*\"",
+            DiamondVariant.TwoApps => ", \"App2/*\"",
+            _ => "",
+        };
+        string allowEmpty = recovery ? ", allow_empty = True" : "";
+        build.Add($"""SOURCES = glob(["App/*", "Leaf/*", "Left/*", "Right/*"{extra}]{allowEmpty})""");
+        var outputs = new Dictionary<string, string[]> { ["App/App.csproj|net11.0"] = ["App/bin/Release/net11.0", "App.dll", "Exe"] };
+        if (second)
+        {
+            outputs["App2/App2.csproj|net11.0"] = ["App2/bin/Release/net11.0", "App2.dll", "Exe"];
+            outputs["Left/Left.csproj|net11.0"] = ["Left/bin/Release/net11.0", "Left.dll", "Library"];
+        }
+        if (variant == DiamondVariant.Independent)
+        {
+            apps = """["App/App.csproj", "Independent/Independent.csproj"]""";
+            outputs["Independent/Independent.csproj|net11.0"] = ["Independent/bin/Release/net11.0", "Independent.dll", "Library"];
+        }
+        build.Add($$"""
+            msbuild_contract(name = "whole_contract", projects = {{apps}}, srcs = SOURCES, {{settings}})
+            msbuild_graph(name = "whole", contract = ":whole_contract", srcs = SOURCES{{controlRestore}}, project_outputs = {{JsonSerializer.Serialize(outputs)}})
             msbuild_graph_layout(name = "control", graph = ":whole", project = "App/App.csproj")
             msbuild_graph_layout(name = "delivery", graph = ":app_build", project = "App/App.csproj")
             msbuild_graph_binary(name = "program", graph = ":app_build", project = "App/App.csproj")
+            msbuild_graph(name = "missing", contract = ":scoped", group = ":app", {{split}}, external_projects = [":left_build"])
+            msbuild_contract(name = "other_sync", group = ":left", {{settings}})
+            msbuild_graph(name = "other_leaf", contract = ":other_sync", group = ":leaf", {{split}})
+            msbuild_graph(name = "mismatch", contract = ":scoped", group = ":left", {{split}}, external_projects = [":other_leaf"])
+            """);
+        return build.ToString();
+    }
 
-            msbuild_graph(name = "missing", contract = ":scoped", group = ":app", split_outputs = True,
-                external_projects = [":left_build"])
-            msbuild_contract(name = "other_sync", group = ":left", qualification = "none")
-            msbuild_graph(name = "other_leaf", contract = ":other_sync", group = ":leaf", split_outputs = True)
-            msbuild_graph(name = "mismatch", contract = ":scoped", group = ":left", split_outputs = True,
-                external_projects = [":other_leaf"])
+    private void AssertReferenceBoundaryEdit(Action<string, int, string[]> verify, string body,
+        string? noOp = null, string? api = null, bool checkBinary = false)
+    {
+        const string reference = "bazel-bin/leaf_build.graph/files/Leaf/obj/Release/net11.0/ref/Leaf.dll";
+        const string runtime = "bazel-bin/delivery.layout/Leaf.dll";
+        string original = Hash(reference), implementation = Hash(runtime);
+        if (noOp != null) verify(noOp, 2, []);
+        Replace(LeafCode, "=> 1", "=> 2");
+        verify(body, 4, ["leaf_build"]);
+        if (checkBinary) Check(BazelStdout("run", "//:program", "--jobs=1").Trim() == "4", "Stale grouped binary");
+        Check(Hash(reference) == original && Hash(runtime) != implementation, $"{body}: changed reference or stale runtime");
+        if (api == null) return;
+        Replace(LeafCode, "{ public", "{ public const int NewValue = 42; public");
+        verify(api, 4, ["leaf_build", "left_build", "right_build", "app_build"]);
+        Check(Hash(reference) != original, $"{api}: stale reference assembly");
+    }
 
-            """;
-
-    private void GroupBuilds()
+    public void GroupBuilds()
     {
         Diamond();
-        Write(BuildFile, GroupBuildDeclarations);
-        const string leafReference = "bazel-bin/leaf_build.graph/files/Leaf/obj/Release/net11.0/ref/Leaf.dll";
-        const string leafRuntime = "bazel-bin/delivery.layout/Leaf.dll";
+        Write(BuildFile, DiamondBuild());
         VerifyGroupBuild("cold", 2, "leaf_build", "left_build", "right_build", "app_build");
         VerifyGroupPublication("leaf_build", "Leaf", true, false);
         VerifyGroupPublication("left_build", "Left", true);
         VerifyGroupPublication("right_build", "Right", true);
         VerifyGroupPublication("app_build", "App", true);
-        string referenceDigest = Hash(leafReference), runtimeDigest = Hash(leafRuntime);
-        VerifyGroupBuild("no-op", 2);
-        Replace("Leaf/Code.cs", "=> 1", "=> 2");
-        VerifyGroupBuild("private body", 4, "leaf_build");
-        Check(BazelStdout("run", "//:program", "--jobs=1").Trim() == "4", "Grouped binary did not pick up the new runtime DLL");
-        Check(Hash(leafReference) == referenceDigest && Hash(leafRuntime) != runtimeDigest, "Private edit changed the reference boundary or left a stale runtime copy");
-        Replace("Leaf/Code.cs", "{ public", "{ public const int NewValue = 42; public");
-        VerifyGroupBuild("public API", 4, "leaf_build", "left_build", "right_build", "app_build");
-        Check(Hash(leafReference) != referenceDigest, "Public API edit did not change the reference assembly");
+        AssertReferenceBoundaryEdit(VerifyGroupBuild, "private body", "no-op", "public API", checkBinary: true);
         Contains(Fails("build", "//:missing", "--jobs=1"), "Missing direct external project group builds");
         Contains(Fails("build", "//:mismatch", "--jobs=1"), "External group builds must select contracts from the same Sync target");
 
         Replace(BuildFile, """name = "right", projects""", """name = "right", assembly_names = {"Right/Right.csproj": "left"}, projects""");
         Contains(Fails("build", "//:app_build", "--jobs=1"), "Split group contracts require distinct assembly names");
-        Write(BuildFile, GroupBuildDeclarations);
+        Write(BuildFile, DiamondBuild());
 
         Replace(BuildFile, "qualification = \"membership\"", "qualification = \"none\"");
         Replace("App/App.csproj", """<ProjectReference Include="../Right/Right.csproj" />""",
@@ -75,7 +108,7 @@ internal sealed partial class Scenario
         Replace("App/Code.cs", "Left.Value() + Right.Value()", "Left.Value()");
         Bazel("build", "//:delivery", "//:control", "--jobs=1");
         Check(!File.Exists("bazel-bin/delivery.layout/Right.dll"), "Inactive group leaked its runtime implementation");
-        Check(JsonNode.DeepEquals(InventoryFiles("bazel-bin/delivery.layout"), InventoryFiles("bazel-bin/control.layout")), "Inactive edge runtime layout parity");
+        VerifyGroupLayout("Inactive edge", "delivery", "control");
 
         // Selection can prune every external binding. Bazel still expects
         // the copy index declared for the group's possible dependencies.
@@ -90,12 +123,6 @@ internal sealed partial class Scenario
         SelectedGroupBuilds();
         SelectedGroupPathExports();
     }
-
-    private static string SelectGroupLayouts(string declarations) => declarations
-        .Replace("name = \"leaf_build\", contract", "name = \"leaf_build\", output_layouts = [], contract")
-        .Replace("name = \"left_build\", contract", "name = \"left_build\", output_layouts = [], contract")
-        .Replace("name = \"right_build\", contract", "name = \"right_build\", output_layouts = [], contract")
-        .Replace("name = \"app_build\", contract", "name = \"app_build\", output_layouts = [\"App/App.csproj\"], contract");
 
     private static void VerifyGroupPublication(string graph, string project, bool selected, bool copies = true)
     {
@@ -116,17 +143,7 @@ internal sealed partial class Scenario
         Diamond();
         Copy("App/App.csproj", "App2/App2.csproj");
         Write("App2/Code.cs", "System.Console.WriteLine(Left.Value() + Right.Value());");
-        string declarations = SelectGroupLayouts(GroupBuildDeclarations)
-            .Replace("\"msbuild_project_group\")", "\"msbuild_project_group\", \"msbuild_graph_output\")")
-            .Replace("projects = [\"App/App.csproj\"], framework", "projects = [\"App/App.csproj\", \"App2/App2.csproj\"], framework")
-            .Replace("glob([\"App/*\"])", "glob([\"App/*\", \"App2/*\"])")
-            .Replace("executable_projects = [\"App/App.csproj\"]", "executable_projects = [\"App/App.csproj\", \"App2/App2.csproj\"]")
-            .Replace("output_layouts = [\"App/App.csproj\"]", "output_layouts = [\"App/App.csproj\", \"App2/App2.csproj\"]")
-            .Replace("name = \"left_build\", output_layouts = []", "name = \"left_build\", output_layouts = [\"Left/Left.csproj\"]")
-            .Replace("SOURCES = glob([\"App/*\",", "SOURCES = glob([\"App/*\", \"App2/*\",")
-            .Replace("projects = [\"App/App.csproj\"], srcs = SOURCES", "projects = [\"App/App.csproj\", \"App2/App2.csproj\"], srcs = SOURCES")
-            .Replace("\"App.dll\", \"Exe\"]}", "\"App.dll\", \"Exe\"], \"App2/App2.csproj|net11.0\": [\"App2/bin/Release/net11.0\", \"App2.dll\", \"Exe\"], \"Left/Left.csproj|net11.0\": [\"Left/bin/Release/net11.0\", \"Left.dll\", \"Library\"]}");
-        Write(BuildFile, declarations + """
+        Write(BuildFile, DiamondBuild(DiamondVariant.TwoApps, selected: true) + """
             msbuild_graph_layout(name = "second_delivery", graph = ":app_build", project = "App2/App2.csproj")
             msbuild_graph_layout(name = "second_control", graph = ":whole", project = "App2/App2.csproj")
             msbuild_graph_output(name = "library", graph = ":left_build", path = "Left/bin/Release/net11.0", directory = True)
@@ -134,15 +151,13 @@ internal sealed partial class Scenario
             """);
         void Verify(string edit, int value, params string[] compiled)
         {
-            string trace = Path.Combine(Temp, "selected-" + edit + ".json");
-            Bazel("build", "//:delivery", "//:control", "//:second_delivery", "//:second_control", "//:library", "//:library_control",
-                "--jobs=1", "--execution_log_json_file=" + trace);
+            var trace = Trace(Path.Combine(Temp, "selected-" + edit + ".json"), "build", "//:delivery", "//:control",
+                "//:second_delivery", "//:second_control", "//:library", "//:library_control", "--jobs=1");
             GroupCompilers(edit, trace, compiled, new Dictionary<string, int> { ["app_build"] = 2 });
             if (compiled.Length > 0) VerifyWholeCompile(edit, trace, 5);
             VerifyGroupLayout(edit, "delivery", "control");
             VerifyGroupLayout(edit, "second_delivery", "second_control");
-            Check(JsonNode.DeepEquals(InventoryFiles("bazel-bin/library/net11.0"), InventoryFiles("bazel-bin/library_control.layout")),
-                edit + " library export paths, bytes or modes differ");
+            AssertTreeParity("bazel-bin/library/net11.0", "bazel-bin/library_control.layout", TreeComparison.BuildProducts);
             Check(File.Exists("bazel-bin/library/net11.0/Left.deps.json"), "Selected library lost its runtime metadata");
             foreach (string app in new[] { "delivery.layout/App", "second_delivery.layout/App2" })
                 Check(Run(HostDotnet, "bazel-bin/" + app + ".dll").Trim() == value.ToString(), edit + " " + app + " result");
@@ -153,16 +168,7 @@ internal sealed partial class Scenario
             VerifyGroupPublication("app_build", "App2", true);
         }
         Verify("selected cold", 2, "leaf_build", "left_build", "right_build", "app_build");
-        string reference = Hash("bazel-bin/leaf_build.graph/files/Leaf/obj/Release/net11.0/ref/Leaf.dll");
-        string runtime = Hash("bazel-bin/delivery.layout/Leaf.dll");
-        Verify("selected no-op", 2);
-        Replace("Leaf/Code.cs", "=> 1", "=> 2");
-        Verify("selected body", 4, "leaf_build");
-        Check(Hash("bazel-bin/leaf_build.graph/files/Leaf/obj/Release/net11.0/ref/Leaf.dll") == reference &&
-            Hash("bazel-bin/delivery.layout/Leaf.dll") != runtime, "Selected publication lost the reference boundary or runtime update");
-        Replace("Leaf/Code.cs", "{ public", "{ public const int NewValue = 42; public");
-        Verify("selected API", 4, "leaf_build", "left_build", "right_build", "app_build");
-        Check(Hash("bazel-bin/leaf_build.graph/files/Leaf/obj/Release/net11.0/ref/Leaf.dll") != reference, "Selected API reference stayed stale");
+        AssertReferenceBoundaryEdit(Verify, "selected body", "selected no-op", "selected API");
         const string metadata = "bazel-bin/app_build.graph/extras/App/bin/Release/net11.0/App.runtimeconfig.json";
         string digest = Hash(metadata);
         int mode = FileModeBits(metadata);
@@ -187,12 +193,7 @@ internal sealed partial class Scenario
         Diamond();
         Write("Extra/Extra.csproj", """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>""");
         Write("Extra/Code.cs", "public static class Extra { public static int Value() => 7; }");
-        string declarations = SelectGroupLayouts(GroupBuildDeclarations)
-            .Replace("\"msbuild_project_group\")", "\"msbuild_project_group\", \"msbuild_graph_output\")")
-            .Replace("projects = [\"App/App.csproj\"], framework", "projects = [\"App/App.csproj\", \"Extra/Extra.csproj\"], framework")
-            .Replace("glob([\"App/*\"])", "glob([\"App/*\", \"Extra/*\"])")
-            .Replace("qualification = \"membership\"", "qualification = \"none\"");
-        Write(BuildFile, declarations + """
+        Write(BuildFile, DiamondBuild(DiamondVariant.MixedOutputs, selected: true) + """
             msbuild_graph_output(name = "metadata", graph = ":app_build", path = "App/bin/Release/net11.0/App.deps.json")
             msbuild_graph_output(name = "copy_file", graph = ":app_build", path = "App/bin/Release/net11.0/Right.dll")
             msbuild_graph_output(name = "exact_file", graph = ":app_build", path = "App/bin/Release/net11.0/App.dll")
@@ -230,29 +231,20 @@ internal sealed partial class Scenario
         Write("mappings.json", """
             {"projectDefaults":{"referenceBoundary":true,"properties":{"DisableTransitiveProjectReferences":"true"}}}
             """);
-        string declarations = GroupBuildDeclarations
-            .Replace("qualification = \"membership\"", """qualification = "none", mappings = "mappings.json" """)
-            .Replace("qualification = \"none\")", """qualification = "none", mappings = "mappings.json")""");
-        Write(BuildFile, declarations);
+        Write(BuildFile, DiamondBuild(DiamondVariant.DirectReferences));
         VerifyGroupBuild("direct references with automatic Restore", 2, "leaf_build", "left_build", "right_build", "app_build");
         bool Portable() => Json("bazel-bin/app_build.graph/report.json")["partitionRestore"]!.GetValue<bool>();
         Check(Portable() == !OperatingSystem.IsWindows(), "Unexpected automatic Restore mode for direct references");
-        const string leafReference = "bazel-bin/leaf_build.graph/files/Leaf/obj/Release/net11.0/ref/Leaf.dll";
-        const string leafRuntime = "bazel-bin/delivery.layout/Leaf.dll";
-        string referenceDigest = Hash(leafReference), runtimeDigest = Hash(leafRuntime);
-        Replace("Leaf/Code.cs", "=> 1", "=> 2");
-        VerifyGroupBuild("direct references after a private edit", 4, "leaf_build");
-        Check(Hash(leafReference) == referenceDigest && Hash(leafRuntime) != runtimeDigest,
-            "A private edit should refresh the runtime without changing the reference");
+        AssertReferenceBoundaryEdit(VerifyGroupBuild, "direct references after a private edit");
 
-        Write(BuildFile, declarations.Replace("split_outputs = True", "split_outputs = True, cache_restore = False"));
+        Write(BuildFile, DiamondBuild(DiamondVariant.DirectReferences, inlineRestore: true));
         Replace("Leaf/Code.cs", "=> 2", "=> 3");
         VerifyGroupBuild("direct references with in-action Restore", 6,
             OperatingSystem.IsWindows() ? ["leaf_build"] : ["leaf_build", "left_build", "right_build", "app_build"]);
         Check(!Portable(), "cache_restore=False should restore during Build");
     }
 
-    private void LockedGroupBuilds()
+    public void LockedGroupBuilds()
     {
         Diamond();
         const string package = "Scoped.Build.Fixture";
@@ -261,44 +253,12 @@ internal sealed partial class Scenario
         Directory.CreateDirectory(feed);
         void Declare(string version, int value)
         {
-            string project = Path.Combine(Scratch, "package-" + version, package + ".csproj");
-            Write(project, $"""
-                <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
-                  <TargetFramework>net11.0</TargetFramework><Version>{version}</Version>
-                </PropertyGroup></Project>
-                """);
-            Write(Path.Combine(Path.GetDirectoryName(project)!, "Number.cs"), $"public static class Number {{ public static int Value() => {value}; }}");
-            Run(HostDotnet, "pack", project, "-o", feed, "-p:UseSharedCompilation=false", "-p:RestoreSources=" + feed, "-p:NuGetAudit=false");
-            string archive = $"packages/{package}.{version}.nupkg";
-            Copy(Path.Combine(feed, Path.GetFileName(archive)), archive);
-
-            string restore = Path.Combine(Scratch, "restore-" + version);
-            string[] projects = ["App/App.csproj", leaf, "Left/Left.csproj", "Right/Right.csproj"];
-            foreach (string path in projects.Append("global.json"))
-                Copy(path, Path.Combine(restore, path));
-            In(restore, () => Run(HostDotnet, "restore", projects[0], "--use-lock-file", "--source", feed,
-                "--packages", Path.Combine(restore, ".nuget"), "-p:Configuration=Release", "-p:NuGetAudit=false"));
-            foreach (string path in projects)
-            {
-                string lockFile = Path.Combine(Path.GetDirectoryName(path)!, "packages.lock.json");
-                Copy(Path.Combine(restore, lockFile), lockFile);
-            }
-
-            var manifest = Convert.ToBase64String(SHA512.HashData(File.ReadAllBytes(archive)));
-            string declarations = GroupBuildDeclarations
-                .Replace("""load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")""", $$"""
-                    load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")
-                    load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_package", "msbuild_package_lock")
-                    msbuild_nuget_package(name = "number", package_id = "{{package}}", version = "{{version}}",
-                        archive = "{{archive}}", archive_sha256 = "{{Hash(archive)}}", content_hash = "{{manifest}}")
-                    msbuild_package_lock(name = "lock", packages = [":number"])
-                    """)
-                .Replace("qualification = \"membership\"", """package_lock = ":lock", mappings = "mappings.json" """)
-                .Replace("qualification = \"none\")", """package_lock = ":lock", mappings = "mappings.json")""")
-                .Replace("""name = "whole", contract = ":whole_contract", srcs = SOURCES,""",
-                    """name = "whole", contract = ":whole_contract", srcs = SOURCES, cache_restore = False,""");
-            Write(BuildFile, declarations);
+            PackGroupPackage(package, version, feed, value);
+            RestoreLockFiles(version, feed, [AppProject, leaf, LeftProject, RightProject]);
+            Write(BuildFile, LockedBuild(version));
         }
+        string LockedBuild(string version, bool selected = false) => DiamondBuild(selected: selected,
+            package: NugetArchive("number", package, version, $"packages/{package}.{version}.nupkg"));
 
         Replace(leaf, "</Project>", $"""
             <ItemGroup><PackageReference Include="{package}" Version="1.0.0" /></ItemGroup></Project>
@@ -316,7 +276,7 @@ internal sealed partial class Scenario
         VerifyGroupBuild("locked package update", 20, "leaf_build", "left_build", "right_build", "app_build");
         Check(Portable() == !OperatingSystem.IsWindows(), "Unexpected Restore mode after a package update");
         Reset();
-        Write(BuildFile, SelectGroupLayouts(Read(BuildFile)));
+        Write(BuildFile, LockedBuild("2.0.0", selected: true));
         VerifyGroupBuild("locked selected publication", 20, "leaf_build", "left_build", "right_build", "app_build");
         VerifyGroupPublication("leaf_build", "Leaf", false, false);
         VerifyGroupPublication("left_build", "Left", false);
@@ -326,8 +286,7 @@ internal sealed partial class Scenario
 
     private void VerifyGroupBuild(string edit, int expected, params string[] compiled)
     {
-        string trace = Path.Combine(Temp, "group-builds.json");
-        Bazel("build", "//:delivery", "//:control", "--jobs=1", "--execution_log_json_file=" + trace);
+        var trace = Trace(Path.Combine(Temp, "group-builds.json"), "build", "//:delivery", "//:control", "--jobs=1");
         GroupCompilers(edit, trace, compiled);
         if (compiled.Length > 0)
             VerifyWholeCompile(edit, trace, 4);
@@ -335,11 +294,9 @@ internal sealed partial class Scenario
         Check(Run(HostDotnet, "bazel-bin/delivery.layout/App.dll").Trim() == expected.ToString(), edit + " result");
     }
 
-    private static void GroupCompilers(string edit, string trace, string[] compiled, IReadOnlyDictionary<string, int>? counts = null)
+    private static void GroupCompilers(string edit, ExecutionTrace trace, string[] compiled, IReadOnlyDictionary<string, int>? counts = null)
     {
-        var actual = Actions(trace)
-            .Where(action => (string?)action["mnemonic"] == "MSBuildGraph" && (bool?)action["cacheHit"] != true)
-            .Select(action => action["targetLabel"]!.ToString().Split(':').Last())
+        var actual = trace.ExecutedTargets("MSBuildGraph")
             .Where(name => name != "whole").Order(StringComparer.Ordinal).ToArray();
         Check(actual.SequenceEqual(compiled.Order(StringComparer.Ordinal)),
             $"{edit} compiled [{string.Join(", ", actual)}], expected [{string.Join(", ", compiled)}]");
@@ -350,10 +307,9 @@ internal sealed partial class Scenario
         Console.WriteLine($"{edit} compiled [{string.Join(", ", actual)}]");
     }
 
-    private static void VerifyWholeCompile(string edit, string trace, int count)
+    private static void VerifyWholeCompile(string edit, ExecutionTrace trace, int count)
     {
-        var whole = Actions(trace).Where(action => (string?)action["mnemonic"] == "MSBuildGraph"
-            && action["targetLabel"]!.ToString().EndsWith(":whole", StringComparison.Ordinal)).ToArray();
+        var whole = trace.For("MSBuildGraph").Where(action => action["targetLabel"]!.ToString().EndsWith(":whole", StringComparison.Ordinal)).ToArray();
         Check(whole.Length == 1 && (bool?)whole[0]["cacheHit"] != true, edit + " did not run the whole-graph control");
         int? actual = (int?)Json("bazel-bin/whole.graph/report.json")["compilerTasks"];
         Check(actual == count, $"{edit} whole graph ran {actual} compilers, expected {count}");
@@ -361,10 +317,7 @@ internal sealed partial class Scenario
 
     private static void VerifyGroupLayout(string edit, string actual, string control)
     {
-        var grouped = InventoryFiles($"bazel-bin/{actual}.layout");
-        var clean = InventoryFiles($"bazel-bin/{control}.layout");
-        var differences = grouped.Select(file => file.Key).Union(clean.Select(file => file.Key))
-            .Where(path => !JsonNode.DeepEquals(grouped[path], clean[path]));
-        Check(grouped.Count > 0 && !differences.Any(), $"{edit} runtime layout differences: {string.Join(", ", differences)}");
+        Console.WriteLine($"{edit}: comparing {actual} with {control}");
+        AssertTreeParity($"bazel-bin/{actual}.layout", $"bazel-bin/{control}.layout", TreeComparison.BuildProducts);
     }
 }

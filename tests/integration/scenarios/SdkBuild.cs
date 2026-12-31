@@ -70,16 +70,7 @@ internal sealed partial class Scenario
         return (sdk, ordinary);
     }
 
-    private static void DeclareSdkApp(string test) =>
-        Append(BuildFile, $"""
-
-            load(":graph.generated.bzl", "app_graph")
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test")
-            app_graph(name="graph")
-            msbuild_graph_binary(name="app", graph=":graph", project="App/App.csproj")
-            msbuild_graph_test(name="{test}", graph=":graph", project="App/App.csproj")
-
-            """);
+    private static void DeclareSdkApp(string test) => BuildFileBuilder.AppendApp(AppProject, test);
 
     private static void SdkEntry(string oldProject, string newProject) =>
         Replace(BuildFile, $"projects = [\"{oldProject}\"]", $"projects = [\"{newProject}\"]");
@@ -117,6 +108,6 @@ internal sealed partial class Scenario
     {
         Bazel("test", "//:" + test, Sandbox, "--test_output=errors");
         Bazel("clean");
-        return [Sandbox, "--remote_cache=", "--disk_cache="];
+        return WorkerFlags;
     }
 }

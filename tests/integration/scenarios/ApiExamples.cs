@@ -1,6 +1,6 @@
 internal sealed partial class Scenario
 {
-    private void ApiExamples()
+    public void ApiExamples()
     {
         WindowsSdk();
         // Exercise the actual BUILD snippets in an independent quickstart consumer.
@@ -11,11 +11,9 @@ internal sealed partial class Scenario
         void RunApp(string expected, int syncs)
         {
             string log = Path.Combine(Scratch, "example-actions.json");
-            Contains(BazelStdout("run", "//:app", "--disk_cache=", "--remote_cache=", "--execution_log_json_file=" + log), expected);
-            var actions = Actions(log).Select(action => (string?)action["mnemonic"]).ToArray();
-            Check(actions.Count(name => name == "MSBuildSyncPrepare") == syncs &&
-                actions.Count(name => name == "MSBuildGraph") == 1 && !actions.Contains("MSBuildGraphRestore"),
-                $"Expected {syncs} Sync actions and one Build with inline Restore, saw {string.Join(", ", actions)}");
+            var trace = Trace(log, ["run", "//:app", .. CacheFlags()]);
+            Contains(trace.Output, expected);
+            trace.Expect(("MSBuildSyncPrepare", syncs), ("MSBuildGraph", 1), ("MSBuildGraphRestore", 0));
         }
 
         Write(BuildFile, Example("getting-started.md", "msbuild_contract"));

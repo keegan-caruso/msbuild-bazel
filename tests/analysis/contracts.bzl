@@ -3,20 +3,7 @@
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
 load("//msbuild/testing:internal.bzl", "DOTNET_ISOLATED_ENV", "bootstrap_project", "sdk_components", "sdk_runtime", "workspace_selection_args")
-load(":helpers.bzl", "action")
-
-def _generated_windows_sdk_impl(ctx):
-    root = ctx.label.name + "/"
-    dotnet = ctx.actions.declare_file(root + "dotnet.exe")
-    ctx.actions.write(dotnet, "", is_executable = True)
-    files = [dotnet]
-    for relative in ["host/fxr/mock", "shared/Microsoft.NETCore.App/mock", "sdk/11.0.101/space directory/reference file.dll"]:
-        file = ctx.actions.declare_file(root + relative)
-        ctx.actions.write(file, "")
-        files.append(file)
-    return [DefaultInfo(files = depset(files), executable = dotnet), OutputGroupInfo(dotnet = depset([dotnet]))]
-
-_generated_windows_sdk = rule(implementation = _generated_windows_sdk_impl, executable = True)
+load(":helpers.bzl", "action", "expose_output_groups", "synthetic_sdk")
 
 def _bootstrap_impl(ctx):
     output = ctx.actions.declare_directory(ctx.label.name + " with spaces")
@@ -157,8 +144,8 @@ def contract_tests(name):
     Args:
         name: Tool built with the SDK-only bootstrap.
     """
-    _generated_windows_sdk(name = "windows_sdk", tags = ["manual"])
-    native.filegroup(name = "windows_sdk_dotnet", srcs = [":windows_sdk"], output_group = "dotnet", tags = ["manual"])
+    synthetic_sdk(name = "windows_sdk", windows = True, tags = ["manual"])
+    expose_output_groups("windows_sdk", ["dotnet"])
     _bootstrap(name = "private_bootstrap", tags = ["manual"])
     _bootstrap(name = "mapped_bootstrap", mapped = True, tags = ["manual"])
     _bootstrap(name = "windows_private_bootstrap", dotnet = ":windows_sdk_dotnet", tags = ["manual"])

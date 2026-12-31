@@ -1,6 +1,6 @@
 internal sealed partial class Scenario
 {
-    private void GroupSdkChange()
+    public void GroupSdkChange()
     {
         // SDK 11 acquires the .NET Standard 2.1 targeting pack through NuGet.
         Append(ModuleFile, """
@@ -48,8 +48,7 @@ internal sealed partial class Scenario
             """);
         void Build(string version)
         {
-            string trace = Path.Combine(Temp, "sdk-" + version + ".execution.json");
-            Bazel("build", "//:delivery", "//:control", "--jobs=1", "--execution_log_json_file=" + trace);
+            var trace = Trace(Path.Combine(Temp, "sdk-" + version + ".execution.json"), "build", "//:delivery", "//:control", "--jobs=1");
             GroupCompilers("SDK " + version, trace, ["probe_build"]);
             Check((string?)Json(GroupContract("probe_sync", "probe_group"))["SdkVersion"] == version,
                 "Group contract selected the wrong SDK");

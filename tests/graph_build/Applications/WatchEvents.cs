@@ -52,7 +52,7 @@ internal sealed partial class Qualification
             var before = Artifacts(graph);
             int calls = Calls();
             string expected = hot ? "after" : "restart";
-            Replace(source, hot ? "\"before\"" : "\"after\"", Literal(expected));
+            EditFile(source, hot ? "\"before\"" : "\"after\"", Literal(expected), all: true);
             if (hot)
             {
                 var changed = Wait(row => (string)row["value"]! == expected);

@@ -34,7 +34,7 @@ public sealed class Partitions : ToolFixture
         Write($"{name}/Code.cs", $"public class {name} {{}}");
     }
 
-    private void Fanout(int width = 6)
+    private JsonNode Fanout(int width = 6)
     {
         WriteProject("App", [.. Enumerable.Range(0, width).Select(i => $"Branch{i}")]);
         WriteProject("Shared");
@@ -45,16 +45,13 @@ public sealed class Partitions : ToolFixture
             foreach (string leaf in leaves)
                 WriteProject(leaf);
         }
+        return Report();
     }
 
     private string Sync(bool success, params string[] flags)
     {
-        Write("mappings.json", settings.ToJsonString());
-        var result = Run(Dotnet, [Runner, Root, SelectedSdk, Entry,
-            "--mappings", "mappings.json", .. flags]);
-        var output = result.Stdout + result.Stderr;
-        Assert.True((result.Code == 0) == success, output);
-        return output;
+        Json("mappings.json", settings);
+        return DotnetRun([Runner, Root, SelectedSdk, Entry, "--mappings", "mappings.json", .. flags]).Check(success);
     }
 
     private JsonNode Report(params string[] flags)
@@ -70,8 +67,8 @@ public sealed class Partitions : ToolFixture
         Assert.Null(value);
     }
 
-    private static void EqualJson(JsonNode? expected, JsonNode? actual) =>
-        Assert.True(JsonNode.DeepEquals(expected, actual), $"Expected {expected}, got {actual}");
+    private static void WithinCleanBudget(JsonNode plan, JsonNode baseline) =>
+        Assert.True((long)plan["estimate"]!["clean"]! * 100 <= (long)baseline["clean"]! * 105);
 
     private static JsonObject Groups(JsonNode report) => report["plan"]!["groups"]!.AsObject();
 
@@ -148,8 +145,7 @@ public sealed class Partitions : ToolFixture
     public void AutomaticOwnershipIsTotalAndDeterministic()
     {
         ExpectNull(Report()["plan"]!, "groups");
-        Fanout();
-        var report = Report();
+        var report = Fanout();
         var plan = report["plan"]!;
         var groups = Groups(report);
         string generated = Read(Declaration);
@@ -169,7 +165,7 @@ public sealed class Partitions : ToolFixture
         var projects = report["projects"]!.AsArray().Select(p => (string)p!["path"]!);
         Assert.Equal(projects.Order(StringComparer.Ordinal), owned.Order(StringComparer.Ordinal));
         Assert.True((double)plan["estimate"]!["score"]! < (double)plan["whole"]!["score"]!);
-        Assert.True((long)plan["estimate"]!["clean"]! * 100 <= (long)plan["whole"]!["clean"]! * 105);
+        WithinCleanBudget(plan, plan["whole"]!);
         WriteProject("App", [.. Enumerable.Range(0, 6).Reverse().Select(i => $"Branch{i}")]);
         EqualJson(edited, Report());
         settings["partitioning"] = new JsonObject { ["parallelism"] = 1 };
@@ -245,15 +241,14 @@ public sealed class Partitions : ToolFixture
     [Fact]
     public void SmallGraphUsesExplicitMeasurementsWithinCleanBudget()
     {
-        Fanout(4);
-        var baseline = Report();
+        var baseline = Fanout(4);
         ExpectNull(baseline["plan"]!, "groups");
         var profile = SetProfile(baseline, Hot, new { bodyEdits = 5000, apiEdits = 0 });
         profile["setupCost"] = 100;
         var measured = Report();
         Assert.True(HasGroup(measured, Hot));
         var plan = measured["plan"]!;
-        Assert.True((long)plan["estimate"]!["clean"]! * 100 <= (long)plan["whole"]!["clean"]! * 105);
+        WithinCleanBudget(plan, plan["whole"]!);
         Assert.True((long)plan["estimate"]!["edit"]! < (long)plan["whole"]!["edit"]!);
         EqualJson(plan, Report("--check")["plan"]);
         settings["partitioning"]!["maxPartitions"] = 1;
@@ -266,8 +261,7 @@ public sealed class Partitions : ToolFixture
     [Fact]
     public void HotProfileIsolatesAPrivateLeafAndPreservesPins()
     {
-        Fanout(8);
-        var graph = Report();
+        var graph = Fanout(8);
         var profile = SetProfile(graph, Hot, new { bodyEdits = 5000, apiEdits = 0, compileCost = 115 });
         Assert.Contains("stale", Sync(false, "--check"), StringComparison.OrdinalIgnoreCase);
         var optimized = Report();
@@ -289,8 +283,7 @@ public sealed class Partitions : ToolFixture
     [Fact]
     public void ApiEditsKeepLeafAndConsumerTogether()
     {
-        Fanout(8);
-        var graph = Report();
+        var graph = Fanout(8);
         SetProfile(graph, Hot, new { apiEdits = 500 });
         var optimized = Report();
         var plan = optimized["plan"]!;
@@ -298,7 +291,7 @@ public sealed class Partitions : ToolFixture
         Assert.True(HasGroup(optimized, "Branch1/Branch1.csproj", Hot));
         Assert.True(HasGroup(optimized, [.. Enumerable.Range(1, 7).Select(i => $"Leaf1_{i}/Leaf1_{i}.csproj")]));
         EqualJson(plan, Report("--check")["plan"]);
-        Assert.True((long)plan["estimate"]!["clean"]! * 100 <= (long)graph["plan"]!["estimate"]!["clean"]! * 105);
+        WithinCleanBudget(plan, graph["plan"]!["estimate"]!);
         settings["partitioning"]!["maxPartitions"] = Groups(graph).Count;
         EqualJson(Groups(graph), Groups(Report()));
     }
@@ -306,8 +299,7 @@ public sealed class Partitions : ToolFixture
     [Fact]
     public void HotProfileRespectsTheRegularCleanBudget()
     {
-        Fanout();
-        var graph = Report();
+        var graph = Fanout();
         var profile = SetProfile(graph, Hot, new { bodyEdits = 5000 });
         // At the default setup cost splitting this leaf would exceed the 5% clean budget.
         EqualJson(Groups(graph), Groups(Report()));
@@ -359,11 +351,10 @@ public sealed class Partitions : ToolFixture
     public void ProfileConversionAndValidation()
     {
         // Calibrate on a real synchronized graph with host-independent synthetic timings.
-        Fanout(8);
-        var graph = Report();
+        var graph = Fanout(8);
         var groups = Groups(graph);
         graph["benchmarkGroups"] = groups.DeepClone();
-        Write("graph.json", graph.ToJsonString());
+        Json("graph.json", graph);
         var actions = groups.Select(pair =>
         {
             var members = pair.Value!.Deserialize<string[]>()!;
@@ -379,8 +370,8 @@ public sealed class Partitions : ToolFixture
             };
         }).ToArray();
         Write("seed.profile.gz", "");
-        Write("seed.json", JsonSerializer.Serialize(new { actions }));
-        Write("edits.json", new JsonObject { [Hot] = new JsonObject { ["bodyEdits"] = 5000 } }.ToJsonString());
+        Json("seed.json", new { actions });
+        Json("edits.json", new JsonObject { [Hot] = new JsonObject { ["bodyEdits"] = 5000 } });
         JsonObject Calibrate() => PartitionProfile.Calibrate(Root, PathOf("edits.json"));
         var profile = Calibrate();
         Assert.Equal(420, (int)profile["setupCost"]!);
@@ -391,7 +382,7 @@ public sealed class Partitions : ToolFixture
         Write("edits.json", """{"unknown":{"apiEdits":1}}""");
         Assert.Throws<InvalidDataException>(() => Calibrate());
         Write("edits.json", "{}");
-        Write("seed.json", JsonSerializer.Serialize(new { actions = actions[1..] }));
+        Json("seed.json", new { actions = actions[1..] });
         Assert.Throws<InvalidDataException>(() => Calibrate());
     }
 }

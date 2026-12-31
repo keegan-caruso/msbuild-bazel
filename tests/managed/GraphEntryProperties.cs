@@ -8,7 +8,7 @@ public abstract class RawGraphFixture : ToolFixture
     {
         File.Copy(Path.Combine(Repository, source), folder.At("Program.cs"));
         File.Copy(Path.Combine(Repository, template), folder.At("Driver.csproj"));
-        Command("build", folder.At("Driver.csproj"), "-c", "Release", "-p:UseSharedCompilation=false");
+        BuildDotnetProject(folder.At("Driver.csproj"));
         return folder.At("bin/Release/net11.0/Driver.dll");
     }
 
@@ -18,8 +18,7 @@ public abstract class RawGraphFixture : ToolFixture
     protected void ClearProducts(params string[] projects)
     {
         foreach (string project in projects)
-            foreach (string tree in new[] { "bin", "obj/Release" })
-                if (Directory.Exists(PathOf(project, tree))) Directory.Delete(PathOf(project, tree), true);
+            RemoveDirectories(Path.Combine(project, "bin"), Path.Combine(project, "obj/Release"));
     }
 }
 
@@ -44,29 +43,27 @@ public sealed class GraphEntryProperties : RawGraphFixture
         {
             var defaults = new JsonObject { ["inputDirectories"] = new JsonArray("empty-input") };
             if (scratch) defaults["temporaryDirectories"] = new JsonArray("$(IntermediateOutputPath)temporary");
-            Write("mapping.json", System.Text.Json.JsonSerializer.Serialize(new { entryProperties = entries, projectDefaults = defaults, projects }));
-            var result = Run(Dotnet, [Runner, Root, SelectedSdk, a, b, "--framework", "net11.0", "--mappings", PathOf("mapping.json")]);
+            Json("mapping.json", new { entryProperties = entries, projectDefaults = defaults, projects });
+            var result = DotnetRun([Runner, Root, SelectedSdk, a, b, "--framework", "net11.0", "--mappings", PathOf("mapping.json")]);
             if (error != null)
             {
-                Assert.NotEqual(0, result.Code);
-                Assert.Contains(error, result.Stderr);
+                result.Reject(error);
                 return new JsonObject();
             }
-            Assert.True(result.Code == 0, result.Stderr);
-            return JsonNode.Parse(Read(Manifest))!;
+            result.Check();
+            return ReadJson(Manifest);
         }
-        void Clean() => ClearProducts("A", "B", "Common");
         string[] action = [GraphRunner, "action", Root, PathOf(Manifest), PathOf("report.json")];
         void Build()
         {
-            Clean();
+            ClearProducts("A", "B", "Common");
             Command(action);
-            Assert.Equal(5, JsonNode.Parse(Read("report.json"))!["evaluatedProjects"]!.GetValue<int>());
+            Assert.Equal(5, ReadJson("report.json")["evaluatedProjects"]!.GetValue<int>());
             foreach (var (name, framework) in new[] { ("A", "net11.0"), ("B", entries[b]!["TargetFramework"]!.ToString()) })
                 foreach (string ext in new[] { "dll", "pdb" })
                 {
                     string path = $"bin/Release/{framework}/Common.{ext}";
-                    Assert.Equal(File.ReadAllBytes(PathOf("Common", path)), File.ReadAllBytes(PathOf(name, path)));
+                    Assert.Equal(Bytes("Common", path), Bytes(name, path));
                 }
         }
 
@@ -81,8 +78,8 @@ public sealed class GraphEntryProperties : RawGraphFixture
         }
         var graph = Generate();
         Assert.Equal(6, graph["Version"]!.GetValue<int>());
-        Assert.True(JsonNode.DeepEquals(entries, graph["EntryProperties"]));
-        Assert.True(JsonNode.DeepEquals(new JsonArray("empty-input"), graph["InputDirectories"]));
+        EqualJson(entries, graph["EntryProperties"]);
+        EqualJson(new JsonArray("empty-input"), graph["InputDirectories"]);
         var variants = graph["Projects"]!.AsObject().SelectMany(p => p.Value!["Configurations"]!.AsArray());
         Assert.Equal(4, variants.Count(v => v!["OutputDirectories"]!.AsArray().Count > 0));
         Build();
@@ -90,7 +87,7 @@ public sealed class GraphEntryProperties : RawGraphFixture
         string[] Products() => [Hash("A"), Hash("B", windows), Hash("Common"), Hash("Common", windows)];
         var baseline = Products();
         using var driver = new TemporaryFolder();
-        Clean();
+        ClearProducts("A", "B", "Common");
         Command(RawDriver(driver), Root, PathOf(Manifest), "build");
         Assert.Equal(baseline, Products());
         Build();
@@ -102,7 +99,7 @@ public sealed class GraphEntryProperties : RawGraphFixture
         Assert.NotEqual(baseline[1], Hash("B"));
         var combined = Generate(scratch: true);
         Assert.Equal(6, combined["Version"]!.GetValue<int>());
-        Assert.True(JsonNode.DeepEquals(new JsonArray("empty-input"), combined["InputDirectories"]));
+        EqualJson(new JsonArray("empty-input"), combined["InputDirectories"]);
         Assert.Equal(4, combined["TemporaryDirectories"]!.AsArray().Count);
         Build();
         Build();
@@ -120,15 +117,13 @@ public sealed class GraphEntryProperties : RawGraphFixture
         entries[b]!.AsObject().Remove("targetframework");
         var stale = Generate();
         stale["Version"] = 4;
-        Write(Manifest, stale.ToJsonString());
-        Clean();
-        var failure = Run(Dotnet, action);
-        Assert.NotEqual(0, failure.Code);
-        Assert.Contains("require graph contract version 6", failure.Stderr);
+        Json(Manifest, stale);
+        ClearProducts("A", "B", "Common");
+        DotnetRun(action).Reject("require graph contract version 6");
         entries[a]!["QualificationChoice"] = "FLAVOR_A";
         entries[b]!["QualificationChoice"] = "FLAVOR_B";
-        var before = File.ReadAllBytes(PathOf("graph.generated.bzl"));
+        var before = Bytes("graph.generated.bzl");
         Generate("ambiguous across configured nodes");
-        Assert.Equal(before, File.ReadAllBytes(PathOf("graph.generated.bzl")));
+        Assert.Equal(before, Bytes("graph.generated.bzl"));
     }
 }

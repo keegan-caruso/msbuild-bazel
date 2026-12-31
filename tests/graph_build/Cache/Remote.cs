@@ -22,29 +22,10 @@ internal sealed partial class Qualification
 
     static string RemoteActions(string log, string strategy, bool cold, bool native)
     {
-        var rows = RecoveryTools.ExecutionLog(log, [], ["mnemonic", "runner", "cacheHit", "exitCode", "commandArgs", "digest"]).ToArray();
+        var rows = ExecutionLogs.ExecutionLog(log, [], ["mnemonic", "runner", "cacheHit", "exitCode", "commandArgs", "digest"]).ToArray();
         var graph = rows.Single(r => Kind(r) == "MSBuildGraph");
         Require(rows.Any(r => Kind(r) == "TestRunner"), "No forced test in " + log);
-        var windows = OperatingSystem.IsWindows();
-        var launcher = windows ? "BuildLauncher.exe" : "ArtifactTools";
-        var tools = new Dictionary<string, string> { ["MSBuildGraph"] = launcher };
-        if (cold && native)
-        {
-            tools["MSBuildLayout"] = tools["MSBuildGraphRuntime"] = windows ? "ArtifactTools.exe" : "ArtifactTools";
-            tools["MSBuildGraphBootstrap"] = tools["MSBuildSyncBootstrap"] = windows ? "dotnet.exe" : "dotnet";
-            // Only the released Windows launcher still stages the SDK runtime.
-            if (windows) tools["DotnetSdkRuntime"] = launcher;
-        }
-        if (native)
-        {
-            Require(!rows.Any(r => Kind(r) == "MSBuildRunnerBootstrap"), "Unexpected managed helper");
-            foreach (var (kind, tool) in tools)
-            {
-                var commands = rows.Where(r => Kind(r) == kind).ToArray();
-                Require(commands.Length > 0 && commands.All(r => GetFileName((string)r["commandArgs"]![0]!) == tool),
-                    $"{log}: expected {tool} for {kind}");
-            }
-        }
+        if (native) ExpectNativeTools(log, rows, OperatingSystem.IsWindows() ? "BuildLauncher.exe" : "ArtifactTools", cold, remote: true);
         foreach (var row in rows)
         {
             var kind = Kind(row);
@@ -67,24 +48,17 @@ internal sealed partial class Qualification
         if (OperatingSystem.IsWindows())
             File.WriteAllText(build, File.ReadAllText(build).Replace("project = \"Tests/Tests.csproj\"",
                 "assembly = \"Tests/bin/Release/net11.0/Tests.dll\""));
-        if (tools != null || OperatingSystem.IsWindows())
-            File.WriteAllText(build, "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_layout\")\n" + File.ReadAllText(build) +
-                "\nmsbuild_layout(name=\"layout\", paths={\"global.json\": \"sdk.json\"})\n");
-        if (tools == null) return hashes;
-        var helper = Combine(client, "ArtifactTools");
-        File.Copy(Combine(tools, "ArtifactTools"), helper);
-        hashes["ArtifactTools"] = Digest(helper);
-        File.WriteAllText(build, "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_native_tools\")\n" + File.ReadAllText(build) +
-            $"\nmsbuild_native_tools(name=\"tools\", runtime_identifier={Literal(RuntimeInformation.RuntimeIdentifier)}, artifact_tools=\"ArtifactTools\")\n");
-        File.AppendAllText(Combine(client, "MODULE.bazel"), "\nregister_toolchains(\"//:tools\", \"//:tools_target\")\n");
+        if (tools != null || OperatingSystem.IsWindows()) WorkspaceFixtures.AddLayout(client);
+        if (tools != null)
+            hashes["ArtifactTools"] = Digest(WorkspaceFixtures.AddNativeTools(client, tools, RuntimeInformation.RuntimeIdentifier, "ArtifactTools"));
         return hashes;
     }
 
     internal static int Remote(string[] args)
     {
         var options = new Options(args);
-        var executor = options.Value("executor") ?? throw new ArgumentException("Missing --executor");
-        var bazel = Resolved(options.Value("bazel") ?? throw new ArgumentException("Missing --bazel"));
+        var executor = options.Required("executor");
+        var bazel = Resolved(options.Required("bazel"));
         var tools = options.Value("native-tools");
         var seed = options.Value("recover") is string receipt ? Read(receipt) : null;
         var output = options.Paths(1).Single();
@@ -94,7 +68,7 @@ internal sealed partial class Qualification
         var boot = windows ? null : File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim();
         if (seed != null && (string?)seed["boot"] == boot) throw new ArgumentException("Recovery requires a separate client boot");
         Fresh(output);
-        var client = QuickWorkspace(Rules, Combine(output, "client"));
+        var client = WorkspaceFixtures.QuickstartWorkspace(Rules, Combine(output, "client"));
         var hashes = ConfigureRemote(client, tools);
         if (seed != null) Require(JsonNode.DeepEquals(hashes, seed["tools"]), "Native tool mismatch");
         var nonce = seed == null ? Guid.NewGuid() : Guid.Parse((string)seed["nonce"]!);

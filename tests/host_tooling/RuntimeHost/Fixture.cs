@@ -1,5 +1,3 @@
-using static System.IO.Path;
-
 internal sealed partial class RuntimeSetup
 {
     internal static int Fixture(string[] args)

@@ -7,106 +7,70 @@ load("//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_layout", "msbu
 load("//msbuild:graph.bzl", "msbuild_graph_generated", "msbuild_graph_runner")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 load("//msbuild/testing:defs.bzl", "msbuild_graph")
-load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "failure_test", "paths", "request")
+load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "action_names", "assert_env", "assert_inputs", "failure_test", "paths", "platform_config", "request")
 
 def _sandbox_inputs_flag(env, target, expected_direct):
-    build = action(target, "MSBuildGraph")
-    for key, value in {"TZ": "UTC", "LANG": "C.UTF-8", "Deterministic": "true"}.items():
-        env.expect.that_str(build.env.get(key, "")).equals(value)
-    is_direct = "sandbox-action" in build.argv
-    env.expect.that_bool(is_direct).equals(expected_direct)
+    build = action(target)
+    assert_env(env, build, {"TZ": "UTC", "LANG": "C.UTF-8", "Deterministic": "true"})
+    env.expect.that_bool("sandbox-action" in build.argv).equals(expected_direct)
 
 def _sandbox_generated_input(env, targets):
-    build = action(targets.app, "MSBuildGraph")
-    env.expect.that_collection(build.argv).contains("sandbox-action")
     source = "tests/analysis/Produced.cs"
-    env.expect.that_collection(paths(build.inputs)).contains(source)
-    env.expect.that_bool(build.argv[build.argv.index("src/App/Mapped.cs") - 1].endswith("/" + source)).equals(True)
-    lib = paths(action(targets.lib, "MSBuildGraph").inputs)
-    env.expect.that_collection(lib).not_contains(source)
     prefix = "tests/analysis/mapped_partition_restore.restore/src/"
-    env.expect.that_collection(lib).contains(prefix + "Lib/obj")
-    env.expect.that_collection(lib).not_contains(prefix + "App/obj")
-    env.expect.that_collection(paths(build.inputs)).contains(prefix + "App/obj")
-    env.expect.that_collection(paths(action(targets.restore, "MSBuildGraphRestore").inputs)).not_contains(source)
+    build = assert_inputs(env, targets.app, [source, prefix + "App/obj"])
+    env.expect.that_collection(build.argv).contains("sandbox-action")
+    env.expect.that_bool(build.argv[build.argv.index("src/App/Mapped.cs") - 1].endswith("/" + source)).equals(True)
+    assert_inputs(env, targets.lib, [prefix + "Lib/obj"], [source, prefix + "App/obj"])
+    assert_inputs(env, targets.restore, exclude = [source], mnemonic = "MSBuildGraphRestore")
 
 def _xmldoc_mode(env, targets, expected):
     restore = action(targets.restore, "MSBuildGraphRestore")
     env.expect.that_str(restore.env.get("NUGET_XMLDOC_MODE", "")).equals(expected)
 
 def _processor_budget(env, target, expected):
-    inputs = paths(action(target, "MSBuildGraph").inputs)
-    env.expect.that_collection(inputs).contains("tests/analysis/cpu_graph__app.contract.json")
-    env.expect.that_collection(inputs).not_contains("tests/analysis/contract.json")
-    settings = action(target, "MSBuildGraph").env
-    env.expect.that_str(settings.get("DOTNET_PROCESSOR_COUNT", "")).equals(expected)
-    env.expect.that_str(settings["RULES_MSBUILD_GRAPH_ARGS"]).equals(json.encode(["-p:Sample=direct"]))
-    env.expect.that_bool("UNRELATED_ACTION_SETTING" in settings).equals(False)
+    build = assert_inputs(env, target, ["tests/analysis/cpu_graph__app.contract.json"], ["tests/analysis/contract.json"])
+    env.expect.that_str(build.env.get("DOTNET_PROCESSOR_COUNT", "")).equals(expected)
+    assert_env(env, build, {"RULES_MSBUILD_GRAPH_ARGS": json.encode(["-p:Sample=direct"])}, absent = ["UNRELATED_ACTION_SETTING"])
 
 def _unified_cache_restore_package_free(env, targets):
-    restore = action(targets.restore, "MSBuildGraphRestore")
-    env.expect.that_str(restore.env.get("RULES_MSBUILD_PARTITION_RESTORE", "")).equals("create")
-    build = action(targets.app, "MSBuildGraph")
-    env.expect.that_str(build.env.get("RULES_MSBUILD_PARTITION_RESTORE", "")).equals("apply")
+    for step, mode in [(action(targets.restore, "MSBuildGraphRestore"), "create"), (action(targets.app), "apply")]:
+        assert_env(env, step, {"RULES_MSBUILD_PARTITION_RESTORE": mode})
 
 def _independent_partition(env, targets):
-    restore = paths(action(targets.restore, "MSBuildGraphRestore").inputs)
-    build = paths(action(targets.app, "MSBuildGraph").inputs)
-    env.expect.that_collection(restore).contains_at_least(["tests/analysis/App.csproj", "tests/analysis/sdk.txt"])
-    env.expect.that_collection(restore).not_contains("tests/analysis/Source.cs")
-    env.expect.that_collection(build).contains_at_least(["tests/analysis/Source.cs", "tests/analysis/sdk.txt"])
+    assert_inputs(env, targets.restore, ["tests/analysis/App.csproj", "tests/analysis/sdk.txt"], ["tests/analysis/Source.cs"], "MSBuildGraphRestore")
+    assert_inputs(env, targets.app, ["tests/analysis/Source.cs", "tests/analysis/sdk.txt"])
     dll = "tests/analysis/independent__app.graph/files/app/App.dll"
     env.expect.that_collection(paths(targets.project[DefaultInfo].files)).contains_exactly([dll])
     env.expect.that_collection(paths(action(targets.file, "Symlink").inputs)).contains_exactly([dll])
     env.expect.that_collection(paths(action(targets.directory, "MSBuildGraphOutput").inputs)).contains(dll)
 
 def _connected_shared_restore_globs(env, targets):
-    restore = paths(action(targets.restore, "MSBuildGraphRestore").inputs)
-    app = paths(action(targets.app, "MSBuildGraph").inputs)
-    env.expect.that_collection(restore).contains_at_least([
-        "tests/analysis/App.csproj",
-        "tests/analysis/Library.csproj",
-        "tests/analysis/launcher-template.txt",
-    ])
-    env.expect.that_collection(restore).not_contains("tests/analysis/Source.cs")
-    env.expect.that_collection(app).contains("tests/analysis/Source.cs")
+    shared = ["tests/analysis/" + file for file in ["App.csproj", "Library.csproj", "launcher-template.txt"]]
+    assert_inputs(env, targets.restore, shared, ["tests/analysis/Source.cs"], "MSBuildGraphRestore")
+    assert_inputs(env, targets.app, ["tests/analysis/Source.cs"])
 
 def _locked_inputs(env, targets):
     prefix = "tests/analysis/locked_restore.restore/"
-    restore = action(targets.restore, "MSBuildGraphRestore")
-    env.expect.that_collection(paths(restore.inputs)).contains("tests/analysis/fixture.nupkg")
-    env.expect.that_collection(paths(restore.inputs)).not_contains("tests/analysis/Source.cs")
+    assert_inputs(env, targets.restore, ["tests/analysis/fixture.nupkg"], ["tests/analysis/Source.cs"], "MSBuildGraphRestore")
     for target, expected in [(targets.app, ["app/obj", ".nuget/fixture/1.0.0"]), (targets.lib, ["lib/obj"])]:
-        inputs = paths(action(target, "MSBuildGraph").inputs)
+        inputs = paths(action(target).inputs)
         env.expect.that_collection(inputs).not_contains("tests/analysis/fixture.nupkg")
         env.expect.that_collection([path.removeprefix(prefix) for path in inputs if path.startswith(prefix)]).contains_exactly(expected + ["managed-libraries"])
 
 def _external_projects(env, targets):
     base = "tests/analysis/"
     root = base + "producer.graph/files/"
-    compiler = paths(action(targets.consumer, "MSBuildGraph").inputs)
-    env.expect.that_collection(compiler).contains_at_least([
-        root + "obj/ref/Library.dll",
-        base + "consumer.contract.json",
-        base + "Library.csproj",
-        base + "App.csproj",
-        base + "Source.cs",
-    ])
-    for path in [root + "lib/Library.dll", root + "lib/Library.pdb", base + "Library.cs"]:
-        env.expect.that_collection(compiler).not_contains(path)
-    runtime = paths(action(targets.layout, "MSBuildGraphLayout").inputs)
-    env.expect.that_collection(runtime).contains_at_least([
-        root + "lib/Library.dll",
-        root + "lib/Library.pdb",
-        base + "consumer.graph/copies/app.json",
-    ])
-    env.expect.that_collection(runtime).not_contains(root + "obj/ref/Library.dll")
-    env.expect.that_collection(paths(action(targets.producer, "MSBuildGraph").inputs)).not_contains(base + "Source.cs")
-    env.expect.that_collection(paths(action(targets.fallback, "MSBuildGraph").inputs)).contains(base + "impl_producer.graph/files/lib/Library.dll")
+    reference = root + "obj/ref/Library.dll"
+    runtime = [root + "lib/Library.dll", root + "lib/Library.pdb"]
+    sources = [base + path for path in ["consumer.contract.json", "Library.csproj", "App.csproj", "Source.cs"]]
+    assert_inputs(env, targets.consumer, [reference] + sources, runtime + [base + "Library.cs"])
+    assert_inputs(env, targets.layout, runtime + [base + "consumer.graph/copies/app.json"], [reference], "MSBuildGraphLayout")
+    assert_inputs(env, targets.producer, exclude = [base + "Source.cs"])
+    assert_inputs(env, targets.fallback, [base + "impl_producer.graph/files/lib/Library.dll"])
 
 def _partitions(env, targets):
     prefix = "tests/analysis/grouped__"
-    env.expect.that_str(action(targets.app, "MSBuildGraph").env.get("RULES_MSBUILD_GRAPH_SINGLE_NODE", "")).equals("1")
+    env.expect.that_str(action(targets.app).env.get("RULES_MSBUILD_GRAPH_SINGLE_NODE", "")).equals("1")
     lib = prefix + "lib.graph/files/obj/ref/Library.dll"
     impl = prefix + "lib.graph/files/lib/Library.dll"
     app = prefix + "app.graph/files/app/App.dll"
@@ -115,17 +79,12 @@ def _partitions(env, targets):
     env.expect.that_collection(paths(graph[OutputGroupInfo].diagnostics)).contains_exactly([prefix + group + ".graph/report.json" for group in ["app", "lib"]])
     env.expect.that_collection(paths(graph[OutputGroupInfo].runner)).contains_exactly(["tests/analysis/Runner.dll"])
     env.expect.that_collection(paths(targets.reference[DefaultInfo].files)).contains_exactly([lib])
-    env.expect.that_collection(paths(action(targets.app, "MSBuildGraph").inputs)).contains(lib)
-    env.expect.that_collection(paths(action(targets.app, "MSBuildGraph").inputs)).not_contains(impl)
-    env.expect.that_collection(paths(action(targets.lib, "MSBuildGraph").inputs)).not_contains("tests/analysis/Source.cs")
-    runtime = paths(action(targets.launch, "MSBuildGraphRuntime").inputs)
-    env.expect.that_collection(runtime).contains_at_least([impl, app])
-    env.expect.that_collection(runtime).not_contains(lib)
-    env.expect.that_collection(runtime).not_contains("tests/analysis/grouped.graph/workspace")
-    workspace = action(graph, "MSBuildGraphWorkspace")
-    env.expect.that_collection(paths(workspace.inputs)).contains_at_least([impl, lib, app, prefix + "app.graph/other", prefix + "lib.graph/other"])
+    assert_inputs(env, targets.app, [lib], [impl])
+    assert_inputs(env, targets.lib, exclude = ["tests/analysis/Source.cs"])
+    assert_inputs(env, targets.launch, [impl, app], [lib, "tests/analysis/grouped.graph/workspace"], "MSBuildGraphRuntime")
+    assert_inputs(env, graph, [impl, lib, app, prefix + "app.graph/other", prefix + "lib.graph/other"], mnemonic = "MSBuildGraphWorkspace")
     for part in [targets.app, targets.lib]:
-        env.expect.that_collection([a.mnemonic for a in part[TestingAspectInfo].actions]).not_contains("MSBuildGraphWorkspace")
+        env.expect.that_collection(action_names(part)).not_contains("MSBuildGraphWorkspace")
 
 def _project_edges(env, targets):
     # Both branches need Leaf. Spare shares their partition but is unrelated.
@@ -136,78 +95,68 @@ def _project_edges(env, targets):
     selection = [plan for output, plan in plans.items() if output.endswith("/diamond__app.contract.json")][0]
     env.expect.that_collection(selection["Projects"]).contains_exactly(["App.csproj", "Left.csproj", "Right.csproj", "Leaf.csproj"])
     env.expect.that_collection(selection["ExternalProjects"].keys()).contains_exactly(["Left.csproj", "Right.csproj", "Leaf.csproj"])
-    inputs = paths(action(targets.app, "MSBuildGraph").inputs)
-    env.expect.that_collection(inputs).not_contains("tests/analysis/diamond__branches.graph/files/Spare/Spare.dll")
+    assert_inputs(env, targets.app, exclude = ["tests/analysis/diamond__branches.graph/files/Spare/Spare.dll"])
     env.expect.that_collection(targets.root[TestingAspectInfo].actions).has_size(0)
 
 def _deep_reference_inputs(env, targets):
-    plans = request(targets.contracts, ".selection.json")
-    selection = [plan for output, plan in plans.items() if output.endswith("/deep__app.contract.json")][0]
-    external = selection["ExternalProjects"]
-    env.expect.that_bool(external["Outer.csproj"]["ReferenceOnly"]).equals(True)
-    env.expect.that_bool(external["Inner.csproj"]["ReferenceOnly"]).equals(True)
-    env.expect.that_bool(external["Leaf.csproj"]["ReferenceOnly"]).equals(False)
+    def external(contracts, graph):
+        plans = request(contracts, ".selection.json")
+        return [plan["ExternalProjects"] for output, plan in plans.items() if output.endswith("/" + graph + "__app.contract.json")][0]
 
-    prefix = "tests/analysis/deep__"
-    app_inputs = paths(action(targets.app, "MSBuildGraph").inputs)
-    env.expect.that_collection(app_inputs).contains_at_least([
-        prefix + "outer.graph/files/Outer/ref/Outer.dll",
-        prefix + "outer.graph/references/Outer/Outer.dll.json",
-        prefix + "inner.graph/files/Inner/ref/Inner.dll",
-        prefix + "inner.graph/references/Inner/Inner.dll.json",
-        prefix + "leaf.graph/files/Leaf/ref/Leaf.dll",
-    ])
-    for impl in [
-        prefix + "outer.graph/files/Outer/Outer.dll",
-        prefix + "inner.graph/files/Inner/Inner.dll",
-        prefix + "leaf.graph/files/Leaf/Leaf.dll",
-    ]:
-        env.expect.that_collection(app_inputs).not_contains(impl)
+    selected = external(targets.contracts, "deep")
+    fallback = external(targets.fallback_contracts, "deep_no_ref")
+    required, excluded = [], []
+    for project in ["Outer", "Inner", "Leaf"]:
+        root = "tests/analysis/deep__" + project.lower() + ".graph/"
+        dll = project + ".dll"
+        key = project + ".csproj"
+        env.expect.that_bool(selected[key]["ReferenceOnly"]).equals(project != "Leaf")
+        required.append(root + "files/" + project + "/ref/" + dll)
+        excluded.append(root + "files/" + project + "/" + dll)
+        if project != "Leaf":
+            env.expect.that_bool(fallback[key]["ReferenceOnly"]).equals(False)
+            required.append(root + "references/" + project + "/" + dll + ".json")
+    assert_inputs(env, targets.app, required, excluded)
 
     app_plan = request(targets.app, ".publication.json")
     env.expect.that_collection(app_plan["Indirect"].keys()).contains_exactly(["Inner.csproj", "Leaf.csproj"])
-    outer_plan = request(targets.outer, ".publication.json")
-    env.expect.that_collection(outer_plan["Versions"]["Outer/Outer.dll"].keys()).contains_exactly(["Inner.csproj"])
-    inner_plan = request(targets.inner, ".publication.json")
-    env.expect.that_collection(inner_plan["Versions"]["Inner/Inner.dll"].keys()).contains_exactly(["Leaf.csproj"])
-
-    fallback_plans = request(targets.fallback_contracts, ".selection.json")
-    fallback_external = [plan for output, plan in fallback_plans.items() if output.endswith("/deep_no_ref__app.contract.json")][0]["ExternalProjects"]
-    env.expect.that_bool(fallback_external["Outer.csproj"]["ReferenceOnly"]).equals(False)
-    env.expect.that_bool(fallback_external["Inner.csproj"]["ReferenceOnly"]).equals(False)
+    for target, project, dependency in [(targets.outer, "Outer", "Inner"), (targets.inner, "Inner", "Leaf")]:
+        versions = request(target, ".publication.json")["Versions"]
+        env.expect.that_collection(versions[project + "/" + project + ".dll"].keys()).contains_exactly([dependency + ".csproj"])
 
 def _automatic_partitions(env, targets):
     prefix = "tests/analysis/"
-    inputs = paths(action(targets.app, "MSBuildGraph").inputs)
-    env.expect.that_collection(inputs).contains(prefix + "automatic__lib.graph/files/obj/ref/Library.dll")
-    env.expect.that_collection(inputs).not_contains(prefix + "automatic__lib.graph/files/lib/Library.dll")
+    root = prefix + "automatic__lib.graph/files/"
+    assert_inputs(env, targets.app, [root + "obj/ref/Library.dll"], [root + "lib/Library.dll"])
     for target in [targets.default, targets.small, targets.retained, targets.unsupported]:
-        env.expect.that_collection(paths(action(target, "MSBuildGraph").inputs)).contains(prefix + "Source.cs")
+        env.expect.that_collection(paths(action(target).inputs)).contains(prefix + "Source.cs")
     env.expect.that_collection(paths(targets.small_ref[DefaultInfo].files)).contains_exactly([prefix + "small.graph/files/obj/ref/Library.dll"])
 
 def _starlark_contracts(env, targets):
-    env.expect.that_collection([a.mnemonic for a in targets.contracts[TestingAspectInfo].actions]).not_contains("MSBuildGraphContract")
-    env.expect.that_collection([a.mnemonic for a in targets.contracts[TestingAspectInfo].actions]).contains("FileWrite")
-    app_inputs = paths(action(targets.app, "MSBuildGraph").inputs)
-    env.expect.that_collection(app_inputs).contains("tests/analysis/starlark_part__app.contract.json")
-    env.expect.that_collection(app_inputs).not_contains("tests/analysis/Library.cs")
-    lib_inputs = paths(action(targets.lib, "MSBuildGraph").inputs)
-    env.expect.that_collection(lib_inputs).not_contains("tests/analysis/Source.cs")
+    env.expect.that_collection(action_names(targets.contracts)).not_contains("MSBuildGraphContract")
+    env.expect.that_collection(action_names(targets.contracts)).contains("FileWrite")
+    assert_inputs(env, targets.app, ["tests/analysis/starlark_part__app.contract.json"], ["tests/analysis/Library.cs"])
+    assert_inputs(env, targets.lib, exclude = ["tests/analysis/Source.cs"])
 
     # Split MTP test bypasses MSBuildGraphRuntime and uses runtimeLayout + entryFile.
-    env.expect.that_collection([a.mnemonic for a in targets.mtp[TestingAspectInfo].actions]).not_contains("MSBuildGraphRuntime")
+    env.expect.that_collection(action_names(targets.mtp)).not_contains("MSBuildGraphRuntime")
     launch = request(targets.mtp, ".launch.json")
     env.expect.that_bool(len(launch.get("runtimeLayout", [])) > 0).equals(True)
     env.expect.that_str(launch["runtimeHost"]["entryFile"]).contains("dotnet")
 
 def _external_coverage(env, target):
-    env.expect.that_collection(paths(target[InstrumentedFilesInfo].instrumented_files)).contains_at_least([
-        "tests/analysis/Library.cs",
-        "tests/analysis/Source.cs",
-    ])
-    data = request(target, ".launch.json")
-    env.expect.that_str(data["testOptions"]["coverageSources"]["Library.cs"]).equals("tests/analysis/Library.cs")
-    env.expect.that_str(data["testOptions"]["coverageSources"]["Source.cs"]).equals("tests/analysis/Source.cs")
+    sources = ["Library.cs", "Source.cs"]
+    env.expect.that_collection(paths(target[InstrumentedFilesInfo].instrumented_files)).contains_at_least(["tests/analysis/" + src for src in sources])
+    coverage = request(target, ".launch.json")["testOptions"]["coverageSources"]
+    for src in sources:
+        env.expect.that_str(coverage[src]).equals("tests/analysis/" + src)
+
+def _project_pair(app, lib):
+    return dict(
+        project_outputs = {app + "|net10.0": ["app", "App.dll", "Exe"], lib + "|net10.0": ["lib", "Library.dll", "Library"]},
+        project_artifacts = {lib + "|net10.0": ["obj/ref/Library.dll", "lib/Library.pdb"]},
+        project_references = {app: [lib], lib: []},
+    )
 
 def partitions_tests(name, common):
     """Register partition checks for the shared graph fixtures.
@@ -222,12 +171,10 @@ def partitions_tests(name, common):
         split_outputs = True,
         srcs = ["App.csproj", "Source.cs", "Library.csproj", "Library.cs"],
         source_root = "tests/analysis",
-        project_outputs = {"App.csproj|net10.0": ["app", "App.dll", "Exe"], "Library.csproj|net10.0": ["lib", "Library.dll", "Library"]},
-        project_artifacts = {"Library.csproj|net10.0": ["obj/ref/Library.dll", "lib/Library.pdb"]},
         project_inputs = {"App.csproj": ["App.csproj", "Source.cs"], "Library.csproj": ["Library.csproj", "Library.cs"]},
         project_definitions = ["App.csproj", "Library.csproj"],
-        project_references = {"App.csproj": ["Library.csproj"], "Library.csproj": []},
         runtime_copies = {"app": ["lib/Library.dll", "lib/Library.pdb"]},
+        **_project_pair("App.csproj", "Library.csproj"),
     )
     groups = {"app": ["App.csproj"], "lib": ["Library.csproj"]}
     msbuild_toolchain(name = "restore_windows_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":sdk_files", runtime_identifier = "win-x64", tags = ["manual"])
@@ -245,68 +192,29 @@ def partitions_tests(name, common):
     msbuild_toolchain(name = "osx_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":osx_sdk_files", runtime_identifier = "osx-arm64", tags = ["manual"])
     native.toolchain(name = "osx_toolchain", toolchain = ":osx_sdk", toolchain_type = "//msbuild:toolchain_type", tags = ["manual"])
     msbuild_graph_runner(name = "osx_runner", tags = ["manual"])
-    msbuild_graph_generated(
-        name = "auto_sandbox_graph",
-        partitions = groups,
-        cache_restore = True,
-        automatic_sandbox_inputs = True,
-        **dict(boundary, source_root = "", runner = ":osx_runner", split_outputs = False),
-    )
-    analysis_test(
-        name = name + "_sandbox_inputs_default_staged",
-        target = ":auto_sandbox_graph__app",
-        impl = lambda env, target: _sandbox_inputs_flag(env, target, False),
-    )
-    analysis_test(
-        name = name + "_sandbox_inputs_flag_enabled",
-        target = ":auto_sandbox_graph__app",
-        config_settings = {
-            "//command_line_option:extra_toolchains": [str(Label(":osx_toolchain"))],
-            str(Label("//msbuild:sandbox_inputs")): True,
-        },
-        impl = lambda env, target: _sandbox_inputs_flag(env, target, True),
-    )
-    analysis_test(
-        name = name + "_sandbox_inputs_flag_disabled",
-        target = ":auto_sandbox_graph__app",
-        config_settings = {
-            "//command_line_option:extra_toolchains": [str(Label(":osx_toolchain"))],
-            str(Label("//msbuild:sandbox_inputs")): False,
-        },
-        impl = lambda env, target: _sandbox_inputs_flag(env, target, False),
-    )
-    analysis_test(
-        name = name + "_sandbox_inputs_linux_enabled",
-        target = ":auto_sandbox_graph__app",
-        config_settings = {
-            str(Label("//msbuild:sandbox_inputs")): True,
-        },
-        impl = lambda env, target: _sandbox_inputs_flag(env, target, True),
-    )
-    analysis_test(
-        name = name + "_sandbox_inputs_linux_disabled",
-        target = ":auto_sandbox_graph__app",
-        config_settings = {
-            str(Label("//msbuild:sandbox_inputs")): False,
-        },
-        impl = lambda env, target: _sandbox_inputs_flag(env, target, False),
-    )
+    partitioned = dict(boundary, source_root = "", partitions = groups, split_outputs = False)
+    cached = dict(partitioned, cache_restore = True)
+    msbuild_graph_generated(name = "auto_sandbox_graph", automatic_sandbox_inputs = True, **dict(cached, runner = ":osx_runner"))
+    analysis_test(name = name + "_sandbox_inputs_default_staged", target = ":auto_sandbox_graph__app", impl = lambda env, target: _sandbox_inputs_flag(env, target, False))
+    for case, settings in [("flag", platform_config(toolchains = [":osx_toolchain"])), ("linux", {})]:
+        for mode, enabled in [("enabled", True), ("disabled", False)]:
+            analysis_test(
+                name = name + "_sandbox_inputs_" + case + "_" + mode,
+                target = ":auto_sandbox_graph__app",
+                config_settings = settings | {str(Label("//msbuild:sandbox_inputs")): enabled},
+                impl = lambda env, target, enabled = enabled: _sandbox_inputs_flag(env, target, enabled),
+            )
     native.genrule(name = "produced_cs", outs = ["Produced.cs"], cmd = "touch $@", tags = ["manual"])
     app = "src/App/App.csproj"
     lib = "src/Lib/Library.csproj"
     mapped = dict(
-        boundary,
-        source_root = "",
+        cached,
         runner = ":adapter_runner",
-        split_outputs = False,
-        cache_restore = True,
         sandbox_inputs = True,
         partitions = {"app": [app], "lib": [lib]},
         project_inputs = {app: [app, "src/App/Mapped.cs"], lib: [lib]},
         project_definitions = [app, lib],
-        project_references = {app: [lib], lib: []},
-        project_outputs = {app + "|net10.0": ["app", "App.dll", "Exe"], lib + "|net10.0": ["lib", "Library.dll", "Library"]},
-        project_artifacts = {lib + "|net10.0": ["obj/ref/Library.dll", "lib/Library.pdb"]},
+        **_project_pair(app, lib),
     )
     msbuild_graph_generated(name = "mapped_shared", input_paths = {":produced_cs": "src/App/Mapped.cs"}, **mapped)
     failure_test(name + "_sandbox_shared_mapping", ":mapped_shared_partition_restore", "requires unique generated C# project inputs")
@@ -319,49 +227,29 @@ def partitions_tests(name, common):
     )
     msbuild_graph_generated(name = "mapped_source", input_paths = {"Source.cs": "src/App/Mapped.cs"}, **mapped)
     failure_test(name + "_sandbox_source_mapping", ":mapped_source__app", "requires unique generated C# project inputs")
-    msbuild_graph_generated(
-        name = "cpu_graph",
-        args = ["-p:Sample=direct"],
-        partitions = groups,
-        sandbox_inputs = True,
-        **dict(boundary, source_root = "", runner = ":adapter_runner", split_outputs = False),
-    )
-    analysis_test(
-        name = name + "_processor_budget",
-        target = ":cpu_graph__app",
-        config_settings = {"//command_line_option:action_env": ["DOTNET_PROCESSOR_COUNT=1", "UNRELATED_ACTION_SETTING=ignore"]},
-        impl = lambda env, target: _processor_budget(env, target, ""),
-    )
-    analysis_test(
-        name = name + "_processor_budget_flag",
-        target = ":cpu_graph__app",
-        config_settings = {str(Label("//msbuild:env")): ["DOTNET_PROCESSOR_COUNT=1"]},
-        impl = lambda env, target: _processor_budget(env, target, "1"),
-    )
-    msbuild_graph_generated(
-        name = "unified_restore_graph",
-        partitions = groups,
-        cache_restore = True,
-        **dict(boundary, source_root = "", split_outputs = False),
-    )
-    analysis_test(
-        name = name + "_unified_cache_restore_package_free",
-        targets = {"restore": ":unified_restore_graph_partition_restore", "app": ":unified_restore_graph__app"},
-        impl = _unified_cache_restore_package_free,
-    )
+    msbuild_graph_generated(name = "cpu_graph", args = ["-p:Sample=direct"], sandbox_inputs = True, **dict(partitioned, runner = ":adapter_runner"))
+    for suffix, settings, expected in [
+        ("", {"//command_line_option:action_env": ["DOTNET_PROCESSOR_COUNT=1", "UNRELATED_ACTION_SETTING=ignore"]}, ""),
+        ("_flag", {str(Label("//msbuild:env")): ["DOTNET_PROCESSOR_COUNT=1"]}, "1"),
+    ]:
+        analysis_test(name = name + "_processor_budget" + suffix, target = ":cpu_graph__app", config_settings = settings, impl = lambda env, target, value = expected: _processor_budget(env, target, value))
+    msbuild_graph_generated(name = "unified_restore_graph", **cached)
+    analysis_test(name = name + "_unified_cache_restore_package_free", targets = {"restore": ":unified_restore_graph_partition_restore", "app": ":unified_restore_graph__app"}, impl = _unified_cache_restore_package_free)
+    globs = dict(boundary, source_root = "", partitions = groups, cache_restore = True, project_inputs = {"App.csproj": ["App.csproj"], "Library.csproj": ["Library.csproj"]})
     msbuild_graph_generated(
         name = "independent",
-        partitions = groups,
-        cache_restore = True,
         shared_srcs = [],
         project_compile_globs = {"App.csproj": ["Source*.cs"]},
-        **dict(boundary, source_root = "", project_references = {"App.csproj": [], "Library.csproj": []}, project_inputs = {"App.csproj": ["App.csproj"], "Library.csproj": ["Library.csproj"]}, runtime_copies = {}),
+        **dict(globs, project_references = {"App.csproj": [], "Library.csproj": []}, runtime_copies = {}),
     )
     part = {"graph": ":independent__app", "tags": ["manual"]}
-    msbuild_graph_output(name = "part_project", project = "App.csproj", **part)
-    msbuild_graph_output(name = "part_file", path = "app/App.dll", **part)
-    msbuild_graph_output(name = "part_directory", path = "app", directory = True, **part)
-    msbuild_graph_output(name = "part_missing", path = "app/Other.dll", **part)
+    for suffix, attrs in [
+        ("project", {"project": "App.csproj"}),
+        ("file", {"path": "app/App.dll"}),
+        ("directory", {"path": "app", "directory": True}),
+        ("missing", {"path": "app/Other.dll"}),
+    ]:
+        msbuild_graph_output(name = "part_" + suffix, **(part | attrs))
     failure_test(name + "_missing_partition_file", ":part_missing", "no workspace")
     msbuild_graph_binary(name = "part_missing_binary", assembly = "app/Other.dll", **part)
     failure_test(name + "_missing_partition_binary", ":part_missing_binary", "no workspace")
@@ -370,45 +258,21 @@ def partitions_tests(name, common):
         targets = {"restore": ":independent__app__restore", "app": ":independent__app", "project": ":part_project", "file": ":part_file", "directory": ":part_directory"},
         impl = _independent_partition,
     )
-    msbuild_graph_generated(
-        name = "connected_shared_globs",
-        partitions = groups,
-        cache_restore = True,
-        shared_srcs = ["launcher-template.txt"],
-        project_compile_globs = {"App.csproj": ["Source*.cs", "launcher-template.txt"]},
-        **dict(boundary, source_root = "", project_inputs = {"App.csproj": ["App.csproj"], "Library.csproj": ["Library.csproj"]}),
-    )
-    analysis_test(
-        name = name + "_connected_shared_restore_globs",
-        targets = {"restore": ":connected_shared_globs_partition_restore", "app": ":connected_shared_globs__app"},
-        impl = _connected_shared_restore_globs,
-    )
-    msbuild_graph_generated(
-        name = "locked_restore_bindings",
-        bindings = [":task_tool"],
-        partitions = groups,
-        cache_restore = True,
-        package_lock = ":package_lock",
-        **dict(boundary, source_root = "", split_outputs = False),
-    )
-    failure_test(
-        name + "_locked_restore_bindings",
-        ":locked_restore_bindings_restore",
-        "cache_restore requires an ordinary POSIX Build with a synchronized package lock",
-    )
+    msbuild_graph_generated(name = "connected_shared_globs", shared_srcs = ["launcher-template.txt"], project_compile_globs = {"App.csproj": ["Source*.cs", "launcher-template.txt"]}, **globs)
+    analysis_test(name = name + "_connected_shared_restore_globs", targets = {"restore": ":connected_shared_globs_partition_restore", "app": ":connected_shared_globs__app"}, impl = _connected_shared_restore_globs)
+    msbuild_graph_generated(name = "locked_restore_bindings", bindings = [":task_tool"], package_lock = ":package_lock", **cached)
+    failure_test(name + "_locked_restore_bindings", ":locked_restore_bindings_restore", "cache_restore requires an ordinary POSIX Build with a synchronized package lock")
     msbuild_graph_generated(name = "grouped", partitions = groups, automatic_partitions = {"ignored": ["Missing.csproj"]}, **dict(boundary, split_outputs = False))
+    app, lib = "app/App.csproj", "lib/Library.csproj"
     locked = dict(
+        common | _project_pair(app, lib),
         cache_restore = True,
         package_lock = ":package_lock",
-        partitions = {"app": ["app/App.csproj"], "lib": ["lib/Library.csproj"]},
-        project_outputs = {"app/App.csproj|net10.0": ["app", "App.dll", "Exe"], "lib/Library.csproj|net10.0": ["lib", "Library.dll", "Library"]},
-        project_artifacts = {"lib/Library.csproj|net10.0": ["obj/ref/Library.dll", "lib/Library.pdb"]},
-        project_inputs = {"app/App.csproj": ["Source.cs"], "lib/Library.csproj": []},
-        project_packages = {"app/App.csproj": ["fixture/1.0.0"], "lib/Library.csproj": []},
-        project_references = {"app/App.csproj": ["lib/Library.csproj"], "lib/Library.csproj": []},
+        partitions = {"app": [app], "lib": [lib]},
+        project_inputs = {app: ["Source.cs"], lib: []},
+        project_packages = {app: ["fixture/1.0.0"], lib: []},
         source_root = "tests/analysis",
         restore_compile_inputs = ["Source.cs"],
-        **common,
     )
     for case, projects in {
         "duplicate": ["app/App.csproj", "app/Other.csproj"],
@@ -425,18 +289,11 @@ def partitions_tests(name, common):
 
     msbuild_graph_generated(name = "locked", **locked)
     analysis_test(name = name + "_locked_inputs", targets = {"app": ":locked__app", "lib": ":locked__lib", "restore": ":locked_restore"}, impl = _locked_inputs)
-    analysis_test(
-        name = name + "_restore_environment",
-        targets = {"restore": ":locked_restore"},
-        config_settings = {str(Label("//msbuild:env")): ["NUGET_XMLDOC_MODE=skip"]},
-        impl = lambda env, targets: _xmldoc_mode(env, targets, "skip"),
-    )
-    analysis_test(
-        name = name + "_xmldoc_ignores_action_env",
-        targets = {"restore": ":locked_restore"},
-        config_settings = {"//command_line_option:action_env": ["NUGET_XMLDOC_MODE=skip"]},
-        impl = lambda env, targets: _xmldoc_mode(env, targets, ""),
-    )
+    for case, setting, expected in [
+        ("restore_environment", str(Label("//msbuild:env")), "skip"),
+        ("xmldoc_ignores_action_env", "//command_line_option:action_env", ""),
+    ]:
+        analysis_test(name = name + "_" + case, targets = {"restore": ":locked_restore"}, config_settings = {setting: ["NUGET_XMLDOC_MODE=skip"]}, impl = lambda env, targets, value = expected: _xmldoc_mode(env, targets, value))
     projects = ["App", "Left", "Right", "Leaf", "Spare"]
     msbuild_graph_generated(
         name = "diamond",
@@ -455,30 +312,19 @@ def partitions_tests(name, common):
     )
     analysis_test(name = name + "_project_edges", targets = {"app": ":diamond__app", "contracts": ":diamond__contracts", "root": ":diamond__projects/0"}, impl = _project_edges)
     deep_projects = ["App", "Outer", "Inner", "Leaf"]
+    chain = [p + ".csproj" for p in deep_projects]
     deep_common = dict(
         common,
-        partitions = {"app": ["App.csproj"], "outer": ["Outer.csproj"], "inner": ["Inner.csproj"], "leaf": ["Leaf.csproj"]},
+        partitions = {p.lower(): [p + ".csproj"] for p in deep_projects},
         project_outputs = {p + ".csproj|net10.0": [p, p + ".dll", "Exe" if p == "App" else "Library"] for p in deep_projects},
-        project_inputs = {p + ".csproj": [] for p in deep_projects},
-        project_references = {
-            "App.csproj": ["Outer.csproj"],
-            "Outer.csproj": ["Inner.csproj"],
-            "Inner.csproj": ["Leaf.csproj"],
-            "Leaf.csproj": [],
-        },
+        project_inputs = {p: [] for p in chain},
+        project_references = {p: chain[i + 1:i + 2] for i, p in enumerate(chain)},
         reference_inputs = True,
         resolve_external_dependencies = True,
     )
-    msbuild_graph_generated(
-        name = "deep",
-        project_artifacts = {p + ".csproj|net10.0": ["" if p == "App" else p + "/ref/" + p + ".dll", ""] for p in deep_projects},
-        **deep_common,
-    )
-    msbuild_graph_generated(
-        name = "deep_no_ref",
-        project_artifacts = {p + ".csproj|net10.0": ["" if p in ["App", "Leaf"] else p + "/ref/" + p + ".dll", ""] for p in deep_projects},
-        **deep_common,
-    )
+    for target, missing in [("deep", ["App"]), ("deep_no_ref", ["App", "Leaf"])]:
+        artifacts = {p + ".csproj|net10.0": ["" if p in missing else p + "/ref/" + p + ".dll", ""] for p in deep_projects}
+        msbuild_graph_generated(name = target, project_artifacts = artifacts, **deep_common)
     analysis_test(
         name = name + "_deep_reference_inputs",
         targets = {
@@ -490,12 +336,16 @@ def partitions_tests(name, common):
         },
         impl = _deep_reference_inputs,
     )
-    planned = dict(boundary, automatic_partitions = groups, split_outputs = False)
-    msbuild_graph_generated(name = "automatic", partitions = "auto", **planned)
-    msbuild_graph_generated(name = "ordinary", **planned)
-    msbuild_graph_generated(name = "retained_auto", partitions = "auto", retain_intermediates = True, **planned)
-    msbuild_graph_generated(name = "unsupported_auto", partitions = "auto", **dict(planned, project_references = {}))
-    msbuild_graph_generated(name = "small", partitions = "auto", **dict(boundary, split_outputs = False))
+    auto = dict(boundary, partitions = "auto", split_outputs = False)
+    planned = dict(auto, automatic_partitions = groups)
+    for target, attrs in [
+        ("automatic", planned),
+        ("ordinary", dict(boundary, automatic_partitions = groups, split_outputs = False)),
+        ("retained_auto", dict(planned, retain_intermediates = True)),
+        ("unsupported_auto", dict(planned, project_references = {})),
+        ("small", auto),
+    ]:
+        msbuild_graph_generated(name = target, **attrs)
     msbuild_graph_output(name = "small_ref", project = "Library.csproj", graph = ":small", artifact = "reference", tags = ["manual"])
     analysis_test(
         name = name + "_automatic_partitions",
@@ -526,14 +376,7 @@ def partitions_tests(name, common):
         },
         "PartitionReferences": {"App.csproj": ["Library.csproj"], "Library.csproj": []},
     })
-    msbuild_graph_generated(
-        name = "starlark_part",
-        partitions = groups,
-        contract_json = starlark_contract,
-        shared_srcs = [],
-        managed_sdk = True,
-        **dict(boundary, source_root = "", split_outputs = False),
-    )
+    msbuild_graph_generated(name = "starlark_part", contract_json = starlark_contract, shared_srcs = [], managed_sdk = True, **partitioned)
     msbuild_graph_test(name = "split_mtp", graph = ":selected", project = "App.csproj", test_protocol = "mtp", tags = ["manual"])
     analysis_test(
         name = name + "_starlark_contracts_and_split_mtp",

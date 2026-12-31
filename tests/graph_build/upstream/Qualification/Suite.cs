@@ -20,7 +20,7 @@ internal static partial class Program
     static string CreateDir(string root, string name)
     {
         var path = Combine(root, name);
-        Fresh(path);
+        RequireFresh(path);
         return Directory.CreateDirectory(path).FullName;
     }
 
@@ -55,9 +55,7 @@ internal static partial class Program
     static List<JsonObject> SuiteTests(string root, List<string> slices)
     {
         Require(slices.Count == slices.Distinct().Count(), "Duplicate suite selections");
-        const string prefix = "project_outputs = ";
-        var line = File.ReadLines(Combine(root, Generated)).Select(s => s.Trim()).Single(s => s.StartsWith(prefix, StringComparison.Ordinal));
-        var outputs = JsonNode.Parse(line[prefix.Length..].TrimEnd(','))!.AsObject();
+        var outputs = ProjectOutputs(root);
         var reviewed = Slices();
         List<JsonObject> tests = [];
         foreach (var name in slices)
@@ -81,7 +79,7 @@ internal static partial class Program
         return tests;
     }
 
-    static void Suite(Options options)
+    static void Suite(ParsedOptions options)
     {
         var args = options.Arguments(2);
         var root = Absolute(args[0]);

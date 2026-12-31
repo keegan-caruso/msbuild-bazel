@@ -2,7 +2,7 @@ internal sealed partial class Scenario
 {
     private const string SelectedJson = ".nuget/newtonsoft.json/13.0.3/lib/net6.0/Newtonsoft.Json.dll";
 
-    private void NugetHierarchy()
+    public void NugetHierarchy()
     {
         const string nested = "Library/NuGet.Config", message = "Library/Message.cs";
         Write("NuGet.Config", """
@@ -43,10 +43,9 @@ internal sealed partial class Scenario
 
                 """);
             Bazel("run", "//:full_sync");
-            string[] infer = ["run", "//:inferred_sync", "--remote_cache=", "--disk_cache="];
-            string trace = $"{Temp}/inferred-sync.json";
-            Bazel([..infer, "--execution_log_json_file=" + trace, "--", "--check"]);
-            Check(Actions(trace).Count(a => (string?)a["mnemonic"] == "MSBuildSyncPrepare" && (bool?)a["cacheHit"] != true) == 1,
+            string[] infer = ["run", "//:inferred_sync", .. CacheFlags()];
+            var trace = Trace($"{Temp}/inferred-sync.json", [.. infer, "--", "--check"]);
+            Check(trace.Executed("MSBuildSyncPrepare").Count() == 1,
                 "Expected one inferred Sync action");
             Edit(message, "\npublic class InferredApi {}\n", () =>
             {
@@ -72,7 +71,7 @@ internal sealed partial class Scenario
             })
 
             """);
-        Bazel("test", "//:test", "--remote_cache=", "--disk_cache=", "--test_output=errors");
+        Bazel(["test", "//:test", .. CacheFlags(), "--test_output=errors"]);
         CachedPackages("initial", 1);
         PartitionedPackages(true);
         Edit("App/Program.cs", "// change the application\n", () => PartitionedPackages(false));
@@ -97,20 +96,18 @@ internal sealed partial class Scenario
         RejectUpdate("configuration outside the workspace", LibraryLock);
     }
 
-    private JsonNode[] PackageActions(string target, string row, int restores, params string[] flags)
+    private ExecutionTrace PackageActions(string target, string row, int restores, params string[] flags)
     {
-        string log = $"{Temp}/{row}.json";
-        Bazel(["build", "//:" + target, ..flags, "--remote_cache=", "--disk_cache=", "--repository_disable_download", $"--execution_log_json_file={log}"]);
-        var actions = Actions(log);
-        Check(actions.Count(a => (string?)a["mnemonic"] == "MSBuildGraphRestore") == restores, row);
-        return actions;
+        var trace = Trace($"{Temp}/{row}.json", ["build", "//:" + target, .. flags, .. CacheFlags(), "--repository_disable_download"]);
+        trace.Expect(("MSBuildGraphRestore", restores));
+        return trace;
     }
 
     private void CachedPackages(string row, int restores)
     {
         var actions = PackageActions("cached", row, restores);
-        Check(actions.All(a => (string?)a["mnemonic"] != "MSBuildSdkDigest") && actions.Count(a => (string?)a["mnemonic"] == "MSBuildGraph") == 1, row);
-        foreach (var a in actions.Where(a => (string?)a["mnemonic"] is "MSBuildGraph" or "MSBuildGraphRestore"))
+        actions.Expect(("MSBuildSdkDigest", 0), ("MSBuildGraph", 1));
+        foreach (var a in actions.Rows.Where(a => (string?)a["mnemonic"] is "MSBuildGraph" or "MSBuildGraphRestore"))
             Check(!a["inputs"]!.AsArray().Any(i => i!["path"]!.ToString().EndsWith(".sdk.sha256", StringComparison.Ordinal)), row);
 
         const string restore = "bazel-bin/cached_restore.restore/", selected = restore + SelectedJson;
@@ -129,7 +126,7 @@ internal sealed partial class Scenario
     {
         var actions = PackageActions("parts", initial ? "parts-initial" : "parts-edit", initial ? 1 : 0, "--@rules_msbuild//msbuild:env=NUGET_XMLDOC_MODE=skip", "--output_groups=+workspace");
         List<string> labels = [];
-        foreach (var a in actions.Where(a => (string?)a["mnemonic"] == "MSBuildGraph"))
+        foreach (var a in actions.For("MSBuildGraph"))
         {
             string label = a["targetLabel"]!.ToString().Split(':').Last();
             labels.Add(label);
@@ -146,6 +143,6 @@ internal sealed partial class Scenario
         if (!initial) return;
         string file = "bazel-bin/parts_restore.restore/" + SelectedJson;
         Check(File.Exists(file) && !File.Exists(Path.ChangeExtension(file, ".xml")), file);
-        Check(FileHashes("bazel-bin/parts.graph/workspace").SequenceEqual(FileHashes("bazel-bin/cached.graph/workspace")), "Partition parity");
+        MatchTree("parts.graph/workspace", "cached.graph/workspace");
     }
 }

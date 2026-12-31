@@ -28,10 +28,9 @@ if (control)
         "DOTNET_GLOBAL_INSTALL_DIR DOTNET_ROOT DOTNET_CLI_TELEMETRY_OPTOUT NUGET_PACKAGES").Split(' '))
         build.Environment[key] = Environment.GetEnvironmentVariable(key);
     var timer = Stopwatch.StartNew();
-    using var child = Process.Start(build)!;
-    child.WaitForExit();
-    File.WriteAllText(Path.Combine(output, "result.txt"), $"Exit {child.ExitCode} after {timer.Elapsed}");
-    if (child.ExitCode != 0 || !File.Exists(Path.Combine(output, "Build.binlog")))
+    int exitCode = Process.Run(build).ExitCode;
+    File.WriteAllText(Path.Combine(output, "result.txt"), $"Exit {exitCode} after {timer.Elapsed}");
+    if (exitCode != 0 || !File.Exists(Path.Combine(output, "Build.binlog")))
         throw new Exception("Upstream build failed or omitted its binlog");
 }
 

@@ -1,7 +1,6 @@
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Net;
-using static System.IO.Path;
 
 internal static partial class Preparation
 {
@@ -81,35 +80,24 @@ internal static partial class Preparation
         Require(!File.ReadAllText(Combine(consumer, "MODULE.bazel")).Contains("/old/rules") &&
             !Directory.Exists(Combine(consumer, "out")) && !Directory.Exists(Combine(consumer, "bazel-bin")), "Leaked producer state");
 
-        foreach (var mutation in new[] { "mode", "special", "data", "traversal", "symlink" })
+        foreach (var (mutation, change, error) in new (string, Func<TarEntry, TarEntry>, string?)[]
+        {
+            ("mode", e => { e.Mode ^= UnixFileMode.GroupWrite; return e; }, "Source.cs"),
+            ("special", e => { e.Mode |= UnixFileMode.SetUser | UnixFileMode.SetGroup | UnixFileMode.StickyBit; return e; }, null),
+            ("data", e => { e.DataStream = new MemoryStream("changed"u8.ToArray()); return e; }, "Source.cs"),
+            ("traversal", e => { e.Name = "../escaped"; return e; }, "Unsafe archive"),
+            ("symlink", e => new PaxTarEntry(TarEntryType.SymbolicLink, e.Name) { LinkName = "/etc/passwd" }, "Unsupported archive")
+        })
         {
             string altered = Combine(temporary, mutation + ".tar.gz");
-            using (var input = new GZipStream(File.OpenRead(archive), CompressionMode.Decompress))
-            using (var reader = new TarReader(input))
-            using (var output = new GZipStream(File.Create(altered), CompressionLevel.Fastest))
-            using (var writer = new TarWriter(output))
-            {
+            using (var reader = new TarReader(new GZipStream(File.OpenRead(archive), CompressionMode.Decompress)))
+            using (var writer = Compressed(altered))
                 while (reader.GetNextEntry(copyData: true) is { } entry)
-                {
-                    if (entry.Name == "workspace/Source.cs")
-                    {
-                        switch (mutation)
-                        {
-                            case "mode": entry.Mode ^= UnixFileMode.GroupWrite; break;
-                            case "special": entry.Mode |= UnixFileMode.SetUser | UnixFileMode.SetGroup | UnixFileMode.StickyBit; break;
-                            case "data": entry.DataStream = new MemoryStream("changed"u8.ToArray()); break;
-                            case "traversal": entry.Name = "../escaped"; break;
-                            case "symlink": entry = new PaxTarEntry(TarEntryType.SymbolicLink, entry.Name) { LinkName = "/etc/passwd" }; break;
-                        }
-                    }
-                    writer.WriteEntry(entry);
-                }
-            }
+                    writer.WriteEntry(entry.Name == "workspace/Source.cs" ? change(entry) : entry);
+
             string Import() => Unpack(altered, Digest(altered), Combine(temporary, mutation));
-            if (mutation == "special")
-                Require(File.GetUnixFileMode(Combine(Import(), "Source.cs")) == (UnixFileMode)0x1b4, "Retained special bits");
-            else
-                Reject(() => Import(), mutation switch { "traversal" => "Unsafe archive", "symlink" => "Unsupported archive", _ => "Source.cs" });
+            if (error != null) Reject(() => Import(), error);
+            else Require(File.GetUnixFileMode(Combine(Import(), "Source.cs")) == (UnixFileMode)0x1b4, "Retained special bits");
         }
         Require(!File.Exists(Combine(temporary, "escaped")), "Path traversal");
         File.Move(source, Combine(temporary, "outside.cs"));

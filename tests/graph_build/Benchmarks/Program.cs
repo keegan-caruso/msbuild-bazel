@@ -1,6 +1,8 @@
+global using static SafePaths;
+global using static Harness;
 global using System.Text;
 
-internal sealed partial class Qualification
+internal sealed partial class Qualification : BazelRunner
 {
     private static string Here => Combine(Rules, "tests/graph_build");
     private static readonly string Sdk = Resolved(Env("RULES_MSBUILD_DOTNET_ROOT", GetDirectoryName(Environment.ProcessPath!)!));
@@ -20,9 +22,7 @@ internal sealed partial class Qualification
             string[] adapter = runtime
                 ? [Combine(Rules, "scripts/managed.sh"), "tests/graph_build/upstream/Qualification/Qualification.csproj", "benchmark"]
                 : [Combine(Here, "upstream/avalonia_worker.py")];
-            using var process = Process.Start(new ProcessStartInfo(runtime ? "bash" : Python, adapter.Concat(args.Skip(1))))!;
-            process.WaitForExit();
-            return process.ExitCode;
+            return Process.Run(runtime ? "bash" : Python, adapter.Concat(args.Skip(1))).ExitCode;
         }
         var suite = new Qualification();
         var options = new Options(args.Skip(1).ToArray());
@@ -52,13 +52,12 @@ internal sealed partial class Qualification
     }
 
     private static string Required(Options options, string key) =>
-        GetFullPath(options.Value(key) ?? throw new ArgumentException($"Missing --{key}"));
+        GetFullPath(options.Required(key));
 
     private static void Temporary(Action<string> action)
     {
-        var temporary = Directory.CreateTempSubdirectory("graph-benchmark-");
-        try { action(Resolved(temporary.FullName)); }
-        finally { temporary.Delete(true); }
+        using var temporary = new TemporaryDirectory("graph-benchmark-");
+        action(Resolved(temporary.FullName));
     }
 
     private static string Inside(string root, string relative)
@@ -69,17 +68,6 @@ internal sealed partial class Qualification
             Require(p != null && new FileInfo(p).LinkTarget == null, "Unexpected link at " + p);
         return path;
     }
-
-    private static string Replace(string text, string before, string after, bool unique = false)
-    {
-        int index = text.IndexOf(before, StringComparison.Ordinal);
-        Require(index >= 0 && before.Length > 0 && before != after &&
-            (!unique || text.LastIndexOf(before, StringComparison.Ordinal) == index), "Invalid edit anchor: " + before);
-        return text[..index] + after + text[(index + before.Length)..];
-    }
-
-    private static void Edit(string path, string before, string after) =>
-        File.WriteAllText(path, Replace(File.ReadAllText(path), before, after));
 
     private string Dot(string root, params string[] args) => Run(root, args, executable: Dotnet).Output.Trim();
     private static void Print(object value) => Console.WriteLine(Literal(value));

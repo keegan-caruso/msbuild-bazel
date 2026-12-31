@@ -62,10 +62,7 @@ internal static partial class Desktop
         void ProductFile(string file, string[] owners, string kind, string? culture = null)
         {
             string key = (kind == "Native" ? Native : Lib) + file;
-            var item = new XElement("File", new XAttribute("Type", kind), new XAttribute("Path", key));
-            if (kind != "Native") item.SetAttributeValue("AssemblyName", GetFileNameWithoutExtension(file));
-            if (culture != null) item.SetAttributeValue("Culture", culture);
-            list.Add(item);
+            list.Add(PackEntry(key, kind, culture));
             foreach (string owner in owners)
             {
                 Put(Combine(work, "graph.graph/workspace/artifacts/bin", owner), file);
@@ -167,14 +164,15 @@ internal static partial class Desktop
         CheckPhase("warm", new(0, 0, []), baseline, baseline);
         CheckPhase("xaml", appOnly, new Map(baseline) { ["baml"] = "2", ["app"] = "2" }, baseline);
         CheckPhase("recovery", new(3, 3, new Map { ["framework"] = "hit", ["app"] = "hit" }), baseline, baseline);
-        Reject(() => CheckPhase("warm", appOnly, baseline, baseline), "Warm");
-        Reject(() => CheckPhase("xaml", both, baseline, baseline), "scope");
-        Reject(() => CheckPhase("xaml", appOnly, new Map(baseline) { ["baml"] = "2" }, baseline), "app");
-        Reject(() => CheckPhase("xaml", appOnly, new Map(baseline) { ["app"] = "2" }, baseline), "xaml");
-        Reject(() => CheckPhase("framework", both, baseline, baseline), "Unchanged");
-        Reject(() => CheckPhase("recovery", both, baseline, baseline), "scope");
-        Reject(() => CheckPhase("xaml-revert", new(2, 1, new Map { ["app"] = "hit" }), baseline, baseline), "hit cache");
-        Reject(() => CheckPhase("shared-revert", new(1, 1, new Map { ["app"] = "hit" }), new Map(baseline) { ["logic"] = "2" }, baseline), "baseline");
+        var hit = new Map { ["app"] = "hit" };
+        foreach (var (phase, stats, changed, error) in new (string, Stats, string?, string)[]
+        {
+            ("warm", appOnly, null, "Warm"), ("xaml", both, null, "scope"),
+            ("xaml", appOnly, "baml", "app"), ("xaml", appOnly, "app", "xaml"),
+            ("framework", both, null, "Unchanged"), ("recovery", both, null, "scope"),
+            ("xaml-revert", new(2, 1, hit), null, "hit cache"), ("shared-revert", new(1, 1, hit), "logic", "baseline")
+        })
+            Reject(() => CheckPhase(phase, stats, changed == null ? baseline : new Map(baseline) { [changed] = "2" }, baseline), error);
         string? sdk = Environment.GetEnvironmentVariable("DOTNET_ROOT");
         try
         {

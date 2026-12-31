@@ -1,7 +1,7 @@
 internal sealed partial class Scenario
 {
-    private void AspnetRuntime() => RuntimeSelection(true);
-    private void RuntimeLock() => RuntimeSelection(false);
+    public void AspnetRuntime() => RuntimeSelection(true);
+    public void RuntimeLock() => RuntimeSelection(false);
 
     private void RuntimeSelection(bool web)
     {
@@ -11,11 +11,9 @@ internal sealed partial class Scenario
         var paths = Env(web ? "ASPNET_TEST_METADATA" : "RUNTIME_TEST_METADATA").Split(' ', StringSplitOptions.RemoveEmptyEntries);
         string[] hosts = web ? ["web", "future"] : ["older", "patched", "future"];
         Check(paths.Length == hosts.Length, "Unexpected runtime metadata");
-        void Register(string name, string source, string version, bool aspnet)
-        {
-            string kind = aspnet ? "kind=\"aspnetcore\"," : "";
-            Append(ModuleFile, $"\ndotnet.runtime(name=\"{name}\",version=\"{version}\",{kind}platforms=[\"linux-arm64\"],metadata_urls=[\"{SdkUri(source)}\"])\nuse_repo(dotnet,\"{name}\")\n");
-        }
+        static void Register(string name, string source, string version, bool aspnet) =>
+            Append(ModuleFile, "\n" + ModuleBuilder.Register("runtime", name,
+                $"version=\"{version}\"" + (aspnet ? ",kind=\"aspnetcore\"" : ""), source, "linux-arm64"));
         foreach (var (host, path) in hosts.Zip(paths))
         {
             var source = host + "-metadata.json";
@@ -29,20 +27,18 @@ internal sealed partial class Scenario
             Save(source, data);
             Register(host, source, release[web ? "aspnetcore-runtime" : "runtime"]!["version"]!.ToString(), web);
         }
-        void Target(string host, bool test)
-        {
-            var kind = test ? "test" : "binary";
-            var name = host + (test ? "_test" : "_app");
-            Append(BuildFile, $"\nmsbuild_graph_{kind}(name=\"{name}\",graph=\":graph\",project=\"App/App.csproj\",runtime_host=\"@{host}//:runtime\")\n");
-        }
-        foreach (var host in hosts) Target(host, false);
-        Target("future", true);
-        const string project = "App/App.csproj";
+        var build = new BuildFileBuilder();
+        foreach (var host in hosts) build.Launcher(host + "_app", runtime: host);
+        build.Launcher("future_test", test: true, runtime: "future");
         if (web)
         {
-            Target("core", false);
-            Target("web", true);
-            Replace(project, "Microsoft.NET.Sdk\"", "Microsoft.NET.Sdk.Web\"");
+            build.Launcher("core_app", runtime: "core");
+            build.Launcher("web_test", test: true, runtime: "web");
+        }
+        Append(BuildFile, "\n" + build);
+        if (web)
+        {
+            Replace(AppProject, "Microsoft.NET.Sdk\"", "Microsoft.NET.Sdk.Web\"");
             Write("App/Program.cs", """
                 using System;
                 using System.Linq;
@@ -78,7 +74,7 @@ internal sealed partial class Scenario
         }
         else Replace("App/Program.cs", "return Message.Text()", "Console.WriteLine(System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription);\nreturn Message.Text()");
 
-        string[] options = SdkOptions("RUNTIME_CACHE_URL");
+        string[] options = CacheFlags(Env("RUNTIME_CACHE_URL"));
         string tests = web ? "--test_output=all" : "--test_output=errors";
         Bazel("run", "//:sync");
         QuickstartTargets();
@@ -106,7 +102,7 @@ internal sealed partial class Scenario
         }
         else Contains(Fails(["run", "//:older_app", ..options]), missing);
         Contains(Fails(["run", "//:future_app", ..options]), missing);
-        Replace(project, "<TargetFramework>", "<RollForward>Major</RollForward><TargetFramework>");
+        Replace(AppProject, "<TargetFramework>", "<RollForward>Major</RollForward><TargetFramework>");
         Bazel("run", "//:sync");
         output = Bazel(["run", "//:future_app", ..options]);
         Contains(output, ".NET 11.0.0");
@@ -130,14 +126,14 @@ internal sealed partial class Scenario
                 Contains(app, future);
             }
             Check(seed == SdkProducts("recovered"), "Runtime recovery changed products");
-            if (Env("RUNTIME_CACHE_URL") != "") RemoteHits(log, ("MSBuildGraph", 1));
+            if (Env("RUNTIME_CACHE_URL") != "") new ExecutionTrace(log).RemoteHits(("MSBuildGraph", 1));
             SdkOffline("query", string.Join(" + ", hosts.Select(h => $"deps(@{h}//:runtime)")));
             if (!web) return;
             foreach (var component in new[] { "core", "aspnet" })
             {
                 string path = $"incomplete-{component}";
                 var release = SdkRelease("aspnetcore-runtime", "42.0.7", path + ".tar.gz", null, component == "aspnet");
-                Save(path + ".json", new JsonObject { ["releases"] = new JsonArray(release) });
+                Save(path + ".json", ReleaseMetadata(release));
                 Register("incomplete_" + component, path + ".json", "42.0.7", true);
                 var error = Fails("query", $"deps(@incomplete_{component}//:runtime)");
                 Contains(error, "ASP.NET runtime archive is missing declared layout component:");

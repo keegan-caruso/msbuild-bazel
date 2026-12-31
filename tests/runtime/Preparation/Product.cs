@@ -1,7 +1,5 @@
-using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
-using static System.IO.Path;
 using static RulesMSBuild.ProjectSync.StarlarkLiteral;
 
 internal static partial class Preparation

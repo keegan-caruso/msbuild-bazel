@@ -4,13 +4,21 @@ using System.Text.Json.Nodes;
 
 public sealed class GraphPackagingOutputs : ToolFixture
 {
-    private void Json(string path, object value) => Write(path, JsonSerializer.Serialize(value));
-    private string Invoke(string tool, bool success, params string[] args)
+    private static string Invoke(string tool, bool success, params string[] args) => DotnetRun([tool, .. args]).Check(success);
+
+    private static JsonObject Project(string[] directories, string[]? inputs = null, string[]? files = null,
+        Dictionary<string, string>? copies = null)
     {
-        var result = Run(Dotnet, [tool, .. args]);
-        Assert.True((result.Code == 0) == success, result.Stdout + result.Stderr);
-        return result.Stdout + result.Stderr;
+        var project = new JsonObject
+        {
+            ["Inputs"] = JsonSerializer.SerializeToNode(inputs ?? []),
+            ["OutputDirectories"] = JsonSerializer.SerializeToNode(directories)
+        };
+        if (files != null) project["OutputFiles"] = JsonSerializer.SerializeToNode(files);
+        if (copies != null) project["DependencyCopies"] = JsonSerializer.SerializeToNode(copies);
+        return project;
     }
+
     private void Manifest(object project, int version = 1, object? external = null, object? library = null)
     {
         var projects = new Dictionary<string, object> { ["App.csproj"] = project };
@@ -18,6 +26,26 @@ public sealed class GraphPackagingOutputs : ToolFixture
         Json("contract.json", new { Version = version, Entry = "App.csproj", SdkVersion,
             Properties = new { }, SharedInputs = Array.Empty<string>(), Projects = projects, ExternalProjects = external });
     }
+    private void ExternalLibrary(string producer, string symbols = "", string reference = "")
+    {
+        var copies = new Dictionary<string, string> { ["app/" + Path.GetFileName(producer)] = producer };
+        if (symbols != "") copies["app/" + Path.GetFileName(symbols)] = symbols;
+        Manifest(Project(["app"], copies: copies), 2,
+            new Dictionary<string, object> { ["Library.csproj"] = new RulesMSBuild.ExternalProject("net11.0", producer, reference, symbols) },
+            Project(["lib"]));
+    }
+
+    private void StageAssemblies(string staging, string implementation, params string[] sdkFiles)
+    {
+        foreach (var file in sdkFiles.Prepend(implementation))
+        {
+            var destination = PathOf(staging, "workspace", file);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file == implementation ? GraphRunner : Path.Combine(SelectedSdk, Path.GetFileName(file)), destination);
+        }
+        Json(staging + "/report.json", new { });
+    }
+
     private void Populate(string staging, IEnumerable<string> files)
     {
         foreach (string path in files) Write(staging + "/workspace/" + path, path);
@@ -30,6 +58,19 @@ public sealed class GraphPackagingOutputs : ToolFixture
         PublishGraph();
         return "";
     }
+    private static JsonObject AppPlan(string implementation, string symbols, bool omitted) => new()
+    {
+        ["Files"] = new JsonArray(implementation, symbols),
+        ["Directories"] = omitted ? new JsonArray() : new JsonArray("app"),
+        ["OmittedDirectories"] = omitted ? new JsonArray("app") : new JsonArray()
+    };
+
+    private string PublishPlan(object plan, bool success = true)
+    {
+        Json("plan.json", plan);
+        return Publish("staging", "output", plan: "plan.json", success: success);
+    }
+
     private string[] Files(string path) => Directory.Exists(PathOf(path)) ? Directory.EnumerateFiles(PathOf(path), "*", SearchOption.AllDirectories)
         .Select(p => Path.GetRelativePath(PathOf(path), p).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray() : [];
 
@@ -49,8 +90,8 @@ public sealed class GraphPackagingOutputs : ToolFixture
         Write(root + "/Lib/Code.cs", "public class Lib {}");
         Invoke(Runner, true, PathOf(root), SelectedSdk, "Lib/Lib.csproj");
         File.Copy(PathOf(root + "/graph.generated.json"), PathOf("contract.json"));
-        (int Code, string Stdout, string Stderr) Build(string declared = "out", string contract = "contract.json") =>
-            Run(Dotnet, [GraphRunner, "action", Path.GetFullPath(PathOf(root)), PathOf(contract), Path.GetFullPath(PathOf(staging + "/report.json")),
+        ToolResult Build(string declared = "out", string contract = "contract.json") =>
+            DotnetRun([GraphRunner, "action", Path.GetFullPath(PathOf(root)), PathOf(contract), Path.GetFullPath(PathOf(staging + "/report.json")),
                 "Build", "--publish", PathOf("out"), "0"], env: new Dictionary<string, string?>
                 {
                     ["RULES_MSBUILD_RELEASED_GRAPH_OUTPUT"] = PathOf(declared)
@@ -65,7 +106,7 @@ public sealed class GraphPackagingOutputs : ToolFixture
         Assert.False(Directory.Exists(PathOf("out/.stage")));
         Assert.True(File.Exists(PathOf(root + "/Lib/Code.cs")));
         var result = Build();
-        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
+        result.Check();
         // Windows can present the workspace through a shorter directory alias.
         if (!OperatingSystem.IsWindows())
             Assert.Contains(".stage/workspace/Lib/bin/Release/net11.0/Lib.dll", result.Stdout.Replace('\\', '/'));
@@ -77,7 +118,7 @@ public sealed class GraphPackagingOutputs : ToolFixture
     [Fact]
     public void IsolatedPublicationSeparatesOnlyEvaluatedIntermediateRoots()
     {
-        Manifest(new { Inputs = new[] { "App.csproj" }, OutputDirectories = new[] { "build/tmp", "obj/product" }, OutputFiles = new[] { "build/tmp/explicit.txt" } });
+        Manifest(Project(["build/tmp", "obj/product"], inputs: ["App.csproj"], files: ["build/tmp/explicit.txt"]));
         string[] products = ["obj/product/App.dll", "build/tmp/ref/App.dll", "build/tmp/dist/App.dll", "build/tmp/explicit.txt"];
         Populate("staging", [.. products, "App.csproj", "build/tmp/state.cache"]);
         Json("staging/report.json", new { intermediates = new[] { new { Directory = "undeclared" } } });
@@ -123,7 +164,7 @@ public sealed class GraphPackagingOutputs : ToolFixture
     [Fact]
     public void SplitPublicationRejectsSourcesAndSeparatesAdditionalProducts()
     {
-        Manifest(new { Inputs = new[] { "Code.cs" }, OutputDirectories = new[] { "bin", "obj" } });
+        Manifest(Project(["bin", "obj"], inputs: ["Code.cs"]));
         string[] files = ["bin/App.dll", "bin/App.pdb", "obj/ref/App.dll"];
         foreach (bool stale in new[] { true, false })
         {
@@ -151,7 +192,7 @@ public sealed class GraphPackagingOutputs : ToolFixture
     {
         string[] candidates = OperatingSystem.IsWindows() ? ["Shared.dll", "Changed.dll", "Missing.pdb"] : ["Shared.dll", "Changed.dll", "Missing.pdb", "Mode.dll"];
         var copies = candidates.ToDictionary(n => "app/" + n, n => "lib/" + n);
-        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app", "lib" }, DependencyCopies = copies });
+        Manifest(Project(["app", "lib"], copies: copies));
         string[] files = [.. copies.Values, "lib/Undeclared.dll"];
         foreach (bool stale in new[] { true, false })
         {
@@ -167,10 +208,10 @@ public sealed class GraphPackagingOutputs : ToolFixture
             if (stale) Assert.Contains("Undeclared runtime copy", result);
         }
         const string published = "valid/published", index = published + "/copies/app.json";
-        Assert.Equal(new[] { "Shared.dll" }, JsonNode.Parse(Read(index))!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Equal(new[] { "Shared.dll" }, ReadJson(index).AsArray().Select(n => n!.GetValue<string>()));
         Assert.False(File.Exists(PathOf(published + "/extras/app/Shared.dll")));
-        var entries = copies.Select(p => JsonSerializer.Serialize(new { source = PathOf(published + "/files/" + p.Value), path = p.Key, copies = PathOf(index) })).ToList();
-        entries.AddRange(Directory.EnumerateFileSystemEntries(PathOf(published + "/extras/app")).Select(p => JsonSerializer.Serialize(new { source = p, path = "app/" + Path.GetFileName(p) })));
+        var entries = copies.Select(p => Serialize(new { source = PathOf(published + "/files/" + p.Value), path = p.Key, copies = PathOf(index) })).ToList();
+        entries.AddRange(Directory.EnumerateFileSystemEntries(PathOf(published + "/extras/app")).Select(p => Serialize(new { source = p, path = "app/" + Path.GetFileName(p) })));
         Write("params", string.Join('\n', entries) + "\n");
         Json("request.json", new { output = PathOf("layout") });
         Invoke(ArtifactRunner, true, "layout", PathOf("request.json"), "@" + PathOf("params"));
@@ -183,9 +224,7 @@ public sealed class GraphPackagingOutputs : ToolFixture
     public void ExternalReferenceAssembliesNeverBecomeRuntimeProducts()
     {
         const string producer = "lib/Library.dll", symbols = "lib/Library.pdb";
-        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app" }, DependencyCopies = new Dictionary<string, string> { ["app/Library.dll"] = producer, ["app/Library.pdb"] = symbols } },
-            2, new Dictionary<string, object> { ["Library.csproj"] = new { Framework = "net11.0", Implementation = producer, Symbols = symbols, Reference = "obj/ref/Library.dll" } },
-            new { Inputs = new[] { "Library.csproj" }, OutputDirectories = new[] { "lib" } });
+        ExternalLibrary(producer, symbols, "obj/ref/Library.dll");
         foreach (string name in new[] { "missing-index", "changed", "valid" })
         {
             foreach (string path in new[] { "app/Library.dll", producer, ".graph-refs/" + producer })
@@ -198,7 +237,7 @@ public sealed class GraphPackagingOutputs : ToolFixture
             if (name != "valid") Assert.Contains("external runtime copy", result);
             else
             {
-                Assert.Equal(new[] { "Library.dll", "Library.pdb" }, JsonNode.Parse(Read(name + "/output/copies/app.json"))!.AsArray().Select(n => n!.GetValue<string>()));
+                Assert.Equal(new[] { "Library.dll", "Library.pdb" }, ReadJson(name + "/output/copies/app.json").AsArray().Select(n => n!.GetValue<string>()));
                 Assert.DoesNotContain(Files(name + "/output"), p => p.EndsWith(".dll", StringComparison.Ordinal));
             }
         }
@@ -238,11 +277,11 @@ public sealed class GraphPackagingOutputs : ToolFixture
             Publish(staging, run, plan: "plan.json");
             Array.Reverse(children);
         }
-        Assert.Equal(File.ReadAllBytes(PathOf("forward", file)), File.ReadAllBytes(PathOf("reverse", file)));
+        Assert.Equal(Bytes("forward", file), Bytes("reverse", file));
         if (file == "unused.txt")
             Assert.Equal(new[] { "Z.dll", "a.dll" }, File.ReadAllLines(PathOf("forward", file)));
         else
-            Assert.Equal(new[] { "Z.csproj", "a.csproj" }, JsonNode.Parse(Read("forward/" + file))!["Versions"]!.AsObject().Select(pair => pair.Key));
+            Assert.Equal(new[] { "Z.csproj", "a.csproj" }, ReadJson("forward/" + file)["Versions"]!.AsObject().Select(pair => pair.Key));
     }
 
     [Fact]
@@ -250,24 +289,16 @@ public sealed class GraphPackagingOutputs : ToolFixture
     {
         const string implementation = "app/Main.dll", active = "lib/Microsoft.Build.dll", inactive = "lib/Microsoft.Build.Framework.dll";
         string[] files = [implementation, active, inactive];
-        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app", "lib" }, OutputFiles = new[] { "app/explicit.txt" },
-            DependencyCopies = new Dictionary<string, string> { ["app/Microsoft.Build.dll"] = active } });
+        Manifest(Project(["app", "lib"], files: ["app/explicit.txt"], copies: new() { ["app/Microsoft.Build.dll"] = active }));
         string? reference = null;
         foreach (string name in new[] { "all", "omitted", "none" })
         {
             string staging = name + "/staging", output = name + "/output";
             Populate(staging, ["app/Main.deps.json", "app/explicit.txt", "app/data/config.json", "lib/state.txt"]);
-            foreach (var (path, source) in new[] { (implementation, GraphRunner), (active, Path.Combine(SelectedSdk, "Microsoft.Build.dll")),
-                (inactive, Path.Combine(SelectedSdk, "Microsoft.Build.Framework.dll")) })
-            {
-                string destination = PathOf(staging + "/workspace/" + path);
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                File.Copy(source, destination);
-            }
+            StageAssemblies(staging, implementation, active, inactive);
             // The evaluated dependency exists in metadata even when its copy is
             // missing or transformed. The inactive candidate must never enter it.
             if (name != "none") Write(staging + "/workspace/app/Microsoft.Build.dll", "transformed");
-            Json(staging + "/report.json", new { });
             Json(name + "/plan.json", new { Files = files, Directories = name == "all" ? new[] { "app", "lib" } : name == "omitted" ? ["lib"] : Array.Empty<string>(),
                 OmittedDirectories = name == "all" ? Array.Empty<string>() : name == "omitted" ? ["app"] : new[] { "app", "lib" },
                 Copies = new Dictionary<string, string[]> { ["app"] = [active, inactive] }, References = new[] { implementation }, Grouped = true,
@@ -283,7 +314,7 @@ public sealed class GraphPackagingOutputs : ToolFixture
             if (name == "all")
             {
                 Assert.Equal("transformed", Read(output + "/extras/app/Microsoft.Build.dll"));
-                Assert.Empty(JsonNode.Parse(Read(output + "/copies/app.json"))!.AsArray());
+                Assert.Empty(ReadJson(output + "/copies/app.json").AsArray());
             }
             else
             {
@@ -307,25 +338,17 @@ public sealed class GraphPackagingOutputs : ToolFixture
         string[] files = [implementation, "app/Main.pdb", active, symbols, inactive, "inactive/Microsoft.Build.Framework.pdb"];
         var outputs = new Dictionary<string, string[]> { ["app"] = [implementation, "app/Main.pdb"], ["lib"] = [active, symbols],
             ["inactive"] = [inactive, "inactive/Microsoft.Build.Framework.pdb"] };
-        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = outputs.Keys.ToArray(),
-            DependencyCopies = new Dictionary<string, string> { ["app/Microsoft.Build.dll"] = active, ["app/Microsoft.Build.pdb"] = symbols } });
+        Manifest(Project(outputs.Keys.ToArray(), copies: new() { ["app/Microsoft.Build.dll"] = active, ["app/Microsoft.Build.pdb"] = symbols }));
         string[] selected = selection == "all" ? outputs.Keys.ToArray() : selection == "mixed" ? ["app"] : [];
         var omitted = outputs.Keys.Except(selected).ToArray();
         foreach (bool table in new[] { false, true })
         {
             string name = table ? "table" : "legacy", staging = name + "/staging", output = name + "/output";
-            foreach (var (path, source) in new[] { (implementation, GraphRunner), (active, Path.Combine(SelectedSdk, "Microsoft.Build.dll")),
-                (inactive, Path.Combine(SelectedSdk, "Microsoft.Build.Framework.dll")), ("app/Microsoft.Build.dll", Path.Combine(SelectedSdk, "Microsoft.Build.dll")) })
-            {
-                string destination = PathOf(staging + "/workspace/" + path);
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                File.Copy(source, destination);
-            }
+            StageAssemblies(staging, implementation, active, inactive, "app/Microsoft.Build.dll");
             Populate(staging, ["app/Main.pdb", symbols, "inactive/Microsoft.Build.Framework.pdb", "app/Main.deps.json", "app/data/config.json", "lib/state.txt"]);
             // Inactive and transformed copies remain SDK-authored layout files.
             Write(staging + "/workspace/app/Microsoft.Build.Framework.dll", "conditional");
             Write(staging + "/workspace/lib/Main.dll", "transformed");
-            Json(staging + "/report.json", new { });
             var plan = JsonSerializer.SerializeToNode(new { Files = files, Directories = selected, OmittedDirectories = omitted, Grouped = true,
                 References = new[] { implementation }, Versions = new Dictionary<string, Dictionary<string, string>> { [implementation] = new() { ["Library.csproj"] = active } } })!.AsObject();
             if (table) plan["GroupedOutputs"] = JsonSerializer.SerializeToNode(outputs);
@@ -333,7 +356,7 @@ public sealed class GraphPackagingOutputs : ToolFixture
                 pair => files.Where(file => !pair.Value.Contains(file)).Order(StringComparer.Ordinal).ToArray()));
             Json(name + "/plan.json", plan);
             Publish(staging, output, plan: name + "/plan.json");
-            var metadata = JsonNode.Parse(Read(output + "/references/" + implementation + ".json"))!;
+            var metadata = ReadJson(output + "/references/" + implementation + ".json");
             Assert.Equal(new[] { "Microsoft.Build" }, metadata["Names"]!.Deserialize<string[]>());
             foreach (string directory in outputs.Keys)
             {
@@ -341,7 +364,7 @@ public sealed class GraphPackagingOutputs : ToolFixture
             }
             if (selected.Contains("app"))
             {
-                Assert.Equal(new[] { "Microsoft.Build.dll" }, JsonNode.Parse(Read(output + "/copies/app.json"))!.Deserialize<string[]>());
+                Assert.Equal(new[] { "Microsoft.Build.dll" }, ReadJson(output + "/copies/app.json").Deserialize<string[]>());
                 Assert.Equal("conditional", Read(output + "/extras/app/Microsoft.Build.Framework.dll"));
                 Assert.False(File.Exists(PathOf(output + "/extras/app/Microsoft.Build.dll")));
                 Assert.False(File.Exists(PathOf(output + "/extras/app/Microsoft.Build.pdb")));
@@ -350,7 +373,7 @@ public sealed class GraphPackagingOutputs : ToolFixture
             {
                 Assert.Equal(Files("legacy/output"), Files(output));
                 foreach (string file in Files(output))
-                    Assert.Equal(File.ReadAllBytes(PathOf("legacy/output/" + file)), File.ReadAllBytes(PathOf(output + "/" + file)));
+                    Assert.Equal(Bytes("legacy/output/" + file), Bytes(output + "/" + file));
             }
         }
     }
@@ -362,20 +385,19 @@ public sealed class GraphPackagingOutputs : ToolFixture
     [InlineData(true, true)]
     public void GroupedSingleOwnedOutputKeepsPlannedIndex(bool omitted, bool table)
     {
-        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app" } });
+        Manifest(Project(["app"]));
         Populate("staging", ["app/App.dll", "app/App.pdb", "app/App.deps.json"]);
         Json("staging/report.json", new { });
-        var plan = JsonSerializer.SerializeToNode(new { Files = new[] { "app/App.dll", "app/App.pdb" }, Directories = omitted ? Array.Empty<string>() : new[] { "app" },
-            OmittedDirectories = omitted ? new[] { "app" } : Array.Empty<string>(), Grouped = true })!.AsObject();
+        var plan = AppPlan("app/App.dll", "app/App.pdb", omitted);
+        plan["Grouped"] = true;
         // A true singleton has no index. An external edge may have been pruned
         // from the evaluated contract, but its grouped plan still declares one.
         if (table) plan["GroupedOutputs"] = new JsonObject { ["app"] = new JsonArray("app/App.dll", "app/App.pdb") };
         else plan["Copies"] = new JsonObject();
-        Json("plan.json", plan);
-        Publish("staging", "output", plan: "plan.json");
+        PublishPlan(plan);
         Assert.Equal("app/App.dll", Read("output/files/app/App.dll"));
         Assert.Equal(table && !omitted, File.Exists(PathOf("output/copies/app.json")));
-        if (table && !omitted) Assert.Empty(JsonNode.Parse(Read("output/copies/app.json"))!.AsArray());
+        if (table && !omitted) Assert.Empty(ReadJson("output/copies/app.json").AsArray());
         Assert.Equal(omitted, File.Exists(PathOf("staging/workspace/app/App.deps.json")));
     }
 
@@ -404,7 +426,7 @@ public sealed class GraphPackagingOutputs : ToolFixture
     [InlineData("legacy-copies")]
     public void GroupedOutputTablesRejectStaleOrAmbiguousDeclarations(string invalid)
     {
-        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app", "lib" } });
+        Manifest(Project(["app", "lib"]));
         Populate("staging", ["app/App.dll", "app/App.pdb", "lib/Library.dll", "lib/Library.pdb"]);
         Json("staging/report.json", new { });
         var outputs = new JsonObject { ["app"] = new JsonArray("app/App.dll", "app/App.pdb"), ["lib"] = new JsonArray("lib/Library.dll", "lib/Library.pdb") };
@@ -427,7 +449,7 @@ public sealed class GraphPackagingOutputs : ToolFixture
                 var external = new Dictionary<string, object> { ["External.csproj"] = new { Framework = "net11.0",
                     Implementation = invalid == "external-producer" ? "outside/App.dll" : "outside/First.dll", Reference = "", Symbols = "outside/Shared.pdb" } };
                 if (invalid == "external-symbols") external["Second.csproj"] = new { Framework = "net11.0", Implementation = "outside/Second.dll", Reference = "", Symbols = "outside/Shared.pdb" };
-                Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app", "lib" } }, 2, external);
+                Manifest(Project(["app", "lib"]), 2, external);
                 break;
             case "exact-product": plan["Files"]!.AsArray().Add("app/Library.dll"); break;
             case "bad-pair": outputs["app"] = new JsonArray("app/App.dll"); break;
@@ -440,8 +462,7 @@ public sealed class GraphPackagingOutputs : ToolFixture
             case "ungrouped": plan["Grouped"] = false; break;
             case "legacy-copies": plan["Copies"] = new JsonObject(); break;
         }
-        Json("plan.json", plan);
-        string result = Publish("staging", "output", plan: "plan.json", success: false);
+        string result = PublishPlan(plan, success: false);
         Assert.Contains(invalid == "overlap" ? "Invalid omitted runtime directory" : "grouped", result, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(Files("output"));
         Assert.Equal("app/App.dll", Read("staging/workspace/app/App.dll"));
@@ -455,14 +476,13 @@ public sealed class GraphPackagingOutputs : ToolFixture
     {
         const string app = "src/app/bin/net11", lib = "src/lib/bin/net11", obj = "src/lib/obj/net11";
         string[] files = [app + "/App.dll", lib + "/Library.dll", lib + "/Library.pdb", obj + "/ref/Library.dll", "src/lib/archive/result.txt"];
-        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { app, lib, obj, "src/retained" }, OutputFiles = new[] { files[^1] } });
+        Manifest(Project([app, lib, obj, "src/retained"], files: [files[^1]]));
         Populate("staging", [.. files, app + "/data/config.json", lib + "/private.json", "src/retained/state.txt"]);
         foreach (string directory in new[] { app + "/empty", lib + "/empty", "src/retained/empty" })
             Directory.CreateDirectory(PathOf("staging/workspace/" + directory));
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(PathOf("staging/workspace/" + files[1]), (UnixFileMode)493);
         Json("staging/report.json", new { intermediates = new[] { new { Directory = obj, Reference = files[3] } } });
-        Json("plan.json", new { Files = files, Directories = omitted ? new[] { app } : new[] { app, lib }, OmittedDirectories = omitted ? new[] { lib } : Array.Empty<string>() });
-        Publish("staging", "output", plan: "plan.json");
+        PublishPlan(new { Files = files, Directories = omitted ? new[] { app } : new[] { app, lib }, OmittedDirectories = omitted ? new[] { lib } : Array.Empty<string>() });
         Assert.Equal(files.Order(StringComparer.Ordinal), Files("output/files"));
         foreach (string file in files) Assert.Equal(file, Read("output/files/" + file));
         if (!OperatingSystem.IsWindows()) Assert.Equal((UnixFileMode)493, File.GetUnixFileMode(PathOf("output/files/" + files[1])));
@@ -481,16 +501,15 @@ public sealed class GraphPackagingOutputs : ToolFixture
     public void DirectSelectedProductsRejectMissingFilesAndSymlinks(bool link)
     {
         const string file = "src/lib/bin/Library.dll";
-        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "src/lib/bin" } });
+        Manifest(Project(["src/lib/bin"]));
         Json("staging/report.json", new { });
-        Json("plan.json", new { Files = new[] { file }, Directories = Array.Empty<string>(), OmittedDirectories = new[] { "src/lib/bin" } });
         if (link)
         {
             Write("input.dll", "private");
             Directory.CreateDirectory(PathOf("staging/workspace/src/lib/bin"));
             File.CreateSymbolicLink(PathOf("staging/workspace/" + file), PathOf("input.dll"));
         }
-        string result = Publish("staging", "output", plan: "plan.json", success: false);
+        string result = PublishPlan(new { Files = new[] { file }, Directories = Array.Empty<string>(), OmittedDirectories = new[] { "src/lib/bin" } }, success: false);
         Assert.Contains(link ? "Symlinks are not supported" : "Missing declared assembly product", result);
         Assert.Empty(Files("output/files"));
     }
@@ -507,13 +526,13 @@ public sealed class GraphPackagingOutputs : ToolFixture
     [InlineData("app/data", "app")]
     public void OmittedLayoutsRejectUnownedIntermediateAndOverlappingRoots(string omitted, string selected)
     {
-        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app", "app/data", "lib", "obj", "obj/product" } },
+        Manifest(Project(["app", "app/data", "lib", "obj", "obj/product"]),
             2, new Dictionary<string, object> { ["Library.csproj"] = new { Implementation = "external/Library.dll", Symbols = "", Reference = "" } },
-            new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "external" } });
+            Project(["external"]));
         Populate("staging", ["app/private.txt", "obj/private.txt", "external/Library.dll"]);
         Json("staging/report.json", new { intermediates = new[] { new { Directory = "obj" } } });
-        Json("plan.json", new { Files = Array.Empty<string>(), Directories = new[] { selected }, OmittedDirectories = new[] { omitted } });
-        Assert.Contains("Invalid omitted runtime directory", Publish("staging", "output", plan: "plan.json", success: false));
+        var error = PublishPlan(new { Files = Array.Empty<string>(), Directories = new[] { selected }, OmittedDirectories = new[] { omitted } }, success: false);
+        Assert.Contains("Invalid omitted runtime directory", error);
         Assert.Empty(Files("output"));
         Assert.Equal("app/private.txt", Read("staging/workspace/app/private.txt"));
     }
@@ -521,8 +540,7 @@ public sealed class GraphPackagingOutputs : ToolFixture
     [Fact]
     public void OmittedLayoutsRejectDuplicateRootsAndStaleCopyCandidates()
     {
-        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app", "lib" },
-            DependencyCopies = new Dictionary<string, string> { ["app/Missing.dll"] = "lib/Missing.dll" } });
+        Manifest(Project(["app", "lib"], copies: new() { ["app/Missing.dll"] = "lib/Missing.dll" }));
         foreach (string name in new[] { "duplicate", "source", "copy", "directory", "input" })
         {
             Populate(name + "/staging", ["app/private.txt", "lib/declared.dll", "Code.cs"]);
@@ -542,10 +560,7 @@ public sealed class GraphPackagingOutputs : ToolFixture
     public void OmittedExternalCopiesRemainPrivate(bool grouped)
     {
         const string producer = "lib/Library.dll", symbols = "lib/Library.pdb";
-        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app" },
-            DependencyCopies = new Dictionary<string, string> { ["app/Library.dll"] = producer, ["app/Library.pdb"] = symbols } },
-            2, new Dictionary<string, object> { ["Library.csproj"] = new { Framework = "net11.0", Implementation = producer, Symbols = symbols, Reference = "obj/ref/Library.dll" } },
-            new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "lib" } });
+        ExternalLibrary(producer, symbols, "obj/ref/Library.dll");
         foreach (string name in new[] { "missing-index", "missing-candidate", "valid" })
         {
             Populate(name + "/staging", ["app/Library.dll", "app/Library.pdb", "app/App.deps.json", ".graph-refs/" + producer]);
@@ -570,32 +585,22 @@ public sealed class GraphPackagingOutputs : ToolFixture
     public void OmittedLayoutsPreserveExternalReferenceVersions(bool grouped)
     {
         const string implementation = "app/Main.dll", symbols = "app/Main.pdb", producer = "lib/Microsoft.Build.dll";
-        Manifest(new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "app" },
-            DependencyCopies = new Dictionary<string, string> { ["app/Microsoft.Build.dll"] = producer } },
-            2, new Dictionary<string, object> { ["Library.csproj"] = new { Framework = "net11.0", Implementation = producer, Symbols = "", Reference = "" } },
-            new { Inputs = Array.Empty<string>(), OutputDirectories = new[] { "lib" } });
+        ExternalLibrary(producer);
         string? metadata = null;
         foreach (bool omitted in new[] { false, true })
         {
             string name = omitted ? "omitted" : "selected", staging = name + "/staging", output = name + "/output";
-            foreach (var (path, source) in new[] { (implementation, GraphRunner), (".graph-refs/" + producer, Path.Combine(SelectedSdk, "Microsoft.Build.dll")),
-                ("app/Microsoft.Build.dll", Path.Combine(SelectedSdk, "Microsoft.Build.dll")) })
-            {
-                string destination = PathOf(staging + "/workspace/" + path);
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                File.Copy(source, destination);
-            }
-            Json(staging + "/report.json", new { });
+            StageAssemblies(staging, implementation, ".graph-refs/" + producer, "app/Microsoft.Build.dll");
             Write(staging + "/workspace/" + symbols, "symbols");
-            var plan = JsonSerializer.SerializeToNode(new { Files = new[] { implementation, symbols }, Directories = omitted ? Array.Empty<string>() : new[] { "app" },
-                OmittedDirectories = omitted ? new[] { "app" } : Array.Empty<string>(), Copies = new Dictionary<string, string[]> { ["app"] = [producer] },
-                References = new[] { implementation }, Versions = new Dictionary<string, Dictionary<string, string>> { [implementation] = new() { ["Library.csproj"] = producer } } })!.AsObject();
+            var plan = AppPlan(implementation, symbols, omitted);
+            plan["References"] = new JsonArray(implementation);
+            plan["Versions"] = new JsonObject { [implementation] = new JsonObject { ["Library.csproj"] = producer } };
             if (grouped)
             {
-                plan.Remove("Copies");
                 plan["Grouped"] = true;
                 plan["GroupedOutputs"] = new JsonObject { ["app"] = new JsonArray(implementation, symbols) };
             }
+            else plan["Copies"] = new JsonObject { ["app"] = new JsonArray(producer) };
             Json(name + "/plan.json", plan);
             Publish(staging, output, plan: name + "/plan.json");
             string actual = Read(output + "/references/" + implementation + ".json");
@@ -622,7 +627,7 @@ public sealed class GraphPackagingOutputs : ToolFixture
         Write("workspace/Library/Code.cs", "public class Library {}");
         Invoke(Runner, true, PathOf("workspace"), SelectedSdk, "Library/Library.csproj");
         const string contract = "workspace/graph.generated.json", published = "published";
-        var configuration = JsonNode.Parse(Read(contract))!["Projects"]!["Library/Library.csproj"]!["Configurations"]![0]!;
+        var configuration = ReadJson(contract)["Projects"]!["Library/Library.csproj"]!["Configurations"]![0]!;
         if (target == "Pack")
         {
             Assert.Equal(products.Order(StringComparer.Ordinal), configuration["PackOutputFiles"]!.AsArray().Select(n => n!.GetValue<string>()).Order(StringComparer.Ordinal));
@@ -631,10 +636,9 @@ public sealed class GraphPackagingOutputs : ToolFixture
         else Assert.Equal("dist", configuration["PublishDirectory"]!.GetValue<string>());
         JsonNode? Build(string name, bool success = true)
         {
-            foreach (string directory in new[] { "workspace/Library/bin", "workspace/Library/obj", "workspace/dist", "workspace/packages", published })
-                if (Directory.Exists(PathOf(directory))) Directory.Delete(PathOf(directory), true);
+            RemoveDirectories("workspace/Library/bin", "workspace/Library/obj", "workspace/dist", "workspace/packages", published);
             string result = Invoke(GraphRunner, success, "action", PathOf("workspace"), PathOf(contract), PathOf("report.json"), name, "--publish", PathOf(published), "0");
-            return success ? JsonNode.Parse(Read(published + "/report.json")) : JsonValue.Create(result);
+            return success ? ReadJson(published + "/report.json") : JsonValue.Create(result);
         }
         byte[] Export(string product, string name, bool success = true)
         {
@@ -643,8 +647,8 @@ public sealed class GraphPackagingOutputs : ToolFixture
             Json("export.json", new { contract = PathOf(contract), workspace = PathOf(published + "/workspace"), path = product, target = name, output = PathOf(output) });
             string result = Invoke(ArtifactRunner, success, "graph-output", PathOf("export.json"));
             if (!success) { Assert.Contains("Graph output is not declared", result); return []; }
-            byte[] bytes = File.ReadAllBytes(PathOf(output));
-            Assert.Equal(File.ReadAllBytes(PathOf(published + "/workspace/" + product)), bytes);
+            byte[] bytes = Bytes(output);
+            Assert.Equal(Bytes(published + "/workspace/" + product), bytes);
             return bytes;
         }
         Assert.Equal(1, Build("Build")!["evaluatedProjects"]!.GetValue<int>());

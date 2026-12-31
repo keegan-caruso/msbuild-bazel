@@ -59,7 +59,7 @@ internal static partial class Program
 
     const string TrimTool = "/usr/sbin/fstrim";
 
-    static bool TrimBetweenRows(Options args)
+    static bool TrimBetweenRows(ParsedOptions args)
     {
         if (!args.Has("--trim-between-rows")) return false;
         if (File.Exists(TrimTool)) return true;
@@ -72,17 +72,11 @@ internal static partial class Program
         if (enabled) Output(Start(Repo, TrimTool, "/"));
     }
 
-    static void CheckSpace(Options args, bool trimOnRetry = false)
+    static void CheckSpace(ParsedOptions args, bool trimOnRetry = false)
     {
         if (args.Get("--host-space-path") is not string path) return;
-        var drive = Drive(Absolute(path));
-        const long Minimum = 4L << 30;
-        if (trimOnRetry && drive.AvailableFreeSpace < Minimum)
-        {
-            Trim(trimOnRetry);
-            for (int i = 0; i < 5 && drive.AvailableFreeSpace < Minimum; ++i) Thread.Sleep(1000);
-        }
-        Require(drive.AvailableFreeSpace >= Minimum, "Insufficient host disk headroom; preserve reports and reclaim disposable results");
+        RequireSpace(Drive(Absolute(path)), 4, "Insufficient host disk headroom; preserve reports and reclaim disposable results",
+            trimOnRetry ? () => Trim(true) : null);
     }
 
     static void VerifyReport(JsonObject contract, JsonObject report)
@@ -92,7 +86,7 @@ internal static partial class Program
                 (bool)report["readOnlyPreparedPackages"]! == restore, "Graph project count or prepared Restore mismatch");
     }
 
-    static void Qualify(Options options)
+    static void Qualify(ParsedOptions options)
     {
         var args = options.Arguments(2);
         var root = Absolute(args[0]);
@@ -100,7 +94,7 @@ internal static partial class Program
         var output = Absolute(options["--output-base"]);
         Require((options.Get("--versions") ?? Version) == Version, "Only Bazel " + Version + " is supported");
         LinuxArm64();
-        Fresh(results);
+        RequireFresh(results);
         Directory.CreateDirectory(results);
         var contract = Read(Combine(root, GraphContract));
         var artifact = Combine(root, "bazel-bin/graph.graph");
@@ -138,7 +132,7 @@ internal static partial class Program
         Console.WriteLine("PASS: complete rebuild and exact files/bytes/modes on supported versions");
     }
 
-    static void CompleteRemote(Options options)
+    static void CompleteRemote(ParsedOptions options)
     {
         var args = options.Arguments(2);
         var root = Absolute(args[0]);
@@ -151,8 +145,8 @@ internal static partial class Program
         Require(phase is "producer" or "consumer" && consumer == options.Has("--seed-evidence") &&
                 (consumer || !options.Has("--edits")), "Only the consumer requires seed evidence and accepts edits");
         LinuxArm64();
-        Fresh(output);
-        Fresh(results);
+        RequireFresh(output);
+        RequireFresh(results);
         Separate(root, results);
         Separate(root, output);
         Separate(results, output);
@@ -194,7 +188,7 @@ internal static partial class Program
                 Invoke(label + "-clean", "clean", "--expunge");
                 Trim(trimBetweenRows);
                 current = output + "-" + label;
-                Fresh(current);
+                RequireFresh(current);
             }
             var seconds = Invoke(label + "-bootstrap", ["build", "//:packages", "//:graph_runner", .. flags]);
             Write(Combine(results, label + "-acquisition.json"), new
@@ -210,7 +204,7 @@ internal static partial class Program
             var log = path + ".execution.json";
             string[] diagnostics = profile ? ["--profile=" + path + ".profile.gz"] : [];
             var seconds = Invoke(label, ["build", "//:graph", .. flags, "--execution_log_json_file=" + log, .. diagnostics]);
-            var actions = RecoveryTools.GraphActions(log, "MSBuildGraphRestore", "MSBuildGraph").ToList();
+            var actions = ExecutionLogs.GraphActions(log, "MSBuildGraphRestore", "MSBuildGraph").ToList();
             var graph = actions.Single(r => r.Text("mnemonic") == "MSBuildGraph");
             var restore = actions.Where(r => r.Text("mnemonic") == "MSBuildGraphRestore").ToList();
             Require(restore.Count == 1 || restore.Count == 0 && (kind != null || label == "post-edit-recovery"), "Unexpected Restore count");

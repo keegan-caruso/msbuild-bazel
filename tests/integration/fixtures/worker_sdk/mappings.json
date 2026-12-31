@@ -1,10 +1,6 @@
 {
-  "projectDefaults": {
-    "preparedRestore": true
-  },
+  "projectDefaults": {"preparedRestore": true},
   "projects": {
-    "App/App.csproj": {
-      "referenceBoundary": true
-    }
+    "App/App.csproj": {"referenceBoundary": true}
   }
 }

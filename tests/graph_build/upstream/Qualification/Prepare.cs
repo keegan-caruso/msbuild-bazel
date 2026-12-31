@@ -14,7 +14,7 @@ internal static partial class Program
         slice["entries"]!.AsArray().Select(entry => entry is JsonObject item ?
             (item.Text("project"), item.Text("framework")) : (entry!.GetValue<string>(), slice.Text("framework")));
 
-    static (string[] Entries, string Framework, JsonObject Properties) Selection(Options options)
+    static (string[] Entries, string Framework, JsonObject Properties) Selection(ParsedOptions options)
     {
         var slice = options.Get("--slice");
         var additional = options.Many("--also-slice");
@@ -59,7 +59,18 @@ internal static partial class Program
                $"archive={Serialize(archive)},archive_sha256={Serialize(Digest(file))},content_hash={Serialize(ContentHash(file))})";
     }
 
-    static void Prepare(Options options)
+    static JsonObject SupplementalPackages()
+    {
+        var packages = new JsonObject();
+        foreach (var (name, pin) in Read(Combine(Upstream, "runtime_supplemental_packages.json")))
+        {
+            string url = (string?)pin!["url"] ?? $"https://api.nuget.org/v3-flatcontainer/{name}/{name.Replace('/', '.')}.nupkg";
+            packages[name] = new JsonObject { ["sha256"] = pin.Text("sha256"), ["url"] = url, ["reason"] = pin.Text("reason") };
+        }
+        return packages;
+    }
+
+    static void Prepare(ParsedOptions options)
     {
         var args = options.Arguments(3);
         var output = Absolute(args[2]);
@@ -72,7 +83,7 @@ internal static partial class Program
         LinuxArm64();
         var source = ExtractSource(args[0], output, "source");
         var packages = Combine(output, "packages");
-        var supplemental = Read(Combine(Upstream, "runtime_supplemental_packages.json"));
+        var supplemental = SupplementalPackages();
         var rows = Directory.GetFiles(args[1], "*.nupkg").Where(path => !GetFileName(path).StartsWith("._", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal).Select(file => Expand(file, packages, supplemental)).ToArray();
         Require(rows.Length > 0, "Explicit offline package archives are required");
@@ -104,16 +115,8 @@ internal static partial class Program
             Directory.CreateDirectory(GetDirectoryName(target)!);
             File.Copy(input, target);
         }
-        File.WriteAllText(Combine(workspace, "MODULE.bazel"), $"""
-            module(name="runtime_graph")
-            bazel_dep(name="rules_msbuild",version="0.0.0")
-            local_path_override(module_name="rules_msbuild",path={Serialize(Repo)})
-            dotnet=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet")
-            dotnet.sdk(name="dotnet",global_json="@rules_msbuild//:global.json")
-            use_repo(dotnet,"dotnet")
-            register_toolchains("@dotnet//:all")
-
-            """);
+        File.WriteAllText(Combine(workspace, "MODULE.bazel"), WorkspaceFixtures.SdkModule("runtime_graph", Serialize(Repo),
+            """dotnet.sdk(name="dotnet",global_json="@rules_msbuild//:global.json")"""));
         List<string> build = ["load(\"@rules_msbuild//msbuild:defs.bzl\",\"msbuild_nuget_package\",\"msbuild_package_lock\")",
             "load(\":graph.generated.bzl\",\"app_graph\")"];
         List<string> labels = [];

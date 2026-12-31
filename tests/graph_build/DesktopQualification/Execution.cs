@@ -5,29 +5,15 @@ internal static partial class Desktop
         public string Text => Stdout + Stderr;
     }
 
-    static ProcessStartInfo Command(string cwd, string file, params string[] args)
-    {
-        var command = new ProcessStartInfo(file) { WorkingDirectory = cwd };
-        foreach (string arg in args) command.ArgumentList.Add(arg);
-        return command;
-    }
+    static ProcessStartInfo Command(string cwd, string file, params string[] args) => new(file, args) { WorkingDirectory = cwd };
 
     static Result Execute(ProcessStartInfo command, int seconds = 3000)
     {
-        command.UseShellExecute = false;
-        command.RedirectStandardInput = command.RedirectStandardOutput = command.RedirectStandardError = true;
+        command.RedirectStandardInput = true;
         command.StandardOutputEncoding = command.StandardErrorEncoding = Encoding.UTF8;
         var start = Stopwatch.StartNew();
-        using var process = Process.Start(command)!;
-        process.StandardInput.Close();
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(seconds * 1000))
-        {
-            process.Kill(entireProcessTree: true);
-            throw new TimeoutException(command.FileName + " timed out");
-        }
-        return new(process.ExitCode, Math.Round(start.Elapsed.TotalSeconds, 3), stdout.GetAwaiter().GetResult(), stderr.GetAwaiter().GetResult());
+        var result = BazelRunner.Execute(command, seconds);
+        return new(result.Status, Math.Round(start.Elapsed.TotalSeconds, 3), result.Output, result.Errors);
     }
 
     record Step(string Name, int ExitCode, double Seconds);
@@ -58,14 +44,7 @@ internal static partial class Desktop
             if (args[0] != "shutdown") arguments.AddRange(flags);
             if (trace) arguments.Add("--execution_log_json_file=" + Combine(directory, name + ".execution.json"));
             arguments.AddRange(args[i..]);
-            var command = RecoveryTools.Bazel(Root, producer ?? app, arguments);
-            if (OperatingSystem.IsWindows() && command.FileName.EndsWith(".sh", StringComparison.OrdinalIgnoreCase))
-            {
-                command.ArgumentList.Insert(0, command.FileName);
-                command.FileName = Environment.GetEnvironmentVariable("RULES_MSBUILD_BASH") ??
-                    throw new InvalidOperationException("Set RULES_MSBUILD_BASH for a shell launcher");
-            }
-            return command;
+            return BazelRunner.Command(Root, producer ?? app, arguments);
         }
 
         public string Bazel(string name, string[] args, bool trace = false, string? producer = null) =>
@@ -111,7 +90,7 @@ internal static partial class Desktop
                 }
             string trace = Combine(root, $"execution-{version}.json");
             ws.Bazel("build-" + version, ["build", "//:graph", "--output_groups=+intermediates,+diagnostics", "--execution_log_json_file=" + trace]);
-            var action = RecoveryTools.ExecutionLog(trace, ["MSBuildGraph"], ["cacheHit", "exitCode"]).Single();
+            var action = ExecutionLogs.ExecutionLog(trace, ["MSBuildGraph"], ["cacheHit", "exitCode"]).Single();
             Require((bool?)action["cacheHit"] != true && (int?)action["exitCode"] is null or 0, "Expected one successful fresh graph action");
             string graph = Combine(ws.Bin("bin-" + version), "graph.graph");
             var report = Read<JsonObject>(Combine(graph, "report.json"));

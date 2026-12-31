@@ -1,23 +1,12 @@
 internal sealed partial class Scenario
 {
-    private void GroupRestore()
+    public void GroupRestore()
     {
         const string package = "Scoped.Fixture";
         string feed = Path.Combine(Scratch, "feed");
         Directory.CreateDirectory(feed);
         foreach (var (version, value) in new[] { ("1.0.0", 1), ("2.0.0", 2) })
-        {
-            var root = Path.Combine(Scratch, "pack-" + version);
-            var project = Path.Combine(root, package + ".csproj");
-            Write(project, $"""
-                <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>
-                  <TargetFramework>net11.0</TargetFramework><Version>{version}</Version>
-                </PropertyGroup></Project>
-                """);
-            Write(Path.Combine(root, "Number.cs"), $"public static class Number {{ public static int Value() => {value}; }}");
-            Run(HostDotnet, "pack", project, "-o", feed, "-p:UseSharedCompilation=false", "-p:RestoreSources=" + feed, "-p:NuGetAudit=false");
-            Copy(Path.Combine(feed, $"{package}.{version}.nupkg"), $"packages/{package}.{version}.nupkg");
-        }
+            PackGroupPackage(package, version, feed, value);
 
         string PackageProject(string version, bool executable = false, bool expose = false) => $"""
             <Project Sdk="Microsoft.NET.Sdk">
@@ -34,16 +23,10 @@ internal sealed partial class Scenario
 
         void Declare(string version)
         {
-            string Lock(string suffix, string pin)
-            {
-                string archive = $"packages/{package}.{pin}.nupkg";
-                string content = Convert.ToBase64String(SHA512.HashData(File.ReadAllBytes(archive)));
-                return $"""
-                    msbuild_nuget_package(name="package_{suffix}", package_id="{package}", version="{pin}",
-                        archive="{archive}", archive_sha256="{Hash(archive)}", content_hash="{content}")
-                    msbuild_package_lock(name="lock_{suffix}", packages=[":package_{suffix}"])
-                    """;
-            }
+            string Lock(string suffix, string pin) => $$"""
+                {{NugetArchive("package_" + suffix, package, pin, $"packages/{package}.{pin}.nupkg")}}
+                msbuild_package_lock(name="lock_{{suffix}}", packages=[":package_{{suffix}}"])
+                """;
             Write(BuildFile, $$"""
                 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_project_group")
                 load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")
@@ -64,29 +47,15 @@ internal sealed partial class Scenario
                 """);
         }
 
-        string CleanRestore(string variant, string entry, params string[] projects)
-        {
-            string workspace = Path.Combine(Scratch, "restore-" + variant);
-            foreach (var path in projects.Append(DirectoryProps).Append("global.json"))
-                Copy(path, Path.Combine(workspace, path));
-            In(workspace, () => Run(HostDotnet, "restore", entry, "--use-lock-file", "--source", feed,
-                "--packages", Path.Combine(workspace, ".nuget"), "-p:Configuration=Release", "-p:NuGetAudit=false"));
-            foreach (var project in projects)
-            {
-                string path = Path.Combine(Path.GetDirectoryName(project)!, "packages.lock.json");
-                Copy(Path.Combine(workspace, path), path);
-            }
-            return workspace;
-        }
+        string CleanRestore(string variant, params string[] projects) => RestoreLockFiles(variant, feed, projects, DirectoryProps);
 
         const string app = "App/App.csproj";
         string trace = Path.Combine(Scratch, "group-restore-actions.json");
         bool Cached(string name) => Json($"bazel-bin/{name}_graph.graph/report.json")["cachedPackageRestore"]!.GetValue<bool>();
         void Build(string[] restores)
         {
-            Bazel("build", "//:app_graph", "//:tests_graph", "--jobs=1", "--disk_cache=", "--remote_cache=",
-                "--execution_log_json_file=" + trace);
-            var actual = Actions(trace).Where(action => (string?)action["mnemonic"] == "MSBuildGraphRestore")
+            var actions = Trace(trace, ["build", "//:app_graph", "//:tests_graph", .. QualificationFlags]);
+            var actual = actions.For("MSBuildGraphRestore")
                 .Select(action => action["targetLabel"]!.ToString().Split(':').Last()).Order(StringComparer.Ordinal);
             Check(actual.SequenceEqual(restores), "Unexpected group Restore actions: " + string.Join(", ", actual));
         }
@@ -99,8 +68,8 @@ internal sealed partial class Scenario
                 Check(JsonNode.DeepEquals(control[field], portable[field]), $"Different Restore assets for {project}: {field}");
         }
 
-        string cleanApp = CleanRestore("initial-app", app, app, LibraryProject);
-        string cleanTests = CleanRestore("initial-tests", "Tests/Tests.csproj", "Tests/Tests.csproj");
+        string cleanApp = CleanRestore("initial-app", app, LibraryProject);
+        string cleanTests = CleanRestore("initial-tests", "Tests/Tests.csproj");
         Declare("1.0.0");
         Build(["app_graph_restore", "tests_graph_restore"]);
         Check(Cached("app") && Cached("tests"), "Build did not consume its portable Restore assets");
@@ -146,15 +115,15 @@ internal sealed partial class Scenario
         Assets(cleanApp, "app", "Library");
 
         Write(LibraryProject, PackageProject("2.0.0"));
-        cleanApp = CleanRestore("updated-app", app, app, LibraryProject);
+        cleanApp = CleanRestore("updated-app", app, LibraryProject);
         Declare("2.0.0");
         Build(["app_graph_restore"]);
         Assets(cleanApp, "app", "Library");
         Check(BazelStdout("run", "//:app", "--jobs=1").Trim() == "2", "Updated package did not reach Build");
 
         Write(DirectoryProps, "<Project><PropertyGroup><Nullable>disable</Nullable></PropertyGroup></Project>");
-        cleanApp = CleanRestore("shared-import-app", app, app, LibraryProject);
-        cleanTests = CleanRestore("shared-import-tests", "Tests/Tests.csproj", "Tests/Tests.csproj");
+        cleanApp = CleanRestore("shared-import-app", app, LibraryProject);
+        cleanTests = CleanRestore("shared-import-tests", "Tests/Tests.csproj");
         Build(["app_graph_restore", "tests_graph_restore"]);
         Assets(cleanApp, "app", "Library");
         Assets(cleanTests, "tests", "Tests");

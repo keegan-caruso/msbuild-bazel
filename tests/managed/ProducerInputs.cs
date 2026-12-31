@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using RulesMSBuild;
 
-public sealed class ProducerInputs : InputFixture
+public sealed class ProducerInputs : ContractFixture
 {
     private static string Pipelines => Directory.EnumerateFiles(Path.Combine(SDK, "shared/Microsoft.NETCore.App"),
         "System.IO.Pipelines.dll", SearchOption.AllDirectories).First();
@@ -21,13 +21,13 @@ public sealed class ProducerInputs : InputFixture
         var flags = Manifest(producer, json);
         Sync(flags: flags);
         Assert.Contains("inputs/Pipelines.dll", Strings(Configuration(Graph())["Inputs"]));
-        Assert.Contains("\"@producer//:assembly\":\"inputs/Pipelines.dll\"", Read(Declaration));
+        Assert.Contains("\"@producer//:assembly\":\"inputs/Pipelines.dll\"", Read(Bzl));
         Sync(flags: [.. flags, "--check"]);
         Write(App, project.Replace(reference, "Include=\"inputs/Pipelines.dll\" "));
         Sync(flags: flags);
         Assert.Contains("inputs/Pipelines.dll", Strings(Configuration(Graph())["Inputs"]));
         Sync(flags: [.. flags, "--check"]);
-        Sync(flags: [.. flags, .. Resolve]);
+        Sync(flags: [.. flags, .. Qualify]);
         Manifest(producer, json.Replace("inputs/Pipelines.dll", "inputs/Other.dll"));
         Assert.Contains("label-bound assembly references", Sync(flags: flags, success: false));
     }
@@ -45,11 +45,11 @@ public sealed class ProducerInputs : InputFixture
         string xml = Project.Replace("</Project>", """<ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup></Project>""");
         Write(app, xml);
         Sync(flags: flags, entry: app);
-        Assert.Contains("restore_compile_inputs = [\"App/Mapped.cs\"]", Read(Declaration));
+        Assert.Contains("restore_compile_inputs = [\"App/Mapped.cs\"]", Read(Bzl));
         Write(app, xml.Replace("</ItemGroup>", """<ProducerFiles Include="Mapped.cs" /></ItemGroup>"""));
         Sync(Mapping(app, new { evaluationItems = new[] { "ProducerFiles" } }), flags, entry: app);
         Assert.Contains("App/Mapped.cs", Strings(Graph()["SharedInputs"]));
-        Assert.Contains("restore_compile_inputs = []", Read(Declaration));
+        Assert.Contains("restore_compile_inputs = []", Read(Bzl));
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class ProducerInputs : InputFixture
             """;
         var flags = Manifest(producer, json);
         Sync(flags: flags);
-        string generated = Read(Declaration);
+        string generated = Read(Bzl);
         Assert.Contains("\"@producer//:tree\":\"artifacts/bin/ref\"", generated);
         var graph = Graph();
         Assert.Equal(12, (int)graph["Version"]!);
@@ -89,10 +89,10 @@ public sealed class ProducerInputs : InputFixture
         Assert.All(Strings(trees["artifacts/bin/ref"]!["Files"]), file => Assert.Contains(file, Strings(graph["SharedInputs"])));
         Assert.DoesNotContain("\"artifacts/bin/ref/Pipelines.dll\"", generated);
         Sync(flags: [.. flags, "--check"]);
-        Sync(flags: [.. flags, .. Resolve]);
+        Sync(flags: [.. flags, .. Qualify]);
         Directory.CreateSymbolicLink(producer.At("linked"), producer.At("tree"));
         Manifest(producer, json.Replace("\"tree\"", "\"linked\""));
-        Sync(flags: [.. flags, .. Resolve]);
+        Sync(flags: [.. flags, .. Qualify]);
         Write("artifacts/bin/ref/authored.txt", "owned");
         Assert.Contains("colliding source input", Sync(flags: flags, success: false));
         Directory.Delete(PathOf("artifacts/bin/ref"), true);
@@ -104,20 +104,17 @@ public sealed class ProducerInputs : InputFixture
         Assert.Contains("reserved sync input", Sync(flags: flags, success: false));
     }
 
-    private void Clean(params string[] directories)
-    {
-        foreach (var directory in directories)
-            if (Directory.Exists(PathOf(directory)))
-                Directory.Delete(PathOf(directory), true);
-    }
-
     [Fact]
     public void BuildOnlyProducersSeparateRestoreContentAndKeepLayout()
     {
         using var temp = new TemporaryFolder();
         Directory.CreateDirectory(temp.At("tree/empty"));
-        File.WriteAllText(temp.At("tree/data.txt"), "first build content");
-        File.WriteAllText(temp.At("single.txt"), "single build content");
+        void WriteInputs(string tree, string single)
+        {
+            File.WriteAllText(temp.At("tree/data.txt"), tree);
+            File.WriteAllText(temp.At("single.txt"), single);
+        }
+        WriteInputs("first build content", "single build content");
         const string json = """
             {"inputs":[
               {"path":"producer","label":"@producer//:tree","runfile":"tree","directory":true,"buildOnly":true},
@@ -139,20 +136,18 @@ public sealed class ProducerInputs : InputFixture
         Assert.Empty(Strings(graph["Restore"]!["Inputs"]).Intersect(buildInputs));
         Assert.Equal(["producer/empty"], Strings(graph["InputTrees"]!["producer"]!["Directories"]));
         Assert.Contains("producer", Strings(graph["InputDirectories"]));
-        string[] declarations = Read(Declaration).Split("prepared_restore = struct(", 2);
+        string[] declarations = Read(Bzl).Split("prepared_restore = struct(", 2);
         Assert.DoesNotContain("@producer//", declarations[1]);
         Assert.Contains("@producer//:tree", declarations[0]);
         Assert.Contains("@producer//:file", declarations[0]);
-        var generated = Snapshot(Outputs);
-        foreach (var output in Outputs)
-            File.Delete(PathOf(output));
+        var generated = TakeOutputs();
         string payload = temp.At("contract.json");
         string prepared = temp.At("prepared");
         string report = temp.At("report.json");
-        (int Code, string Stdout, string Stderr) PrepareGraph(JsonNode contract)
+        ToolResult PrepareGraph(JsonNode contract)
         {
-            File.WriteAllText(payload, contract.ToJsonString());
-            return Run(Dotnet, [GraphRunner, "prepare", Root, payload, report, prepared]);
+            Json(payload, contract);
+            return DotnetRun([GraphRunner, "prepare", Root, payload, report, prepared]);
         }
 
         foreach (string? invalid in new string?[] { null, "single.txt", App, "missing.txt" })
@@ -162,35 +157,30 @@ public sealed class ProducerInputs : InputFixture
                 modified["Version"] = 12;
             else
                 modified["Restore"]!["BuildInputs"]!.AsArray().Add(invalid);
-            var failed = PrepareGraph(modified);
-            Assert.NotEqual(0, failed.Code);
-            Assert.Contains("Build-only Restore inputs", failed.Stderr);
+            PrepareGraph(modified).Reject("Build-only Restore inputs");
             Assert.False(Path.Exists(PathOf("producer/data.txt")));
             Assert.False(Path.Exists(prepared));
         }
-        var result = PrepareGraph(graph);
-        Assert.True(result.Code == 0, result.Stdout + result.Stderr);
-        Assert.Empty(File.ReadAllBytes(PathOf("producer/data.txt")));
-        Assert.Empty(File.ReadAllBytes(PathOf("single.txt")));
+        PrepareGraph(graph).Check();
+        Assert.Empty(Bytes("producer/data.txt"));
+        Assert.Empty(Bytes("single.txt"));
         File.Copy(temp.At("tree/data.txt"), PathOf("producer/data.txt"), true);
         File.Copy(temp.At("single.txt"), PathOf("single.txt"), true);
         var env = new Dictionary<string, string?> { ["RULES_MSBUILD_GRAPH_PREPARED_RESTORE"] = prepared };
         foreach (var content in new[] { "first content", "changed content" })
         {
             Write("producer/data.txt", content);
-            Clean("bin", "obj/Release");
-            var action = Run(Dotnet, [GraphRunner, "action", Root, payload, report], env: env);
-            Assert.True(action.Code == 0, action.Stdout + action.Stderr);
-            Assert.Equal(1, (int)JsonNode.Parse(File.ReadAllText(report))!["evaluatedProjects"]!);
+            RemoveDirectories("bin", "obj/Release");
+            GraphAction(payload, report, env).Check();
+            Assert.Equal(1, (int)ReadJson(report)["evaluatedProjects"]!);
         }
-        Clean("producer", "bin", "obj");
+        RemoveDirectories("producer", "bin", "obj");
         File.Delete(PathOf("single.txt"));
         foreach (var (name, content) in generated)
             File.WriteAllBytes(PathOf(name), content);
 
         // Build-only bytes may change, but membership still determines Restore layout.
-        File.WriteAllText(temp.At("tree/data.txt"), "second build content");
-        File.WriteAllText(temp.At("single.txt"), "second single content");
+        WriteInputs("second build content", "second single content");
         Sync(mapping, [.. flags, "--check"]);
         File.WriteAllText(temp.At("tree/added.txt"), "new member");
         Sync(mapping, [.. flags, "--check"], success: false);
@@ -241,30 +231,28 @@ public sealed class ProducerInputs : InputFixture
         }
 
         var graph = Graph();
-        string contract = temp.At("contract.json");
-        File.Move(PathOf(Contract), contract);
-        File.Delete(PathOf(Declaration));
+        string contract = MoveContract(temp);
         var trees = graph["InputTrees"]!;
         Assert.Equal(["inputs/empty"], Strings(trees["inputs"]!["Directories"]));
         Assert.False(Path.Exists(PathOf("NuGet.Config")));
         foreach (var project in graph["Projects"]!.AsObject())
             foreach (var node in project.Value!["Configurations"]!.AsArray())
                 Assert.DoesNotContain("NuGet.Config", Strings(node!["Inputs"]));
-        Assert.True(JsonNode.DeepEquals(trees["empty-tree"], JsonNode.Parse("""{"Files":[],"Directories":[]}""")));
+        EqualJson(trees["empty-tree"], JsonNode.Parse("""{"Files":[],"Directories":[]}"""));
         Assert.Contains("empty-tree", Strings(graph["InputDirectories"]));
         CopyTree(temp.At("producer"), PathOf("inputs"));
         Directory.CreateDirectory(PathOf("empty-tree"));
 
         void Build(bool membershipChanged = false)
         {
-            Clean("bin", "obj");
+            RemoveDirectories("bin", "obj");
             string report = temp.At("report.json");
-            var result = Run(Dotnet, [GraphRunner, "action", Root, contract, report]);
-            Assert.True((result.Code != 0) == membershipChanged, result.Stdout + result.Stderr);
+            var result = GraphAction(contract, report);
+            result.Check(!membershipChanged);
             if (membershipChanged)
-                Assert.Contains("membership changed; rerun sync", result.Stdout + result.Stderr);
+                Assert.Contains("membership changed; rerun sync", result.Output);
             else
-                Assert.Equal(1, (int)JsonNode.Parse(File.ReadAllText(report))!["evaluatedProjects"]!);
+                Assert.Equal(1, (int)ReadJson(report)["evaluatedProjects"]!);
         }
         Build();
         Build();
