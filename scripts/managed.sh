@@ -8,6 +8,11 @@ repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 if [[ -z "${RULES_MSBUILD_DOTNET_ROOT:-}" ]]; then
     bazel=("${RULES_MSBUILD_BAZEL:-${RULES_MSBUILD_BAZELISK:-bazelisk}}")
+    # Relay startup precedes guest DNS mapping. A read-only recovery probe
+    # must also avoid the guest's default cache during SDK acquisition.
+    if [[ "$project" == tests/graph_build/Cache/Cache.csproj ]]; then
+        bazel+=(--ignore_all_rc_files)
+    fi
     case "${RULES_MSBUILD_BAZEL_MODE:-server}" in
         batch) bazel+=(--batch) ;;
         server) ;;
