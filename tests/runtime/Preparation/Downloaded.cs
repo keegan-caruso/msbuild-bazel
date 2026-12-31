@@ -1,8 +1,4 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using static System.IO.Path;
 using static RulesMSBuild.ProjectSync.StarlarkLiteral;
 
 internal static partial class Preparation
@@ -14,16 +10,12 @@ internal static partial class Preparation
         use_repo(nuget,"nuget")
 
         """;
-    static string Module(string architecture) => $"""
-        module(name="runtime_downloaded_workflow")
-        bazel_dep(name="rules_msbuild",version="0.0.0")
-        local_path_override(module_name="rules_msbuild",path={Serialize(Root)})
-        dotnet=use_extension("@rules_msbuild//msbuild:extensions.bzl","dotnet")
-        dotnet.sdk(name="dotnet",version="{SdkVersion}",platforms=["linux-{architecture}"],metadata_urls=[{Serialize(new Uri(Combine(Root, "tests/integration/sdk-" + SdkVersion + ".metadata.json")).AbsoluteUri)}])
-        use_repo(dotnet,"dotnet")
-        register_toolchains("@dotnet//:all")
-
-        """;
+    static string Module(string architecture)
+    {
+        var metadata = new Uri(Combine(Root, "tests/integration/sdk-" + SdkVersion + ".metadata.json")).AbsoluteUri;
+        return WorkspaceFixtures.SdkModule("runtime_downloaded_workflow", Serialize(Root),
+            $"""dotnet.sdk(name="dotnet",version="{SdkVersion}",platforms=["linux-{architecture}"],metadata_urls=[{Serialize(metadata)}])""");
+    }
 
     static (string[] Entries, JsonObject Overrides, int? Compiled) Roots(string slice)
     {
@@ -90,7 +82,7 @@ internal static partial class Preparation
         }
         File.WriteAllText(modulePath, module);
         File.WriteAllText(build, update);
-        ProcessStartInfo Bazel(params string[] command) => RecoveryTools.Bazel(Root, source, ["--output_base=" + Combine(output, "sync-bazel"), .. command]);
+        ProcessStartInfo Bazel(params string[] command) => BazelRunner.Command(Root, source, ["--output_base=" + Combine(output, "sync-bazel"), .. command]);
         var rows = new List<object>();
 
         void Execute(string label, string target, bool check = false)
@@ -114,7 +106,7 @@ internal static partial class Preparation
             RunProcess(Bazel(command.ToArray()), Combine(output, label + ".log"));
             timer.Stop();
             if (label == "sync-check")
-                Require(!RecoveryTools.GraphActions(trace, "MSBuildSyncPrepare").Any(), "Unchanged sync/check repeated qualification");
+                Require(!ExecutionLogs.GraphActions(trace, "MSBuildSyncPrepare").Any(), "Unchanged sync/check repeated qualification");
             rows.Add(new { command = target + (check ? " -- --check" : ""), seconds = timer.Elapsed.TotalSeconds });
             Console.WriteLine(JsonSerializer.Serialize(rows[^1]));
         }

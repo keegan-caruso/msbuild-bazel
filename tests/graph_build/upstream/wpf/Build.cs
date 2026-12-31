@@ -1,13 +1,12 @@
+#!/usr/bin/env dotnet
 #:property PublishAot=false
 #:property UseAppHost=false
+#:include ../../../support/Harness.cs
 // Run from the rules checkout with SDK 11.0.101. See ../desktop11.md.
-using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Xml.Linq;
-using static System.IO.Path;
+using static Harness;
 
 const string version = "11.0.100-rc.1.26425.128", runtime = "11.0.0-rc.1.26425.128";
 const string commit = "ae7ab9b222d2af2bfb33cef2ee008252b49b5a2f";
@@ -44,8 +43,7 @@ string SystemTool(string relative, string fallback)
 void Run(string cwd, string file, IReadOnlyDictionary<string, string?>? env, params string[] arguments)
 {
     Console.WriteLine($"> {GetFileName(file)} {string.Join(' ', arguments)}");
-    var start = new ProcessStartInfo(file) { WorkingDirectory = cwd, UseShellExecute = false };
-    foreach (var arg in arguments) start.ArgumentList.Add(arg);
+    var start = new ProcessStartInfo(file, arguments) { WorkingDirectory = cwd };
     if (env is not null)
     {
         foreach (var (key, value) in env)
@@ -133,8 +131,7 @@ foreach (var (file, expected) in new[] { ("cl.exe", "19.51.36260.0"), ("c2.dll",
 }
 File.WriteAllText(Combine(stagedVs, markerFile), msvcVersion);
 
-JsonNode Read(string path) => JsonNode.Parse(File.ReadAllText(path))!;
-var mapping = Read("tests/graph_build/upstream/wpf/native.json");
+var mapping = ReadMapping("tests/graph_build/upstream/wpf/native.json");
 var defaults = mapping["projectDefaults"]!;
 defaults["properties"]!["VCToolsVersion"] = msvcVersion;
 defaults["properties"]!["VCToolsRedistVersion"] = redistVersion;

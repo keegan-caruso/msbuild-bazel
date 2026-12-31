@@ -11,5 +11,6 @@
   <ItemGroup>
     <Compile Include="*.cs"/>
     <Compile Include="../../../scripts/source_runtime/*.cs"/>
+    <Compile Include="../../support/*.cs" />
   </ItemGroup>
 </Project>

@@ -12,7 +12,6 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Compile Include="*.cs" />
     <Compile Include="../upstream/Qualification/Products.cs" />
-    <Compile Include="../../runtime/Measurement/RecoveryTools.cs" />
-    <Compile Include="../../source_sdk/Qualification/QualificationHost.cs" />
+    <Compile Include="../../support/*.cs" />
   </ItemGroup>
 </Project>

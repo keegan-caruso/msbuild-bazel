@@ -22,7 +22,8 @@ def tooling_tests(name = "portable_tooling"):
     for project in ["WinFormsPacks", "WinFormsProducts", "WpfPacks"]:
         packs.extend([project + ".cs.txt", project + ".csproj"])
     desktop = [".bazelversion", "global.json"] + [_GRAPH + file + ".cs.txt" for file in consumers]
-    desktop.extend([_UPSTREAM + file for file in ["winforms-live-products.json", "wpf/Build.cs", "wpf/Runtime.cs", "wpf/Verify.cs"]])
+    desktop.extend([_UPSTREAM + file for file in ["winforms-live-products.json", "wpf/native.json", "wpf/Build.cs", "wpf/Runtime.cs", "wpf/Verify.cs"]])
+    desktop.append("//tests/support:Harness.cs")
     desktop.extend(["//tests/desktop/packs:" + file for file in packs])
     fixture_test(name = "desktop_qualification", project = _GRAPH + "DesktopQualification/DesktopQualification.csproj", data = desktop)
 

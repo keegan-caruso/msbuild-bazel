@@ -64,13 +64,13 @@ internal static partial class Program
         return (proof, contents);
     }
 
-    static void SourceTrials(Options args)
+    static void SourceTrials(ParsedOptions args)
     {
         var paths = args.Arguments(4).Select(Absolute).ToArray();
         var (rules, root, outputBase, results) = (paths[0], paths[1], paths[2], paths[3]);
         LinuxArm64();
-        Fresh(outputBase);
-        Fresh(results);
+        RequireFresh(outputBase);
+        RequireFresh(results);
         Separate(root, outputBase);
         Separate(root, results);
         Separate(outputBase, results);
@@ -128,7 +128,7 @@ internal static partial class Program
             var tests = events.Select(r => r["testResult"]).OfType<JsonObject>().ToList();
             Require(tests.Count == 2 && tests.All(t => t.Text("status") == "PASSED" && !t.Flag("cachedLocally") &&
                 t["executionInfo"]?.Flag("cachedRemotely") != true), "Expected two freshly executed tests");
-            var actions = RecoveryTools.GraphActions(name + ".execution.json", "MSBuildGraph", "MSBuildGraphRestore", "RuntimeNative",
+            var actions = ExecutionLogs.GraphActions(name + ".execution.json", "MSBuildGraph", "MSBuildGraphRestore", "RuntimeNative",
                 "RuntimeNativeVersions", "MSBuildSyncPrepare").ToList();
             var graph = actions.Single(r => r.Text("mnemonic") == "MSBuildGraph" && r.Strings("listedOutputs").Any(p => p.Contains("/graph.graph")));
             Require(!graph.Flag("cacheHit") && graph.Text("runner") == "linux-sandbox" &&

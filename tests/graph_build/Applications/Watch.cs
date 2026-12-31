@@ -90,17 +90,15 @@ internal sealed partial class Qualification
             ["USE_BAZEL_VERSION"] = Version
         };
         if (Environment.GetEnvironmentVariable("BAZELISK_HOME") is string home) env["BAZELISK_HOME"] = home;
-        Result Invoke(string log, params string[] args) =>
-            Run(workspace, [.. startup, .. args], Combine(root, log + ".log"), 600, environment: env);
-        try
+        using (var session = new BazelSession(this, workspace, startup, root, 600, env))
         {
             File.WriteAllText(build, sync);
-            Invoke("sync", "run", "//:sync", "--jobs=2");
+            session.Invoke("sync", "run", "//:sync", "--jobs=2");
             Declare(workspace);
-            Invoke("build", "build", "//:graph", "--jobs=2");
+            session.Invoke("build", "build", "//:graph", "--jobs=2");
             var baseline = Artifacts(graph);
-            string binary = Invoke("sdk", "cquery", "@dotnet//:dotnet", "--output=files").Lines.Single(l => l.StartsWith("external/") && l.EndsWith("/sdk/dotnet"));
-            string dotnet = Resolved(Combine(Invoke("execution-root", "info", "execution_root").Output.Trim(), binary));
+            string binary = session.Invoke("sdk", "cquery", "@dotnet//:dotnet", "--output=files").Lines.Single(l => l.StartsWith("external/") && l.EndsWith("/sdk/dotnet"));
+            string dotnet = Resolved(Combine(session.Invoke("execution-root", "info", "execution_root").Output.Trim(), binary));
             string sdk = GetDirectoryName(dotnet)!;
             string version = Run(workspace, ["--version"], Combine(root, "sdk-version.log"), executable: dotnet, environment: env).Output.Trim();
             Require(version == "11.0.101", version);
@@ -141,7 +139,7 @@ internal sealed partial class Qualification
 
             var previous = Artifacts(graph);
             Declare(Combine(root, "another source directory"));
-            Invoke("different-mapping", "build", "//:graph", "--jobs=2");
+            session.Invoke("different-mapping", "build", "//:graph", "--jobs=2");
             Require(!previous.SequenceEqual(Artifacts(graph)), "Mapping did not change PDBs");
             const string unsupported = "debug_source_root requires an ordinary fresh Build";
             void Reject(string log, string reason, string target = "//:graph")
@@ -173,7 +171,7 @@ internal sealed partial class Qualification
                 Reject("unsupported-release", "Debug source root requires Debug configuration for every graph node");
             }
             finally { File.WriteAllBytes(manifest, original); }
-            Invoke("restore-interactive-baseline", "build", "//:graph", "--jobs=2");
+            session.Invoke("restore-interactive-baseline", "build", "//:graph", "--jobs=2");
             Handoff(root);
             result["invalidRootsRejected"] = index;
             result["unsupportedCombinationsRejected"] = 7;
@@ -185,6 +183,5 @@ internal sealed partial class Qualification
             result["sourceFiles"] = JsonSerializer.SerializeToNode(files.ToDictionary(path => path, path => Digest(Combine(Rules, path))));
             Write(Combine(root, "result.json"), result);
         }
-        finally { Invoke("shutdown", "shutdown"); }
     }
 }

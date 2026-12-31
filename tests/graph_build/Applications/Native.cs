@@ -27,31 +27,9 @@ internal sealed partial class Qualification
         return launcher;
     }
 
-    private static void CheckActions(string log, string launcher)
-    {
-        var actions = RecoveryTools.ExecutionLog(log, [], ["mnemonic", "commandArgs"])
-            .GroupBy(a => (string)a["mnemonic"]!)
-            .ToDictionary(g => g.Key, g => g.Select(a => GetFileNameWithoutExtension((string)a["commandArgs"]![0]!)).ToHashSet());
-        void Expect(string name, string? tool)
-        {
-            Require(tool == null ? !actions.ContainsKey(name) : actions.TryGetValue(name, out var set) && set.SetEquals([tool]),
-                $"Unexpected execution of {name}, expected {tool ?? "none"} in {log}");
-        }
-        Expect("MSBuildGraph", launcher);
-        Expect("MSBuildGraphRuntime", "ArtifactTools");
-        Expect("MSBuildGraphBootstrap", "dotnet");
-        Expect("MSBuildSyncBootstrap", "dotnet");
-        Expect("MSBuildLayout", "ArtifactTools");
-        Expect("MSBuildRunnerBootstrap", null);
-        Expect("DotnetSdkRuntime", OperatingSystem.IsWindows() && launcher == "BuildLauncher" ? launcher : null);
-        if (OperatingSystem.IsWindows())
-        {
-            Expect("MSBuildNativeLauncher", launcher);
-            Expect("MSBuildSyncPrepare", "dotnet");
-            Expect("MSBuildShellLauncher", null);
-        }
-        else Expect("MSBuildRunfilesMetadata", launcher);
-    }
+    private static void CheckActions(string log, string launcher) =>
+        ExecutionLogs.ExpectNativeTools(log, ExecutionLogs.ExecutionLog(log, [], ["mnemonic", "commandArgs"]),
+            launcher, cold: true, remote: false);
 
     private void Native(string directory, string tools, string rid, Options options)
     {
@@ -65,14 +43,13 @@ internal sealed partial class Qualification
         tools = Resolved(tools);
         string launcher = VerifyTools(tools, rid);
         string workspace = Combine(root, "app"), outputBase = Combine(root, "base");
-        CopyTree(Combine(Rules, "examples/quickstart"), workspace, excludeBuildOutputs: true);
+        WorkspaceFixtures.QuickstartWorkspace(Rules, workspace);
         string module = Combine(workspace, "MODULE.bazel"), build = Combine(workspace, "BUILD.bazel");
-        string text = File.ReadAllText(module).Replace("\"../msbuild-bazel\"", Literal(Rules));
+        string text = File.ReadAllText(module);
         File.WriteAllText(module, text[..text.IndexOf("dotnet.sdk(", StringComparison.Ordinal)] + Declaration +
             text[text.IndexOf("use_repo(", StringComparison.Ordinal)..]);
-        File.WriteAllText(build, "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_layout\")\n" + File.ReadAllText(build) +
-            "\nmsbuild_layout(name=\"layout\", paths={\"global.json\": \"sdk.json\"})\n" +
-            "msbuild_sync(name=\"sync\", projects=[\"App/App.csproj\", \"Tests/Tests.csproj\"])\n");
+        WorkspaceFixtures.AddLayout(workspace);
+        File.AppendAllText(build, "msbuild_sync(name=\"sync\", projects=[\"App/App.csproj\", \"Tests/Tests.csproj\"])\n");
         bool managed = true;
         Dictionary<string, string> environment = [];
         void Invoke(string command, params string[] args)
@@ -115,7 +92,7 @@ internal sealed partial class Qualification
         try
         {
             if (!windows)
-                Replace(Combine(workspace, "App/App.csproj"), "</PropertyGroup>", "<UseAppHost>false</UseAppHost></PropertyGroup>");
+                EditFile(Combine(workspace, "App/App.csproj"), "</PropertyGroup>", "<UseAppHost>false</UseAppHost></PropertyGroup>", all: true);
             Invoke("run", "//:sync");
             if (!windows)
             {
@@ -126,7 +103,7 @@ internal sealed partial class Qualification
                     """);
             }
             var baseline = Check("managed");
-            var layout = RecoveryTools.ExecutionLog(Combine(root, "managed.json"), ["MSBuildLayout"], ["commandArgs"]).Single();
+            var layout = ExecutionLogs.ExecutionLog(Combine(root, "managed.json"), ["MSBuildLayout"], ["commandArgs"]).Single();
             Require(GetFileName((string)layout["commandArgs"]![1]!) == "ArtifactTools.dll", "Expected managed ArtifactTools");
             managed = false;
             if (archive != null)
@@ -139,13 +116,7 @@ internal sealed partial class Qualification
                     """);
             }
             else if (!released)
-            {
-                string name = Binary("ArtifactTools");
-                File.Copy(Combine(tools, name), Combine(workspace, name));
-                File.WriteAllText(build, "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_native_tools\")\n" +
-                    File.ReadAllText(build) + $"\nmsbuild_native_tools(name=\"tools\", runtime_identifier={Literal(rid)}, artifact_tools={Literal(name)})\n");
-                File.AppendAllText(module, "\nregister_toolchains(\"//:tools\", \"//:tools_target\")\n");
-            }
+                WorkspaceFixtures.AddNativeTools(workspace, tools, rid, Binary("ArtifactTools"));
             if (windows)
             {
                 Invoke("shutdown");

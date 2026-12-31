@@ -134,8 +134,8 @@ internal sealed partial class Qualification
             if (name is not ("seed" or "noop"))
             {
                 string source = Combine(root, name.Split('-')[0], "Code.cs");
-                if (name.EndsWith("-api", StringComparison.Ordinal)) Edit(source, "{ public", "{ public const int Added = 42; public");
-                else Edit(source, "=> 1", "=> 2");
+                if (name.EndsWith("-api", StringComparison.Ordinal)) EditFile(source, "{ public", "{ public const int Added = 42; public");
+                else EditFile(source, "=> 1", "=> 2");
             }
             var trace = Combine(folder, name + ".profile.gz");
             var original = sandbox ? Inputs(root, graph) : null;

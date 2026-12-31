@@ -37,7 +37,7 @@ internal sealed partial class Qualification
         string sdkArchiveSha256 = Digest(SdkArchive(seed));
         Fresh(root);
         var workspace = Combine(root, "workspace");
-        CopyTree(seed, workspace, link: true);
+        CopyWorkspace(seed, workspace, link: true);
         if (locked) File.Copy(lockfile, Combine(workspace, "MODULE.bazel.lock"));
         List<Dictionary<string, object?>> runs = [];
         foreach (var name in new[] { "recover", "body-edit", "api-edit" })

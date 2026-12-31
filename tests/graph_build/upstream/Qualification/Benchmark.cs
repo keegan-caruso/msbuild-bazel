@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 
 internal static partial class Program
 {
-    static void Benchmark(Options options)
+    static void Benchmark(ParsedOptions options)
     {
         var args = options.Arguments(2);
         var root = Absolute(args[0]);
@@ -21,7 +21,7 @@ internal static partial class Program
         var bodyOnly = options.Has("--body-only");
         LinuxArm64();
         Separate(root, results);
-        Fresh(results);
+        RequireFresh(results);
         Require(samples > 0 && memoryGiB > 0, "Positive samples and memory required");
         Require(Directory.Exists(outputBase) == warm, "Use a fresh base, or retain it with a qualified warm baseline");
         var contract = Read(Combine(root, GraphContract));
@@ -38,7 +38,7 @@ internal static partial class Program
         var build = new SavedFile(Combine(root, "BUILD.bazel"));
         using var edits = new Edits(mutation, root, raw);
         var nonce = Combine(root, "force-recovery.txt");
-        Fresh(nonce);
+        RequireFresh(nonce);
         var token = Guid.NewGuid().ToString("N");
         var apiValue = 100000 + Convert.ToInt32(Convert.ToHexString(SHA256.HashData(Utf8.GetBytes(token)))[..6], 16);
         var harnessSha256 = Digest(typeof(Program).Assembly.Location);

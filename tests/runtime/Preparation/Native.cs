@@ -1,9 +1,6 @@
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using static System.IO.Path;
 
 internal static partial class Preparation
 {
@@ -48,32 +45,28 @@ internal static partial class Preparation
         string source = GetFullPath(args[0]), target = Combine(GetFullPath(args[1]), "native");
         Require(!Directory.Exists(target), "Native folder already exists");
         Directory.CreateDirectory(target);
-        var temporary = Directory.CreateTempSubdirectory("runtime-native-source-");
-        try
+        using var temporary = new TemporaryDirectory("runtime-native-source-");
+        bool checkout = !File.Exists(source);
+        if (checkout)
+            Require(Run("git", ["rev-parse", "HEAD"], source).Trim() == Commit, "Pinned native checkout changed");
+        else
         {
-            bool checkout = !File.Exists(source);
-            if (checkout)
-                Require(Run("git", ["rev-parse", "HEAD"], source).Trim() == Commit, "Pinned native checkout changed");
-            else
-            {
-                Require(Digest(source) == SourceSha256, "Pinned native archive changed");
-                string selected = Combine(temporary.FullName, "runtime-" + Commit);
-                ExtractNative(source, selected);
-                source = selected;
-            }
-            Versions(source, temporary.FullName, Commit);
-            var data = NativeArchive(target, source, "coreclr", jobs, ninja, product, temporary.FullName, checkout);
-            string[] files = ["build-native.sh", "source.tar"];
-            var report = JsonSerializer.SerializeToNode(new
-            {
-                commit = Commit, sourceArchiveSha256 = checkout ? null : SourceSha256, jobs, generator,
-                products = data.Products, sourceFiles = data.SourceFiles,
-                inputs = files.ToDictionary(name => name, name => new { sha256 = Digest(Combine(target, name)), bytes = new FileInfo(Combine(target, name)).Length }),
-            })!;
-            Console.WriteLine(report.ToJsonString());
-            Write(Combine(target, "acquisition.json"), report);
+            Require(Digest(source) == SourceSha256, "Pinned native archive changed");
+            string selected = Combine(temporary.FullName, "runtime-" + Commit);
+            ExtractNative(source, selected);
+            source = selected;
         }
-        finally { temporary.Delete(true); }
+        Versions(source, temporary.FullName, Commit);
+        var data = NativeArchive(target, source, "coreclr", jobs, ninja, product, temporary.FullName, checkout);
+        string[] files = ["build-native.sh", "source.tar"];
+        var report = JsonSerializer.SerializeToNode(new
+        {
+            commit = Commit, sourceArchiveSha256 = checkout ? null : SourceSha256, jobs, generator,
+            products = data.Products, sourceFiles = data.SourceFiles,
+            inputs = files.ToDictionary(name => name, name => new { sha256 = Digest(Combine(target, name)), bytes = new FileInfo(Combine(target, name)).Length }),
+        })!;
+        Console.WriteLine(report.ToJsonString());
+        Write(Combine(target, "acquisition.json"), report);
     }
 
     static void ExtractNative(string source, string destination)

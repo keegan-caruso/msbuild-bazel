@@ -3,18 +3,11 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Xml.Linq;
-using static System.IO.Path;
 
 internal static partial class Preparation
 {
     const string Linker = "src/tools/illink/src/linker/Linker/Driver.cs";
     const string LinkerDigest = "f7e21005c7bea41beaad2a92c6e6b00f6d40d81adee00d746a2e0dd22655e0cf";
-
-    static string Digest(string path)
-    {
-        using var input = File.OpenRead(path);
-        return Convert.ToHexStringLower(SHA256.HashData(input));
-    }
 
     static byte[] CompatibleSource(string relative, byte[] data, string expected = LinkerDigest)
     {

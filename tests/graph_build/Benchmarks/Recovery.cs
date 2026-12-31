@@ -48,8 +48,8 @@ internal sealed partial class Qualification
             }
         string build = Inside(root, "BUILD.bazel"), source = Inside(root, "Leaf1/Code.cs");
         byte[] before = File.ReadAllBytes(build), original = File.ReadAllBytes(source);
-        string body = Replace(Encoding.UTF8.GetString(original), "=> 1;", "=> 42;");
-        string api = Replace(body, " }", " public static int Extra() => 123; }");
+        string body = ReplaceAnchor(Encoding.UTF8.GetString(original), "=> 1;", "=> 42;");
+        string api = ReplaceAnchor(body, " }", " public static int Extra() => 123; }");
         string staging = lane == "staged" ? "sandbox_inputs=False, " : "sandbox_inputs=True, ";
         string extra = lane == "default" ? "" : $", cache_restore=True, {staging}partitions={Literal(groups)}";
         try
@@ -84,7 +84,7 @@ internal sealed partial class Qualification
                 int spawns = 0, actionHits = 0, restoreHits = 0, restoreExecuted = 0;
                 long logicalInputBytes = 0;
                 var reports = new List<JsonNode>();
-                foreach (var action in RecoveryTools.ExecutionLog(trace, [], ["mnemonic", "cacheHit", "inputs", "listedOutputs"]))
+                foreach (var action in ExecutionLogs.ExecutionLog(trace, [], ["mnemonic", "cacheHit", "inputs", "listedOutputs"]))
                 {
                     spawns++;
                     logicalInputBytes += (action["inputs"]?.AsArray() ?? []).Sum(input => long.Parse(input!["digest"]?["sizeBytes"]?.ToString() ?? "0"));
@@ -165,7 +165,7 @@ internal sealed partial class Qualification
             foreach (var name in new[] { "no_plan", "no_cache", "retained" })
                 Require(!labels.Contains($"//:{name}_restore") && !labels.Any(l => l.StartsWith($"//:{name}__", StringComparison.Ordinal)), name);
             Require(labels.Contains("//:staged_default_restore") && labels.Contains("//:staged_default__contracts"), "No staged defaults");
-            Edit(project, "</Project>", """<Target Name="NotAllowed"/></Project>""");
+            EditFile(project, "</Project>", """<Target Name="NotAllowed"/></Project>""");
             var result = Run(root, ["--batch", "build", "//:sync", "--extra_execution_platforms=//:restricted"], success: false);
             Require(result.Log.Contains("Reference inference requires reviewed SDK projects"), result.Log);
         }

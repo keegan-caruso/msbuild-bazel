@@ -28,7 +28,7 @@ internal static partial class Measurement
                 return Regex.Replace(name, @"expected: -?\d+\)$", "expected: <process hash>)");
             case "System.Threading.Tasks.Tests.TaskAwaiterTests.OperationCanceledException_PropagatesThroughCanceledTask":
                 var match = Regex.Match(name, @"\(lineNumber: (\d+), task:");
-                Check(match.Success, name);
+                Require(match.Success, name);
                 return method + "(lineNumber: " + match.Groups[1].Value + ")";
             case "System.Threading.Tests.MutexTests.Ctor_ValidName":
             case "System.Threading.Tests.MutexTests.AbandonExisting":
@@ -41,13 +41,13 @@ internal static partial class Measurement
         {
             var start = name.IndexOf("data: [", StringComparison.Ordinal);
             var end = name.LastIndexOf("], readOnly:", StringComparison.Ordinal);
-            Check(start >= 0 && end >= start + 7, name);
+            Require(start >= 0 && end >= start + 7, name);
             var payload = name[(start + 7)..end];
             var shape = "truncated";
             if (!payload.EndsWith("···", StringComparison.Ordinal))
             {
                 var tokens = Regex.Matches(payload, @"0x[0-9a-f]+|'(?:\\.|[^'\\])*'");
-                Check(string.Join(", ", tokens.Select(t => t.Value)) == payload, payload);
+                Require(string.Join(", ", tokens.Select(t => t.Value)) == payload, payload);
                 shape = tokens.Count.ToString();
             }
             return name[..start] + $"data: <random {shape} characters>" + name[(end + 1)..];
@@ -106,7 +106,7 @@ internal static partial class Measurement
             {
                 using var stream = entry.Open();
                 var observation = JsonNode.Parse(stream)!.AsObject();
-                Check(proofs.TryAdd(entry.FullName, observation) || JsonNode.DeepEquals(proofs[entry.FullName], observation), "Conflicting runtime observation");
+                Require(proofs.TryAdd(entry.FullName, observation) || JsonNode.DeepEquals(proofs[entry.FullName], observation), "Conflicting runtime observation");
             }
         }
         return proofs.Values.ToArray();
@@ -125,19 +125,19 @@ internal static partial class Measurement
     {
         foreach (var (name, source, target) in Managed(app, workspace, host))
         {
-            Check(!verify || Hash(source) == Hash(target), name);
+            Require(!verify || Digest(source) == Digest(target), name);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(target, (UnixFileMode)420);
             File.Copy(source, target, true);
         }
     }
     static HashSet<(string, string)> Expected(JsonObject app, string workspace, string? graph, string? host)
     {
-        var expected = Managed(app, workspace, "").Select(m => (m.Name, Hash(m.Source).ToUpperInvariant())).ToHashSet();
+        var expected = Managed(app, workspace, "").Select(m => (m.Name, Digest(m.Source).ToUpperInvariant())).ToHashSet();
         foreach (var (name, producer) in app["native"]!.AsObject())
         {
             var fromHost = host == null ? null : Combine(host, (string)producer!["path"]!);
-            var hash = Hash(graph == null ? fromHost! : Combine(graph, "bazel-bin", (string)producer!["producer"]!, "runtime.generated", name));
-            if (graph != null && fromHost != null) Check(hash == Hash(fromHost), name);
+            var hash = Digest(graph == null ? fromHost! : Combine(graph, "bazel-bin", (string)producer!["producer"]!, "runtime.generated", name));
+            if (graph != null && fromHost != null) Require(hash == Digest(fromHost), name);
             expected.Add((name, hash.ToUpperInvariant()));
         }
         return expected;
@@ -149,17 +149,17 @@ internal static partial class Measurement
         foreach (var proof in proofs)
         {
             var files = proof["files"]!.AsObject();
-            Check(required.All(files.ContainsKey), "Missing runtime binaries");
+            Require(required.All(files.ContainsKey), "Missing runtime binaries");
             foreach (var (name, record) in files)
             {
                 var hash = (string)record!["sha256"]!;
                 if (!strict && !expected.Any(p => p.Item1 == name)) continue;
-                Check(expected.Contains((name, hash)), "Unexpected runtime binary " + name);
+                Require(expected.Contains((name, hash)), "Unexpected runtime binary " + name);
                 if (!observed.ContainsKey(name)) observed[name] = [];
                 observed[name].Add(hash);
             }
         }
-        Check(observed.Count > 0, "Missing runtime observations");
+        Require(observed.Count > 0, "Missing runtime observations");
         return observed;
     }
     static (JsonObject Signatures, Dictionary<string, int> Outcomes, int Observations) Audit(
@@ -179,7 +179,7 @@ internal static partial class Measurement
             Observe(proofs, expected, raw);
             observations += proofs.Length;
         }
-        Check(outcomes.Count == 2 && outcomes["passed"] == 118952 && outcomes["skipped"] == 64, "Unexpected suite outcomes");
+        Require(outcomes.Count == 2 && outcomes["passed"] == 118952 && outcomes["skipped"] == 64, "Unexpected suite outcomes");
         return (signatures, outcomes, observations);
     }
 }

@@ -13,5 +13,8 @@ exports_files(
 qualification_sources(
     name = "runtime_host",
     directory = "RuntimeHost",
-    shared = ["//:runtime_setup_sources"],
+    shared = [
+        "//:runtime_setup_sources",
+        "//tests/support:harness_sources",
+    ],
 )

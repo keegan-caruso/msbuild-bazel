@@ -1,22 +1,10 @@
-using System.Diagnostics;
 using System.Formats.Tar;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
-using static System.IO.Path;
 
 internal static partial class Preparation
 {
-    static void AddText(TarWriter writer, string name, string text, UnixFileMode mode = (UnixFileMode)0x1a4)
-    {
-        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(text));
-        writer.WriteEntry(new UstarTarEntry(TarEntryType.RegularFile, name)
-        {
-            Mode = mode, ModificationTime = DateTimeOffset.UnixEpoch, DataStream = stream,
-        });
-    }
-
     static void Worker(string temp, params string[] args)
     {
         try
@@ -38,7 +26,7 @@ internal static partial class Preparation
         string sources = Combine(root, "source.tar"), script = Combine(root, "worker.sh");
         string report = Combine(output, "runtime.tar"), product = Combine(output, "fixture");
         void Build() => Worker(output, pin, manifest, sources, report, "runtime", script, product);
-        using (var writer = new TarWriter(File.Create(sources), TarEntryFormat.Ustar))
+        using (var writer = Uncompressed(sources))
             AddText(writer, "input", "worker fixture");
         File.WriteAllText(script, """
             set -euo pipefail
@@ -69,9 +57,9 @@ internal static partial class Preparation
     {
         var sources = Combine(root, "vmr.tar");
         var bootstrap = Combine(root, "bootstrap.tar");
-        using (var writer = new TarWriter(File.Create(bootstrap), TarEntryFormat.Ustar))
+        using (var writer = Uncompressed(bootstrap))
             AddText(writer, ".dotnet/fixture", "bootstrap");
-        using (var writer = new TarWriter(File.Create(sources), TarEntryFormat.Ustar))
+        using (var writer = Uncompressed(sources))
             AddText(writer, "build-native.sh", """
                 set -euo pipefail
                 test "$TMPDIR" -ef "$PWD/../.tmp"
@@ -158,7 +146,7 @@ internal static partial class Preparation
             ["artifacts/obj/runtime_version.h"] = "generated runtime 10.0.16",
             ["src/native/keep.txt"] = "authored",
         };
-        using (var writer = new TarWriter(File.Create(Combine(source, "source.tar")), TarEntryFormat.Ustar))
+        using (var writer = Uncompressed(Combine(source, "source.tar")))
             foreach (var pair in files)
                 AddText(writer, pair.Key, pair.Value);
         foreach (string component in new[] { "host", "support", "crypto", "compression", "libraries" })
@@ -229,9 +217,7 @@ internal static partial class Preparation
 
     static void NativeSynthetic(string workspace, string report)
     {
-        var temporary = Directory.CreateTempSubdirectory();
-        try { TestNative(temporary.FullName); }
-        finally { temporary.Delete(true); }
+        using (var temporary = new TemporaryDirectory()) TestNative(temporary.FullName);
         Require(!Directory.Exists(report), "Expected a fresh report directory");
         Directory.CreateDirectory(report);
         var native = Combine(workspace, "native");
@@ -249,7 +235,7 @@ internal static partial class Preparation
             foreach (string name in products.Where(name => name != library))
                 script.Add("cp " + (name.EndsWith(".so") ? "result/" + library : "/bin/true") + " result/" + name);
             script.Add("tar --sort=name --mtime=@0 --owner=0 --group=0 -cf result.tar -C result .");
-            using var tar = new TarWriter(File.Create(source), TarEntryFormat.Ustar);
+            using var tar = Uncompressed(source);
             File.WriteAllLines(build, script);
             AddText(tar, "fixture.c", "#include \"value.h\"\n#ifndef QUALIFICATION_TOOL_ADD\n#define QUALIFICATION_TOOL_ADD 0\n#endif\nint fixture_value(void) { return VALUE + QUALIFICATION_TOOL_ADD + " + add + "; }\n");
             if (!missing)
@@ -259,7 +245,7 @@ internal static partial class Preparation
         void Check(string name, int? value, bool execute)
         {
             string trace = Combine(report, name + ".execution.json"), log = Combine(report, name + ".log");
-            var start = RecoveryTools.Bazel(Root, workspace, ["--batch", "--host_jvm_args=-Xmx768m", "--output_base=" + Combine(report, "base"),
+            var start = BazelRunner.Command(Root, workspace, ["--batch", "--host_jvm_args=-Xmx768m", "--output_base=" + Combine(report, "base"),
                 "--ignore_all_rc_files", "build", "//native:runtime", "--jobs=2", "--strategy=MSBuildGraph=linux-sandbox",
                 "--disk_cache=" + Combine(report, "cache"), "--execution_log_json_file=" + trace]);
             start.RedirectStandardOutput = start.RedirectStandardError = true;
@@ -273,7 +259,7 @@ internal static partial class Preparation
             }
             File.WriteAllText(log, stdout.Result + stderr.Result);
             Require((process.ExitCode == 0) == value.HasValue, "Unexpected native result: " + log);
-            var ran = RecoveryTools.GraphActions(trace, "RuntimeNative").Where(row => (bool?)row["cacheHit"] != true)
+            var ran = ExecutionLogs.GraphActions(trace, "RuntimeNative").Where(row => (bool?)row["cacheHit"] != true)
                 .Select(row => row["targetLabel"]!.ToString()).ToArray();
             if (value.HasValue)
             {

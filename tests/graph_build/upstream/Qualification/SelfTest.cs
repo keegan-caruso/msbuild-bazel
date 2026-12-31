@@ -2,28 +2,17 @@ using System.IO.Compression;
 
 internal static partial class Program
 {
-    static void Rejected(Action action)
-    {
-        try { action(); }
-        catch (InvalidDataException) { return; }
-        throw new InvalidOperationException("Invalid fixture was accepted");
-    }
-
-    static void SelfTest(Options options)
+    static void SelfTest(ParsedOptions options)
     {
         options.Arguments(0);
-        var temp = Directory.CreateTempSubdirectory("qualification ");
-        try
-        {
-            TestProduct(temp.FullName);
-            TestTrials(temp.FullName);
-            TestOutputs(temp.FullName);
-            TestBenchmark(temp.FullName);
-            TestPreparation();
-            TestHttpRecovery(temp.FullName);
-            Console.WriteLine("PASS: runtime qualification controls");
-        }
-        finally { temp.Delete(true); }
+        using var temp = new TemporaryDirectory("qualification ");
+        TestProduct(temp.FullName);
+        TestTrials(temp.FullName);
+        TestOutputs(temp.FullName);
+        TestBenchmark(temp.FullName);
+        TestPreparation();
+        TestHttpRecovery(temp.FullName);
+        Console.WriteLine("PASS: runtime qualification controls");
     }
 
     static void TestProduct(string temp)
@@ -65,12 +54,12 @@ internal static partial class Program
             if (!OperatingSystem.IsWindows()) Require((int)File.GetUnixFileMode(Combine(dir, "native/coreclr.sh")) == 493, "File mode");
         }
         foreach (var labels in new[] { "", "@other//:Code.cs", "//other:Code.cs", "//:../Code.cs", "//:/Code.cs" })
-            Rejected(() => Publish(root, Combine(temp, "invalid"), SyncInputs(labels)));
+            Reject(() => Publish(root, Combine(temp, "invalid"), SyncInputs(labels)));
         if (!OperatingSystem.IsWindows())
         {
             File.Delete(Combine(root, "Code.cs"));
             File.CreateSymbolicLink(Combine(root, "Code.cs"), "app/Code.cs");
-            Rejected(() => Publish(root, Combine(temp, "invalid"), DeclaredInputs(root)));
+            Reject(() => Publish(root, Combine(temp, "invalid"), DeclaredInputs(root)));
         }
     }
 
@@ -124,9 +113,9 @@ internal static partial class Program
             Require(JsonNode.DeepEquals(actual, proof) && JsonNode.DeepEquals(Read(result), proof) &&
                 logs.Keys.ToHashSet().SetEquals(EvidenceFiles.Skip(1)) && logs.All(e => e.Value == e.Key), "Runtime proof");
         }
-        Rejected(() => RuntimeProof(Event([.. direct, direct[0]]), result));
-        Rejected(() => RuntimeProof(Event([.. direct, zipped]), result));
-        Rejected(() => RuntimeProof(Event([new { direct[0].name, direct[1].uri }, .. direct.Skip(1)]), result));
+        Reject(() => RuntimeProof(Event([.. direct, direct[0]]), result));
+        Reject(() => RuntimeProof(Event([.. direct, zipped]), result));
+        Reject(() => RuntimeProof(Event([new { direct[0].name, direct[1].uri }, .. direct.Skip(1)]), result));
     }
 
     static void TestOutputs(string temp)
@@ -158,7 +147,7 @@ internal static partial class Program
         files.Add("extra.dll");
         Products.Validate(contract, temp);
         files.Add("unknown.dll");
-        Rejected(() => Products.Validate(contract, temp));
+        Reject(() => Products.Validate(contract, temp));
     }
 
     static void TestBenchmark(string temp)
@@ -174,21 +163,21 @@ internal static partial class Program
         var path = Combine(temp, ".nuget/example/1.0.0");
         Require(ContentHash(file) == Read(Combine(path, ".nupkg.metadata")).Text("contentHash") &&
             ContentHash(file) == File.ReadAllText(Combine(path, GetFileName(file) + ".sha512")), "Raw package hashes");
-        Rejected(() => ExpandRaw(temp));
+        Reject(() => ExpandRaw(temp));
         var summary = JsonNode.Parse("""
             {"actionData":[{"mnemonic":"MSBuildGraph","actionsExecuted":"1"},{"mnemonic":"MSBuildGraphRestore","actionsExecuted":1}]}
             """)!;
         ValidateActions("graph-seed", summary, true, true);
-        Rejected(() => ValidateActions("body-0-graph", summary, true, true));
-        Rejected(() => ValidateActions("no-op-0-graph", summary, false, true));
+        Reject(() => ValidateActions("body-0-graph", summary, true, true));
+        Reject(() => ValidateActions("no-op-0-graph", summary, false, true));
         Require(Median([1,2,3,10]) == 2.5 && Median([1,3,7]) == 3, "Median");
         var contract = JsonNode.Parse("""
             {"Properties":{"Configuration":"Debug","TargetFramework":"net10.0"},"EntryProperties":{"App":{"configuration":"Release"}}}
             """)!.AsObject();
         Require(RootProperties(contract, "App").Single() == "-p:configuration=Release", "Entry property precedence");
         var usage = Commands["benchmark"].Usage;
-        Require(!TrimBetweenRows(new Options([], usage)) &&
-            TrimBetweenRows(new Options(["--trim-between-rows"], usage)) == File.Exists(TrimTool), "Optional guest trim");
+        Require(!TrimBetweenRows(new ParsedOptions([], usage)) &&
+            TrimBetweenRows(new ParsedOptions(["--trim-between-rows"], usage)) == File.Exists(TrimTool), "Optional guest trim");
         var sdk = Environment.GetEnvironmentVariable("RULES_MSBUILD_DOTNET_ROOT");
         try
         {
@@ -209,18 +198,20 @@ internal static partial class Program
 
     static void TestPreparation()
     {
-        Options OptionsFor(params string[] args) => new(args, Commands["prepare"].Usage);
+        Require(JsonDigest(SupplementalPackages()) == "4d197f9313c7136f2442e48d0fe1a4241f4e700a14f48ed73bb2b3fac071e968",
+            "Supplemental package identities, sources or pins changed");
+        ParsedOptions OptionsFor(params string[] args) => new(args, Commands["prepare"].Usage);
         var selection = Selection(OptionsFor("--entry", "App.csproj", "--entry=Another.csproj", "--framework=net10.0"));
         Require(selection.Entries.SequenceEqual(["App.csproj", "Another.csproj"]), "Repeated explicit entries");
-        Rejected(() => Selection(OptionsFor("--entry", "App.csproj", "--slice", "pipelines")));
-        Rejected(() => Selection(OptionsFor("--also-slice=collections")));
+        Reject(() => Selection(OptionsFor("--entry", "App.csproj", "--slice", "pipelines")));
+        Reject(() => Selection(OptionsFor("--also-slice=collections")));
         var all = Selection(OptionsFor("--slice=runtime-suites"));
         Require(all.Entries.SequenceEqual(Read(Combine(Upstream, "runtime_source_host_edit.json")).Strings("entries")) &&
             all.Properties.Count > 0, "Full runtime roots and framework overrides");
         var combined = Selection(OptionsFor("--slice=pipelines", "--also-slice=collections", "--also-slice=filesystem"));
         Require(combined.Entries.Length == 5 && combined.Properties.Count == 1, "Combined reviewed selections");
-        Rejected(() => Selection(OptionsFor("--slice=pipelines", "--also-slice=pipelines")));
-        Rejected(() => WorkspacePath(Stable + "/../outside"));
+        Reject(() => Selection(OptionsFor("--slice=pipelines", "--also-slice=pipelines")));
+        Reject(() => WorkspacePath(Stable + "/../outside"));
         Require(WorkspacePath(Stable + "/artifacts/bin/test.dll") == "artifacts/bin/test.dll", "Raw output prefix");
     }
 
@@ -241,11 +232,11 @@ internal static partial class Program
         {
             var link = Combine(source, "output");
             File.CreateSymbolicLink(link, "bazel-authored.txt");
-            Rejected(() => Products.Tree(source, inputs: true));
+            Reject(() => Products.Tree(source, inputs: true));
             File.Delete(link);
         }
         Directory.CreateDirectory(Combine(source, "obj"));
-        Rejected(() => Products.Tree(source, inputs: true));
+        Reject(() => Products.Tree(source, inputs: true));
 
         var rows = ProductActions.SelectMany(pair => Enumerable.Range(0, pair.Value).Select(_ => new JsonObject
         {
@@ -253,9 +244,9 @@ internal static partial class Program
         })).ToList();
         var proof = VerifyRecovery(rows);
         Require((int)proof["remoteHits"]! == rows.Count, "Recovery proof");
-        Rejected(() => VerifyRecovery([.. rows, new JsonObject { ["mnemonic"] = "UnexpectedProducer" }]));
-        Rejected(() => VerifyRecovery(rows.Skip(1).ToList()));
+        Reject(() => VerifyRecovery([.. rows, new JsonObject { ["mnemonic"] = "UnexpectedProducer" }]));
+        Reject(() => VerifyRecovery(rows.Skip(1).ToList()));
         rows[0]["runner"] = "disk cache hit";
-        Rejected(() => VerifyRecovery(rows));
+        Reject(() => VerifyRecovery(rows));
     }
 }
