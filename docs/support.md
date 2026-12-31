@@ -25,10 +25,15 @@ Declarative OCI images in [containers/BUILD.bazel](../containers/BUILD.bazel):
 
 | Image target | Role |
 | --- | --- |
-| `managed_graph_worker` | Minimal .NET shared libraries, certificates, time zones, and Bash for managed graphs |
-| `native_runtime_worker` | Adds Clang 22, LLD, CMake, Ninja, Python, and POSIX test utilities |
-| `source_build_worker` | Adds VMR build dependencies, signature verification, and LLDB |
-| `apple_container_dev` | Local Apple Container dev guest (`libarchive-tools` + Bazelisk) |
+| `managed_graph_worker` | .NET shared libraries, CA bundle and time zones for direct execution without a shell |
+| `managed_test_worker` | Adds Bash and the utilities Bazel uses to run Linux tests |
+| `native_runtime_worker` | Adds Clang 22, LLD, CMake, Ninja and Python for native builds |
+| `source_build_worker` | Adds VMR build and signature verification tools |
+| `apple_container_managed_dev` | Managed test worker with bsdtar and Bazelisk |
+| `apple_container_native_dev` | Native runtime worker with bsdtar and Bazelisk |
+| `apple_container_dev` | Source build worker with bsdtar, Bazelisk and LLDB for SOS |
+
+See [Linux on Apple silicon](../CONTRIBUTING.md#linux-on-apple-silicon) to choose a developer image.
 
 ## Known limits
 
