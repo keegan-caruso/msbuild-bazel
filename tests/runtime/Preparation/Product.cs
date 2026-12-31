@@ -38,7 +38,6 @@ internal static partial class Preparation
     {
         foreach (var name in names)
         {
-            Require(File.Exists(Combine(native, name, "driver-contract.json")), "Missing native driver contract: " + name);
             var metadata = Read(Combine(native, name, "acquisition.json"));
             Require((string?)metadata["commit"] == Commit && (int?)metadata["jobs"] == 4 &&
                 (string?)metadata["generator"] == "Ninja", "Unexpected native acquisition: " + name);
@@ -46,10 +45,9 @@ internal static partial class Preparation
         foreach (var name in names)
         {
             string folder = Combine(root, name);
-            CopyTree(Combine(native, name), folder, file => file == "native_action.bzl", linkArchives: true);
-            File.Copy(Combine(Root, "msbuild/source_native/native_action.bzl"), Combine(folder, "native_action.bzl"), true);
-            var build = Combine(folder, "BUILD.bazel");
-            Require(File.ReadAllLines(build).Contains("native_graph_driver(name=\"driver\")"), "Missing native graph driver");
+            CopyTree(Combine(native, name), folder, linkArchives: true);
+            Require(File.ReadAllText(Combine(folder, "BUILD.bazel")).Contains("@rules_msbuild//msbuild/source_native:native_action.bzl"),
+                "Missing native worker declaration: " + name);
         }
     }
 

@@ -1,7 +1,7 @@
 """Ordered managed/native graph arguments and large SDK extraction inventories."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild/source_sdk:source_action.bzl", "NativeDriverInfo", "sdk_layout", "sdk_zstd", "source_sdk")
+load("//msbuild/source_sdk:source_action.bzl", "sdk_layout", "sdk_zstd", "source_sdk")
 load("//msbuild/testing:defs.bzl", "NATIVE_TOOLS", "SHELL_TOOLCHAIN", "run_staged_graph")
 load(":helpers.bzl", "action", "failure_test", "request")
 
@@ -104,36 +104,26 @@ def _zstd_tools(env, targets):
     for step in [compress, extract]:
         env.expect.that_collection([file.path for file in step.inputs.to_list()]).contains(tool)
 
-def _driver(ctx):
-    directory = ctx.actions.declare_directory(ctx.label.name + "/driver root")
-    ctx.actions.run_shell(outputs = [directory], arguments = [directory.path], command = 'mkdir -p "$1"')
-    return [DefaultInfo(files = depset([directory])), NativeDriverInfo(sdk = ctx.attr.sdk[platform_common.ToolchainInfo], directory = directory)]
-
-_driver_rule = rule(implementation = _driver, attrs = {"sdk": attr.label(default = ":fake_sdk", providers = [platform_common.ToolchainInfo])})
-
 def _vmr_args(env, targets):
     build = action(targets.sdk, "SourceSdkAssemble")
-    driver = targets.driver[NativeDriverInfo]
     groups = targets.sdk[OutputGroupInfo]
     reports = groups.evidence.to_list()
     outputs = targets.sdk[DefaultInfo].files.to_list() + groups.modes.to_list()
-    env.expect.that_bool(build.argv[1].endswith(driver.directory.short_path + "/Driver.dll")).equals(True)
-    inputs = [file.short_path for file in build.inputs.to_list()]
-    env.expect.that_collection(inputs).contains("tests/analysis/shared/Microsoft.NETCore.App/mock")
+    inputs = [file.path for file in build.inputs.to_list()]
+    env.expect.that_collection(inputs).not_contains("tests/analysis/shared/Microsoft.NETCore.App/mock")
     env.expect.that_collection(inputs).not_contains("tests/analysis/sdk.txt")
-    expected = [driver.sdk.dotnet.path, build.argv[1]]
-    pins = [f.path for f in build.inputs.to_list() if f.basename == "debian-trixie.sha256"]
-    env.expect.that_int(len(pins)).equals(1)
-    expected += ["--worker", pins[0], targets.archive[DefaultInfo].files.to_list()[0].path, "build-native.sh", reports[0].path]
-    expected += [file.path for file in outputs]
-    expected += ["--bootstrap", targets.archive[DefaultInfo].files.to_list()[0].path, "--sdk-stage"]
+    workers = [path for path in inputs if path.endswith("msbuild/source_native/build.sh")]
+    pins = [path for path in inputs if path.endswith("msbuild/debian-trixie.sha256")]
+    stages = [path for path in inputs if path.endswith("/compiler.sh")]
+    for files in [workers, pins, stages]:
+        env.expect.that_int(len(files)).equals(1)
 
-    # The assembly stage uses the pinned compiler script; every preceding
-    # component root occupies exactly one argument after its own flag.
-    tail = build.argv[len(expected) + 1:]
-    env.expect.that_str(json.encode(build.argv[:len(expected)])).equals(json.encode(expected))
-    env.expect.that_bool(build.argv[len(expected)].endswith("/compiler.sh")).equals(True)
-    env.expect.that_str(json.encode(tail)).equals(json.encode([value for file in groups.components.to_list() for value in ["--sdk-input", file.path]] + ["--sdk-product"]))
+    # Each predecessor tree occupies one argument, even before its contents exist.
+    archive = targets.archive[DefaultInfo].files.to_list()[0].path
+    expected = [workers[0], pins[0], "/etc/rules-msbuild-toolchain.json", archive, reports[0].path, "sdk", archive, "--stage", stages[0]]
+    expected += [value for file in groups.components.to_list() for value in ["--input", file.path]]
+    expected += [file.path for file in outputs]
+    env.expect.that_str(json.encode(build.argv[build.argv.index(workers[0]):])).equals(json.encode(expected))
 
 def deferred_command_tests(name):
     """Register fixed-position, empty-segment and tree-root controls.
@@ -179,11 +169,10 @@ def deferred_command_tests(name):
     failure_test(name + "_missing_zstd", ":command_missing_zstd", "requires a declared compressor")
     analysis_test(name = name + "_zstd_tools", targets = {"archive": ":command_zstd", "layout": ":command_zstd_layout"}, impl = _zstd_tools)
 
-    _driver_rule(name = "command_driver", tags = ["manual"])
-    source_sdk(name = "command_vmr", driver = ":command_driver", sources = ":command_archive", bootstrap = ":command_archive", split_fsharp = True, stages = [Label("//msbuild/source_sdk:runtime.sh"), Label("//msbuild/source_sdk:compiler.sh")], tags = ["manual"])
+    source_sdk(name = "command_vmr", sources = ":command_archive", bootstrap = ":command_archive", split_fsharp = True, stages = [Label("//msbuild/source_sdk:runtime.sh"), Label("//msbuild/source_sdk:compiler.sh")], tags = ["manual"])
     analysis_test(
         name = name + "_vmr",
-        targets = {"sdk": ":command_vmr", "driver": ":command_driver", "archive": ":command_archive"},
+        targets = {"sdk": ":command_vmr", "archive": ":command_archive"},
         config_settings = {"//command_line_option:extra_execution_platforms": [str(Label("//msbuild/source_native:source_build_platform"))]},
         impl = _vmr_args,
     )

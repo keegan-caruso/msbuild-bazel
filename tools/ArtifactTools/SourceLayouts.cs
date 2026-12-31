@@ -25,7 +25,8 @@ internal static class SourceLayouts
         }
         Add("pack-sdk-layout", "Compose a compiler with standalone application packs.", 7, 8, PackSdk);
         Add("source-runtime-layout", "Stage the two VMR shared frameworks.", 7, 7, Runtime);
-        Add("runtime-native-sources", "Prepare native runtime sources and version inputs.", 6, 6, NativeSources);
+        Add("runtime-native-sources", "Prepare native runtime sources and version inputs.", 4, 4, NativeSources);
+        Add("runtime-native-versions", "Generate native runtime version files.", 8, 8, args => NativeVersions.Write(args));
         Add("strip-runtime", "Strip debug data from ELF runtime files.", 4, int.MaxValue, StripRuntime);
         Add("sdk-zstd", "Recompress an SDK installer without changing the tar stream.", 4, 4, SdkExtraction.Recompress);
         Add("sdk-layout", "Extract a declared SDK inventory and package overlays.", 9, int.MaxValue, SdkExtraction.Extract);
@@ -157,7 +158,7 @@ internal static class SourceLayouts
         {
             throw new PlatformNotSupportedException("Native runtime preparation requires Unix file modes");
         }
-        var prefix = "runtime-" + args[3] + "/";
+        var prefix = "runtime-" + args[1] + "/";
         using var scratch = new Scratch();
         string[] subtrees = ["eng/native", "eng/common/native", "src/coreclr", "src/native"];
         string? Select(string name)
@@ -170,7 +171,7 @@ internal static class SourceLayouts
             return relative == "eng/Versions.props" || subtrees.Any(path =>
                 relative == path || relative.StartsWith(path + "/", StringComparison.Ordinal)) ? relative : null;
         }
-        SdkExtraction.Unpack(args[2], scratch.Root, Select);
+        SdkExtraction.Unpack(args[0], scratch.Root, Select);
         foreach (var subtree in subtrees)
         {
             if (!Directory.Exists(Path.Combine(scratch.Root, subtree)))
@@ -181,13 +182,9 @@ internal static class SourceLayouts
         var version = Path.Combine(scratch.Root, "eng/native/version");
         var properties = Path.Combine(scratch.Root, "eng/Versions.props");
         var obj = Directory.CreateDirectory(Path.Combine(scratch.Root, "artifacts/obj")).FullName;
-        var start = new ProcessStartInfo(args[0], [args[1], "versions", properties,
-            Path.Combine(version, "_version.h"), Path.Combine(version, "runtime_version.h"), Path.Combine(version, "_version.c"),
-            args[3], Path.Combine(obj, "_version.h"), Path.Combine(obj, "runtime_version.h"), Path.Combine(obj, "_version.c"), args[4]]);
-        if (ProcessRunner.Run(start) != 0)
-        {
-            throw new InvalidDataException("Native runtime version preparation failed");
-        }
+        NativeVersions.Write([properties, Path.Combine(version, "_version.h"), Path.Combine(version, "runtime_version.h"),
+            Path.Combine(version, "_version.c"), args[1], Path.Combine(obj, "_version.h"), Path.Combine(obj, "runtime_version.h"),
+            Path.Combine(obj, "_version.c")], args[2]);
         File.Delete(properties);
         foreach (var path in new[] { "eng", "eng/common", "src", "artifacts", "artifacts/obj" })
         {
@@ -197,6 +194,6 @@ internal static class SourceLayouts
         {
             File.SetUnixFileMode(Path.Combine(obj, file), (UnixFileMode)0x1a4);
         }
-        NativeToolchainArchive.Write(scratch.Root, args[5]);
+        NativeToolchainArchive.Write(scratch.Root, args[3]);
     }
 }

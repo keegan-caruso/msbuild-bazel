@@ -14,7 +14,6 @@
     <Compile Include="../../graph_build/upstream/verifier/Program.cs" />
     <Compile Include="../../../tools/ProjectSync/StarlarkLiteral.cs" />
     <Compile Include="../Measurement/RecoveryTools.cs" />
-    <Compile Include="../../../msbuild/source_native/NativePreparation.cs.txt" />
-    <Compile Include="../../../msbuild/source_native/NativeBuild.cs.txt" />
+    <Compile Include="../../../tools/ArtifactTools/NativeVersions.cs" />
   </ItemGroup>
 </Project>

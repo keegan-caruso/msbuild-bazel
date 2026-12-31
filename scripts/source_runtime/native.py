@@ -13,7 +13,7 @@ from .recipes import read_recipe
 from .state import digest
 
 sys.path.insert(0, str(ROOT / "tests/runtime"))
-from native_driver import CORECLR, LIBRARIES, HOST, build_recipe, write_driver
+from native_driver import CORECLR, LIBRARIES, HOST, build_recipe
 
 
 def prepare_inputs(output, source, architecture='arm64', source_sha256=None):
@@ -41,7 +41,6 @@ def declare_inputs(root, preparation):
         raise ValueError('Prepared source differs from the pinned runtime')
     folder=root/'native';folder.mkdir()
     here=ROOT/'tests/runtime'
-    write_driver(folder, preparation=True)
     shutil.copyfile(here/'native_inputs.bzl',folder/'native_inputs.bzl')
     shutil.copyfile(here/'source_repository.bzl',root/'source_repository.bzl')
     module=['runtime_source=use_repo_rule("//:source_repository.bzl","runtime_source")',
@@ -50,15 +49,14 @@ def declare_inputs(root, preparation):
                       manifestSha256=(ROOT / 'msbuild/debian-trixie.sha256').read_text().strip())
     with (root/'MODULE.bazel').open('a') as output:
         output.write('\n'+'\n'.join(module)+'\n')
-    lines=['load(":native_action.bzl","native_graph_driver","native_runtime")',
+    lines=['load("@rules_msbuild//msbuild/source_native:native_action.bzl","native_runtime")',
         'load(":native_inputs.bzl","native_inputs")',
-        'native_graph_driver(name="driver",sources=["NativePreparation.cs"])',
         'native_inputs(name="sources",commit='+json.dumps(source['commit'])+')']
     commit=source['commit']
     for component in ['coreclr', 'libraries', 'host']:
         products, script = build_recipe(component, commit, architecture)
         (folder/(component+'.sh')).write_text(script)
-        lines.append('native_runtime(name='+json.dumps('runtime_'+component)+',driver=":driver",source_archive=":sources",script='+json.dumps(component+'.sh')+',products='+json.dumps(products)+')')
+        lines.append('native_runtime(name='+json.dumps('runtime_'+component)+',source_archive=":sources",script='+json.dumps(component+'.sh')+',products='+json.dumps(products)+')')
         for group in products:
             label=group if component=='coreclr' else component+'_'+group
             lines.append('filegroup(name='+json.dumps(label)+',srcs=['+json.dumps(':runtime_'+component)+'],output_group='+json.dumps(group)+',visibility=["//visibility:public"])')

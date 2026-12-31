@@ -1,28 +1,24 @@
 """Standalone CoreCLR, libraries and host actions for Debian 13."""
 
-load("//msbuild:defs.bzl", "MSBuildLayoutInfo")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV")
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "artifact_action")
-load("//msbuild/source_native:native_action.bzl", "native_graph_driver", "native_runtime")
+load("//msbuild/source_native:native_action.bzl", "native_runtime")
 
 _TOOLCHAIN = Label("//msbuild:toolchain_type")
 
 # Extract only the native inputs from the pinned archive, retaining authored
-# symlinks and nested BUILD files as data. The driver generates the three
+# symlinks and nested BUILD files as data. ArtifactTools generates the three
 # version files from this same checkout before sealing the source tar.
 def _prepare(ctx):
-    tc = ctx.toolchains[_TOOLCHAIN]
-    driver = ctx.attr.driver[MSBuildLayoutInfo].directory
     sources = ctx.actions.declare_file(ctx.label.name + ".tar")
     artifact_action(
         ctx,
         mode = "managed",
         inputs = [ctx.file.archive],
-        extra_tools = [driver],
         env = DOTNET_ISOLATED_ENV,
         execution_requirements = {"block-network": "1"},
         outputs = [sources],
-        arguments = ["runtime-native-sources", tc.dotnet.path, driver.path + "/Task.dll", ctx.file.archive.path, ctx.attr.revision, ctx.attr.version, sources.path],
+        arguments = ["runtime-native-sources", ctx.file.archive.path, ctx.attr.revision, ctx.attr.version, sources.path],
         mnemonic = "RuntimeNativeSources",
     )
     return [DefaultInfo(files = depset([sources]))]
@@ -31,7 +27,6 @@ runtime_native_sources = rule(
     implementation = _prepare,
     attrs = {
         "archive": attr.label(allow_single_file = True, mandatory = True),
-        "driver": attr.label(providers = [MSBuildLayoutInfo], cfg = "exec", mandatory = True),
         "revision": attr.string(mandatory = True),
         "version": attr.string(mandatory = True),
     },
@@ -136,11 +131,9 @@ def runtime_products(name, architecture, revision, version):
     platform = [Label("@platforms//os:linux"), Label("@platforms//cpu:" + cpu)]
     public = ["//visibility:public"]
     native.filegroup(name = name, srcs = ["runtime.tar.gz"], visibility = public)
-    native_graph_driver(name = "driver", sources = ["NativePreparation.cs"])
     runtime_native_sources(
         name = "sources",
         archive = ":" + name,
-        driver = ":driver",
         revision = revision,
         version = version,
         exec_compatible_with = platform,
@@ -150,7 +143,6 @@ def runtime_products(name, architecture, revision, version):
         _build_script(name = component + "_script", component = component, revision = revision, architecture = architecture, version = version)
         native_runtime(
             name = "runtime_" + component,
-            driver = ":driver",
             source_archive = ":sources",
             script = ":" + component + "_script",
             products = products,

@@ -1,18 +1,19 @@
 """Declared preparation for the pinned Debian 13 ARM64 native runtime producers."""
 
-load("@rules_msbuild//msbuild:defs.bzl", "MSBuildLayoutInfo")
+# Copied into the qualification workspace, outside //msbuild/testing:defs.bzl visibility.
+# buildifier: disable=bzl-visibility
+load("@rules_msbuild//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "artifact_action")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 
 _TOOLCHAIN = "@rules_msbuild//msbuild:toolchain_type"
 
 def _versions(ctx):
-    tc = ctx.toolchains[_TOOLCHAIN]
-    driver = ctx.attr.driver[MSBuildLayoutInfo].directory
     outputs = [ctx.actions.declare_file(ctx.label.name + "/" + name) for name in ["_version.h", "runtime_version.h", "_version.c"]]
-    ctx.actions.run(
-        executable = tc.dotnet,
-        arguments = [driver.path + "/Task.dll", "versions", ctx.file.properties.path, ctx.file.header.path, ctx.file.runtime_header.path, ctx.file.implementation.path, ctx.attr.commit] + [file.path for file in outputs],
-        inputs = depset([driver] + ctx.files.properties + ctx.files.header + ctx.files.runtime_header + ctx.files.implementation, transitive = [tc.runtime]),
+    artifact_action(
+        ctx,
+        mode = "managed",
+        arguments = ["runtime-native-versions", ctx.file.properties.path, ctx.file.header.path, ctx.file.runtime_header.path, ctx.file.implementation.path, ctx.attr.commit] + [file.path for file in outputs],
+        inputs = ctx.files.properties + ctx.files.header + ctx.files.runtime_header + ctx.files.implementation,
         outputs = outputs,
         execution_requirements = {"block-network": "1"},
         mnemonic = "RuntimeNativeVersions",
@@ -22,14 +23,13 @@ def _versions(ctx):
 native_versions = rule(
     implementation = _versions,
     attrs = {
-        "driver": attr.label(providers = [MSBuildLayoutInfo], cfg = "exec", mandatory = True),
         "properties": attr.label(allow_single_file = True, mandatory = True),
         "header": attr.label(allow_single_file = True, mandatory = True),
         "runtime_header": attr.label(allow_single_file = True, mandatory = True),
         "implementation": attr.label(allow_single_file = True, mandatory = True),
         "commit": attr.string(mandatory = True),
     },
-    toolchains = [_TOOLCHAIN],
+    toolchains = [_TOOLCHAIN, NATIVE_TOOLS],
 )
 
 def native_inputs(name, commit):
@@ -41,7 +41,6 @@ def native_inputs(name, commit):
     """
     native_versions(
         name = "versions",
-        driver = ":driver",
         properties = "@runtime_source//:eng/Versions.props",
         header = "@runtime_source//:eng/native/version/_version.h",
         runtime_header = "@runtime_source//:eng/native/version/runtime_version.h",

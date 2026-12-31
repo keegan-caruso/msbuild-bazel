@@ -9,20 +9,13 @@ internal sealed partial class Scenario
         var helpers = Directory.CreateDirectory(Scratch + "/helpers").FullName;
         TarFile.ExtractToDirectory(Env("NATIVE_HELPERS"), helpers, false);
         var runtime = helpers + "/tests/runtime/";
-        foreach (var file in new[] { "NativeBuild.cs.txt", "NativePreparation.cs.txt", "native_action.bzl" })
-            Copy(helpers + "/msbuild/source_native/" + file, "native/" + file.Replace(".txt", ""));
         Copy(runtime + "native_inputs.bzl", "native/native_inputs.bzl");
         Copy(runtime + "source_repository.bzl", "source_repository.bzl");
         WorkerWrite("global.json", new { sdk = new { version = "11.0.101", rollForward = "disable" } });
         var metadata = new Uri(Env("SDK_METADATA")).AbsoluteUri;
         Replace("MODULE.bazel", "dotnet.sdk(", $"dotnet.sdk(platforms = [\"linux-arm64\"], metadata_urls = [\"{metadata}\"],");
-        Write("native/Task.csproj", """
-            <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType><StartupObject>NativePreparation</StartupObject></PropertyGroup></Project>
-            """ + "\n");
         Write("native/BUILD.bazel", """
-            load(":native_action.bzl", "native_graph_driver")
             load(":native_inputs.bzl", "native_inputs")
-            native_graph_driver(name="driver",sources=["NativePreparation.cs"])
             native_inputs(name="sources",commit="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
             """ + "\n");
         Write(BuildFile, "exports_files([\"source_repository.bzl\"])\n");
@@ -32,10 +25,6 @@ internal sealed partial class Scenario
             runtime_source=use_repo_rule("//:source_repository.bzl","runtime_source")
             """ + "\n");
         var template = Read("MODULE.bazel");
-        Write("native/driver-contract.json", """
-            {"Version":1,"Entry":"Task.csproj","SdkVersion":"11.0.101","Properties":{"Configuration":"Release"},"SharedInputs":[],
-            "Projects":{"Task.csproj":{"Inputs":["Task.csproj","NativeBuild.cs","NativePreparation.cs"],"OutputDirectories":["bin/Release/net11.0","obj/Release/net11.0"]}}}
-            """);
         const string sources = "//native:sources", tar = "bazel-bin/native/sources.tar", version = "bazel-bin/native/versions/_version.c";
         const string commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", brotli = "src/native/external/brotli/";
         var cache = "--disk_cache=" + Scratch + "/cache";

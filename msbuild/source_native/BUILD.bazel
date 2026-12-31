@@ -20,7 +20,7 @@ load(":worker.bzl", "MANAGED_WORKER", "NATIVE_WORKER", "SOURCE_WORKER")
 
 _FILES = glob([
     "*.bzl",
-    "*.cs.txt",
+    "*.sh",
 ])
 
 exports_files(_FILES)

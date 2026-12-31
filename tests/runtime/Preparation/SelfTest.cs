@@ -139,11 +139,8 @@ internal static partial class Preparation
         Application(root, native, false, sdk);
         foreach (var name in new[] { "native", "libraries", "host" })
         {
-            var contract = Read(Combine(root, name, "driver-contract.json"));
-            Require(JsonNode.DeepEquals(contract, Read(Combine(native, name, "driver-contract.json"))) &&
-                Strings(contract["Projects"]!["Task.csproj"]!["OutputDirectories"]).SequenceEqual(["bin/Release/net11.0", "obj/Release/net11.0"]),
-                "Changed native driver contract");
-            Require(File.ReadAllBytes(Combine(root, name, "native_action.bzl")).SequenceEqual(File.ReadAllBytes(Combine(Root, "msbuild/source_native/native_action.bzl"))), "Changed native action");
+            Require(File.ReadAllBytes(Combine(root, name, "BUILD.bazel")).SequenceEqual(File.ReadAllBytes(Combine(native, name, "BUILD.bazel"))),
+                "Changed native worker declaration");
         }
         Require(File.ReadAllText(Combine(root, "BUILD.bazel")).Contains(WorkerPin), "Missing worker manifest digest");
         var graph = Read(Combine(root, "app/contract.json"));

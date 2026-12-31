@@ -112,10 +112,8 @@ def _runtime_layout(env, target):
 def _native_sources(env, target):
     build = action(target, "RuntimeNativeSources")
     env.expect.that_str(build.argv[2]).equals("runtime-native-sources")
-    env.expect.that_str(build.argv[3]).equals(build.argv[0])
-    env.expect.that_str(build.argv[4]).contains("sdk_subset_single_host.layout/Task.dll")
-    env.expect.that_collection([file.path for file in build.inputs.to_list()]).contains(build.argv[4].removesuffix("/Task.dll"))
-    env.expect.that_collection(build.argv[6:8]).contains_exactly(["rev", "11.0.1"])
+    env.expect.that_str(build.argv[3]).equals("tests/analysis/dotnet")
+    env.expect.that_collection(build.argv[4:6]).contains_exactly(["rev", "11.0.1"])
 
 def _legacy(env, target):
     inputs = paths(action(target, "SourcePackSdkLayout").inputs)
@@ -164,7 +162,7 @@ def sdk_subset_tests(name):
             analysis_test(name = name + "_" + kind + ("_replaced" if replaced else "_default"), targets = {"layout": ":" + layout + "_layout", "base": ":" + typed + "_forwarded"}, config_settings = settings, impl = lambda env, targets, tree = kind == "source", replaced = replaced: _subsets(env, targets, tree, replaced))
     msbuild_layout(name = "sdk_subset_single_host", paths = {"dotnet": "11.0.1/runtimes/linux-arm64/native/apphost"}, tags = ["manual"])
     source_runtime_layout(name = "sdk_subset_runtime_layout", controller = ":fake_sdk", sdk = ":sdk_subset_source_forwarded", revision = "rev", tags = ["manual"])
-    runtime_native_sources(name = "sdk_subset_native_sources", archive = "dotnet", driver = ":sdk_subset_single_host", revision = "rev", version = "11.0.1", tags = ["manual"])
+    runtime_native_sources(name = "sdk_subset_native_sources", archive = "dotnet", revision = "rev", version = "11.0.1", tags = ["manual"])
     analysis_test(name = name + "_runtime_layout", target = ":sdk_subset_runtime_layout", config_settings = settings, impl = _runtime_layout)
     analysis_test(name = name + "_native_sources", target = ":sdk_subset_native_sources", config_settings = settings, impl = _native_sources)
     bootstrap_product(name = "sdk_subset_host_view", actual = ":sdk_subset_single_host", bootstrap = str(Label(":toolchain")), tags = ["manual"])

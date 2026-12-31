@@ -8,6 +8,11 @@ exports_files(
     visibility = ["//tests/managed:__pkg__"],
 )
 
+exports_files(
+    ["NativeVersions.cs"],
+    visibility = ["//tests/runtime:__pkg__"],
+)
+
 # sdk_runner takes these explicit inputs from generated SDK repositories.
 exports_files(
     ["ArtifactTools.csproj"],

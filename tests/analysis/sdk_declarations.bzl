@@ -19,7 +19,6 @@ def _check(env, targets, managed, zstd, labels):
         env.expect.that_str(str(targets[target][attribute])).equals(labels[expected] if expected.startswith("@") else expected)
 
     text("sdk", "actual", "@producer//:archive")
-    text("driver", "actual", "@producer//:driver")
     env.expect.that_collection(targets["evidence"]["srcs"]).contains_exactly([labels["@producer//:layout"]])
     text("evidence", "output_group", "profile")
     text("smoke", "graph", ":graph")
@@ -79,7 +78,6 @@ def sdk_declaration_test(name, managed = False, zstd = False):
     labels = {label: str(native.package_relative_label(label)) for label in [
         "@zstd//:zstd_cli",
         "@producer//:archive",
-        "@producer//:driver",
         "@producer//:layout",
         "@producer//:controller",
         "@platforms//os:linux",

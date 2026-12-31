@@ -2,28 +2,6 @@
 
 def _repository(ctx):
     ctx.download(url = ctx.attr.url, sha256 = ctx.attr.sha256, output = "runtime.tar.gz")
-    inputs = ["Task.csproj", "NativeBuild.cs", "NativePreparation.cs"]
-    ctx.file("NativeBuild.cs", ctx.read(ctx.attr._driver), executable = False)
-    ctx.file("NativePreparation.cs", ctx.read(ctx.attr._preparation), executable = False)
-    ctx.file("Task.csproj", """<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
-    <OutputType>Exe</OutputType>
-    <StartupObject>NativePreparation</StartupObject>
-  </PropertyGroup>
-</Project>
-""", executable = False)
-    ctx.file("driver-contract.json", json.encode({
-        "Version": 1,
-        "Entry": "Task.csproj",
-        "SdkVersion": "11.0.101",
-        "Properties": {"Configuration": "Release"},
-        "SharedInputs": [],
-        "Projects": {"Task.csproj": {
-            "Inputs": inputs,
-            "OutputDirectories": ["bin/Release/net11.0", "obj/Release/net11.0"],
-        }},
-    }), executable = False)
     ctx.file("BUILD.bazel", """load(%s, "runtime_products")
 runtime_products(name="source_archive", architecture=%s, revision=%s, version=%s)
 """ % (json.encode(str(Label("//msbuild/source_runtime:native_product.bzl"))), json.encode(ctx.attr.architecture), json.encode(ctx.attr.revision), json.encode(ctx.attr.version)))
@@ -37,8 +15,6 @@ _native_repo = repository_rule(
         "url": attr.string(mandatory = True),
         "sha256": attr.string(mandatory = True),
         "version": attr.string(mandatory = True),
-        "_driver": attr.label(default = Label("//msbuild/source_native:NativeBuild.cs.txt")),
-        "_preparation": attr.label(default = Label("//msbuild/source_native:NativePreparation.cs.txt")),
     },
 )
 

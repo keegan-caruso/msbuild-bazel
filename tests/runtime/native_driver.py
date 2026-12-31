@@ -4,14 +4,6 @@ from pathlib import Path
 import shutil
 
 
-def write_contract(folder, sources=()):
-    (folder / 'driver-contract.json').write_text(json.dumps(dict(
-        Version=1, Entry='Task.csproj', SdkVersion='11.0.101',
-        Properties=dict(Configuration='Release'), SharedInputs=[],
-        Projects={'Task.csproj': dict(Inputs=['Task.csproj', 'NativeBuild.cs', *sources],
-                                   OutputDirectories=['bin/Release/net11.0', 'obj/Release/net11.0'])}), indent=2) + '\n')
-
-
 COMMIT = 'e90aefe1c96f1632dd6892fb72fc179ef60d64a6'
 _RECIPE = json.loads(Path(__file__).with_name('native_recipe.json').read_text())
 CORECLR, LIBRARIES, HOST = (_RECIPE[name] for name in ('coreclr', 'libraries', 'host'))
@@ -48,24 +40,9 @@ def build_recipe(component, commit, architecture='arm64', jobs=4, ninja=True, pr
     return products, prefix + '\n'.join(lines) + '\n'
 
 
-def write_driver(folder, preparation=False, project=None):
-    here = Path(__file__).parents[2] / 'msbuild/source_native'
-    sources = ['NativePreparation.cs'] if preparation else []
-    for name in ['NativeBuild.cs', *sources]:
-        shutil.copyfile(here / (name + '.txt'), folder / name)
-    shutil.copyfile(here / 'native_action.bzl', folder / 'native_action.bzl')
-    if project:
-        shutil.copyfile(project, folder / 'Task.csproj')
-    else:
-        startup = '<StartupObject>NativePreparation</StartupObject>' if preparation else ''
-        (folder / 'Task.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType>' + startup + '</PropertyGroup></Project>')
-    write_contract(folder, sources)
-
-
 def write_build(folder, products, groups=None):
-    lines = ['load(":native_action.bzl","native_graph_driver","native_runtime")',
-             'native_graph_driver(name="driver")',
-             'native_runtime(name="runtime",driver=":driver",script="build-native.sh",source_archive="source.tar",products=' + json.dumps(products) + ',visibility=["//visibility:public"])']
+    lines = ['load("@rules_msbuild//msbuild/source_native:native_action.bzl","native_runtime")',
+             'native_runtime(name="runtime",script="build-native.sh",source_archive="source.tar",products=' + json.dumps(products) + ',visibility=["//visibility:public"])']
     lines += ['filegroup(name=' + json.dumps(group) + ',srcs=[":runtime"],output_group=' + json.dumps(group) + ',visibility=["//visibility:public"])' for group in (products if groups is None else groups)]
     (folder / 'BUILD.bazel').write_text('\n'.join(lines) + '\n')
 
@@ -109,7 +86,6 @@ def _archive(folder, component, jobs, ninja, product, origin, versions=None, che
             for name in ['_version.h', 'runtime_version.h']:
                 add('artifacts/obj/' + name, (versions/name).read_bytes())
     core = component == 'coreclr'
-    write_driver(folder, project=None if core else origin/'Task.csproj')
     groups = ['coreclr', 'jit', 'host']
     write_build(folder, products, groups + sorted(products.keys() - set(groups)) if core else None)
     print(json.dumps(dict(products=products, sourceFiles=len(paths) if core else None)))

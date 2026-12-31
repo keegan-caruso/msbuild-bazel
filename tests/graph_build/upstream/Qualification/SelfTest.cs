@@ -31,7 +31,7 @@ internal static partial class Program
         var root = Combine(temp, "producer");
         var target = Combine(temp, "consumer");
         var sync = Combine(temp, "sync");
-        foreach (var file in SyncFiles.Concat(ProductFiles).Concat(["Code.cs", "app/Code.cs", "native/Task.cs",
+        foreach (var file in SyncFiles.Concat(ProductFiles).Concat(["Code.cs", "app/Code.cs",
             "bazel-bin/output.dll", "app/bin/App.dll", "native/obj/Task.dll"]))
         {
             var path = Combine(root, file);
@@ -41,7 +41,7 @@ internal static partial class Program
         File.WriteAllText(Combine(root, "MODULE.bazel"),
             "local_path_override(module_name=\"rules_msbuild\",path=\"/producer/rules\")\n" +
             "runtime_source(urls=[\"file:///producer/source.tar.gz\", \"https://example.invalid/source.tar.gz\"])");
-        foreach (var (file, source) in new[] { (GraphContract, "Code.cs"), ("app/contract.json", "Code.cs"), ("native/driver-contract.json", "Task.cs") })
+        foreach (var (file, source) in new[] { (GraphContract, "Code.cs"), ("app/contract.json", "Code.cs") })
             Write(Combine(root, file), new { SharedInputs = Array.Empty<string>(), Projects = new { Project = new { Inputs = new[] { source } } } });
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(Combine(root, "native/coreclr.sh"), (UnixFileMode)493);
         Publish(root, target, DeclaredInputs(root));
