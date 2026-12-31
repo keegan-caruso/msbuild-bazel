@@ -1,11 +1,12 @@
 """Cache synchronization only when the complete source workspace is declared."""
 
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
+load(":closure.bzl", "closure_node")
 load(":defaults.bzl", "ACTION_ENV", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node", "single_node_resources")
-load(":group_metadata.bzl", "group_scopes", "group_selection_errors")
+load(":group_metadata.bzl", "group_scopes", "group_selection_errors", "source_sets")
 load(":artifact_tools.bzl", "managed_launcher_env", "target_sdk")
-load(":paths.bzl", "TOOLCHAIN", "quote", "runfile")
-load(":providers.bzl", "MSBuildCompileMembershipInfo")
+load(":paths.bzl", "TOOLCHAIN", "quote", "runfile", "safe_relative_path")
+load(":providers.bzl", "MSBuildCompileMembershipInfo", "MSBuildContractInfo")
 load(":shell_launcher.bzl", "runfiles_prelude", "shell_default_info")
 
 QUALIFICATION_FLAGS = {
@@ -68,6 +69,17 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
         content.add("]")
         ctx.actions.write(stage, content)
 
+    metadata = dict(
+        configuration = ctx.attr.configuration,
+        framework = ctx.attr.framework,
+        dotnet = tc.dotnet,
+        sdk = tc.sdk,
+        sdk_identity = tc.sdk_identity,
+        sdk_version = tc.sdk_version,
+        package_lock = ctx.attr.package_lock,
+        restore_sources_only = not (ctx.attr.inputs or ctx.attr.build_inputs or ctx.attr.bindings or ctx.attr.package_inputs or ctx.attr.package_locks),
+        compile_placeholders = ctx.attr.qualification in ["membership", "inferred"],
+    )
     if ctx.attr.group:
         group = ctx.attr.group[ProjectGroupInfo]
         scopes = group_scopes(group)
@@ -88,49 +100,51 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
                 contracts = contracts,
                 plans = {label: scope.plan for label, scope in scopes.items()},
                 selection_errors = group_selection_errors(scopes),
-                configuration = ctx.attr.configuration,
-                framework = ctx.attr.framework,
-                dotnet = tc.dotnet,
-                sdk = tc.sdk,
-                sdk_identity = tc.sdk_identity,
-                sdk_version = tc.sdk_version,
-                package_lock = ctx.attr.package_lock,
-                restore_sources_only = not (ctx.attr.inputs or ctx.attr.build_inputs or ctx.attr.bindings or ctx.attr.package_inputs or ctx.attr.package_locks),
-                compile_placeholders = ctx.attr.qualification in ["membership", "inferred"],
+                **metadata,
             ),
         ]
     else:
-        prepared = _prepare(ctx, tc, payload, manifest, bound_files, validations, stage)
+        files = ctx.files.srcs
+        _validate_sources(ctx, files)
+        srcs = depset(files)
+        sources = source_sets(files)
+        scope = struct(srcs = srcs, source_set = sources, projects = ctx.attr.projects)
+        prepared = _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope)
         if ctx.attr._publish:
             return sync_launcher(ctx, tc, payload, prepared = prepared)
-        providers = [DefaultInfo(files = depset([prepared]))]
+        providers = [
+            DefaultInfo(files = depset([prepared])),
+            coverage_common.instrumented_files_info(ctx, source_attributes = ["srcs"], extensions = ["cs"]),
+            MSBuildContractInfo(
+                projects = ctx.attr.projects,
+                srcs = srcs,
+                source_set = sources,
+                source_node = closure_node(prepared, files, []),
+                **metadata,
+            ),
+        ]
     if ctx.attr.qualification == "membership":
         providers.append(MSBuildCompileMembershipInfo())
     return providers
 
-def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope = None):
-    srcs = scope.srcs if scope else ctx.files.srcs
-    if not scope and not srcs:
+def _validate_sources(ctx, files):
+    if not files:
         fail("Cached sync requires a nonempty srcs workspace snapshot")
-    compile_placeholders = ctx.attr.qualification in ["membership", "inferred"]
-    content = []
-    source_inputs = (scope.source_set.content if compile_placeholders else scope.srcs) if scope else depset()
-    for file in ([] if scope else srcs):
+    for file in files:
         if file.is_directory or not file.is_source or file.owner.repo_name != ctx.label.repo_name or file.owner.package:
             fail("sync srcs require authored files from the root Bazel package; use inputs for producers")
-        path = file.owner.name
-        if path in ["graph.generated.json", "graph.generated.bzl"]:
+        if file.path in ["graph.generated.json", "graph.generated.bzl"]:
             fail("Exclude graph.generated.json and graph.generated.bzl from sync srcs")
-
-        # The parameter file below keys Sync on membership. Build still
-        # receives each Compile file as an ordinary content input.
-        if not compile_placeholders or not path.endswith(".cs"):
-            content.append(file)
-        if path != file.path:
+        if file.path != file.owner.name or not safe_relative_path(file.path):
             fail("Expected a workspace-relative sync source: " + file.path)
 
+def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope):
+    # The parameter file always includes Compile paths. Build still receives
+    # each Compile file as a content input when Sync only needs membership.
+    source_inputs = scope.source_set.content if ctx.attr.qualification in ["membership", "inferred"] else scope.srcs
+
     # Build-time consumers need only JSON; runnable publishers retain both files.
-    if scope:
+    if ctx.attr.group:
         group_name = scope.name.replace("%", "%25").replace("/", "%2F")
         directory = ctx.label.name + ".sync-groups/" + group_name
     else:
@@ -150,8 +164,8 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
     restricted = single_node(ctx)
     if restricted:
         environment[SINGLE_NODE_ENV] = "1"
-    inputs = content + [manifest]
-    if scope:
+    inputs = [manifest]
+    if ctx.attr.group:
         inputs.append(scope.plan)
         flags.extend(["--group-plan", scope.plan])
     if stage:
@@ -166,13 +180,13 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
         resource_set = (single_node_resources if restricted else graph_resources) if "--resolve-references" in QUALIFICATION_FLAGS[ctx.attr.qualification] else None,
         execution_requirements = {"block-network": "1"},
         mnemonic = "MSBuildSyncPrepare",
-        progress_message = "Qualifying MSBuild group %s" % scope.name if scope else "Qualifying declared MSBuild graph %s" % ctx.label,
+        progress_message = "Qualifying MSBuild group %s" % scope.name if ctx.attr.group else "Qualifying declared MSBuild graph %s" % ctx.label,
     )
 
     # Let Bazel expand the declared file list, including on standalone
     # execution where enumerating the execroot would leak other inputs.
     paths = ctx.actions.args()
-    paths.add_all(srcs, expand_directories = False)
+    paths.add_all(scope.srcs, expand_directories = False)
     paths.set_param_file_format("multiline")
     paths.use_param_file("%s", use_always = True)
     prefix = ctx.actions.args()
@@ -180,7 +194,7 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope 
     prefix.add("prepare")
     arguments = ctx.actions.args()
     arguments.add_all([destination, stage if stage else "-", manifest, ctx.file.mappings if ctx.file.mappings else "-", tc.dotnet.dirname + "/sdk/" + tc.sdk_version], expand_directories = False)
-    arguments.add_all(scope.projects if scope else ctx.attr.projects, expand_directories = False)
+    arguments.add_all(scope.projects, expand_directories = False)
     arguments.add_all(flags, expand_directories = False)
     ctx.actions.run(
         executable = tc.dotnet,
