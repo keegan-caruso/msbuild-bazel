@@ -45,7 +45,7 @@ def _adapter(ctx):
     )
     return [DefaultInfo(files = depset([output]))]
 
-_test_adapter = rule(
+managed_tool = rule(
     implementation = _adapter,
     toolchains = [],
     attrs = {
@@ -68,7 +68,7 @@ def test_adapter(name, project = None, srcs = None, packages = None, sdk = None,
         sdk: Optional SDK files for a pinned control.
         dotnet: Corresponding SDK host.
     """
-    _test_adapter(
+    managed_tool(
         name = name,
         testonly = True,
         sdk = sdk,

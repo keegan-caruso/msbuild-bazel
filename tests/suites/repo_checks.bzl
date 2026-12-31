@@ -3,7 +3,7 @@
 load("@rules_pkg//pkg:providers.bzl", "PackageFilesInfo")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV")
+load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "MSBuildSdkLayoutInfo")
 
 def dotnet_tool_check(name, project, srcs):
     """Run -warnaserror Release build and dotnet format check inside Bazel.
@@ -30,7 +30,20 @@ def dotnet_tool_check(name, project, srcs):
         ],
     )
 
-_METADATA = attr.label(default = Label(":release_metadata"), executable = True, cfg = "exec")
+_METADATA = {
+    "_metadata": attr.label(default = Label(":release_metadata"), allow_single_file = True, cfg = "exec"),
+    "_sdk": attr.label(default = "@test_dotnet//:files", providers = [MSBuildSdkLayoutInfo], cfg = "exec"),
+}
+
+def _metadata(ctx, arguments, **kwargs):
+    sdk = ctx.attr._sdk[MSBuildSdkLayoutInfo]
+    ctx.actions.run(
+        executable = sdk.dotnet,
+        tools = depset([ctx.file._metadata], transitive = [sdk.host_runtime]),
+        arguments = [ctx.file._metadata.path + "/Release.dll"] + arguments,
+        env = DOTNET_ISOLATED_ENV,
+        **kwargs,
+    )
 
 
 _TAR = dict(
@@ -62,8 +75,8 @@ _source_files = rule(
 def _registry_files_impl(ctx):
     source = ctx.actions.declare_file(ctx.label.name + "/source.json")
     version = ctx.attr.version
-    ctx.actions.run(
-        executable = ctx.executable._metadata,
+    _metadata(
+        ctx,
         arguments = ["source", source.path, version, ctx.file.archive.path],
         inputs = [ctx.file.archive],
         outputs = [source],
@@ -79,21 +92,20 @@ def _registry_files_impl(ctx):
 
 _registry_files = rule(
     implementation = _registry_files_impl,
-    attrs = {
+    attrs = _METADATA | {
         "version": attr.string(mandatory = True),
         "archive": attr.label(allow_single_file = True, mandatory = True),
         "module_file": attr.label(allow_single_file = True, mandatory = True),
         "metadata": attr.label(allow_single_file = True, mandatory = True),
         "presubmit": attr.label(allow_single_file = True, mandatory = True),
-        "_metadata": _METADATA,
     },
 )
 
 def _release_bundle_impl(ctx):
     output = ctx.actions.declare_directory(ctx.label.name)
     arguments = ["bundle", output.path] + [f.path for f in ctx.files.archives]
-    ctx.actions.run(
-        executable = ctx.executable._metadata,
+    _metadata(
+        ctx,
         arguments = arguments,
         inputs = ctx.files.archives,
         outputs = [output],
@@ -103,11 +115,25 @@ def _release_bundle_impl(ctx):
 
 _release_bundle = rule(
     implementation = _release_bundle_impl,
-    attrs = {
+    attrs = _METADATA | {
         "archives": attr.label_list(mandatory = True),
-        "_metadata": _METADATA,
     },
 )
+
+def _bundle_test(name, bundle, command, args = [], data = [], tags = []):
+    sh_test(
+        name = name,
+        size = "small",
+        srcs = ["run_tool.sh"],
+        args = [
+            "$(rootpath @test_dotnet//:dotnet)",
+            "$(rootpath :release_metadata)/Release.dll",
+            command,
+            "$(rootpath :%s)" % bundle,
+        ] + args,
+        data = [":" + bundle, ":release_metadata", "@test_dotnet//:dotnet", "@test_dotnet//:files"] + data,
+        tags = tags,
+    )
 
 def release_bundle(name, srcs, module_file, metadata, presubmit, tags = []):
     """Package the public rules and registry entry for the current module.
@@ -153,3 +179,11 @@ def release_bundle(name, srcs, module_file, metadata, presubmit, tags = []):
         **_TAR,
     )
     _release_bundle(name = name, archives = [":" + name + "_source", ":" + name + "_registry"], tags = tags)
+
+    _bundle_test(
+        name + "_test",
+        name,
+        "check-source",
+        args = [version, "$(rootpaths :%s_files)" % name],
+        data = [":" + name + "_files", ":" + name + "_registry_files"],
+    )
