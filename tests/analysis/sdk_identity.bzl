@@ -1,10 +1,11 @@
 """SDK identity controls across Sync, Restore, external and direct builds."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "MSBuildGraphInfo", "msbuild_graph")
+load("//msbuild:defs.bzl", "MSBuildGraphInfo")
 load("//msbuild:graph.bzl", "msbuild_graph_generated")
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo")
-load("//msbuild/testing:defs.bzl", "MSBuildGraphRestoreInfo", "RunnerSdkInfo")
+load("//msbuild/testing:defs.bzl", "msbuild_graph")
+load("//msbuild/testing:internal.bzl", "MSBuildGraphRestoreInfo", "RunnerSdkInfo")
 load(":helpers.bzl", "action", "failure_test")
 
 def _payload(ctx):
@@ -105,7 +106,7 @@ def sdk_identity_tests(name):
         msbuild_graph(name = prefix + "_group", contract = ":" + prefix + "_sync", group = ":product_leaf_contract", **common)
         msbuild_graph(name = prefix + "_group_external", contract = ":product_left_contract", external_projects = [":" + prefix + "_external"], **common)
         msbuild_graph_generated(name = prefix + "_prepared", contract = "contract.json", srcs = ["App.csproj", "Source.cs"], restore = ":" + prefix + "_restore", **dict(common, split_outputs = False))
-        msbuild_graph(name = prefix + "_direct", contract = ":product_leaf_contract", runner = ":" + prefix + "_runner", sandbox_inputs = True, split_outputs = True, tags = ["manual"])
+        msbuild_graph(name = prefix + "_direct", contract = ":product_leaf_contract", runner = ":" + prefix + "_runner", cache_restore = False, sandbox_inputs = True, split_outputs = True, tags = ["manual"])
         msbuild_graph(name = prefix + "_cached", contract = ":product_leaf_contract", runner = ":" + prefix + "_runner", cache_restore = True, split_outputs = True, tags = ["manual"])
         msbuild_graph_generated(
             name = prefix + "_ordinary_external",

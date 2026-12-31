@@ -89,7 +89,7 @@ internal sealed partial class Scenario
         WorkerWrite("mappings.json", new { projectDefaults = new { evaluationItems = new[] { "DiscoveryFiles" },
             referenceBoundary = true, documents = WorkerDocs(DirectoryTargets, hooks.Select(h => "Observe" + h).ToArray()) } });
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_sync")
             msbuild_sync(name="sync",mappings="mappings.json",projects=["P2/P2.csproj"],srcs=glob(["P*/**","global.json","Directory.Build.*"]),qualification="auto")
             """ + "\n");
         WorkerSync();
@@ -131,7 +131,7 @@ internal sealed partial class Scenario
         WorkerWrite("mappings.json", new { projectDefaults = new { referenceBoundary = true, preparedRestore = true,
             documents = WorkerDocs(DirectoryTargets, "RestoreWalkProbe", "RestoreRootProbe") } });
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_sync")
             msbuild_sync(name="sync", projects=["P2/P2.csproj", "Other/Other.csproj"], mappings="mappings.json", qualification="auto")
             """ + "\n");
         var log = Bazel("run", "//:sync");

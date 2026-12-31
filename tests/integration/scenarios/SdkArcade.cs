@@ -113,7 +113,7 @@ internal sealed partial class Scenario
             msbuild_graph_output(name="library_package", graph=":graph", path="artifacts/packages/Release/Shipping/Library.1.2.4-dev.nupkg")
             msbuild_nuget_package(name="built_library", package_id="Library", version="1.2.4-dev", archive=":library_package")
             msbuild_package_lock(name="built_lock", packages=[":built_library"])
-            msbuild_sync(name="package_sync", projects=["Consumer/Consumer.csproj"], package_lock=":built_lock", qualification="auto", mappings="consumer-mappings.json")
+            msbuild_sync(name="package_sync", projects=["Consumer/Consumer.csproj"], package_lock=":built_lock", mappings="consumer-mappings.json")
 
             """);
         Bazel(["run", "//:package_sync", ..options]);

@@ -208,22 +208,21 @@ def msbuild_init(name, **kwargs):
     """Expose ProjectSync's create-only workspace initializer."""
     _sync(name = name, projects = [], command = "init", **kwargs)
 
-def msbuild_sync(name, projects = None, *, srcs = None, qualification = None, **kwargs):
+def msbuild_sync(name, projects = None, *, srcs = None, **kwargs):
     """Publish graph.generated.json and graph.generated.bzl with bazel run.
 
     Args:
         name: Runnable target name, conventionally sync.
         projects: Workspace-relative project paths or a single .sln/.slnx.
         srcs: Optional complete authored workspace snapshot for cacheable preparation.
-        qualification: auto (offline Restore and reference qualification), restore
-            (Restore only), inferred (strict locked C# inference), or none (evaluation only).
-            Defaults to auto with srcs or a package inventory, otherwise none.
         **kwargs: Optional mappings, inputs, build_inputs, bindings, package_lock,
             package_locks, package_inputs, configuration, framework and common Bazel attributes.
     """
-    _declare_sync(_sync, name, projects, srcs, qualification, **kwargs)
+    if "qualification" in kwargs:
+        fail("msbuild_sync selects qualification automatically. Remove qualification.")
+    _declare_sync(_sync, name, projects, srcs, None, **kwargs)
 
-def msbuild_contract(name, projects = None, *, srcs = None, group = None, qualification = "auto", **kwargs):
+def msbuild_contract(name, projects = None, *, srcs = None, group = None, **kwargs):
     """Build a JSON contract for msbuild_graph without publishing workspace files.
 
     Args:
@@ -231,16 +230,24 @@ def msbuild_contract(name, projects = None, *, srcs = None, group = None, qualif
         projects: Workspace-relative project paths or a single .sln/.slnx. Omit with group.
         srcs: Complete authored workspace snapshot. Exclude generated declarations and outputs.
         group: Root msbuild_project_group supplying projects and sources instead.
-        qualification: As for msbuild_sync, plus membership for plain package-free
-            C# projects. Membership keys preparation on Compile paths instead of contents.
         **kwargs: Same optional bindings, configuration and Bazel attributes as msbuild_sync.
     """
+    if "qualification" in kwargs:
+        fail("msbuild_contract selects qualification automatically. Remove qualification.")
+    _declare_sync(_contract, name, projects, srcs, None, group = group, **kwargs)
+
+def sync_for_testing(name, projects = None, *, srcs = None, qualification = None, **kwargs):
+    """Exercise a specific Sync mode in repository tests."""
+    _declare_sync(_sync, name, projects, srcs, qualification, **kwargs)
+
+def contract_for_testing(name, projects = None, *, srcs = None, group = None, qualification = None, **kwargs):
+    """Exercise a specific contract qualification mode in repository tests."""
     _declare_sync(_contract, name, projects, srcs, qualification, group = group, **kwargs)
 
 def _declare_sync(target, name, projects, srcs, qualification, group = None, package_lock = None, package_locks = [], package_inputs = [], **kwargs):
     for option in ["contract_only", "package_build", "resolve_references", "infer_references", "compile_membership", "qualification_cache", "seed_build_cache"]:
         if option in kwargs:
-            fail("%s was retired. Use msbuild_contract for build-time JSON and qualification to select Sync behavior." % option)
+            fail("%s was retired. Use msbuild_contract for build-time JSON." % option)
     require_static(projects = projects, group = group, srcs = srcs, qualification = qualification, package_lock = package_lock)
     if "command" in kwargs or "nuget_update" in kwargs:
         fail("Use msbuild_init, msbuild_update or msbuild_nuget_update for workspace commands")
@@ -255,7 +262,16 @@ def _declare_sync(target, name, projects, srcs, qualification, group = None, pac
     projects = projects or []
     if qualification == None:
         require_static(package_locks = package_locks)
-        qualification = "auto" if package_lock or package_locks or srcs or group else "none"
+
+        # Membership is safe only for a closed C# snapshot. ProjectSync verifies
+        # the authored documents before accepting placeholder source files.
+        plain = target == _contract and not (package_lock or package_locks or package_inputs or
+                                             kwargs.get("mappings") or kwargs.get("inputs") or
+                                             kwargs.get("build_inputs") or kwargs.get("bindings"))
+        if plain and all([project.endswith(".csproj") for project in projects]):
+            qualification = "membership"
+        else:
+            qualification = "auto" if package_lock or package_locks or srcs or group else "none"
     if qualification not in QUALIFICATION_FLAGS:
         fail("qualification must be one of: " + ", ".join(QUALIFICATION_FLAGS.keys()))
     if qualification == "membership":

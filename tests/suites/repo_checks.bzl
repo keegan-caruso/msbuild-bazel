@@ -3,7 +3,7 @@
 load("@rules_pkg//pkg:providers.bzl", "PackageFilesInfo")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV", "MSBuildSdkLayoutInfo")
+load("//msbuild/testing:internal.bzl", "DOTNET_ISOLATED_ENV", "MSBuildSdkLayoutInfo")
 
 def dotnet_tool_check(name, project, srcs):
     """Run -warnaserror Release build and dotnet format check inside Bazel.

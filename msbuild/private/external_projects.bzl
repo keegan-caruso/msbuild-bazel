@@ -281,7 +281,7 @@ def _group_project_json(record):
     return [json.encode(path) for path in record.projects]
 
 def _select_group(ctx, info, graphs, tc):
-    if not ctx.attr.split_outputs or ctx.attr.target != "Build" or ctx.attr.entry_projects or ctx.attr.project_roots or ctx.attr.partition_contracts or ctx.attr.retain_intermediates or ctx.attr.contract_json:
+    if ctx.attr.target != "Build" or ctx.attr.entry_projects or ctx.attr.project_roots or ctx.attr.partition_contracts or ctx.attr.retain_intermediates or ctx.attr.contract_json:
         fail("Split group contracts require an ordinary Build with group-derived project selection")
     if ctx.attr.input_paths or ctx.attr.source_root or ctx.attr.bindings or ctx.attr.packages:
         fail("Split group contracts require authored project sources and SDK reference boundaries")
@@ -371,7 +371,7 @@ def select_projects(ctx, graphs, tc, group = None):
     Returns:
       The selected Build inputs, outputs and external product bindings.
     """
-    if group and (ctx.attr.split_outputs or graphs):
+    if group:
         return _select_group(ctx, group, graphs, tc)
     entries = ctx.attr.entry_projects
     if not entries:

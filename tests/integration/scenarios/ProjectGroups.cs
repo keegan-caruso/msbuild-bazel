@@ -18,7 +18,8 @@ internal sealed partial class Scenario
         Write("mappings.json", """{"projectDefaults":{"properties":{"Flavor":"full"}}}""");
 
         const string declarations = """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_project_group", "msbuild_contract")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_project_group")
+            load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")
 
             LEFT_DEPS = [":leaf"]
 
@@ -196,7 +197,7 @@ internal sealed partial class Scenario
         Delete("Directory.Build.props", "GroupRefs.props");
         Diamond();
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_project_group", "msbuild_contract")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract", "msbuild_graph", "msbuild_project_group")
 
             msbuild_project_group(name = "leaf", projects = ["Leaf/Leaf.csproj"], framework = "net11.0",
                 srcs = glob(["Leaf/*"]))
@@ -207,14 +208,17 @@ internal sealed partial class Scenario
             msbuild_project_group(name = "app", projects = ["App/App.csproj"], framework = "net11.0",
                 srcs = glob(["App/*"]), deps = [":left", ":right"], executable_projects = ["App/App.csproj"])
 
-            msbuild_contract(name = "membership", group = ":app", qualification = "membership")
-            msbuild_graph(name = "member_build", contract = ":membership", group = ":left", cache_restore = True)
-            msbuild_graph(name = "invalid_pack", contract = ":membership", group = ":left", target = "Pack",
+            msbuild_contract(name = "membership", group = ":app")
+            msbuild_graph(name = "member_build", contract = ":membership", group = ":left")
+            msbuild_graph(name = "member_publish", contract = ":membership", group = ":app", target = "Publish")
+            msbuild_graph(name = "member_pack", contract = ":membership", group = ":left", target = "Pack",
                 srcs = glob(["Left/*", "Leaf/*"]))
 
             """);
         CheckGroupActions("//:membership", "+group_contracts", "app", "leaf", "left", "right");
-        Contains(Fails("build", "//:invalid_pack", "--jobs=1"), "membership contracts require an ordinary Build target");
+        Bazel("build", "//:member_pack", "//:member_publish", "--jobs=1");
+        Check(File.Exists("bazel-bin/member_publish.graph/workspace/App/bin/Release/net11.0/publish/App.dll"),
+            "Membership Publish did not stage the executable");
 
         string leftContract = GroupContract("membership", "left");
         string digest = Hash(leftContract);

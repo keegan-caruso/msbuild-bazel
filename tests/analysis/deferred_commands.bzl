@@ -2,7 +2,7 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild/source_sdk:source_action.bzl", "sdk_layout", "sdk_zstd", "source_sdk")
-load("//msbuild/testing:defs.bzl", "NATIVE_TOOLS", "SHELL_TOOLCHAIN", "run_staged_graph")
+load("//msbuild/testing:internal.bzl", "NATIVE_TOOLS", "SHELL_TOOLCHAIN", "run_staged_graph")
 load(":helpers.bzl", "action", "failure_test", "request")
 
 _CommandInfo = provider("Files used by the graph command fixture.", fields = ["source", "tree", "output"])

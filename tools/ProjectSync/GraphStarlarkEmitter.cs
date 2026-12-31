@@ -11,7 +11,7 @@ internal static class GraphStarlarkEmitter
     internal const string ContractName = "graph.generated.json";
     internal const string BuildName = "graph.generated.bzl";
     internal const string AppGraphSignature =
-        "def app_graph(name = \"app\", target = \"Build\", debug_binlog = False, *, debug_source_root = \"\", retain_intermediates = False, split_outputs = False, partitions = \"default\", cache_restore = None, sandbox_inputs = None, runner = None, env = {}, args = []):\n";
+        "def app_graph(name = \"app\", target = \"Build\", debug_binlog = False, *, debug_source_root = \"\", retain_intermediates = False, managed_sdk = None, split_outputs = None, partitions = \"default\", cache_restore = None, env = {}, args = []):\n";
 
     internal static StarlarkEmission Emit(
         EvaluatedGraph evaluated,
@@ -57,7 +57,8 @@ internal static class GraphStarlarkEmitter
         var (selectionArguments, automaticBuild) = RenderSelectionArguments(
             evaluated, qualified, selection.Contract, sources, selection.Partition, selection.Plan, options);
         var (_, _, partitionGraph, plan, partitionable) = selection;
-        var guards = BuildMacroGuards(qualified.CachedPackages,
+        var canSplit = managedSdk && SeparateOutputDirectories(runtimeOutputs);
+        var guards = BuildMacroGuards(managedSdk, canSplit, qualified.CachedPackages,
             partitionable && (qualified.CachedPackages || view?.DefaultPackageLock is null),
             automaticBuild && plan?.Groups is not null);
 
@@ -67,13 +68,13 @@ internal static class GraphStarlarkEmitter
             AppGraphSignature +
             "    if native.package_name():\n        fail(\"app_graph must be called from the workspace root\")\n" +
             guards +
-            "    native.alias(name = name + \"_runner\", actual = runner or \"@rules_msbuild//tools/GraphBuild:runner\", tags = [\"manual\"])\n" +
+            "    native.alias(name = name + \"_runner\", actual = \"@rules_msbuild//tools/GraphBuild:runner\", tags = [\"manual\"])\n" +
             sourceGlobs.Declaration +
             "    msbuild_graph_generated(\n" +
             "        name = name,\n" +
             "        env = env,\n" +
             "        args = args,\n" +
-            (managedSdk ? "        managed_sdk = True,\n" : "") +
+            "        managed_sdk = managed_sdk,\n" +
             "        debug_source_root = debug_source_root,\n" +
             "        retain_intermediates = retain_intermediates,\n" +
             "        split_outputs = split_outputs,\n" +
@@ -399,7 +400,6 @@ internal static class GraphStarlarkEmitter
             var resolveDependencies = partitionSelection.ResolveDependencies;
             var referenceInputs = partitionSelection.ReferenceInputs;
             var selected = qualified.CachedPackages ? "cache_restore and partitions != None" : "partitions != None";
-            selectionArguments += "        sandbox_inputs = sandbox_inputs,\n";
             if (qualified.CachedPackages)
             {
                 selectionArguments += "        project_packages = " + StarlarkLiteral.Serialize(partitionSelection.ProjectPackages) + " if " + selected + " else {},\n";
@@ -418,7 +418,7 @@ internal static class GraphStarlarkEmitter
                 // Inference checks the project XML and the complete managed library
                 // closure before allowing Restore to ignore C# source bytes.
                 automaticBuild = options.InferReferences && referenceInputs;
-                selectionArguments += "        automatic_sandbox_inputs = sandbox_inputs == None,\n";
+                selectionArguments += "        automatic_sandbox_inputs = True,\n";
             }
             var sharedSrcs = qualified.Shared
                 .Where(path => view?.Labels.ContainsKey(path) != true && !path.StartsWith(".graph-tools/", StringComparison.Ordinal))
@@ -443,16 +443,48 @@ internal static class GraphStarlarkEmitter
         {
             selectionArguments += "        automatic_partitions = " + StarlarkLiteral.Serialize(plan.Groups) + ",\n";
         }
-        if (automaticBuild && plan?.Groups is not null)
+        if (qualified.CachedPackages || automaticBuild && plan?.Groups is not null)
         {
-            selectionArguments += "        automatic_restore = automatic,\n";
+            selectionArguments += "        automatic_restore = automatic_restore,\n";
         }
         return (selectionArguments, automaticBuild);
     }
 
-    private static string BuildMacroGuards(bool cachedPackages, bool partitionable, bool automaticDefaults)
+    // A split action cannot publish two trees at the same path, or one inside another.
+    private static bool SeparateOutputDirectories(Dictionary<string, string[]> outputs)
+    {
+        var directories = outputs.Values.Select(output => output[0]).ToHashSet(StringComparer.Ordinal);
+        if (directories.Count == 0 || directories.Count != outputs.Count)
+        {
+            return false;
+        }
+        foreach (var path in directories)
+        {
+            for (int i = path.IndexOf('/'); i >= 0; i = path.IndexOf('/', i + 1))
+            {
+                if (directories.Contains(path[..i]))
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static string BuildMacroGuards(bool managedSdk, bool canSplit, bool cachedPackages, bool partitionable, bool automaticDefaults)
     {
         var guards = new StringBuilder();
+        guards.Append("    ordinary = target == \"Build\" and not retain_intermediates and not debug_source_root\n");
+        if (!managedSdk)
+        {
+            guards.Append("    if managed_sdk:\n        fail(\"managed_sdk requires C# projects without NativeAOT\")\n");
+        }
+        guards.Append($"    if managed_sdk == None:\n        managed_sdk = {managedSdk}\n");
+        guards.Append($"    if split_outputs == None:\n        split_outputs = {(canSplit ? "ordinary" : "False")}\n");
+        if (!canSplit)
+        {
+            guards.Append("    if split_outputs:\n        fail(\"split_outputs requires supported managed projects with separate output directories\")\n");
+        }
         if (!cachedPackages)
         {
             guards.Append(partitionable ? "    if cache_restore and partitions in [None, \"default\"]:\n" : "    if cache_restore:\n");
@@ -460,25 +492,20 @@ internal static class GraphStarlarkEmitter
                 ? "        fail(\"cache_restore requires a partition plan for plain SDK projects\")\n"
                 : "        fail(\"cache_restore is not supported for this synchronized graph\")\n");
         }
-        if (!partitionable)
+        guards.Append("    if partitions == \"default\":\n");
+        guards.Append(automaticDefaults
+            ? "        partitions = \"auto\" if ordinary and split_outputs and cache_restore == None else None\n"
+            : "        partitions = None\n");
+        guards.Append("    if partitions != None and not split_outputs:\n        fail(\"partitions require split_outputs\")\n");
+        if (cachedPackages || automaticDefaults)
         {
-            guards.Append("    if sandbox_inputs:\n");
-            guards.Append("        fail(\"sandbox_inputs is not supported for this synchronized graph\")\n");
-        }
-        if (automaticDefaults)
-        {
-            guards.Append("    automatic = partitions == \"default\" and cache_restore == None and target == \"Build\" and not retain_intermediates and not debug_source_root and runner == None\n");
-            guards.Append("    if partitions == \"default\":\n");
-            guards.Append("        partitions = \"auto\" if automatic else None\n");
-            guards.Append("    if cache_restore == None:\n");
-            guards.Append("        cache_restore = automatic\n");
+            var eligible = cachedPackages ? "ordinary" : "ordinary and partitions != None";
+            guards.Append($"    automatic_restore = cache_restore == None and {eligible}\n");
+            guards.Append("    if cache_restore == None:\n        cache_restore = automatic_restore\n");
         }
         else
         {
-            guards.Append("    if partitions == \"default\":\n");
-            guards.Append("        partitions = None\n");
-            guards.Append("    if cache_restore == None:\n");
-            guards.Append("        cache_restore = False\n");
+            guards.Append("    if cache_restore == None:\n        cache_restore = False\n");
         }
         return guards.ToString();
     }

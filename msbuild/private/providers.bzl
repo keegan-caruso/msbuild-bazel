@@ -15,6 +15,7 @@ MSBuildContractInfo = provider("Private inputs and declared roots of an ordinary
     "srcs",
     "source_set",
     "source_node",
+    "managed_sdk",
     "package_lock",
     "restore_sources_only",
     "compile_placeholders",
