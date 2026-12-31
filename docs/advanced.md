@@ -2,6 +2,8 @@
 
 ## Custom toolchains and cross-OS execution
 
+Bazel checks build tools against the execution platform and launchers against the target platform. Older or unspecified glibc and musl-only platforms use managed helpers where a compatible SDK is available. This fallback does not provide a musl SDK.
+
 - **Custom SDKs:** Wrap a verified archive or Bazel-produced layout with `msbuild_sdk` and register `<name>_registered` and `<name>_runtime_registered`. Host-path SDK repositories are unsupported.
 - **Cross-OS builds:** Include both worker and target RIDs in `dotnet.sdk(platforms = ["linux-arm64", "osx-arm64"])`. The worker SDK runs actions; the target SDK supplies target launchers and `dotnet`.
 - **Restricted IPC:** Add `@rules_msbuild//msbuild:restricted_ipc` to a `platform` when an executor blocks local MSBuild worker pipes (or pass `--@rules_msbuild//msbuild:single_node=true`).
@@ -41,4 +43,4 @@ bazel build //:app --remote_cache=http://cache:9090 --remote_download_outputs=al
 bazel build //:app --remote_cache=http://cache:9090 --remote_upload_local_results=false
 ```
 
-Start a new remote cache epoch after rules, SDK, or worker-image upgrades. For remote execution, route actions to the Debian 13 ARM64 worker platforms using `rules-msbuild-worker` and `rules-msbuild-lock` execution properties.
+Start a new remote cache epoch after rules, SDK, or worker-image upgrades. For remote execution, route actions by all three execution properties, `rules-msbuild-worker` (image tier), `rules-msbuild-arch` (`amd64` or `arm64`) and `rules-msbuild-lock` (shared manifest digest).
