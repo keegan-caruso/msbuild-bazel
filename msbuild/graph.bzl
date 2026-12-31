@@ -5,9 +5,8 @@ load("//msbuild/private:closure.bzl", "visit_closure")
 load("//msbuild/private:coverage.bzl", "merge_coverage_sources")
 load(
     "//msbuild/private:defaults.bzl",
-    "DotnetProcessorCountSettingInfo",
     "EXECUTION_TOOLCHAINS",
-    "NugetXmldocModeSettingInfo",
+    "GraphOptionsInfo",
     "SINGLE_NODE_ENV",
     "SandboxInputsSettingInfo",
     "SingleNodeSettingInfo",
@@ -17,7 +16,7 @@ load(
 )
 load("//msbuild/private:external_projects.bzl", "PartitionContractsInfo", "ProjectReferencesInfo", "declare_project_references", "partition_contracts", "project_boundary", "select_projects")
 load("//msbuild/private:graph_artifacts.bzl", "compose_workspace", "declare_artifacts", "merge_artifacts")
-load("//msbuild/private:graph_execution.bzl", "run_direct_graph", "run_staged_graph")
+load("//msbuild/private:graph_execution.bzl", "graph_environment", "run_direct_graph", "run_staged_graph")
 load("//msbuild/private:graph_outputs.bzl", _graph_test_rule = "graph_test_rule", _msbuild_graph_binary = "msbuild_graph_binary", _msbuild_graph_layout = "msbuild_graph_layout", _msbuild_graph_output = "msbuild_graph_output", _msbuild_graph_test = "msbuild_graph_test")
 load("//msbuild/private:macro.bzl", "require_static")
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS")
@@ -35,13 +34,11 @@ msbuild_graph_output = _msbuild_graph_output
 
 def msbuild_graph_test(name, native_runfiles = None, **kwargs):
     """Run a graph test, automatically using qualified read-only runfiles."""
-    kwargs.setdefault("automatic_runfiles", native_runfiles == None)
-    _msbuild_graph_test(name = name, native_runfiles = native_runfiles, **kwargs)
+    _msbuild_graph_test(name = name, infer_runfiles = native_runfiles == None, native_runfiles = native_runfiles, **kwargs)
 
 def msbuild_graph_binary(name, native_runfiles = None, **kwargs):
     """Launch a graph application, automatically using qualified read-only runfiles."""
-    kwargs.setdefault("automatic_runfiles", native_runfiles == None)
-    _msbuild_graph_binary(name = name, native_runfiles = native_runfiles, **kwargs)
+    _msbuild_graph_binary(name = name, infer_runfiles = native_runfiles == None, native_runfiles = native_runfiles, **kwargs)
 
 def _runner(ctx):
     tc = ctx.toolchains[_TOOLCHAIN]
@@ -456,7 +453,7 @@ def _register_graph(ctx, prepare):
         action_inputs = depset([artifacts.plan], transitive = [action_inputs])
 
     # Bazel owns caching and keys all declared action inputs.
-    action_env = {}
+    action_env = graph_environment(ctx)
     if debug_binlog:
         action_env["RULES_MSBUILD_GRAPH_BINLOG"] = "1"
 
@@ -475,6 +472,7 @@ def _register_graph(ctx, prepare):
         tc = tc,
         runner = runner[0],
         args = args,
+        graph_args = ctx.attr.args + ctx.attr._graph_args[GraphOptionsInfo].values,
         root = root,
         artifacts = artifacts,
         matching_sdk = matching_sdk,
@@ -551,8 +549,10 @@ _COMMON_GRAPH_ATTRS = _GENERATED_ATTRS | {
     "source_root": attr.string(),
     "_sandbox_inputs_setting": attr.label(default = Label("//msbuild:sandbox_inputs"), providers = [SandboxInputsSettingInfo]),
     "_single_node_setting": attr.label(default = Label("//msbuild:single_node"), providers = [SingleNodeSettingInfo]),
-    "_dotnet_processor_count_setting": attr.label(default = Label("//msbuild:dotnet_processor_count"), providers = [DotnetProcessorCountSettingInfo]),
-    "_nuget_xmldoc_mode_setting": attr.label(default = Label("//msbuild:nuget_xmldoc_mode"), providers = [NugetXmldocModeSettingInfo]),
+    "env": attr.string_dict(doc = "Environment for graph Build and Restore actions."),
+    "args": attr.string_list(doc = "MSBuild property arguments for Build and Restore."),
+    "_graph_env": attr.label(default = Label("//msbuild:env"), providers = [GraphOptionsInfo]),
+    "_graph_args": attr.label(default = Label("//msbuild:args"), providers = [GraphOptionsInfo]),
     "sandbox_inputs": attr.bool(doc = "Direct source reads in a local Bazel sandbox for plain SDK or qualified locked partitions."),
     "debug_source_root": attr.string(doc = "Opt-in absolute local source directory recorded in Debug PDBs for local debugging/hot reload. This changes metadata only; compilation still reads declared staged inputs."),
     "external_projects": attr.label_list(providers = [MSBuildGraphInfo], doc = "Prebuilt graph targets supplying project references."),
@@ -691,7 +691,7 @@ def msbuild_graph_generated(name, partitions = None, automatic_partitions = None
       **kwargs: Graph configuration and synchronized metadata.
     """
     if prepared_restore != None:
-        restore_attrs = {key: kwargs[key] for key in ["runner", "contract", "managed_sdk", "bindings", "package_lock", "tags", "testonly", "target_compatible_with", "exec_compatible_with"] if key in kwargs}
+        restore_attrs = {key: kwargs[key] for key in ["runner", "contract", "managed_sdk", "bindings", "package_lock", "env", "args", "tags", "testonly", "target_compatible_with", "exec_compatible_with"] if key in kwargs}
         graph_restore_rule(
             name = name + "_restore",
             optional_restore = True,

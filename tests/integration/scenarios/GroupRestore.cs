@@ -45,8 +45,7 @@ internal sealed partial class Scenario
                     """;
             }
             Write(BuildFile, $$"""
-                load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_project_group")
-                load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract")
+                load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_project_group", "msbuild_contract")
                 exports_files(["global.json"])
                 {{Lock("app", version)}}
                 {{Lock("tests", "1.0.0")}}

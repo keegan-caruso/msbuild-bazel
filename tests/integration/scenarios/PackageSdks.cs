@@ -26,8 +26,7 @@ internal sealed partial class Scenario
         Write("App/Program.cs", "#if PACKAGE_SDK\nSystem.Console.WriteLine(\"declared SDK\");\n#else\n#error Missing package SDK\n#endif");
         Write("mapping.json", """{"projectDefaults":{"referenceBoundary":true,"preparedRestore":false}}""");
         string authored = $$"""
-            load("@rules_msbuild//msbuild:defs.bzl","msbuild_nuget_package","msbuild_package_lock","msbuild_graph_binary")
-            load("@rules_msbuild//msbuild:sync.bzl","msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_package","msbuild_package_lock","msbuild_graph_binary", "msbuild_sync")
             msbuild_nuget_package(name="sdk",package_id="Microsoft.DotNet.Arcade.Sdk",version="1.0.0",archive="{{archive}}",archive_sha256="{{Hash(archive)}}",content_hash="{{Convert.ToBase64String(SHA512.HashData(File.ReadAllBytes(archive)))}}")
             msbuild_package_lock(name="packages",packages=[":sdk"])
             msbuild_sync(name="sync",qualification="auto",package_lock=":packages",mappings="mapping.json",projects=["App/App.csproj"])

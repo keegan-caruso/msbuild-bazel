@@ -154,7 +154,7 @@ internal sealed partial class Qualification
         LockFanout(root, feed, inventory);
         Write(Combine(root, "mappings.json"), Mappings(true, useStatic ? "true" : null));
         File.AppendAllText(build, $"""
-            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
             {Restricted}
             msbuild_sync(name="sync", projects=["Entry/Entry.csproj"], mappings="mappings.json",
                          srcs=glob(["Entry/*","Leaf*/*","Middle*/*","global.json"]), package_lock="@nuget//:packages",
@@ -185,7 +185,7 @@ internal sealed partial class Qualification
         if (inventory != null) File.Copy(inventory, manifest);
         else Require(Digest(Combine(feed, "iced.1.17.0.nupkg")) == IcedSha256, "Expected the pinned Iced 1.17.0 archive");
         File.AppendAllText(Combine(root, "MODULE.bazel"), """
-            nuget = use_extension("@rules_msbuild//msbuild:nuget.bzl", "nuget")
+            nuget = use_extension("@rules_msbuild//msbuild:extensions.bzl", "nuget")
             nuget.lock(name="nuget", lockfile="//:nuget.lock.json")
             use_repo(nuget,"nuget")
 

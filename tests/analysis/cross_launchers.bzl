@@ -3,8 +3,7 @@
 load("@rules_shell//shell/toolchains:sh_toolchain.bzl", "sh_toolchain")
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:truth.bzl", "matching")
-load("//msbuild:native_tools.bzl", "msbuild_native_tools")
-load("//msbuild:sdk.bzl", "msbuild_sdk")
+load("//msbuild:defs.bzl", "msbuild_native_tools", "msbuild_sdk")
 load("//msbuild/testing:defs.bzl", "SHELL_TOOLCHAIN")
 load(":helpers.bzl", "action", "paths", "request")
 

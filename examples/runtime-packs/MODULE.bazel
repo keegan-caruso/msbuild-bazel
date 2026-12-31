@@ -10,9 +10,10 @@ local_path_override(
 )
 
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
-dotnet.source_runtime(
+dotnet.runtime(
     name = "standalone",
     kind = "coreclr",
+    source = True,
     version = "11.0.1",
 )
 use_repo(dotnet, dotnet = "standalone")

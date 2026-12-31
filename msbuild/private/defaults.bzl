@@ -89,8 +89,16 @@ def graph_resources(_os_name, _input_size):
 
 SandboxInputsSettingInfo = provider("Whether automatic direct Bazel sandbox reads are enabled.", fields = ["enabled"])
 SingleNodeSettingInfo = provider("Whether MSBuild graph and sync actions are restricted to one node.", fields = ["enabled"])
-DotnetProcessorCountSettingInfo = provider("Optional DOTNET_PROCESSOR_COUNT value for direct sandbox builds.", fields = ["value"])
-NugetXmldocModeSettingInfo = provider("Optional NUGET_XMLDOC_MODE value for scoped locked Restore.", fields = ["value"])
+GraphOptionsInfo = provider("Ordered graph option values.", fields = ["values"])
+
+def _graph_options(ctx):
+    return [GraphOptionsInfo(values = ctx.build_setting_value)]
+
+graph_options = rule(
+    implementation = _graph_options,
+    attrs = {"scope": attr.string(default = "universal")},
+    build_setting = config.string_list(flag = True, repeatable = True),
+)
 
 def _bool_setting(provider_ctor):
     def _impl(ctx):
@@ -102,31 +110,8 @@ def _bool_setting(provider_ctor):
         build_setting = config.bool(flag = True),
     )
 
-def _string_setting(provider_ctor, validate = None):
-    def _impl(ctx):
-        value = ctx.build_setting_value
-        if validate:
-            validate(value)
-        return [provider_ctor(value = value)]
-
-    return rule(
-        implementation = _impl,
-        attrs = {"scope": attr.string(default = "universal")},
-        build_setting = config.string(flag = True),
-    )
-
-def _validate_processor_count(value):
-    if value and not value.isdigit():
-        fail("dotnet_processor_count must be empty or a positive integer: " + value)
-
-def _validate_xmldoc_mode(value):
-    if value not in ["", "skip"]:
-        fail("nuget_xmldoc_mode must be empty or 'skip': " + value)
-
 sandbox_inputs_setting = _bool_setting(SandboxInputsSettingInfo)
 single_node_setting = _bool_setting(SingleNodeSettingInfo)
-dotnet_processor_count_setting = _string_setting(DotnetProcessorCountSettingInfo, _validate_processor_count)
-nuget_xmldoc_mode_setting = _string_setting(NugetXmldocModeSettingInfo, _validate_xmldoc_mode)
 
 def single_node_resources(_os_name, _input_size):
     """Reserve resources for one in-process MSBuild node."""

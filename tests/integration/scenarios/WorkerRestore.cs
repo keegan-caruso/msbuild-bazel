@@ -5,7 +5,7 @@ internal sealed partial class Scenario
     void RestoreInputs()
     {
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
             msbuild_sync(name="sync",projects=["P0/P0.csproj"],mappings="producer.json",qualification="auto")
             """ + "\n");
         Write("producer.json", """{"projectDefaults":{"preparedRestore":true}}""");
@@ -16,8 +16,7 @@ internal sealed partial class Scenario
         Write("producer.generated.bzl", Read(GraphDefs).Replace(Contract, "producer.generated.json"));
         Delete(GraphDefs);
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_output")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync", "msbuild_graph_binary", "msbuild_graph_output")
             load(":producer.generated.bzl", producer_graph="app_graph")
             producer_graph(name="producer")
             msbuild_graph_output(name="references",graph=":producer",path="P0/bin/Release/net10.0",directory=True)
@@ -102,8 +101,7 @@ internal sealed partial class Scenario
         void VerifyCopies(bool inferCopies)
         {
             Write(BuildFile, $$"""
-                load("@rules_msbuild//msbuild:defs.bzl","msbuild_nuget_package","msbuild_package_lock")
-                load("@rules_msbuild//msbuild:sync.bzl","msbuild_sync")
+                load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_package","msbuild_package_lock", "msbuild_sync")
                 msbuild_nuget_package(name="package",package_id="Fixture.Copy",version="1.0.0",archive="{{archive}}",archive_sha256="{{Hash(archive)}}",content_hash="{{Convert.ToBase64String(SHA512.HashData(File.ReadAllBytes(archive)))}}")
                 msbuild_package_lock(name="packages",packages=[":package"])
                 msbuild_sync(name="sync",qualification="auto",package_lock=":packages",projects=["P2/P2.csproj"],mappings="copies.json")

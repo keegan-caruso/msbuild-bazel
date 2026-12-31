@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using RulesMSBuild;
 
 public sealed class RestoreInputs : InputFixture
@@ -97,7 +98,8 @@ public sealed class RestoreInputs : InputFixture
         const string hook = """
             <Target Name="CheckNodes" BeforeTargets="Restore;CoreCompile">
               <Error Condition="'$(MSBuildNodeCount)' != '1'" Text="Expected a single MSBuild node" />
-              <Error Condition="'$(RULES_MSBUILD_GRAPH_SINGLE_NODE)' != ''" Text="Runner option leaked into evaluation" />
+              <Error Condition="'$(RULES_MSBUILD_GRAPH_SINGLE_NODE)$(RULES_MSBUILD_GRAPH_ARGS)' != ''" Text="Runner option leaked into evaluation" />
+              <Error Condition="'$(ProbeExpected)' == 'yes' and '$(ProbeValue)' != 'a = b'" Text="Missing graph property" />
             </Target>
             """;
         string project = Project.Replace("</Project>", hook + "</Project>");
@@ -114,6 +116,8 @@ public sealed class RestoreInputs : InputFixture
             ["DOTNET_ROOT"] = SDK
         };
         Sync(mapping, Resolve, entry: entry, env: environment);
+        environment["ProbeExpected"] = "yes";
+        environment["RULES_MSBUILD_GRAPH_ARGS"] = """["-p:ProbeValue=first","/P:probevalue=second","-property:ProbeValue=third","/Property:PROBEVALUE=a = b"]""";
         foreach (string mode in new[] { "prepare", "action" })
         {
             using var temp = new TemporaryFolder();
@@ -125,6 +129,35 @@ public sealed class RestoreInputs : InputFixture
             var result = Run(Dotnet, args, env: environment);
             Assert.True(result.Code == 0, result.Stdout + result.Stderr);
         }
+    }
+
+    [Fact]
+    public void GraphRejectsInvalidArgumentsAndOwnedPropertiesBeforeRestore()
+    {
+        var contract = new GraphContract(GraphContract.MaxVersion, App, SdkVersion,
+            new() { ["Configuration"] = "Release" }, [], new()
+            {
+                [App] = new([], [], Configurations: [new(new() { ["Flavor"] = "Test" }, [], [])])
+            },
+            ToolProperties: new() { ["CustomTool"] = ".graph-tools/custom/tool" },
+            EntryProperties: new() { [App] = new() { ["EntryValue"] = "fixed" } });
+        Write(Contract, JsonSerializer.Serialize(contract));
+        void Reject(string argument, string message)
+        {
+            var env = new Dictionary<string, string?>
+            {
+                ["RULES_MSBUILD_GRAPH_ARGS"] = JsonSerializer.Serialize(new[] { argument })
+            };
+            var result = Run(Dotnet, [GraphRunner, "action", Root, PathOf(Contract), PathOf("report.json")], env: env);
+            Assert.NotEqual(0, result.Code);
+            Assert.Contains(message, result.Stderr);
+        }
+        Reject("-t:Clean", "Unsupported graph argument");
+        Reject("-p:Missing", "Unsupported graph argument");
+        Reject("/property:Bad Name=x", "Invalid graph property name");
+        foreach (var name in new[] { "configuration", "CUSTOMTOOL", "entryValue", "Flavor", "pathmap", "restoreSources",
+                     "MSBuildSDKsPath", "DeterministicTimestamp", "NuGetAudit", "BaseOutputPath" })
+            Reject("-p:" + name + "=x", "Reserved or conflicting graph property");
     }
 
     [Fact]

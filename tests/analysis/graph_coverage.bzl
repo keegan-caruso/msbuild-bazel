@@ -1,8 +1,7 @@
 """Coverage metadata stays shared until the requesting test launcher."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_test")
-load("//msbuild:graph.bzl", "MSBuildGraphInfo")
+load("//msbuild:defs.bzl", "MSBuildGraphInfo", "msbuild_graph", "msbuild_graph_test")
 
 # Exercise the precedence helper with real File identities and an overlapping DAG.
 # buildifier: disable=bzl-visibility
@@ -49,6 +48,7 @@ def _collector(env, target, enabled):
     options = request(target, ".launch.json")["testOptions"]
     package = "tests/analysis/package.package"
     env.expect.that_bool(package in paths(target[DefaultInfo].default_runfiles.files)).equals(enabled)
+    env.expect.that_bool(options["runner"].endswith("/vstest.console.dll")).equals(True)
     env.expect.that_str(options["coverage"]).equals("coverlet" if enabled else "")
     env.expect.that_bool(bool(options["coverageSources"])).equals(enabled)
     expected = "_main/" + package + "/Runner.dll" if enabled else None
@@ -97,7 +97,6 @@ def coverage_tests(name):
         graph = ":graph",
         project = "App.csproj",
         test_protocol = "vstest",
-        test_sdk_runner = True,
         test_coverage = "coverlet",
         test_coverage_collector = {":package": "Runner.dll"},
         tags = ["manual"],

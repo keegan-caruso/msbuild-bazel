@@ -72,8 +72,7 @@ internal sealed partial class Scenario
     // These scenarios explicitly exercise source-tree publication and the generated macro.
     // The example itself consumes its contract directly from a Bazel action.
     private static void QuickstartSync() => Write(BuildFile, """
-        load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test")
-        load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+        load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test", "msbuild_sync")
         exports_files(["global.json"])
         msbuild_sync(name = "sync", projects = ["App/App.csproj", "Tests/Tests.csproj"])
 

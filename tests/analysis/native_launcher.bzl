@@ -4,9 +4,7 @@ load("@rules_shell//shell/toolchains:sh_toolchain.bzl", "sh_toolchain")
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
-load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_graph_binary", "msbuild_graph_test")
-load("//msbuild:native_tools.bzl", "msbuild_native_tools")
-load("//msbuild:sync.bzl", "msbuild_explain")
+load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_explain", "msbuild_graph_binary", "msbuild_graph_test", "msbuild_native_tools")
 load("//msbuild/testing:defs.bzl", "SHELL_LAUNCHER_TOOLCHAINS", "SHELL_TOOLCHAIN", "shell_launcher", "shell_launcher_attrs")
 load("//msbuild/testing:launchers.bzl", "launcher_fixtures")
 load(":cross_launchers.bzl", "cross_launcher_tests")
@@ -328,9 +326,9 @@ def native_launcher_tests(name):
         config_settings = FAKE_SDK_PLATFORM | {str(Label("//msbuild:native_helpers")): False},
         impl = _diagnostic_managed_no_sdk,
     )
-    msbuild_graph_test(name = name + "_sdk_runner", graph = ":graph", project = "App.csproj", test_protocol = "vstest", test_sdk_runner = True, tags = ["manual"])
+    msbuild_graph_test(name = name + "_sdk_runner", graph = ":graph", project = "App.csproj", test_protocol = "vstest", tags = ["manual"])
     for suffix, target, purpose in [
-        ("sdk_runner", ":" + name + "_sdk_runner", "test_sdk_runner"),
+        ("sdk_runner", ":" + name + "_sdk_runner", "VSTest SDK runner"),
         ("managed_adapter", ":" + name + "_mtp_target_runtime", "Managed MTP/VSTest adapter"),
         ("sync", "//:init", "ProjectSync launcher"),
         ("diagnostic", ":" + name + "_explain", "Managed msbuild_explain"),

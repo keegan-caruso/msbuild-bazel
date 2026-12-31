@@ -62,8 +62,8 @@ def sdk_selection_tests(name):
         _declaration(name = label + "_invalid", tags = ["manual"], settings = contents)
         failure_test(label, ":" + label + "_invalid", message)
 
-    sdk = "dotnet.source_sdk supports only"
-    runtime = "dotnet.source_runtime supports only"
+    sdk = "dotnet.sdk for source builds supports only"
+    runtime = "dotnet.runtime(source = True) supports only"
     for case, version, attrs, message in [
         ("sdk_old", "10.0.100", {}, sdk),
         ("sdk_patch", "11.0.100", {}, sdk),

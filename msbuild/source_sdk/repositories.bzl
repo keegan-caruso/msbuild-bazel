@@ -1,4 +1,4 @@
-"""Pinned Linux ARM64 VMR inputs for dotnet.source_sdk."""
+"""Pinned Linux ARM64 VMR inputs for source-built SDKs and runtimes."""
 
 load("//msbuild/private:sdk_repositories.bzl", "sdk_archive", "sdk_doctor")
 
@@ -101,5 +101,4 @@ def source_repositories(tag, runtime_only, names):
         urls = ["https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-arm64.tar.gz"],
         integrity = "sha512-7dEcZxIMAcpWdUf16vAY+/9trX878JslKLgfTlLJmuyTG+OkhlUleLmIk37z+r96CX6dn9yRRzx5UDrjzujXuw==",
     )
-    split = getattr(tag, "split_fsharp", False)
-    _producer_repo(name = name, prefix = name, runtime_only = runtime_only, components = not runtime_only and tag.components, split_fsharp = split)
+    _producer_repo(name = name, prefix = name, runtime_only = runtime_only, components = not runtime_only and tag.components, split_fsharp = not runtime_only and tag.split_fsharp)

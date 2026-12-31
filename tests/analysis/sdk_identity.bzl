@@ -1,8 +1,8 @@
 """SDK identity controls across Sync, Restore, external and direct builds."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "msbuild_graph")
-load("//msbuild:graph.bzl", "MSBuildGraphInfo", "msbuild_graph_generated")
+load("//msbuild:defs.bzl", "MSBuildGraphInfo", "msbuild_graph")
+load("//msbuild:graph.bzl", "msbuild_graph_generated")
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo")
 load("//msbuild/testing:defs.bzl", "MSBuildGraphRestoreInfo", "RunnerSdkInfo")
 load(":helpers.bzl", "action", "failure_test")

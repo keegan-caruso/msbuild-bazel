@@ -70,7 +70,7 @@ internal sealed partial class Qualification
         var helper = Combine(client, "ArtifactTools");
         File.Copy(Combine(tools, "ArtifactTools"), helper);
         hashes["ArtifactTools"] = Digest(helper);
-        File.WriteAllText(build, "load(\"@rules_msbuild//msbuild:native_tools.bzl\", \"msbuild_native_tools\")\n" + File.ReadAllText(build) +
+        File.WriteAllText(build, "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_native_tools\")\n" + File.ReadAllText(build) +
             $"\nmsbuild_native_tools(name=\"tools\", runtime_identifier={Literal(RuntimeInformation.RuntimeIdentifier)}, artifact_tools=\"ArtifactTools\")\n");
         File.AppendAllText(Combine(client, "MODULE.bazel"), "\nregister_toolchains(\"//:tools\", \"//:tools_target\")\n");
         return hashes;

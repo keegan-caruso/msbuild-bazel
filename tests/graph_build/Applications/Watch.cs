@@ -77,7 +77,7 @@ internal sealed partial class Qualification
             public static class Value { [MethodImpl(MethodImplOptions.NoInlining)] public static string Read() => "before"; }
             """);
         File.Copy(Combine(Here, "Applications/WatchProbe.cs.txt"), Combine(workspace, "App/Program.cs"));
-        const string sync = "load(\"@rules_msbuild//msbuild:sync.bzl\",\"msbuild_sync\")\nmsbuild_sync(name=\"sync\",projects=[\"App/App.csproj\"],configuration=\"Debug\")\n";
+        const string sync = "load(\"@rules_msbuild//msbuild:defs.bzl\",\"msbuild_sync\")\nmsbuild_sync(name=\"sync\",projects=[\"App/App.csproj\"],configuration=\"Debug\")\n";
         void Declare(string path, string extra = "") => File.WriteAllText(build, sync +
             $"load(\":graph.generated.bzl\",\"app_graph\")\napp_graph(name=\"graph\",retain_intermediates=True,debug_source_root={Literal(path)}{extra})\n");
         string[] startup = ["--nosystem_rc", "--nohome_rc", "--noworkspace_rc", "--output_base=" + Combine(root, "bazel")];

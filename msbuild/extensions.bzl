@@ -104,7 +104,12 @@ def _sdk_pin(ctx, declaration, policies, facts, updating = False):
     policies[key] = version
     return (version, metadata)
 
-def _selection(ctx, declaration, version, facts, kind, metadata = None):
+def _platforms(tag, source = False):
+    if tag.platforms != ["auto"]:
+        return tag.platforms
+    return ["linux-arm64"] if source else ["linux-arm64", "linux-x64", "osx-arm64", "osx-x64"]
+
+def _selection(ctx, declaration, version, platforms, facts, kind, metadata = None):
     urls = _metadata_urls(declaration, version)
     key = json.encode([version, urls])
 
@@ -113,7 +118,7 @@ def _selection(ctx, declaration, version, facts, kind, metadata = None):
         key = json.encode([version, urls, kind])
     validate = sdk_selection if kind == "sdk" else runtime_selection
     selected = validate(facts[key]) if key in facts else None
-    missing = [platform for platform in declaration.platforms if selected == None or platform not in selected["platforms"]]
+    missing = [platform for platform in platforms if selected == None or platform not in selected["platforms"]]
     if missing:
         path = "%s-metadata-%s.json" % (kind, len(facts))
         if metadata == None:
@@ -136,24 +141,31 @@ def _reserve(names, name):
 def _developer_sdk(ctx, sdk, names):
     if sdk.metadata_urls:
         fail("Source builds use pinned inputs. Remove metadata_urls or use the downloaded SDK.")
-    version = global_json_sdk(ctx.read(sdk.global_json))["version"] if sdk.global_json else sdk.version
-    if version != "11.0.101" or sdk.platforms not in [["auto"], ["linux-arm64"]]:
-        fail("Source SDK and standalone runtime selection requires SDK 11.0.101 and linux-arm64")
     standalone = sdk.runtime == "standalone"
     compiler = sdk.name + "_compiler" if standalone else sdk.name
-    runtime = sdk.name + "_standalone"
-    for name in ([runtime] if standalone else []) + ([compiler] if standalone and sdk.source else []):
-        _reserve(names, name)
+    source = struct(
+        name = compiler,
+        version = global_json_sdk(ctx.read(sdk.global_json))["version"] if sdk.global_json else sdk.version,
+        platforms = _platforms(sdk, source = True),
+        components = sdk.components,
+        split_fsharp = sdk.split_fsharp,
+    )
+    standalone_source(source, False)
     if sdk.source:
-        source_repositories(struct(name = compiler, version = version, platforms = ["linux-arm64"], components = True), False, names)
+        if standalone:
+            _reserve(names, compiler)
+        source_repositories(source, False, names)
     if standalone:
+        runtime = sdk.name + "_standalone"
+        _reserve(names, runtime)
         standalone_repositories(ctx, struct(name = runtime, version = "11.0.1", platforms = ["linux-arm64"], kind = "coreclr"), names)
-        _pack_selection(name = sdk.name, runtime = runtime, compiler = compiler if sdk.source else runtime + "_bootstrap", source = sdk.source)
+        _pack_selection(name = sdk.name, runtime = runtime, compiler = compiler if sdk.source else runtime + "_bootstrap", source = sdk.source, components = sdk.components)
 
 def _pack_selection_impl(ctx):
     runtime = "@" + ctx.attr.runtime + "//:"
     compiler = "@" + ctx.attr.compiler + "//:"
-    doctor = sdk_doctor(ctx, "11.0.101", "11.0.1 standalone", ["linux-arm64"], "components-standalone" if ctx.attr.source else "downloaded-standalone")
+    selection = "components" if ctx.attr.components else ("source" if ctx.attr.source else "downloaded")
+    doctor = sdk_doctor(ctx, "11.0.101", "11.0.1 standalone", ["linux-arm64"], selection + "-standalone")
     ctx.file("BUILD.bazel", doctor + """load(%s, "runtime_pack_sdk")
 package(default_visibility = ["//visibility:public"])
 sh_binary(name = "doctor", srcs = ["doctor.sh"])
@@ -188,6 +200,7 @@ _pack_selection = repository_rule(
         "runtime": attr.string(mandatory = True),
         "compiler": attr.string(mandatory = True),
         "source": attr.bool(),
+        "components": attr.bool(),
         "_packs": attr.label(default = Label("//msbuild/source_runtime:packs.bzl")),
     },
 )
@@ -204,12 +217,14 @@ def _runtimes(ctx):
     dev = []
     for mod in ctx.modules:
         if mod.is_root:
-            for tag in mod.tags.sdk + mod.tags.runtime + mod.tags.source_sdk + mod.tags.source_runtime:
+            for tag in mod.tags.sdk + mod.tags.runtime:
                 (dev if ctx.is_dev_dependency(tag) else direct).append(tag.name)
         for sdk in mod.tags.sdk:
             _reserve(names, sdk.name)
             if bool(sdk.version) == bool(sdk.global_json):
                 fail("Specify exactly one of sdk.version or sdk.global_json")
+            if not sdk.source and (sdk.components or sdk.split_fsharp):
+                fail("components and split_fsharp require source = True")
             updating = mod.is_root and sdk.name == update
             if sdk.source or sdk.runtime == "standalone":
                 if updating:
@@ -217,10 +232,10 @@ def _runtimes(ctx):
                 _developer_sdk(ctx, sdk, names)
                 continue
             version, metadata = _sdk_pin(ctx, sdk, policies, facts, updating)
-            platforms = ["linux-arm64", "linux-x64", "osx-arm64", "osx-x64"] if sdk.platforms == ["auto"] else sdk.platforms
+            platforms = _platforms(sdk)
             sdk_version(version)
             sdk_platforms(platforms)
-            locked = _selection(ctx, struct(platforms = platforms, metadata_urls = sdk.metadata_urls), version, facts, "sdk", metadata)
+            locked = _selection(ctx, sdk, version, platforms, facts, "sdk", metadata)
             repositories = {}
             for platform in platforms:
                 name = sdk.name + "_" + platform.replace("-", "_")
@@ -228,31 +243,34 @@ def _runtimes(ctx):
                 repositories[platform] = name
                 sdk_archive(name = name, version = version, runtime_version = locked["runtime"], platform = platform, **locked["platforms"][platform])
             sdk_toolchains(name = sdk.name, repositories = repositories, update_name = sdk.name if mod.is_root else "", version = version, runtime_version = locked["runtime"])
-        for sources, runtime_only in [(mod.tags.source_sdk, False), (mod.tags.source_runtime, True)]:
-            for source in sources:
-                _reserve(names, source.name)
-                if standalone_source(source, runtime_only):
+        for runtime in mod.tags.runtime:
+            _reserve(names, runtime.name)
+            platforms = _platforms(runtime, source = runtime.source)
+            if runtime.source:
+                if runtime.metadata_urls:
+                    fail("Source runtimes use pinned inputs. Remove metadata_urls or use the downloaded runtime.")
+                source = struct(name = runtime.name, version = runtime.version, platforms = platforms, kind = runtime.kind)
+                if standalone_source(source, True):
                     standalone_repositories(ctx, source, names)
                 else:
-                    source_repositories(source, runtime_only, names)
-        for runtime in mod.tags.runtime:
-            if runtime.name in names:
-                fail("Duplicate runtime repository name: " + runtime.name)
-            names[runtime.name] = True
+                    source_repositories(source, True, names)
+                continue
+            if runtime.kind == "aspnetcore-standalone":
+                fail("aspnetcore-standalone requires source = True")
             sdk_version(runtime.version)
-            if not runtime.platforms or len(runtime.platforms) != len({p: True for p in runtime.platforms}):
+            if not platforms or len(platforms) != len({p: True for p in platforms}):
                 fail("Runtime platforms must be nonempty and unique")
-            for platform in runtime.platforms:
+            for platform in platforms:
                 if platform not in SDK_PLATFORMS:
                     fail("Unsupported runtime platform: " + platform)
             kind = "aspnetcore" if runtime.kind == "aspnetcore" else "runtime"
-            locked = _selection(ctx, runtime, runtime.version, runtime_facts, kind)
+            locked = _selection(ctx, runtime, runtime.version, platforms, runtime_facts, kind)
             repositories = {}
-            for platform in runtime.platforms:
+            for platform in platforms:
                 name = runtime.name + "_" + platform.replace("-", "_")
                 _reserve(names, name)
                 repositories[platform] = name
-                _runtime_archive(name = name, version = runtime.version, platform = platform, kind = runtime.kind, **locked["platforms"][platform])
+                _runtime_archive(name = name, version = runtime.version, platform = platform, kind = runtime.kind or "coreclr", **locked["platforms"][platform])
             _runtime_aliases(name = runtime.name, repositories = repositories)
 
     return ctx.extension_metadata(
@@ -265,9 +283,10 @@ def _runtimes(ctx):
 _dotnet_runtime = tag_class(attrs = {
     "name": attr.string(mandatory = True),
     "version": attr.string(mandatory = True),
-    "kind": attr.string(default = "coreclr", values = ["coreclr", "aspnetcore"]),
+    "kind": attr.string(values = ["", "coreclr", "aspnetcore", "aspnetcore-standalone"]),
+    "source": attr.bool(),
     "metadata_urls": attr.string_list(),
-    "platforms": attr.string_list(default = ["linux-arm64", "linux-x64", "osx-arm64", "osx-x64"]),
+    "platforms": attr.string_list(default = ["auto"]),
 })
 
 _dotnet_sdk = tag_class(attrs = {
@@ -277,24 +296,14 @@ _dotnet_sdk = tag_class(attrs = {
     "metadata_urls": attr.string_list(),
     "platforms": attr.string_list(default = ["auto"]),
     "source": attr.bool(),
+    "components": attr.bool(),
+    "split_fsharp": attr.bool(),
     "runtime": attr.string(default = "bundled", values = ["bundled", "standalone"]),
 })
 
-_source_attrs = {
-    "name": attr.string(mandatory = True),
-    "version": attr.string(mandatory = True),
-    "platforms": attr.string_list(default = ["linux-arm64"]),
-}
-
-_source_sdk = tag_class(attrs = dict(_source_attrs, components = attr.bool(), split_fsharp = attr.bool()))
-_source_runtime = tag_class(attrs = dict(
-    _source_attrs,
-    kind = attr.string(values = ["", "coreclr", "aspnetcore", "aspnetcore-standalone"]),
-))
-
 dotnet = module_extension(
     implementation = _runtimes,
-    tag_classes = {"sdk": _dotnet_sdk, "source_sdk": _source_sdk, "source_runtime": _source_runtime, "runtime": _dotnet_runtime},
+    tag_classes = {"sdk": _dotnet_sdk, "runtime": _dotnet_runtime},
 )
 
 nuget = _nuget

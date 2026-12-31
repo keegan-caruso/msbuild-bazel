@@ -76,7 +76,7 @@ internal sealed partial class Scenario
         Write("App/Program.cs", "#if DEBUG\nSystem.Console.WriteLine(Api.Value);\n#else\n#error Expected Debug\n#endif");
         string Declarations(string version, bool complete = true)
         {
-            string text = "load(\"@rules_msbuild//msbuild:defs.bzl\",\"msbuild_nuget_package\",\"msbuild_package_lock\",\"msbuild_graph_binary\")\nload(\"@rules_msbuild//msbuild:sync.bzl\",\"msbuild_sync\")\n";
+            string text = "load(\"@rules_msbuild//msbuild:defs.bzl\",\"msbuild_nuget_package\",\"msbuild_package_lock\",\"msbuild_graph_binary\",\"msbuild_sync\")\n";
             foreach (string name in new[] { "Core", "Api" })
             {
                 string archive = $"packages/{name}.{version}.nupkg";

@@ -431,9 +431,9 @@ def layouts_tests(name, common):
         ("unsafe_test_outputs", {"test_protocol": "mtp", "test_output_dirs": ["../outside"]}, "test_output_dirs requires safe relative paths"),
         ("duplicate_test_outputs", {"test_protocol": "mtp", "test_output_dirs": ["logs", "logs"]}, "test_output_dirs requires distinct directories"),
         ("nested_test_outputs", {"test_protocol": "mtp", "test_output_dirs": ["logs/result", "logs"]}, "test_output_dirs cannot contain nested directories"),
-        ("runner", {"test_protocol": "vstest"}, "VSTest requires an explicit test_runner"),
-        ("two_runners", {"test_protocol": "vstest", "test_runner": {":package": "Runner.dll"}, "test_sdk_runner": True}, "VSTest requires an explicit test_runner"),
-        ("mtp_runner", {"test_protocol": "mtp", "test_sdk_runner": True}, "only supported by VSTest"),
+        ("runner", {"test_protocol": "vstest", "test_runner": {":package": "../Runner.dll"}}, "test_runner path must be a safe relative path"),
+        ("two_runners", {"test_protocol": "vstest", "test_runner": {":package": "Runner.dll", ":packages_core": "Runner.dll"}}, "test_runner accepts at most one package entry"),
+        ("mtp_runner", {"test_protocol": "mtp", "test_runner": {":package": "Runner.dll"}}, "only supported by VSTest"),
         ("sharding", {"shard_count": 2}, "Executable tests do not yet support sharding"),
     ]:
         msbuild_graph_test(name = case, graph = ":graph", project = "App.csproj", tags = ["manual"], **attrs)
