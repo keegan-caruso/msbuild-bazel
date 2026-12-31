@@ -2,7 +2,16 @@
 
 MSBuildProductInfo = provider(
     "Declared SDK or runtime identity. None means that the producer made no claim.",
-    fields = ["sdk_version", "runtime_identifier", "runtime_version", "frameworks", "source_revision", "integrity", "signed", "ready_to_run"],
+    fields = {
+        "sdk_version": "SDK version string or None for a runtime-only product.",
+        "runtime_identifier": "Platform string, possibly empty.",
+        "runtime_version": "Runtime version string, possibly empty.",
+        "frameworks": "List of declared shared framework names.",
+        "source_revision": "Source revision or None. Runtime layouts forward the sourceCommit provenance value.",
+        "integrity": "Archive integrity string or None.",
+        "signed": "Signing claim, Boolean or None.",
+        "ready_to_run": "ReadyToRun claim, Boolean or None.",
+    },
 )
 
 def product_attrs():
