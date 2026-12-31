@@ -30,9 +30,8 @@ internal sealed partial class Qualification
         var tools = new Dictionary<string, string> { ["MSBuildGraph"] = launcher };
         if (cold && native)
         {
-            tools["MSBuildLayout"] = windows ? "ArtifactTools.exe" : "ArtifactTools";
+            tools["MSBuildLayout"] = tools["MSBuildGraphRuntime"] = windows ? "ArtifactTools.exe" : "ArtifactTools";
             tools["MSBuildGraphBootstrap"] = tools["MSBuildSyncBootstrap"] = windows ? "dotnet.exe" : "dotnet";
-            tools["MSBuildGraphRuntime"] = launcher;
             // Only the released Windows launcher still stages the SDK runtime.
             if (windows) tools["DotnetSdkRuntime"] = launcher;
         }

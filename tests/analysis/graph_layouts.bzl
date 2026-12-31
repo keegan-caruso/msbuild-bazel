@@ -133,7 +133,8 @@ def _combined_layout(env, target):
 
 def _selected_layout(env, target):
     layout = action(target, "MSBuildGraphLayout")
-    env.expect.that_bool(any([arg.endswith("tests/analysis/multiple_frameworks.graph/workspace/bin/net10.0") for arg in layout.argv])).equals(True)
+    env.expect.that_collection(layout.argv).contains("layout")
+    env.expect.that_bool(any(["tests/analysis/multiple_frameworks.graph/workspace/bin/net10.0/App.dll" in arg for arg in layout.argv])).equals(True)
 
 def _sdk_product(env, target):
     info = target[platform_common.ToolchainInfo].product

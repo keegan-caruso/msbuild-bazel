@@ -61,9 +61,6 @@ public sealed class Artifacts : ArtifactFixture
     }
 
     [Fact]
-    public void LegacyRunCommandIsRejected() => Assert.Contains("Unrecognized command or argument 'run'", Reject("run", new { }));
-
-    [Fact]
     public void ProtocolUsesDeclaredHostAndStagesInputs()
     {
         Write("data.txt", "input");
@@ -309,7 +306,7 @@ public sealed class Artifacts : ArtifactFixture
     }
 
     [Fact]
-    public void UnifiedArtifactToolsHandlesExplainCopyAndInstall()
+    public void UnifiedArtifactToolsHandlesExplainAndInstall()
     {
         Write("before.json", """
             {"mnemonic":"MSBuildGraph","targetLabel":"//:app","runner":"sandbox","cacheHit":false,"listedOutputs":["bazel-out/bin/app"],"inputs":[{"path":"App/Program.cs","digest":{"hash":"aaa"}}]}
@@ -329,17 +326,16 @@ public sealed class Artifacts : ArtifactFixture
         Assert.NotEqual(0, Run(Dotnet, [ArtifactRunner, "profile", Root, "//:app", PathOf("after.json")]).Code);
 
         Write("src/App.dll", "payload");
-        var (copyCode, copyOut, copyErr) = Run(Dotnet, [ArtifactRunner, "copy", PathOf("src"), PathOf("copied"), "App.dll"]);
-        Assert.True(copyCode == 0, copyOut + copyErr);
-        Assert.Equal("payload", Read("copied/App.dll"));
-
         var (installCode, installOut, installErr) = Run(Dotnet, [ArtifactRunner, "install", PathOf("src/App.dll"), PathOf("installed.dll")]);
         Assert.True(installCode == 0, installOut + installErr);
         Assert.Equal("payload", Read("installed.dll"));
     }
 
-    [Fact]
-    public void OldCompilationDispatchIsRemoved() => Assert.Contains("Unrecognized command or argument 'build'", Reject("build", new { }));
+    [Theory]
+    [InlineData("build")]
+    [InlineData("copy")]
+    [InlineData("run")]
+    public void RemovedCommandsAreRejected(string command) => Assert.Contains($"Unrecognized command or argument '{command}'", Reject(command, new { }));
 
     [Fact]
     public void HelpOptionDescribesUnifiedCommands()

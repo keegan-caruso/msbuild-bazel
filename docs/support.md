@@ -145,6 +145,8 @@ Verified on macOS ARM64 (`//tests/integration:{init,init_tests,quickstart,source
 
 ### Bazel-only graph validation
 
+Unsplit graph binaries and layouts share a manifest that always lists the selected entry assembly. On macOS ARM64, the released `native-v0.1.1` helper (`ArtifactTools layout request.json @manifest`) copied an entry DLL and a nested resource byte for byte and rejected a missing DLL. This direct check excludes Bazel tree expansion. Run `bazelisk test //tests/integration:graph_consumer //tests/integration:graph_executable_smoke` to exercise graph selection and launch.
+
 On macOS ARM64 with Bazel 9.4.0 and SDK 11.0.101, `bazelisk test //tests/analysis:all //tests/integration:execution_requirements //tests/integration:graph_independent_restore --jobs=2 --local_test_jobs=1` verified staged partition builds by default. The independent Restore test compared the staged output and the [local sandbox opt-in](api.md#direct-sandbox-inputs) with the whole graph, including a generated C# input. This check ran locally.
 
 - **[Scoped project groups](api.md#scoped-project-groups)** — On macOS ARM64 with Bazel 9.3.3 and SDK 11.0.100, `bazelisk test //tests/integration:project_groups --jobs=1` matched the root contract with whole-graph Sync before and after a shared import edit. A single selector ran one preparation action. Adding a dependency reran the new group and its two consumers. An unrelated group left all contracts cached. Compile membership mode reused all four contracts for a body edit and reran the owning group and its consumer for a new file. Controls rejected undeclared edges and imports, changed global properties, output mismatches and cycles. The fixture covers package-free evaluation and local cache reuse.

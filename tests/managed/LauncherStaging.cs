@@ -42,15 +42,6 @@ public sealed class LauncherStaging : ToolFixture
     }
 
     [Fact]
-    public void CopiesOnlyProjectsWithAnEntryAssembly()
-    {
-        Write("project/app.dll", "main");
-        Assert.Throws<InvalidDataException>(() => Staging.CopyProject(PathOf("project"), PathOf("out"), "missing.dll"));
-        Assert.Equal(0, Staging.CopyProject(PathOf("project"), PathOf("out"), "app.dll"));
-        Assert.Equal("main", Read("out/app.dll"));
-    }
-
-    [Fact]
     public void ScratchRespectsBaseDirectoryAndCleansUp()
     {
         var baseDir = Directory.CreateDirectory(PathOf("scratch-base")).FullName;
