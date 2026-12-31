@@ -54,14 +54,18 @@ chmod 444 "$2"/shared/*
         files = files,
         entry_point = "dotnet",
         launch_mode = "dotnet",
-        runtime_identifier = "linux-arm64",
+        runtime_identifier = ctx.attr.rid,
         version = "11.0.1",
         environment = {},
     )]
 
 _debug = rule(
     implementation = _debug_runtime,
-    attrs = {"source": attr.label(allow_single_file = True), "direct": attr.bool()},
+    attrs = {
+        "source": attr.label(allow_single_file = True),
+        "direct": attr.bool(),
+        "rid": attr.string(mandatory = True),
+    },
     toolchains = use_cc_toolchain(),
     fragments = ["cpp"],
 )
@@ -74,7 +78,17 @@ def runtime_strip_test(name):
     """
     _controller(name = "strip_controller", tags = ["manual"], testonly = True)
     for source in ["tree", "direct"]:
-        _debug(name = "debug_" + source, source = "//tests/source_sdk:strip_debug.c", direct = source == "direct", tags = ["manual"], testonly = True)
+        _debug(
+            name = "debug_" + source,
+            testonly = True,
+            direct = source == "direct",
+            rid = select({
+                "@platforms//cpu:aarch64": "linux-arm64",
+                "@platforms//cpu:x86_64": "linux-x64",
+            }),
+            source = "//tests/source_sdk:strip_debug.c",
+            tags = ["manual"],
+        )
         stripped_runtime(name = "strip_" + source, controller = ":strip_controller", runtime = ":debug_" + source, tags = ["manual"], testonly = True)
 
     # Compare against the very same exec-configured input the strip action read.
@@ -84,5 +98,9 @@ def runtime_strip_test(name):
         srcs = ["//tests/source_sdk:runtime_strip_test.sh"],
         args = ["$(rootpath :strip_input)", "$(rootpath :strip_tree)", "$(rootpath :strip_direct)"],
         data = [":strip_input", ":strip_tree", ":strip_direct"],
-        target_compatible_with = ["@platforms//os:linux", "@platforms//cpu:aarch64"],
+        target_compatible_with = ["@platforms//os:linux"] + select({
+            "@platforms//cpu:aarch64": [],
+            "@platforms//cpu:x86_64": [],
+            "//conditions:default": ["@platforms//:incompatible"],
+        }),
     )

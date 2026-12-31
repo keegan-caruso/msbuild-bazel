@@ -1,10 +1,11 @@
 """Source SDK actions run with a separate controller to avoid toolchain cycles."""
 
-load("@rules_msbuild//msbuild/source_native:worker.bzl", "SOURCE_WORKER")
+load("@rules_msbuild//msbuild/source_native:worker.bzl", "worker_constraints")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_runtime")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "controller_action", "controller_attrs", "controller_labels", "unified_artifact_tools")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo")
+load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/source_runtime:package.bzl", "runtime_package")
 load(":source_action.bzl", "source_sdk")
@@ -13,7 +14,7 @@ def _prepare(ctx):
     sources = ctx.actions.declare_file(ctx.label.name + "/sources.tar")
     bootstrap = ctx.actions.declare_file(ctx.label.name + "/bootstrap.tar")
     components = [ctx.actions.declare_file(ctx.label.name + "/" + name + ".tar") for name in ["runtime", "compiler", "fsharp"]] if ctx.attr.components else []
-    common_inputs = [ctx.file.source, ctx.file.signature, ctx.file.key, ctx.file.sdk, ctx.file.raw, ctx.file._script, ctx.file._pin]
+    common_inputs = [ctx.file.source, ctx.file.signature, ctx.file.key, ctx.file.sdk, ctx.file.raw, ctx.file.script, ctx.file.pin]
     packages = ctx.attr.packages[DefaultInfo].files
     native_tool = unified_artifact_tools(ctx)
     arguments = ctx.actions.args()
@@ -29,7 +30,7 @@ def _prepare(ctx):
         arguments.add_all([controller.dotnet, controller.runner], expand_directories = False)
         source_arg = "$5"
         dispatch = 'host="$3"; tool="$4"; shift 4\n"$host" "$tool" prepare-sdk "$@"'
-    arguments.add_all([ctx.file.source, ctx.file.sdk, ctx.file.raw, ctx.file._script, ctx.file._pin, sources, bootstrap], expand_directories = False)
+    arguments.add_all([ctx.file.source, ctx.file.sdk, ctx.file.raw, ctx.file.script, ctx.file.pin, sources, bootstrap], expand_directories = False)
     if components:
         arguments.add("--split-sources")
     arguments.add_all(packages, expand_directories = False)
@@ -59,7 +60,6 @@ grep -F '[GNUPG:] VALIDSIG A30E1CAFB4BBD279FEC7E47CFDBF53C24DB4872E ' "$HOME/sig
 
 _prepare_sdk = rule(
     implementation = _prepare,
-    exec_compatible_with = SOURCE_WORKER,
     toolchains = [NATIVE_TOOLS, SHELL_TOOLCHAIN],
     attrs = controller_attrs() | {
         "components": attr.bool(),
@@ -69,8 +69,8 @@ _prepare_sdk = rule(
         "sdk": attr.label(allow_single_file = True, mandatory = True),
         "raw": attr.label(allow_single_file = True, mandatory = True),
         "packages": attr.label(mandatory = True),
-        "_pin": attr.label(default = Label(":pin-linux-arm64-11.json"), allow_single_file = True),
-        "_script": attr.label(default = Label(":build-native.sh"), allow_single_file = True),
+        "pin": attr.label(mandatory = True, allow_single_file = True),
+        "script": attr.label(mandatory = True, allow_single_file = True),
     },
 )
 
@@ -146,11 +146,12 @@ source_runtime_layout = rule(
     },
 )
 
-def source_sdk_toolchain(name, runtime_only, revision, components = False, split_fsharp = False):
+def source_sdk_toolchain(name, rid, runtime_only, revision, components = False, split_fsharp = False):
     """Bind one VMR build to both the compiler and native execution runtime.
 
     Args:
         name: Repository prefix for this SDK.
+        rid: Linux SDK and worker runtime identifier.
         runtime_only: Expose the runtime without registering compiler toolchains.
         components: Build the VMR in independently cached stages.
         split_fsharp: Cache F# separately from the other compiler dependencies.
@@ -158,7 +159,7 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
     """
     inputs = "@" + name + "_inputs//:"
     controller = "@" + name + "_controller//:"
-    platforms = [Label("@platforms//os:linux"), Label("@platforms//cpu:aarch64")]
+    platforms = SDK_PLATFORMS[rid]
     _prepare_sdk(
         name = "prepare",
         components = components,
@@ -168,7 +169,9 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
         raw = inputs + "raw.tar.gz",
         sdk = inputs + "rc.tar.gz",
         packages = inputs + "packages",
-        exec_compatible_with = platforms,
+        pin = inputs + "pin.json",
+        script = ":build-native.sh",
+        exec_compatible_with = worker_constraints("source_build", rid),
         **controller_labels(controller),
     )
     for group in ["bootstrap", "sources", "component_sources"]:
@@ -180,7 +183,7 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
         sources = ":sources",
         component_sources = ":component_sources" if components else None,
         bootstrap = ":bootstrap",
-        exec_compatible_with = platforms,
+        rid = rid,
     )
     view = "sdk_layout" if runtime_only else "layout"
     _sdk_view(name = view, product = ":product", exec_compatible_with = platforms)
@@ -199,7 +202,7 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
             frameworks = ["Microsoft.NETCore.App", "Microsoft.AspNetCore.App"],
             layout = ":layout",
             entry_point = "dotnet",
-            runtime_identifier = "linux-arm64",
+            runtime_identifier = rid,
             version = "11.0.1",
             target_compatible_with = platforms,
         )
@@ -218,6 +221,6 @@ def source_sdk_toolchain(name, runtime_only, revision, components = False, split
         files = [":layout"],
         sdk_version = "11.0.101",
         runtime_version = "11.0.1",
-        runtime_identifier = "linux-arm64",
+        runtime_identifier = rid,
         share_native_runtime = True,
     )

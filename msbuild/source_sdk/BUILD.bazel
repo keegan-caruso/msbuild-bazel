@@ -6,7 +6,7 @@ exports_files([
     "packages.json",
     "producer.bzl",
     "source_action.bzl",
-    "pin-linux-arm64-11.json",
+    "pin-linux-11.json",
 ])
 
 filegroup(

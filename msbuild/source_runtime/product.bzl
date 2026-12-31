@@ -3,6 +3,7 @@
 load("//msbuild:defs.bzl", "msbuild_package_lock", "msbuild_runtime", "msbuild_runtime_layout")
 load("//msbuild:graph.bzl", "graph_restore_rule", "msbuild_graph_generated")
 load("//msbuild/private:sdk_bootstrap.bzl", "sdk_native_runtime_toolchain")
+load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load(":bootstrap.bzl", "bootstrap_product")
 load(":check.bzl", "runtime_package_check")
 load(":native_product.bzl", "runtime_files")
@@ -24,12 +25,11 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, overl
         packs: Targeting packs needed by an app using the bootstrap SDK.
         web: Include the ASP.NET Core shared framework and targeting pack.
     """
-    arch = platform.removeprefix("linux-")
-    constraints = [Label("@platforms//os:linux"), Label("@platforms//cpu:" + {"arm64": "aarch64", "x64": "x86_64"}[arch])]
+    constraints = SDK_PLATFORMS[platform]
     version = source["version"]
     framework = ".".join(version.split(".")[:-1])
     packages = "@" + prefix + "_packages//:"
-    inputs = runtime_sync("sync", prefix, source, platform, overlay, packages + "packages", constraints)
+    inputs = runtime_sync("sync", prefix, source, overlay, packages + "packages", constraints)
     graph_restore_rule(
         name = "restore",
         contract = ":sync",
@@ -85,8 +85,8 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, overl
         env = {"RUNTIME_PROVIDER": "source"},
         target_compatible_with = constraints,
     )
-    if version == "11.0.1" and platform == "linux-arm64":
-        runtime_packs("pack_sdk", bootstrap, prefix, constraints, web = companion)
+    if version == "11.0.1":
+        runtime_packs("pack_sdk", bootstrap, prefix, platform, web = companion)
     runtime_package(name = "runtime_package", constraints = constraints, controller = Label(bootstrap), native_layout = web)
     if web:
         # Share the runtime graph configuration with the compiler and archive.

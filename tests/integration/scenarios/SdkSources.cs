@@ -70,7 +70,12 @@ internal sealed partial class Scenario
         Declare("sdk", "source = True, version = \"10.0.100\"");
         Reject(standalone);
         Declare("sdk", $"version = \"{sdk}\", runtime = \"standalone\", platforms = [\"linux-x64\"]");
-        Reject(standalone);
+        Targets("sdk_registered", "sdk_runtime_registered", "sdk_layout");
+        Declare("sdk", $"source = True, version = \"{sdk}\", platforms = [\"linux-x64\"]");
+        Targets("product", "archive", "sdk_registered");
+        Contains(BazelStdout("query", "attr(exec_compatible_with, x86_64, @dotnet//:product)"), "//:product");
+        Declare("runtime", $"source = True, version = \"{runtime}\", platforms = [\"linux-x64\"]{core}");
+        Targets("runtime", "runtime_packs");
         foreach (var option in new[] { "components", "split_fsharp" })
         {
             Declare("sdk", $"version = \"{sdk}\", {option} = True");

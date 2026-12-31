@@ -2,6 +2,7 @@
 
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV")
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "artifact_action")
+load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load("//msbuild/source_native:native_action.bzl", "native_runtime")
 
 _TOOLCHAIN = Label("//msbuild:toolchain_type")
@@ -127,8 +128,8 @@ def runtime_products(name, architecture, revision, version):
         revision: Runtime source commit.
         version: Expected product version.
     """
-    cpu = {"arm64": "aarch64", "x64": "x86_64"}[architecture]
-    platform = [Label("@platforms//os:linux"), Label("@platforms//cpu:" + cpu)]
+    rid = "linux-" + architecture
+    platform = SDK_PLATFORMS[rid]
     public = ["//visibility:public"]
     native.filegroup(name = name, srcs = ["runtime.tar.gz"], visibility = public)
     runtime_native_sources(
@@ -146,7 +147,7 @@ def runtime_products(name, architecture, revision, version):
             source_archive = ":sources",
             script = ":" + component + "_script",
             products = products,
-            exec_compatible_with = platform,
+            rid = rid,
             target_compatible_with = platform,
         )
         for group in products:

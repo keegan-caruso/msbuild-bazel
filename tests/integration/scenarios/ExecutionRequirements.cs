@@ -29,8 +29,10 @@ internal sealed partial class Scenario
             load("@rules_msbuild//msbuild:toolchain.bzl", "msbuild_toolchain")
             load("@rules_msbuild//msbuild/source_native:native_action.bzl", "native_runtime")
             load("@rules_msbuild//msbuild/source_sdk:source_action.bzl", "source_sdk")
+            load("@rules_msbuild//msbuild/source_native:worker.bzl", "debian_constraints")
 
-            platform(name = "generic", constraint_values = ["@platforms//os:linux", "@platforms//cpu:aarch64"])
+            # Match the worker ABI without granting any worker capabilities.
+            platform(name = "generic", constraint_values = debian_constraints("linux-arm64"))
             filegroup(name = "sdk_files", srcs = ["sdk/dotnet", "sdk/sdk.txt"])
             filegroup(name = "runner_payload", srcs = ["Runner.dll"])
 
@@ -44,6 +46,8 @@ internal sealed partial class Scenario
             source_sdk(name = "full", sources = "sdk/sdk.txt", bootstrap = "Runner.dll")
             source_sdk(name = "split", sources = "sdk/sdk.txt", bootstrap = "Runner.dll", split_fsharp = True,
                 stages = ["@rules_msbuild//msbuild/source_sdk:runtime.sh", "@rules_msbuild//msbuild/source_sdk:compiler.sh"])
+            native_runtime(name = "native_x64", rid = "linux-x64", source_archive = "sdk/sdk.txt", script = "Source.cs")
+            source_sdk(name = "full_x64", rid = "linux-x64", sources = "sdk/sdk.txt", bootstrap = "Runner.dll")
             graph_restore_rule(name = "restore", runner = ":runner_payload", contract = "contract.json", srcs = ["App.csproj"])
             msbuild_graph_generated(name = "graph", restore = ":restore", runner = ":runner_payload", contract = "contract.json",
                 srcs = select({"//conditions:default": ["App.csproj", "Source.cs"]}))
@@ -59,8 +63,12 @@ internal sealed partial class Scenario
         const string native = managedTest + ",@rules_msbuild//msbuild/source_native:native_runtime_platform";
         Contains(Fails("aquery", "//:full", native, "--lockfile_mode=off"), "While resolving toolchains for target //:full");
 
-        var raw = BazelStdout("aquery", "mnemonic(\"MSBuild(Graph|GraphRestore|GraphBootstrap|Layout)|RuntimeNative|SourceSdk(Build|Component.*|Assemble)\", set(//:graph //:restore //:tool_layout //:bootstrap //:native //:full //:split))",
-            "--output=jsonproto", "--lockfile_mode=off", native + ",@rules_msbuild//msbuild/source_native:source_build_platform");
+        const string armWorkers = native + ",@rules_msbuild//msbuild/source_native:source_build_platform";
+        Contains(Fails("aquery", "//:full_x64", armWorkers, "--lockfile_mode=off"), "While resolving toolchains for target //:full_x64");
+        const string workers = armWorkers + ",@rules_msbuild//msbuild/source_native:native_runtime_x64_platform" +
+            ",@rules_msbuild//msbuild/source_native:source_build_x64_platform";
+        var raw = BazelStdout("aquery", "mnemonic(\"MSBuild(Graph|GraphRestore|GraphBootstrap|Layout)|RuntimeNative|SourceSdk(Build|Component.*|Assemble)\", set(//:graph //:restore //:tool_layout //:bootstrap //:native //:full //:split //:native_x64 //:full_x64))",
+            "--output=jsonproto", "--lockfile_mode=off", workers);
         var graph = JsonNode.Parse(raw)!;
         var labels = graph["targets"]!.AsArray().ToDictionary(
             row => row!["id"]!.GetValue<int>(),
@@ -69,12 +77,15 @@ internal sealed partial class Scenario
         {
             ["block-network"] = "1",
             ["rules-msbuild-worker"] = "source_build_worker",
+            ["rules-msbuild-arch"] = "arm64",
             ["rules-msbuild-lock"] = Read(Rules + "/msbuild/debian-trixie.sha256").Trim(),
         };
         var expectedInfo = new Dictionary<string, Dictionary<string, string>>
         {
             ["//:full"] = worker,
             ["//:split"] = worker,
+            ["//:full_x64"] = new(worker) { ["rules-msbuild-arch"] = "amd64" },
+            ["//:native_x64"] = new(worker) { ["rules-msbuild-arch"] = "amd64", ["rules-msbuild-worker"] = "native_runtime_worker" },
             ["//:native"] = new(worker) { ["rules-msbuild-worker"] = "native_runtime_worker" },
             ["//:tool_layout"] = [],
             ["//:bootstrap"] = new() { ["block-network"] = "1" },
@@ -92,19 +103,18 @@ internal sealed partial class Scenario
                 row => row!["value"]!.GetValue<string>());
             Check(actual.Count == want.Count && want.All(kv => actual.TryGetValue(kv.Key, out var v) && v == kv.Value),
                 $"Unexpected executionInfo for {label}: {JsonSerializer.Serialize(actual)}");
-            if (label is "//:full" or "//:split")
-                Contains(action["executionPlatform"]!.ToString(), "//msbuild/source_native:source_build_platform");
-            if (label is "//:native" or "//:full" or "//:split")
+            if (want.TryGetValue("rules-msbuild-worker", out var tier))
             {
+                var suffix = want["rules-msbuild-arch"] == "amd64" ? "_x64" : "";
+                Contains(action["executionPlatform"]!.ToString(), $"//msbuild/source_native:{tier.Replace("_worker", "")}{suffix}_platform");
                 var args = action["arguments"]!.AsArray().Select(item => item!.GetValue<string>()).ToArray();
                 var index = Array.FindIndex(args, a => a.EndsWith("/msbuild/source_native/build.sh", StringComparison.Ordinal));
                 Check(index >= 0 && args[index + 1].EndsWith("/msbuild/debian-trixie.sha256", StringComparison.Ordinal)
                     && args[index + 2] == "/etc/rules-msbuild-toolchain.json" && args[index + 3] == "sdk/sdk.txt",
                     "Unexpected worker inputs: " + string.Join(" ", args));
-                if (label == "//:native")
+                if (tier == "native_runtime_worker")
                 {
-                    Contains(action["executionPlatform"]!.ToString(), "//msbuild/source_native:native_runtime_platform");
-                    Check(args[index + 4].EndsWith("/native.generated/runtime.tar", StringComparison.Ordinal)
+                    Check(args[index + 4].EndsWith($"/{label[3..]}.generated/runtime.tar", StringComparison.Ordinal)
                         && args[index + 5] == "runtime" && args[index + 6] == "Source.cs", "Unexpected runtime recipe");
                 }
                 else

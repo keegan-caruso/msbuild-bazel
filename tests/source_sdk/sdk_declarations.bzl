@@ -5,13 +5,16 @@ load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_test", 
 # Copied into the qualification workspace, matching its existing runtime binding.
 # buildifier: disable=bzl-visibility
 load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "sdk_runtime")
+
+# buildifier: disable=bzl-visibility
+load("@rules_msbuild//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load("@rules_msbuild//msbuild/source_sdk:source_action.bzl", "sdk_layout", "sdk_zstd")
 load(":runtime_strip.bzl", "stripped_runtime")
 
 # The qualification and benchmark commands share these fixed target names.
 # buildifier: disable=unnamed-macro
-def sdk_targets(sdk_version, runtime_version, layout, managed_only = False, zstd = False):
-    """Exercise SDK archive extraction against the public Debian ARM64 producer.
+def sdk_targets(sdk_version, runtime_version, layout, managed_only = False, zstd = False, rid = "linux-arm64"):
+    """Exercise SDK archive extraction against the public Debian producer.
 
     Args:
         sdk_version: Produced SDK identity.
@@ -19,11 +22,11 @@ def sdk_targets(sdk_version, runtime_version, layout, managed_only = False, zstd
         layout: Qualified split-layout inventory.
         managed_only: Extract the managed compiler closure and retain a full SDK target.
         zstd: Declare optional lossless recompression and extraction outputs.
+        rid: Runtime identifier of the Linux producer.
     """
-    rid = "linux-arm64"
 
     # A direct controller label bypasses the SDK registration's execution constraints.
-    layout = dict(layout, controller = "@producer//:controller", exec_compatible_with = ["@platforms//os:linux", "@platforms//cpu:aarch64"])
+    layout = dict(layout, controller = "@producer//:controller", exec_compatible_with = SDK_PLATFORMS[rid])
     framework = "net" + sdk_version.split(".")[0] + ".0"
     native.alias(name = "sdk", actual = "@producer//:archive")
     native.filegroup(name = "evidence", srcs = ["@producer//:layout"], output_group = "profile")

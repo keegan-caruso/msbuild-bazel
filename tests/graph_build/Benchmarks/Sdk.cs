@@ -1,7 +1,7 @@
 internal sealed partial class Qualification
 {
     private static string Source => Combine(Rules, "msbuild/source_sdk");
-    private static string Revision => (string)Read(Combine(Source, "pin-linux-arm64-11.json"))["sourceRevision"]!;
+    private static string Revision => (string)Read(Combine(Source, "pin-linux-11.json"))["sourceRevision"]!;
 
     private const string ReleaseSdkVersion = "11.0.101";
     private const string SourceSdkVersion = "11.0.101";
@@ -71,8 +71,8 @@ internal sealed partial class Qualification
     private static JsonNode SourceSdk(string root, string seed)
     {
         var acquisition = Read(Combine(seed, "acquisition.json"));
-        Require((string?)acquisition["sourceRevision"] == Revision && (string?)acquisition["platform"] == "linux-arm64",
-            "Expected a prepared .NET 11 ARM64 producer");
+        Require((string?)acquisition["sourceRevision"] == Revision && (string?)acquisition["platform"] is "linux-arm64" or "linux-x64",
+            "Expected a prepared .NET 11 Linux producer");
         var module = File.ReadAllText(Combine(seed, "MODULE.bazel"));
         Require(module.Contains("path=" + Literal(Rules) + ")"), "Prepare the producer from the same rules checkout");
         foreach (var file in ProducerFiles)

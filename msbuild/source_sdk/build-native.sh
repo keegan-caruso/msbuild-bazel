@@ -1,5 +1,21 @@
 set -euo pipefail
 
+# The producer repository binds this to the architecture of the pinned SDK.
+sdk_arch=@SDK_ARCH@
+
+check_worker_arch() {
+    local machine
+    case "$sdk_arch" in
+        arm64) machine=aarch64 ;;
+        x64) machine=x86_64 ;;
+        *) echo "Invalid SDK architecture: $sdk_arch" >&2; return 1 ;;
+    esac
+    if [[ $(uname -m) != "$machine" ]] || ! clang-22 -dumpmachine | grep -E "^$machine(-[^-]+)?-linux-gnu$"; then
+        echo "Expected a Linux $machine worker and matching Clang target for linux-$sdk_arch." >&2
+        return 1
+    fi
+}
+
 # Bazel buffers action stdout. Publish only VMR milestones for the live
 # observer while preserving the complete log for failure diagnostics.
 log_build() {
@@ -22,7 +38,7 @@ build_vmr() {
     export Deterministic=true DeterministicTimestamp=1980-01-01T00:00:00Z
     local TIMEFORMAT='VMR elapsed %3R s, user %3U s, system %3S s'
     time log_build ./build.sh -sb --clean-while-building \
-        --configuration Release --arch arm64 --official-build-id 20261119.4 \
+        --configuration Release --arch "$sdk_arch" --official-build-id 20261119.4 \
         --source-repository https://github.com/dotnet/dotnet \
         --source-version d203efbcc95e6e682202de9bfe890a1bfd20a3f9 /p:BuildInParallel=false \
         /p:Deterministic="$Deterministic" /p:DeterministicTimestamp="$DeterministicTimestamp"
@@ -65,8 +81,7 @@ export PATH=/usr/lib/llvm-22/bin:$PATH
 export CC=clang-22 CXX=clang++-22
 . /etc/os-release
 test "$ID/$VERSION_ID" = debian/13
-test "$(uname -m)" = aarch64
-clang-22 -dumpmachine | grep -E "^aarch64-.*linux-gnu$"
+check_worker_arch
 clang-22 --version | grep -F "clang version 22.1.8"
 
 # Both the runtime's build-commons.sh and direct CMake builds inherit these

@@ -4,7 +4,7 @@
 set -euo pipefail
 doctor=false
 selection="source"
-platforms="linux-arm64"
+platforms="linux-arm64 linux-x64"
 sdk="11.0.101"
 runtime="11.0.1"
 toolchain_sha256=""
@@ -15,8 +15,8 @@ fail() {
     exit 1
 }
 
-if [[ $selection != downloaded && "$(uname -s)/$(uname -m)" != Linux/aarch64 ]]; then
-    fail "Use native Debian 13 ARM64."
+if [[ $selection != downloaded && $(uname -s) != Linux ]]; then
+    fail "Use the Debian 13 x64 or ARM64 source-build image."
 fi
 case "$(uname -s)" in
     Linux) os=linux ;;
@@ -33,10 +33,11 @@ echo "Host $os-$arch"
 echo "SDK $sdk ($selection)"
 echo "Runtime $runtime"
 echo "Declared platforms $platforms"
+[[ " $platforms " == *" $os-$arch "* ]] || fail "Add $os-$arch to dotnet.sdk platforms for a local build."
 if [[ $selection != downloaded ]]; then
     source /etc/os-release
-    [[ "$ID/$VERSION_ID" == debian/13 ]] || fail "Use the Debian 13 ARM64 source-build image."
-    required=(tar df sha256sum clang-22 lld-22 python3)
+    [[ "$ID/$VERSION_ID" == debian/13 ]] || fail "Use the Debian 13 x64 or ARM64 source-build image."
+    required=(tar df sha256sum clang-22 lld-22 llvm-strings-22 python3)
     if [[ $selection != downloaded-standalone ]]; then
         required+=(gpg gpgv curl git)
     fi
@@ -52,7 +53,6 @@ if [[ $selection != downloaded ]]; then
     [[ "${actual%% *}" == "$toolchain_sha256" ]] || fail "Toolchain manifest does not match the declared Debian lock."
     echo "Debian 13 source-build toolchain manifest verified."
 fi
-[[ " $platforms " == *" $os-$arch "* ]] || fail "Add $os-$arch to dotnet.sdk platforms for a local build."
 if [[ -n ${BUILD_WORKSPACE_DIRECTORY:-} ]]; then cd "$BUILD_WORKSPACE_DIRECTORY"; fi
 storage=false
 if [[ ${1:-} == --storage ]]; then

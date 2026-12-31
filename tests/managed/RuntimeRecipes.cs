@@ -68,14 +68,39 @@ public sealed class RuntimeRecipes : ToolFixture
             Assert.Equal(Bytes("forward", "11.0.1/data", file), Bytes("reverse", "11.0.1/data", file));
     }
 
+    [Fact]
+    public void RuntimePackUsesSelectedArchitecture()
+    {
+        using var driver = new TemporaryFolder();
+        var packs = RawGraphFixture.Assemble(driver, "msbuild/source_runtime/packs/Program.cs", "msbuild/source_runtime/packs/Packs.csproj");
+        const string shared = "shared/Microsoft.NETCore.App/11.0.1";
+        Directory.CreateDirectory(PathOf(shared));
+        for (int i = 0; i < 181; i++) File.Copy(packs, PathOf(shared, $"Managed{i}.dll"));
+        for (int i = 0; i < 14; i++) Write($"{shared}/Native{i}.so", "native");
+        Write("host/fxr/11.0.1/libhostfxr.so", "host");
+        foreach (string rid in new[] { "linux-arm64", "linux-x64" })
+        {
+            Command(packs, "runtime", PathOf(rid), Root, rid);
+            var manifest = Read($"{rid}/11.0.1/data/RuntimeList.xml");
+            Assert.Contains($"runtimes/{rid}/lib/net11.0/Managed0.dll", manifest);
+            Assert.Contains($"runtimes/{rid}/native/libhostfxr.so", manifest);
+            Assert.Equal("native", Read($"{rid}/11.0.1/runtimes/{rid}/native/Native0.so"));
+        }
+    }
+
     [Theory]
-    [InlineData("10.0.16", 172, 54)]
-    [InlineData("11.0.1", 181, 63)]
-    public void ProductSelectionDrivesSync(string version, int count, int multiTarget)
+    [InlineData("10.0.16", "arm64", 172, 54)]
+    [InlineData("10.0.16", "x64", 172, 54)]
+    [InlineData("11.0.1", "arm64", 181, 63)]
+    [InlineData("11.0.1", "x64", 181, 63)]
+    public void ProductSelectionDrivesSync(string version, string architecture, int count, int multiTarget)
     {
         var root = Path.Combine(Repository, "msbuild/source_runtime");
         var platform = Path.Combine(root, version, "linux-arm64");
-        var recipe = Path.Combine(platform, "mappings.json");
+        var release = JsonNode.Parse(File.ReadAllText(Path.Combine(platform, "mappings.json")))!;
+        release["architecture"] = architecture;
+        Json("recipe.json", release);
+        var recipe = PathOf("recipe.json");
         var outputs = Path.Combine(platform, "outputs.json");
         var common = Path.Combine(root, "mappings.json");
         var destination = PathOf("expanded.json");
@@ -87,6 +112,11 @@ public sealed class RuntimeRecipes : ToolFixture
         Assert.Equal(multiTarget, entries.Count(entry => entry.Value!["TargetFramework"] != null));
         Assert.True((bool)mapping["projectDefaults"]!["preparedRestore"]!);
         Assert.Equal("linux", (string?)mapping["projectDefaults"]!["properties"]!["TargetOS"]);
+        Assert.Equal(architecture, (string?)mapping["projectDefaults"]!["properties"]!["TargetArchitecture"]);
+        var text = Read("expanded.json");
+        Assert.Contains($"artifacts/bin/coreclr/linux.{architecture}.Release/PDB/System.Private.CoreLib.pdb", text);
+        Assert.Contains($"microsoft.netcore.app.runtime.linux-{architecture}/Release/runtimes/linux-{architecture}/", text);
+        Assert.Contains($"linux-Release-{architecture}/shared/Microsoft.NETCore.App/{version}/", text);
         Assert.Equal("true", (string?)mapping["projectDefaults"]!["properties"]!["DeterministicSourcePaths"]);
         Assert.Null(mapping["linux"]);
         var producers = JsonNode.Parse(File.ReadAllText(outputs))!.AsObject();
@@ -200,7 +230,7 @@ public sealed class RuntimeRecipes : ToolFixture
         Write(Source + "/src/managed/Library.cs", "public class Library {}");
         WriteResources(22);
         Write("NuGet.config", MSBuildPolicy.OfflineNuGetConfigXml);
-        Write("recipe.json", """{"version":"11.0.1","evaluationItems":[],"documents":{},"multiTarget":[]}""");
+        Write("recipe.json", """{"version":"11.0.1","architecture":"x64","evaluationItems":[],"documents":{},"multiTarget":[]}""");
         Write("common.json", """
             {
               "projectDefaults":{"properties":{"TargetArchitecture":"arm64"},"inputItems":{},"evaluationItems":[],"documents":{},"outputFiles":[]},
@@ -261,6 +291,7 @@ public sealed class RuntimeRecipes : ToolFixture
         Assert.Contains("qualification Build failed", Execute("runtime-qualify", qualification, success: false));
         Write("transport/Library.cs", Read(Source + "/src/managed/Library.cs"));
         Execute("runtime-qualify", qualification);
+        Assert.Equal("x64", (string?)ReadJson("scoped.json")["Properties"]!["TargetArchitecture"]);
         Assert.True((bool)ReadJson("scoped.json")["Projects"]![project]!["Configurations"]![0]!["CompilerReferencesComplete"]!);
 
         // Compare transported inputs with a clean projection of the original source.

@@ -12,16 +12,17 @@ def standalone_source(tag, runtime_only):
     Returns:
         True for a standalone runtime and False for the VMR.
     """
+    valid_platform = tag.platforms in [["linux-arm64"], ["linux-x64"]]
     if runtime_only and (tag.kind in ["coreclr", "aspnetcore-standalone"] or (not tag.kind and tag.version == "10.0.16")):
-        if tag.version not in ["10.0.16", "11.0.1"] or tag.platforms != ["linux-arm64"]:
-            fail("dotnet.runtime(source = True) supports only 10.0.16 and 11.0.1 for standalone linux-arm64")
+        if tag.version not in ["10.0.16", "11.0.1"] or not valid_platform:
+            fail("dotnet.runtime(source = True) supports only 10.0.16 and 11.0.1 for standalone linux-arm64 or linux-x64")
         if tag.kind == "aspnetcore-standalone" and tag.version != "11.0.1":
             fail("Standalone ASP.NET Core requires 11.0.1")
         return True
     version = "11.0.1" if runtime_only else "11.0.101"
     kind = "runtime(source = True)" if runtime_only else "sdk for source builds"
-    if tag.version != version or tag.platforms != ["linux-arm64"]:
-        fail('dotnet.%s supports only version %s with platforms = ["linux-arm64"]' % (kind, version))
+    if tag.version != version or not valid_platform:
+        fail('dotnet.%s supports only version %s with platforms = ["linux-arm64"] or ["linux-x64"]' % (kind, version))
     if not runtime_only and tag.split_fsharp and not tag.components:
         fail("split_fsharp requires components = True")
     return False

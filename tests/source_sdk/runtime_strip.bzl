@@ -40,7 +40,7 @@ def _stripped_runtime(ctx):
 
 stripped_runtime = rule(
     implementation = _stripped_runtime,
-    # This fixture is native Linux ARM64. Reuse the graph toolchain layout.
+    # This fixture runs on native Linux. Reuse the graph toolchain layout.
     attrs = controller_attrs() | {"runtime": attr.label(providers = [MSBuildRuntimeInfo], cfg = "exec", mandatory = True)},
     toolchains = use_cc_toolchain() + [NATIVE_TOOLS],
     fragments = ["cpp"],

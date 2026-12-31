@@ -36,13 +36,24 @@ internal sealed partial class Qualification
             File.ReadAllText(Combine(uncompressed, "App.cs")).Contains("11.0.1") &&
             File.ReadAllText(Combine(uncompressed, "App.csproj")).Contains("<TargetFramework>net11.0</TargetFramework>"), "SDK smoke app");
 
+        var x64 = Combine(root, "x64");
+        Reject(() => Prepare(new([x64, "--architecture=other"])), "Unsupported architecture");
+        Prepare(new([x64, "--architecture=x64"]));
+        CheckSyntax(x64);
+        var x64Module = File.ReadAllText(Combine(x64, "MODULE.bazel"));
+        var x64Build = File.ReadAllText(Combine(x64, "BUILD.bazel"));
+        Require((string?)Read(Combine(x64, "acquisition.json"))["platform"] == "linux-x64" &&
+            x64Module.Contains("platforms=[\"linux-x64\"]") && x64Module.Contains(":source_build_x64_platform") &&
+            x64Build.Contains("rid=\"linux-x64\"") && x64Build.Contains("Microsoft.NETCore.App.Host.debian.13-x64") &&
+            !x64Build.Contains("arm64"), "x64 SDK declaration and pack inventory");
+
         // Bazel's sdk_declarations tests expand the copied macro. These controls
         // cover preparation's serialization and staging at their own boundary.
         foreach (var (managed, zstd) in new[] { (false, false), (false, true), (true, true) })
         {
             var path = Combine(root, "declarations-" + managed + "-" + zstd);
             Fresh(path);
-            Declarations(path, "/rules path \"quoted\"", release["releaseManifest"]!, managed, zstd);
+            Declarations(path, "/rules path \"quoted\"", release["releaseManifest"]!, managed, zstd, "arm64");
             CheckSyntax(path);
             var module = File.ReadAllText(Combine(path, "MODULE.bazel"));
             Require(module.Contains("dotnet.sdk(source=True,name=\"producer\",version=\"11.0.101\",platforms=[\"linux-arm64\"])") &&
