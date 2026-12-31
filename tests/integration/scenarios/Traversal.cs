@@ -16,6 +16,7 @@ internal sealed partial class Scenario
         var baseline = TraversalBaseline(sdk, archive, Scratch + "/authored", Scratch + "/raw");
         TraversalSync();
         BuildFileBuilder.AppendApp("src/App/App.csproj", "tests", "tests/Tests/Tests.csproj");
+        Replace(BuildFile, AppGraph, AppGraph + ", split_outputs=False");
         WorkerRun(1, flags: [Sandbox]);
         TraversalPrepared();
         Check(baseline.SequenceEqual(TraversalProducts(GraphWorkspace)), "Initial Traversal products");

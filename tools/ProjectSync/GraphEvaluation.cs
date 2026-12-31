@@ -160,9 +160,11 @@ internal static class GraphEvaluation
         });
         var isStandardNetSdk = project.Xml.Sdk == "Microsoft.NET.Sdk";
         inventory.StandardNetSdkProjects[project.FullPath] = isStandardNetSdk;
+        var relativePath = relative(path);
+        var (traversal, cpp) = ValidateSupportedProject(project, path, relativePath, mappings, isSdk, isRestored, isBoundReference);
         // ProjectGraph may load several definitions concurrently. An authored
-        // Restore choice or a different SDK disables inference for the graph.
-        if (!isStandardNetSdk ||
+        // Restore choice or unsupported SDK disables inference for the graph.
+        if (!isStandardNetSdk && !(options.PackageBuild && traversal) ||
             project.GetProperty("RestoreUseStaticGraphEvaluation") is { } setting &&
                 !(setting.IsGlobalProperty && (setting.EvaluatedValue.Equals("false", StringComparison.OrdinalIgnoreCase) ||
                     state.LockedStaticRestore && setting.EvaluatedValue == "true")) ||
@@ -175,8 +177,6 @@ internal static class GraphEvaluation
         {
             state.DisablePlainReferences();
         }
-        var relativePath = relative(path);
-        var (traversal, cpp) = ValidateSupportedProject(project, path, relativePath, mappings, isSdk, isRestored, isBoundReference);
         if (options.CompileMembership && project.GetPropertyValue("PublishAot").Equals("true", StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidDataException("NativeAOT requires a full SDK and offline Restore. Set full_sync = True on msbuild_contract and managed_sdk = False on msbuild_graph: " + relativePath);
