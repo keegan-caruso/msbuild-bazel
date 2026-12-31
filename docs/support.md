@@ -8,9 +8,9 @@ The [pin checks](#contributor-bootstrap-on-macos-and-ubuntu-arm64) cover macOS A
 
 | Execution host | Downloaded SDK builds & tests | Native AOT helpers | Cache & remote execution | Source SDK & runtime | Key limits |
 | --- | --- | --- | --- | --- | --- |
-| **macOS ARM64** | Qualified (`acceptance.py`, `init`, MTP/VSTest, sharding, Coverlet, Avalonia, Blazor WASM, Zed/watch) | Qualified (`native-v0.1.1`) | Local & HTTP action cache | Host for Apple Container Linux ARM64 guests | Linux checks run in an ARM64 guest |
+| **macOS ARM64** | Qualified (`acceptance.py`, `init`, MTP/VSTest, sharding, Coverlet, Avalonia, Blazor WASM, Zed/watch) | Qualified (`native-v0.1.1`) | Local & HTTP action cache, [Linux RBE](#macos-client-with-debian-arm64-workers) | Host for Apple Container Linux ARM64 guests | Linux checks run in an ARM64 guest |
 | **Ubuntu 26.04 ARM64** | Qualified (`//tests/integration`, Pack/Publish) | Qualified (`native-v0.1.1`) | Local, cross-host HTTP recovery, RBE (NativeLink) | Qualified (.NET 11 VMR full & component SDK, F#/VB, standalone CoreCLR 10/11 & ASP.NET Core 11, developer packs) | These source builds predate the Debian migration |
-| **Debian 13 ARM64** | Standalone runtime app (Clang 18) | Unqualified | Same-guest read-only HTTP recovery | [Native runtime 10.0.16 and 11.0.1](#standalone-coreclr-with-bazel) and [full and split VMR SDK 11.0.101](#net-11-vmr-on-linux-arm64) | Clang 22.1.8. Cross-host recovery and RBE remain unqualified |
+| **Debian 13 ARM64** | Quickstart, MTP/VSTest and standalone runtime app | Linux ARM64 release used in remote builds | Same-guest HTTP recovery, [downloaded SDK RBE](#macos-client-with-debian-arm64-workers) | [Native runtime 10.0.16 and 11.0.1](#standalone-coreclr-with-bazel) and [full and split VMR SDK 11.0.101](#net-11-vmr-on-linux-arm64) | Clang 22.1.8. Cross-host recovery and source-build RBE remain unqualified |
 | **Ubuntu 26.04 x64** | Qualified (downloaded SDK quickstart; native x64 controls on 9.3.2) | Qualified (`native-v0.1.1`) | RBE & cross-VM recovery (NativeLink) | Historical SDK 10 / runtime 10.0.0 controls (Bazel 9.3.2); not a launch blocker | Whole upstream graphs, component SDK, and .NET 11 source builds unqualified |
 | **Windows x64** (Server 2025) | In progress (**21/22** graph slices, 12/12 MTP/VSTest, downloaded WPF/WinForms, WinForms/WPF/combined source-pack apps) | Qualified (`native-v0.1.1`; requires VC++ redistributable) | Loopback RBE (Buildbarn) | Experimental WinForms/WPF source graphs & packs (91-project WPF runtime graph) | Bash fallback apostrophe bug; no filesystem isolation; Session 0 WinForms Primitives & WPF PresentationCore suite failures; `VisualBrush` crash with MSVC 14.52.37032; cross-host recovery/sharding/coverage unqualified |
 | **Windows ARM64** (Win 11 Pro) | In progress (**21/22** graph slices, 12/12 MTP/VSTest, quickstart) | Unqualified (fallback) | Unqualified | Unqualified | Same Bash fallback apostrophe bug; desktop & native helpers unqualified |
@@ -73,7 +73,7 @@ For local builds, [start the developer image](../CONTRIBUTING.md#linux-on-apple-
 
 ### Contributor bootstrap on macOS and Ubuntu ARM64
 
-On macOS ARM64 with Bazelisk 1.31.0, Bazel 9.4.0 and SDK 11.0.101, 400 targets passed with the module lock enforced. The combined run executed 68 tests and reused 332 results. A separate run of `//tests/suites:{unit_tests,acceptance}` and `//tests/integration:{graph_executable_smoke,package_sdks}` passed all 46 targets with `--//msbuild:native_helpers=false` on the outer build. Nested consumers select helpers independently. Coverage included the local Native AOT bundle, grouped recovery, partition and shared Restore, MTP/VSTest coverage, SDK repository selection and source producer contracts. Cross-platform launcher tests use synthetic targets. This run did not execute Windows binaries or use remote execution.
+On macOS ARM64 with Bazelisk 1.31.0, Bazel 9.4.0 and SDK 11.0.101, 400 targets passed with the module lock enforced. Bazel executed all 400 tests without reusing test results. A separate run of `//tests/suites:{unit_tests,acceptance}` and `//tests/integration:{graph_executable_smoke,package_sdks}` passed all 46 targets with `--//msbuild:native_helpers=false` on the outer build. Nested consumers select helpers independently. Coverage included the local Native AOT bundle, grouped recovery, partition and shared Restore, MTP/VSTest coverage, SDK repository selection and source producer contracts. Cross-platform launcher tests use synthetic targets. This run did not execute Windows binaries or use remote execution.
 
 ```sh
 bazelisk test //tests/suites:{repo_checks,acceptance,native_tools_bundle_test,graph_sandbox_inputs} \
@@ -287,6 +287,28 @@ Both runtime packages at their original pins built with the pinned package contr
 [standalone-aspnet-11](../examples/standalone-aspnet-11/README.md) (`kind = "aspnetcore-standalone"`) builds 101 `dotnet/aspnetcore` + 31 `dotnet/runtime` projects, verifies 132 web assemblies and Kestrel HTTP 200 via `//:smoke`, and exports 824 matching files in `@dotnet//:runtime_package`. Omits ASP.NET analyzers, source generators, and browser assets; Windows EventLog uses throwing stubs on Linux.
 
 ## Remote execution and shared cache
+
+### macOS client with Debian ARM64 workers
+
+Bazel 9.4.0 on macOS ARM64 used SDK 11.0.101 and NativeLink 1.9.0 in two separate [Debian ARM64 guests](#debian-13-arm64-worker-image) on the same machine. Configure each executor to match the [worker tier and package lock](api.md#choose-the-sdk-and-application-runtime). Use a short worker directory such as `/w`. The longer temporary path in the NativeLink example exceeded MTP’s Unix socket limit.
+
+```bash
+bazelisk test //tests/integration:cross_os_execution \
+    --test_env=RULES_MSBUILD_REMOTE_EXECUTOR=grpc://127.0.0.1:55107 \
+    --test_env=RULES_MSBUILD_REMOTE_TEST_EXECUTOR=grpc://127.0.0.1:55108 \
+    --test_timeout=1200 --nocache_test_results --test_output=errors
+```
+
+The [integration test](../tests/integration/scenarios/CrossOsExecution.cs) runs locally and checks each nested spawn for remote execution, zero exit status, a cache miss and the expected platform properties. It uses `--spawn_strategy=remote --noremote_local_fallback --noremote_accept_cached` with the default graph staging and helper settings.
+
+| Executor | Target | Observed result |
+| --- | --- | --- |
+| `managed_graph_worker` on port 55107 | macOS ARM64 | 75 remote spawns. The app ran before and after an edit. Explain identified the changed file. Sync and its check passed. Grouped builds and partitions using `share_restore` and `cache_restore` matched the whole-graph layouts and ran correctly. |
+| `native_runtime_worker` on port 55108 | Linux ARM64 | 40 remote spawns including two Bazel test runners. This tier supplies the shell utilities Bazel’s test setup needs. Omit the second endpoint to skip the Linux-target tests. |
+
+The managed image used `C.UTF-8` and had no coreutils, GNU tar or findutils. A separate quickstart run with native helpers disabled completed seven remote spawns. For Mac targets, the app, Sync, Explain and both test launchers ran on the Mac. Each MTP and VSTest report on both platforms had three passes and one intentional skip. The run excludes x64 workers, native Windows and remote source builds.
+
+### Other execution and cache checks
 
 **Linux path mapping.** On Ubuntu 26.04.1 ARM64 with Bazel 9.4.0, a `run_shell` action marked `supports-path-mapping` recorded `$PWD`, its output argument and the absolute output path. Repeating `bazelisk --batch --output_base=DIR build --strategy=ProbePaths=linux-sandbox --experimental_output_paths=strip //:where` with two fresh output bases gave the same `bazel-out/cfg/bin/where.txt` argument. Both absolute paths still contained the chosen output base. Graph actions use compiler path mapping and [portable Restore outputs](design.md#restore-paths) to handle these differences. This local probe did not test canonical remote execution roots.
 
