@@ -3,8 +3,8 @@
 load(":graph_artifacts.bzl", "compose_artifacts", "compose_runtime", "require_output_layout", "runtime_inputs", "runtime_manifest_inputs", "runtime_path_inputs", "workspace_selection_args")
 load(":native_tools.bzl", "ARTIFACT_TOOLCHAINS", "LAUNCH_TOOLCHAINS", "artifact_action", "windows_tools")
 load(":paths.bzl", "safe_relative_path", _TOOLCHAIN = "TOOLCHAIN")
-load(":project_launch.bzl", "supports_runfiles", _create_executable_launcher = "create_executable_launcher", _create_test_protocol_launcher = "create_test_protocol_launcher")
-load(":providers.bzl", "MSBuildGraphInfo", "MSBuildGraphRestoreInfo", "MSBuildLayoutInfo", "MSBuildRuntimeInfo")
+load(":project_launch.bzl", "project_layout", "supports_runfiles", _create_executable_launcher = "create_executable_launcher", _create_test_protocol_launcher = "create_test_protocol_launcher")
+load(":providers.bzl", "DeferredProjectOutputsInfo", "MSBuildGraphInfo", "MSBuildGraphRestoreInfo", "MSBuildLayoutInfo", "MSBuildRuntimeInfo")
 load(":shell_launcher.bzl", _SHELL_LAUNCHER_TOOLCHAINS = "SHELL_LAUNCHER_TOOLCHAINS", _shell_launcher_attrs = "shell_launcher_attrs")
 load(":test_options.bzl", _TEST_OPTIONS_ATTRS = "TEST_OPTIONS_ATTRS", _validate_test = "validate_test")
 
@@ -109,9 +109,22 @@ def _native_runtime(ctx, graph, directory, assembly, data):
 def _runtime(ctx, test = False):
     graph = ctx.attr.graph[MSBuildGraphInfo]
     assembly = ctx.attr.assembly
+    data = []
+    for target, path in ctx.attr.data_paths.items():
+        files = target[DefaultInfo].files.to_list()
+        if len(files) != 1 or files[0].is_directory:
+            fail("data_paths requires one file per label")
+        data.append(struct(file = files[0], destination = path))
     if ctx.attr.project:
         if assembly:
             fail("Use project or assembly, not both")
+        if not graph.projects and DeferredProjectOutputsInfo in ctx.attr.graph:
+            if ctx.attr.native_runfiles:
+                fail("native_runfiles requires a split Build graph and a .dll entry assembly")
+            output = ctx.actions.declare_directory(ctx.label.name + ".runtime")
+            if not test or ctx.attr.test_protocol == "executable":
+                return _create_executable_launcher(ctx, None, output, data, test)
+            return _create_test_protocol_launcher(ctx, ctx.toolchains[_TOOLCHAIN], None, output, data, graph.coverage_sources)
         directory, assembly, kind = _project_output(graph, ctx.attr.project, ctx.attr.framework)
         if kind.lower() not in ["exe", "winexe"] and not (test and ctx.attr.test_protocol == "vstest"):
             fail("Run and executable tests require an executable project: " + ctx.attr.project)
@@ -123,12 +136,6 @@ def _runtime(ctx, test = False):
         if not safe_relative_path(path):
             fail("Runtime outputs must be safe workspace-relative paths")
     require_output_layout(graph.artifacts, directory, directory = True)
-    data = []
-    for target, path in ctx.attr.data_paths.items():
-        files = target[DefaultInfo].files.to_list()
-        if len(files) != 1 or files[0].is_directory:
-            fail("data_paths requires one file per label")
-        data.append(struct(file = files[0], destination = path))
     automatic = (ctx.attr.infer_runfiles and graph.artifacts and directory in graph.artifacts.runfiles_extras and
                  assembly.endswith(".dll") and supports_runfiles(ctx, test))
     if ctx.attr.native_runfiles or automatic:
@@ -230,6 +237,10 @@ def _layout(ctx):
             compose_runtime(ctx, output, graph.artifacts, [(prefix[:-1], destination) for prefix, _assembly, destination in selections], "MSBuildGraphLayout")
         else:
             _workspace_layout(ctx, graph.directory, output, selections, "MSBuildGraphLayout")
+        return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output)]
+    if not graph.projects and DeferredProjectOutputsInfo in ctx.attr.graph:
+        output = ctx.actions.declare_directory(ctx.label.name + ".layout")
+        project_layout(ctx, output)
         return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output)]
     directory, assembly, _kind = _project_output(graph, ctx.attr.project, ctx.attr.framework)
     for path in [directory, assembly]:
