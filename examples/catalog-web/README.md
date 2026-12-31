@@ -1,8 +1,8 @@
 # Package-backed web app
 
-Five projects: domain, JSON-backed data, services, Razor/API web app, and executable tests. Central versions cover `Newtonsoft.Json`, `Humanizer`, transitive Options packages, and a packaged analyzer. NuGet resolves only during explicit update; Bazel fetches the committed inventory for offline Restore. `mappings.json` reviews compiler reference boundaries; sync captures SDK-selected references and runtime copies. The downloaded SDK provides the ASP.NET host.
+Five-project Razor/API web app with central NuGet package versions, offline Restore, `mappings.json`, Publish, and executable tests.
 
-Copy beside a pinned rules checkout (adjust module override if needed):
+## Run
 
 ```sh
 cp -R msbuild-bazel/examples/catalog-web my-catalog
@@ -14,11 +14,13 @@ bazel run //:published_app -- --smoke
 
 Visit `/Index` or `/api/products`. `--smoke` starts an ephemeral loopback server, checks API/page/static endpoints, and exits.
 
-After changing `Directory.Packages.props`, framework, or SDK selection:
+## Refresh NuGet locks
+
+After editing `Directory.Packages.props`, target frameworks, or SDK pins:
 
 ```sh
 bazel run //:update_packages
 bazel test //:tests //:web_test //:published_test
 ```
 
-Commit `packages.lock.json` files, `nuget.lock.json` and `MODULE.bazel.lock`. Builds never resolve missing packages. Run `bazel run //:update_packages -- --check` to repeat online resolution. Bazel regenerates the contract from declared sources and locked packages as needed. Build and Publish share that contract. Update assembly paths in [BUILD.bazel](BUILD.bazel) after changing the target framework. See configuration and [qualified scope](../../docs/support.md).
+Commit `packages.lock.json`, `nuget.lock.json`, and `MODULE.bazel.lock`. See [Getting started](../../docs/getting-started.md) and [API reference](../../docs/reference.md).
