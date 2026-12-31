@@ -45,23 +45,27 @@ use_repo(nuget, "nuget", "my_assets")
 
 ## Workspace shortcut (`msbuild_workspace`)
 
-Declares `sync`, `update`, `explain`, `graph`, `publish`, `update_packages` (when `package_lock` is set), and app/library/test targets in one macro call in the root `BUILD.bazel`:
+In the root `BUILD.bazel`, map target names to distinct project paths, even for a single project. Key `test_options` by project path.
 
 ```starlark
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_workspace")
 load(":graph.generated.bzl", "app_graph")
 
 msbuild_workspace(
-    name = "app",
-    graph = app_graph,            # omit before first `bazel run //:sync`
-    project = "App/App.csproj",   # or apps = {...}, libraries = {...}
-    library = False,              # True for a library layout with `project`
-    tests = ["Tests/Tests.csproj"],  # or {"unit": "Tests/Tests.csproj"}
+    name = "workspace",
+    graph = app_graph,
+    apps = {"app": "App/App.csproj"},
+    libraries = {"lib": "Library/Library.csproj"},
+    tests = {"unit": "Tests/Tests.csproj"},
     package_lock = "@nuget//:packages",
     mappings = "mappings.json",
     test_options = {"Tests/Tests.csproj": {"test_protocol": "mtp"}},
 )
 ```
+
+For the first `bazel run //:sync`, omit both the generated file load and `graph`. Add them back to build `//:workspace` (an alias for `//:graph`), run `//:app`, build the `//:lib` and `//:app_publish` layouts, or test `//:unit`. Each app gets its own `<name>_publish` target. Use `//:tests` to run all tests.
+
+The macro also declares `update`, `upgrade`, `explain` and, with a package lock, `update_packages`. When migrating to dictionaries, give the aggregate build a separate name, move `project` into `apps` or `libraries`, drop `library`, and name each test. Replace `//:publish` with the app’s publish target. To maintain an older generated `BUILD.bazel` manually, remove its `# ProjectSync selection` comment before editing.
 
 ## Contracts, Sync, and Project Groups
 

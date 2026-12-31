@@ -35,9 +35,17 @@ internal sealed partial class Scenario
         Copy("App/App.csproj", "App/Second.csproj");
         Reject("Select an entry");
         Delete("App/Second.csproj");
+        Copy("App/App.csproj", "App/App_publish.csproj");
+        Reject("Conflicting target app_publish", "--workspace");
+        Check(!File.Exists(build) && !File.Exists(Contract), "Conflicting publish name produced a workspace");
+        Delete("App/App_publish.csproj");
         Bazel("run", init);
         Contains(Read(build), """exports_files(["global.json"])""");
-        Contains(Read(build), "Tests/Tests.csproj");
+        Contains(Read(build), "name = \"workspace\"");
+        Contains(Read(build), """apps = {"app":"App/App.csproj"}""");
+        Contains(Read(build), """tests = {"project_tests":"Tests/Tests.csproj"}""");
+        Bazel("build", "//:workspace", "//:app_publish");
+        Check(File.Exists("bazel-bin/app_publish.layout/App.dll"), "Missing published app");
         Reject("Refusing to replace graph.generated.json");
         VerifySync();
         if (!OperatingSystem.IsWindows())
@@ -50,8 +58,9 @@ internal sealed partial class Scenario
 
         Delete(build, defs, Contract);
         Bazel("run", init, "--", "--project", LibraryProject);
-        Contains(Read(build), "library = True");
-        Bazel("build", "//:app");
+        Contains(Read(build), """libraries = {"app":"Library/Library.csproj"}""");
+        Bazel("build", "//:workspace", "//:app");
+        Check(!BazelStdout("query", "//:all").Contains("//:app_publish"), "Library produced a publish target");
         Delete(build, defs, Contract);
         Copy("App", "Worker");
         File.Move("Worker/App.csproj", "Worker/Worker.csproj");
@@ -63,8 +72,11 @@ internal sealed partial class Scenario
             Copy("Tests", "Extra.Tests");
             File.Move("Extra.Tests/Tests.csproj", "Extra.Tests/Extra.Tests.csproj");
             Bazel("run", "//:update");
-            Contains(Read(build), "Extra.Tests/Extra.Tests.csproj");
-            Bazel("test", "//:extra_tests");
+            Contains(Read(build), "\"extra_tests\":\"Extra.Tests/Extra.Tests.csproj\"");
+            var suite = BazelStdout("query", "tests(//:tests)");
+            Contains(suite, "//:extra_tests");
+            Contains(suite, "//:project_tests");
+            Bazel("test", "//:tests");
             Delete("Extra.Tests");
             Bazel("run", "//:update");
             var generated = Read(build);

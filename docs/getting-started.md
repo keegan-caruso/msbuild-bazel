@@ -46,8 +46,12 @@ bazel run @rules_msbuild//:init -- --solution Example.slnx
 
 `init` discovers local C#, F#, and VB projects, resolves NuGet packages online (when `PackageReference` is used with a root `NuGet.Config`), writes native lockfiles + `nuget.lock.json`, and generates `BUILD.bazel`, `graph.generated.json`, and `graph.generated.bzl` using `msbuild_workspace`.
 
+For a single app, Init names the aggregate build `workspace` and maps `app` to the selected project. With `--workspace` or `--solution`, check the [workspace dictionaries](reference.md#workspace-shortcut-msbuild_workspace) in `BUILD.bazel` for the generated names.
+
 ```sh
+bazel build //:workspace
 bazel run //:app
+bazel build //:app_publish
 bazel test //:tests
 bazel run //:sync -- --check
 ```

@@ -166,12 +166,12 @@ internal sealed partial class Scenario
         {
             ("msbuild_graph", "cache_restore", "False"),
             ("msbuild_sync", "qualification", "\"auto\""),
-            ("msbuild_workspace", "tests", "[]"),
+            ("msbuild_workspace", "tests", "{}"),
         })
         {
             string project = macro switch
             {
-                "msbuild_workspace" => "project = \"App.csproj\", ",
+                "msbuild_workspace" => "apps = {\"app\": \"App.csproj\"}, ",
                 "msbuild_graph" => "contract = \"contract.json\", ",
                 _ => "",
             };
@@ -181,6 +181,26 @@ internal sealed partial class Scenario
                 """);
             Contains(Fails("query", "@retired//:probe", "--inject_repository=retired=" + retired, "--lockfile_mode=off"),
                 option + " must be known during macro expansion and cannot use select()");
+        }
+        foreach (var (args, error) in new[]
+        {
+            ("project = \"App.csproj\"", "does not accept project"),
+            ("library = True", "does not accept library"),
+            ("""tests = ["Tests.csproj"]""", "tests must be a dictionary"),
+            ("""apps = {"a": "One.csproj"}, libraries = {"b": "One.csproj"}""", "distinct workspace entry projects"),
+            ("""apps = {"a": "One.csproj"}, tests = {"a": "Two.csproj"}""", "Conflicting msbuild_workspace target: a"),
+            ("""apps = {"a": "One.csproj", "a_publish": "Two.csproj"}""", "Conflicting msbuild_workspace target: a_publish"),
+            ("""tests = {"tests": "One.csproj", "b": "Two.csproj"}""", "Conflicting msbuild_workspace target: tests"),
+            ("""libraries = {"sync": "One.csproj"}""", "Conflicting msbuild_workspace target: sync"),
+            ("""apps = {"probe": "One.csproj"}""", "Conflicting msbuild_workspace target: probe"),
+            ("""tests = {"unit": "Unit.csproj"}, test_options = {"unit": {}}""", "Unknown test project in test_options: unit"),
+        })
+        {
+            Write(Path.Combine(retired, "BUILD.bazel"), $$"""
+                load("@rules_msbuild//msbuild:defs.bzl", "msbuild_workspace")
+                msbuild_workspace(name = "probe", {{args}})
+                """);
+            Contains(Fails("query", "@retired//:probe", "--inject_repository=retired=" + retired, "--lockfile_mode=off"), error);
         }
         foreach (var option in new[] { "entry_projects", "project_inputs", "restore" })
         {

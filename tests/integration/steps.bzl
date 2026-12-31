@@ -10,7 +10,10 @@ def _app(graph = False, library = False):
     loads = ['load("@rules_msbuild//msbuild:defs.bzl", "msbuild_workspace")']
     if graph:
         loads.append('load(":graph.generated.bzl", "app_graph")')
-    targets = 'name = "lib", project = "Library/Library.csproj", library = True, tests = ["Tests/Tests.csproj", "App/App.csproj"]' if library else 'name = "app", project = "App/App.csproj", tests = ["Tests/Tests.csproj"], mappings = "sources.json"'
+    if library:
+        targets = 'name = "workspace", libraries = {"lib": "Library/Library.csproj"}, tests = {"unit": "Tests/Tests.csproj", "smoke": "App/App.csproj"}'
+    else:
+        targets = 'name = "workspace", apps = {"app": "App/App.csproj"}, tests = {"unit": "Tests/Tests.csproj"}, mappings = "sources.json"'
     return write("BUILD.bazel", "\n".join(loads + ['exports_files(["global.json"])', "msbuild_workspace(%s%s)" % (targets, ", graph = app_graph" if graph else "")]))
 
 _SYNC = command("run", "//:sync")
@@ -51,7 +54,7 @@ QUICKSTART = [
     write("App/Program.cs", "System.Console.WriteLine(Added.Value);"),
     command("run", "//:app", contains = ["new source"]),
     _TEST,
-    command("build", "//:publish", file = "bazel-bin/publish.layout/App.dll"),
+    command("build", "//:app_publish", file = "bazel-bin/app_publish.layout/App.dll"),
     struct(delete = "Library/Added.cs"),
     _CHECK,
     write("App/Explicit.cs", "public class Explicit {}"),
