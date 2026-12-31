@@ -37,6 +37,13 @@ filegroup(
     visibility = ["//:__pkg__"],
 )
 
+constraint_setting(name = "managed_graph_environment")
+
+constraint_value(
+    name = "debian13_managed_graph",
+    constraint_setting = ":managed_graph_environment",
+)
+
 # Some sandboxes allow new processes but forbid MSBuild worker pipes.
 constraint_setting(name = "msbuild_ipc")
 

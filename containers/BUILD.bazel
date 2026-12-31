@@ -1,3 +1,5 @@
+load("@msbuild_worker_pins//:lock.bzl", "LOCK_SHA256")
+
 package(default_visibility = ["//visibility:public"])
 
 exports_files(["debian-trixie.sha256"])
@@ -9,6 +11,24 @@ platform(
         "@platforms//cpu:aarch64",
     ],
 )
+
+[
+    platform(
+        name = tier + "_platform",
+        constraint_values = [
+            "@platforms//os:linux",
+            "@platforms//cpu:aarch64",
+        ] + capabilities,
+        exec_properties = {
+            "rules-msbuild-arch": "arm64",
+            "rules-msbuild-lock": LOCK_SHA256,
+            "rules-msbuild-worker": tier + "_worker",
+        },
+    )
+    for tier, capabilities in {
+        "managed_graph": ["//msbuild:debian13_managed_graph"],
+    }.items()
+]
 
 filegroup(
     name = "starlark_sources",
