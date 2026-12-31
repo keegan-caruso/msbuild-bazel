@@ -10,7 +10,7 @@ def worker_attrs():
         "_worker_pin": attr.label(default = Label("@rules_msbuild//msbuild:debian-trixie.sha256"), allow_single_file = True),
     }
 
-def worker_action(ctx, sources, report, outputs, mnemonic, message, *, bootstrap = None, stage = None, previous = []):
+def worker_action(ctx, sources, report, outputs, mnemonic, message, *, bootstrap = None, stage = None, source_parts = [], previous = []):
     """Run a runtime recipe or the SDK recipe bundled with the VMR.
 
     Args:
@@ -22,6 +22,7 @@ def worker_action(ctx, sources, report, outputs, mnemonic, message, *, bootstrap
         message: Progress message.
         bootstrap: SDK bootstrap tar for VMR actions.
         stage: Optional SDK stage script.
+        source_parts: Stage-specific source archives.
         previous: SDK trees needed by the stage.
     """
     entry = bootstrap or ctx.file.script
@@ -29,7 +30,8 @@ def worker_action(ctx, sources, report, outputs, mnemonic, message, *, bootstrap
     args = ctx.actions.args()
     args.add_all([ctx.file._worker, ctx.file._worker_pin, "/etc/rules-msbuild-toolchain.json", sources, report, "sdk" if bootstrap else "runtime", entry])
     if stage:
-        inputs += [stage] + previous
+        inputs += [stage] + source_parts + previous
+        args.add_all(source_parts, before_each = "--source-part")
         args.add("--stage", stage)
         args.add_all(previous, before_each = "--input", expand_directories = False)
     args.add_all(outputs, expand_directories = False)

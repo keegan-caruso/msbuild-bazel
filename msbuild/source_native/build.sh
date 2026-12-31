@@ -51,6 +51,10 @@ tar -xkf "$archive" -C "$source_dir"
 environment=(PATH=/usr/bin:/bin LANG=C.UTF-8 TZ=UTC SOURCE_DATE_EPOCH=315532800
              ZERO_AR_DATE=1 EXTRA_LDFLAGS=-Wl,--build-id=sha1)
 if [[ $mode == sdk ]]; then
+    while [[ $1 == --source-part ]]; do
+        tar -xkf "$2" -C "$source_dir"
+        shift 2
+    done
     tar -xkf "$entry" -C "$source_dir"
     script=$source_dir/build-native.sh
     # Keep the VMR caches outside the signed source tree.

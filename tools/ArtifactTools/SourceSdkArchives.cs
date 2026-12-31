@@ -11,7 +11,7 @@ internal static class SourceSdkArchives
     private const UnixFileMode FileMode644 = (UnixFileMode)0x1a4;
 
     internal static void Prepare(string source, string rc, string raw, string script, string pin,
-        string sources, string bootstrap, string[] replacements)
+        string sources, string bootstrap, bool splitSources, string[] replacements)
     {
         using var document = JsonDocument.Parse(File.ReadAllBytes(pin));
         var expected = document.RootElement.GetProperty("portableBootstrap").GetProperty("inventorySha256").GetString();
@@ -27,7 +27,7 @@ internal static class SourceSdkArchives
         }
         using (var writer = new TarWriter(File.Create(sources), TarEntryFormat.Gnu))
         {
-            Repack(writer, source, "");
+            Repack(writer, source, "", splitSources ? Path.GetDirectoryName(sources) : null);
             using var build = File.OpenRead(script);
             writer.WriteEntry(Entry("build-native.sh", build));
         }
@@ -72,8 +72,33 @@ internal static class SourceSdkArchives
         return Staging.Safe(name);
     }
 
-    private static void Repack(TarWriter writer, string archive, string prefix)
+    private static void Repack(TarWriter writer, string archive, string prefix, string? parts = null)
     {
+        TarWriter? Part(string name) => parts == null ? null :
+            new TarWriter(File.Create(Path.Combine(parts, name + ".tar")), TarEntryFormat.Gnu);
+
+        using var runtime = Part("runtime");
+        using var compiler = Part("compiler");
+        using var fsharp = Part("fsharp");
+
+        // Keep repository metadata, Arcade and SDK packaging targets available
+        // to every stage. Validate all members together, before partitioning.
+        TarWriter Destination(string name)
+        {
+            if (parts == null || !name.StartsWith("src/", StringComparison.Ordinal))
+            {
+                return writer;
+            }
+            return name.Split('/', 4) switch
+            {
+                [_, "runtime" or "source-build-assets", "src", ..] => runtime!,
+                [_, "roslyn" or "aspnetcore" or "diagnostics" or "msbuild" or "nuget-client"
+                    or "vstest" or "winforms" or "wpf", "src", ..] => compiler!,
+                [_, "fsharp", "src" or "tests" or "vsintegration", ..] => fsharp!,
+                _ => writer,
+            };
+        }
+
         var names = new HashSet<string>(StringComparer.Ordinal) { "build-native.sh" };
         var links = new HashSet<string>(StringComparer.Ordinal);
         string? root = null;
@@ -125,7 +150,7 @@ internal static class SourceSdkArchives
                 entry.LinkName = item.LinkName;
                 links.Add(name);
             }
-            writer.WriteEntry(entry);
+            Destination(name).WriteEntry(entry);
         }
         if (links.Count > 0)
         {

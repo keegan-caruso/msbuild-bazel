@@ -165,6 +165,8 @@ internal static class Program
         var pin = new Argument<string>("pin");
         var sources = new Argument<string>("sources");
         var bootstrap = new Argument<string>("bootstrap");
+        var splitSources = new Option<bool>("--split-sources");
+        prepareSdk.Add(splitSources);
         prepareSdk.Add(sourceDir);
         prepareSdk.Add(rc);
         prepareSdk.Add(raw);
@@ -182,6 +184,7 @@ internal static class Program
                 parseResult.GetRequiredValue(pin),
                 parseResult.GetRequiredValue(sources),
                 parseResult.GetRequiredValue(bootstrap),
+                parseResult.GetValue(splitSources),
                 parseResult.UnmatchedTokens.ToArray());
             return 0;
         });

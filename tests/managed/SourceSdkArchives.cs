@@ -61,6 +61,43 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         Assert.Null(nested.GetNextEntry());
     }
 
+    [Theory]
+    [InlineData("runtime")]
+    [InlineData("compiler")]
+    [InlineData("fsharp")]
+    public void ComponentArchivesIsolateEditsAndPreserveSharedMetadata(string component)
+    {
+        void Split(string edit)
+        {
+            string Content(string part) => part == component ? edit : part;
+            WriteArchive("vmr.gz", ("vmr/src/runtime/src/coreclr/file.cpp", Content("runtime")),
+                ("vmr/src/source-build-assets/src/package", "assets"),
+                ("vmr/src/runtime/eng/build", "shared"), ("vmr/src/runtime/src-other/file", "shared"),
+                ("vmr/src/roslyn/src/compiler", Content("compiler")), ("vmr/src/fsharp/src/file", Content("fsharp")),
+                ("vmr/src/fsharp/tests/file", "test"), ("vmr/src/sdk/src/targets", "packaging"));
+            Artifact("prepare-sdk", "vmr.gz", "rc.gz", "raw.gz", "script", "pin.json",
+                "source.tar", "bootstrap.tar", "--split-sources", "a.nupkg").Check();
+        }
+
+        string[] Members(string path)
+        {
+            using var reader = new TarReader(File.OpenRead(PathOf(path)));
+            List<string> names = [];
+            while (reader.GetNextEntry() is { } entry) names.Add(entry.Name);
+            return names.ToArray();
+        }
+
+        Split("first");
+        Assert.Equal(["src/runtime/eng/build", "src/runtime/src-other/file", "src/sdk/src/targets", "build-native.sh"], Members("source.tar"));
+        Assert.Equal(["src/runtime/src/coreclr/file.cpp", "src/source-build-assets/src/package"], Members("runtime.tar"));
+        Assert.Equal(["src/roslyn/src/compiler"], Members("compiler.tar"));
+        Assert.Equal(["src/fsharp/src/file", "src/fsharp/tests/file"], Members("fsharp.tar"));
+        var before = new[] { "source.tar", "bootstrap.tar", "runtime.tar", "compiler.tar", "fsharp.tar" }
+            .ToDictionary(path => path, FileHash);
+        Split("second");
+        Assert.Equal([component + ".tar"], before.Keys.Where(path => FileHash(path) != before[path]).ToArray());
+    }
+
     private void Package(params string[] arguments) =>
         DotnetRun([ArtifactRunner, .. arguments], Root, new Dictionary<string, string?> { ["PATH"] = "" }).Check();
 

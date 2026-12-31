@@ -106,6 +106,17 @@ def _zstd_tools(env, targets):
         env.expect.that_collection([file.path for file in step.inputs.to_list()]).contains(tool)
 
 def _vmr_args(env, targets):
+    for sdk, expected in [
+        (targets.sdk, {"Runtime": ["runtime.tar"], "Compiler": ["compiler.tar"], "Fsharp": ["fsharp.tar"]}),
+        (targets.combined, {"Runtime": ["runtime.tar"], "Compiler": ["compiler.tar", "fsharp.tar"]}),
+    ]:
+        for mnemonic, parts in [("SourceSdkComponent" + k, v) for k, v in expected.items()] + [("SourceSdkAssemble", [])]:
+            step = action(sdk, mnemonic)
+            files = [f for f in step.inputs.to_list() if f.basename.endswith(".tar")]
+            env.expect.that_collection([f.basename for f in files]).contains_exactly(parts)
+            paths = [step.argv[i + 1] for i, arg in enumerate(step.argv) if arg == "--source-part"]
+            env.expect.that_collection(paths).contains_exactly([f.path for f in files])
+
     build = action(targets.sdk, "SourceSdkAssemble")
     groups = targets.sdk[OutputGroupInfo]
     reports = groups.evidence.to_list()
@@ -169,10 +180,25 @@ def deferred_command_tests(name):
     failure_test(name + "_missing_zstd", ":command_missing_zstd", "requires a declared compressor")
     analysis_test(name = name + "_zstd_tools", targets = {"archive": ":command_zstd", "layout": ":command_zstd_layout"}, impl = _zstd_tools)
 
-    source_sdk(name = "command_vmr", sources = ":command_archive", bootstrap = ":command_archive", split_fsharp = True, stages = [Label("//msbuild/source_sdk:runtime.sh"), Label("//msbuild/source_sdk:compiler.sh")], tags = ["manual"])
+    native.genrule(
+        name = "command_parts",
+        outs = ["command_parts/" + part + ".tar" for part in ["runtime", "compiler", "fsharp"]],
+        cmd = "touch $(OUTS)",
+        tags = ["manual"],
+    )
+    for target, split in [("command_vmr", True), ("command_combined", False)]:
+        source_sdk(
+            name = target,
+            sources = ":command_archive",
+            bootstrap = ":command_archive",
+            component_sources = ":command_parts",
+            split_fsharp = split,
+            stages = [Label("//msbuild/source_sdk:runtime.sh"), Label("//msbuild/source_sdk:compiler.sh")],
+            tags = ["manual"],
+        )
     analysis_test(
         name = name + "_vmr",
-        targets = {"sdk": ":command_vmr", "archive": ":command_archive"},
+        targets = {"sdk": ":command_vmr", "combined": ":command_combined", "archive": ":command_archive"},
         config_settings = {"//command_line_option:extra_execution_platforms": [str(Label("//msbuild/source_native:source_build_platform"))]},
         impl = _vmr_args,
     )
