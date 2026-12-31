@@ -191,6 +191,12 @@ internal sealed partial class Scenario
             ("""apps = {"a": "One.csproj", "a_publish": "Two.csproj"}""", "Conflicting msbuild_workspace target: a_publish"),
             ("""tests = {"tests": "One.csproj", "b": "Two.csproj"}""", "Conflicting msbuild_workspace target: tests"),
             ("""libraries = {"sync": "One.csproj"}""", "Conflicting msbuild_workspace target: sync"),
+            ("""libraries = {"graph_sources": "One.csproj"}""", "Conflicting msbuild_workspace target: graph_sources"),
+            ("""apps = {"publish_graph_sources": "One.csproj"}""", "Conflicting msbuild_workspace target: publish_graph_sources"),
+            ("""apps = {"graph_partition_restore": "One.csproj"}""", "Conflicting msbuild_workspace target: graph_partition_restore"),
+            ("""tests = {"graph__contracts": "One.csproj"}""", "Conflicting msbuild_workspace target: graph__contracts"),
+            ("""apps = {"graph__pinned__restore": "One.csproj"}""", "Conflicting msbuild_workspace target: graph__pinned__restore"),
+            ("""libraries = {"graph__projects/0": "One.csproj"}""", "Conflicting msbuild_workspace target: graph__projects/0"),
             ("""apps = {"probe": "One.csproj"}""", "Conflicting msbuild_workspace target: probe"),
             ("""tests = {"unit": "Unit.csproj"}, test_options = {"unit": {}}""", "Unknown test project in test_options: unit"),
         })

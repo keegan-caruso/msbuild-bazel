@@ -35,10 +35,24 @@ internal sealed partial class Scenario
         Copy("App/App.csproj", "App/Second.csproj");
         Reject("Select an entry");
         Delete("App/Second.csproj");
-        Copy("App/App.csproj", "App/App_publish.csproj");
-        Reject("Conflicting target app_publish", "--workspace");
-        Check(!File.Exists(build) && !File.Exists(Contract), "Conflicting publish name produced a workspace");
-        Delete("App/App_publish.csproj");
+        // App.Publish.csproj sorts before App.csproj, while App_publish.csproj sorts after it.
+        foreach (var (stem, conflict) in new[]
+        {
+            ("App.Publish", "app_publish for App/App.csproj"),
+            ("App_publish", "app_publish for App/App_publish.csproj"),
+            ("Graph.Sources", "graph_sources"),
+            ("Publish.Graph.Sources", "publish_graph_sources"),
+            ("Graph.Partition.Restore", "graph_partition_restore"),
+            ("Graph..Contracts", "graph__contracts"),
+            ("Graph..Pinned", "graph__pinned"),
+        })
+        {
+            var path = $"App/{stem}.csproj";
+            Copy("App/App.csproj", path);
+            Reject("Conflicting target " + conflict, "--workspace");
+            Check(!File.Exists(build) && !File.Exists(Contract) && !File.Exists(defs), "Conflicting name produced a workspace");
+            Delete(path);
+        }
         Bazel("run", init);
         Contains(Read(build), """exports_files(["global.json"])""");
         Contains(Read(build), "name = \"workspace\"");

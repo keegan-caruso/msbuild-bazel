@@ -291,10 +291,18 @@ internal static class WorkspaceInit
             build += "exports_files([\"global.json\"])\n\n";
         }
         build += "msbuild_workspace(\n    name = \"workspace\",\n    graph = app_graph,\n";
-        var used = new HashSet<string>(["workspace", "sync", "graph", "graph_runner", "graph_restore", "tests", "explain", "update", "update_packages", "upgrade"]);
+        var used = new HashSet<string>(["workspace", "sync", "graph", "graph_runner", "graph_restore", "graph_sources",
+            "graph_partition_restore", "tests", "explain", "update", "update_packages", "upgrade"]);
         if (applications.Count != 0)
         {
-            used.UnionWith(["publish_graph", "publish_graph_runner", "publish_graph_restore"]);
+            used.UnionWith(["publish_graph", "publish_graph_runner", "publish_graph_restore", "publish_graph_sources"]);
+        }
+        void Reserve(string label, string path)
+        {
+            if (label.StartsWith("graph__", StringComparison.Ordinal) || !used.Add(label))
+            {
+                throw new InvalidDataException($"Conflicting target {label} for {path}. Use explicit msbuild_workspace labels.");
+            }
         }
         foreach (var (kind, paths) in new[] { ("apps", applications), ("libraries", libraries), ("tests", tests) })
         {
@@ -302,9 +310,10 @@ internal static class WorkspaceInit
             foreach (var path in paths)
             {
                 var label = !workspace && kind != "tests" ? "app" : TargetName(path);
-                if (!used.Add(label) || kind == "apps" && !used.Add(label + "_publish"))
+                Reserve(label, path);
+                if (kind == "apps")
                 {
-                    throw new InvalidDataException($"Conflicting target {label} for {path}. Use explicit msbuild_workspace labels.");
+                    Reserve(label + "_publish", path);
                 }
                 targets.Add(label, path);
             }
