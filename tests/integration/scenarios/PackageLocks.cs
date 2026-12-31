@@ -103,6 +103,7 @@ internal sealed partial class Scenario
         Bazel("run", "//:sync");
         Append(BuildFile, graph + other);
         App(22); App(11, "other");
+        Bazel("build", "//:graph", "--output_groups=workspace");
         foreach (var (name, version) in new[] { ("App", "2.0.0"), ("Other", "1.0.0") })
         {
             var libraries = Json($"{GraphWorkspace}/{name}/bin/Debug/net11.0/{name}.deps.json")["libraries"]!.AsObject();
