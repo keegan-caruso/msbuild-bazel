@@ -72,11 +72,11 @@ assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" 
         assert_contains args /p:Deterministic=true
         assert_contains args /p:DeterministicTimestamp=1980-01-01T00:00:00Z
         bash -c '[[ $Deterministic == true && $DeterministicTimestamp == 1980-01-01T00:00:00Z ]]'
-        echo "elapsed 127" > build.time
+        [[ $1 == ./build.sh ]]
         printf '  [10:01] Building runtime\n  [10:02] Building runtime...done\n  [10:03] Building roslyn...done\n' > repositories.log
     }
     build_vmr 2> progress
-    assert_contains progress "elapsed 127"
+    assert_contains progress "VMR elapsed "
     assert_contains progress "[10:02] Building runtime...done"
 
     # The Linux producer uses GNU tar. Vary the order, clock and file mode.
@@ -88,7 +88,6 @@ assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" 
         printf 'roslyn\nruntime\n' > expected
         tar -xOf result.tar repositories.txt | cmp - expected
         mv result.tar first.tar
-        echo "elapsed 7" > build.time
         printf '[12:00] Building roslyn...done\n[12:01] Building runtime...done\n' > repositories.log
         chmod 644 repositories.txt
         write_report

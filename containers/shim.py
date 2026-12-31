@@ -34,7 +34,7 @@ def configure(output, lock, libc):
             add_link(archive, directory, "usr/" + directory)
         add_link(archive, "etc/localtime", "../usr/share/zoneinfo/Etc/UTC")
         add_link(archive, "usr/sbin/rmt", "rmt-tar")
-        for name, target in {"cc": "gcc", "c++": "g++", "awk": "mawk", "sh": "dash"}.items():
+        for name, target in {"cc": "clang-22", "c++": "clang++-22", "awk": "mawk", "sh": "bash"}.items():
             add_link(archive, "usr/bin/" + name, target)
         for name in (
             "clang", "clang++", "clang-cpp", "lld", "ld.lld", "lldb", "llvm-ar", "llvm-nm",
