@@ -5,118 +5,72 @@ internal sealed partial class Scenario
 
     public void Init()
     {
-        const string init = "@rules_msbuild//:init", build = "BUILD.bazel", defs = "graph.generated.bzl";
-        const string global = "global.json", module = "MODULE.bazel", mappings = "mappings.json";
-        const string message = "Hello from MSBuild and Bazel";
-        var original = Read(module);
-        Write(module, InitModule(original));
-        Delete(defs, Contract);
+        const string init = "@rules_msbuild//:init", mappings = "mappings.json";
+        var original = Read(ModuleFile);
+        Write(ModuleFile, InitModule(original));
+        Delete(GraphDefs, Contract);
         void Reject(string error, params string[] args) => Contains(Fails(["run", init, "--", ..args]), error);
         void VerifySync() => Bazel("run", "//:sync", "--", "--check");
-        void Launch(string app)
-        {
-            Contains(BazelStdout("run", "//:" + app), message);
-            Bazel("test", "//:tests", "--test_output=errors");
-        }
 
         Reject("Refusing to replace BUILD.bazel");
         Check(!File.Exists(Contract), "Rejected init published a graph");
-        Delete(build);
-        Reject("safe relative input", "--project", "../Outside.csproj");
-        Reject("Use --traversal with a .proj", "--traversal", "App/App.csproj");
-        Reject("Usage:", "--traversal", "dirs.proj", "--solution", "sample.slnx");
-        Reject("safe relative input", "--mappings", "../mappings.json");
-        Reject("Specify --mappings once", "--mappings", "a.json", "--mappings", "b.json");
-        Write(mappings, """{"entryProperties":{"Missing.csproj":{"TargetFrameworks":"net11.0"}}}""");
-        Reject("Entry properties require a selected graph root", "--mappings", mappings);
-        Delete(mappings);
-        Replace(global, "11.0.101", "11.0.102");
-        Reject("global.json requests 11.0.102");
-        Replace(global, "11.0.102", "11.0.101");
-        Write("obj/Ignore.csproj", "broken\n");
-        Copy("App/App.csproj", "App/Second.csproj");
-        Reject("Select an entry");
-        Delete("App/Second.csproj");
-        // App.Publish.csproj sorts before App.csproj, while App_publish.csproj sorts after it.
-        foreach (var (stem, conflict) in new[]
-        {
-            ("App.Publish", "app_publish for App/App.csproj"),
-            ("App_publish", "app_publish for App/App_publish.csproj"),
-            ("Graph.Sources", "graph_sources"),
-            ("Publish.Graph.Sources", "publish_graph_sources"),
-            ("Graph.Partition.Restore", "graph_partition_restore"),
-            ("Graph..Contracts", "graph__contracts"),
-            ("Graph..Pinned", "graph__pinned"),
-        })
-        {
-            var path = $"App/{stem}.csproj";
-            Copy("App/App.csproj", path);
-            Reject("Conflicting target " + conflict, "--workspace");
-            Check(!File.Exists(build) && !File.Exists(Contract) && !File.Exists(defs), "Conflicting name produced a workspace");
-            Delete(path);
-        }
+        Delete(BuildFile);
         Bazel("run", init);
-        Contains(Read(build), """exports_files(["global.json"])""");
-        Contains(Read(build), "name = \"workspace\"");
-        Contains(Read(build), """apps = {"app":"App/App.csproj"}""");
-        Contains(Read(build), """tests = {"project_tests":"Tests/Tests.csproj"}""");
+        Contains(Read(BuildFile), """exports_files(["global.json"])""");
         Reject("Refusing to replace graph.generated.json");
         VerifySync();
         if (!OperatingSystem.IsWindows())
         {
             InitMaintenance(original);
-            Write(module, InitModule(original));
+            Write(ModuleFile, InitModule(original));
             VerifySync();
         }
-        Bazel("build", "//:workspace", "//:app_publish");
-        Check(File.Exists("bazel-bin/app_publish.layout/App.dll"), "Missing published app");
-        Launch("app");
+        Contains(BazelStdout("run", "//:app"), Greeting);
+        Bazel("test", "//:tests", "--test_output=errors");
 
-        Delete(build, defs, Contract);
+        Delete(BuildFile, GraphDefs, Contract);
         Bazel("run", init, "--", "--project", LibraryProject);
-        Contains(Read(build), """libraries = {"app":"Library/Library.csproj"}""");
         Bazel("build", "//:workspace", "//:app");
         Check(!BazelStdout("query", "//:all").Contains("//:app_publish"), "Library produced a publish target");
-        Delete(build, defs, Contract);
+        Delete(BuildFile, GraphDefs, Contract);
         Copy("App", "Worker");
         File.Move("Worker/App.csproj", "Worker/Worker.csproj");
         Bazel("run", init, "--", "--workspace");
         VerifySync();
         Bazel("build", "//:workspace", "//:library", "//:app_publish", "//:worker_publish");
+        Check(File.Exists("bazel-bin/app_publish.layout/App.dll"), "Missing published app");
         if (!OperatingSystem.IsWindows())
         {
             Copy("Tests", "Extra.Tests");
             File.Move("Extra.Tests/Tests.csproj", "Extra.Tests/Extra.Tests.csproj");
             Bazel("run", "//:update");
-            Contains(Read(build), "\"extra_tests\":\"Extra.Tests/Extra.Tests.csproj\"");
+            Contains(Read(BuildFile), "\"extra_tests\":\"Extra.Tests/Extra.Tests.csproj\"");
             var suite = BazelStdout("query", "tests(//:tests)");
             Contains(suite, "//:extra_tests");
             Contains(suite, "//:project_tests");
             Bazel("test", "//:tests");
             Delete("Extra.Tests");
             Bazel("run", "//:update");
-            var generated = Read(build);
+            var generated = Read(BuildFile);
             Check(!generated.Contains("Extra.Tests"), "Removed project still present");
-            Append(build, "# local edit\n");
+            Append(BuildFile, "# local edit\n");
             Contains(Fails("run", "//:update"), "Edited BUILD.bazel");
-            Contains(Read(build), "# local edit");
-            Write(build, generated);
+            Contains(Read(BuildFile), "# local edit");
+            Write(BuildFile, generated);
         }
-        Launch("worker");
-        Delete(build, defs, Contract);
+        Contains(BazelStdout("run", "//:worker"), Greeting);
+        Delete(BuildFile, GraphDefs, Contract);
         Write("sample.slnx", """<Solution><Project Path="App/App.csproj" /><Project Path="Worker/Worker.csproj" /></Solution>""");
         Bazel("run", init, "--", "--solution", "sample.slnx");
-        Contains(Read(build), "Worker/Worker.csproj");
-        Contains(Read(build), """entry = "sample.slnx",""");
-        Contains(Read(build), """libraries = {"library":"Library/Library.csproj"}""");
-        Check(!Read(build).Contains("Tests/Tests.csproj"), "Unselected project in solution");
+        Contains(Read(BuildFile), "Worker/Worker.csproj");
+        Contains(Read(BuildFile), """libraries = {"library":"Library/Library.csproj"}""");
         VerifySync();
         Bazel("build", "//:workspace");
         if (OperatingSystem.IsWindows()) return;
         InitTraversal();
         Delete("Worker");
 
-        Delete(build, defs, Contract);
+        Delete(BuildFile, GraphDefs, Contract);
         const string versions = "Directory.Packages.props", targets = "Directory.Build.targets";
         Replace(LibraryProject, "</Project>", """<ItemGroup><PackageReference Include="Newtonsoft.Json" /></ItemGroup></Project>""");
         Write(versions, """<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include="Newtonsoft.Json" Version="13.0.3" /></ItemGroup></Project>""");
@@ -130,14 +84,14 @@ internal sealed partial class Scenario
         Write(mappings, JsonSerializer.Serialize(new { projectDefaults = new { properties = new { NBGV_CacheMode = "None" }, documents }, projects }));
         Append(targets, "<!-- changed -->\n");
         Reject("Custom document contract changed", "--mappings", mappings);
-        Check(!File.Exists(Inventory) && !File.Exists(build), "Rejected init published files");
+        Check(!File.Exists(Inventory) && !File.Exists(BuildFile), "Rejected init published files");
         Replace(targets, "<!-- changed -->\n", "");
         Bazel("run", init, "--", "--mappings", mappings);
-        Contains(Read(build), "mappings = \"mappings.json\"");
+        Contains(Read(BuildFile), "mappings = \"mappings.json\"");
         Contains(Read(Contract), "\"version.json\"");
         Contains(Read(Inventory), "\"NBGV_CacheMode\"");
-        Contains(Read(module), "nuget.lock(");
-        Contains(Read(build), "@nuget//:packages");
+        Contains(Read(ModuleFile), "nuget.lock(");
+        Contains(Read(BuildFile), "@nuget//:packages");
         Check(new FileInfo(LibraryLock).Length > 0 && new FileInfo(Inventory).Length > 0, "Empty package locks");
         VerifySync();
         Bazel("run", "//:app");
