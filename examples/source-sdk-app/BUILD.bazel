@@ -25,7 +25,6 @@ msbuild_contract(
 
 msbuild_graph(
     name = "graph",
-    srcs = SOURCES,
     contract = ":contract",
     managed_sdk = True,
 )
@@ -44,7 +43,6 @@ msbuild_graph_test(
 
 msbuild_graph(
     name = "publish_graph",
-    srcs = SOURCES,
     contract = ":contract",
     managed_sdk = True,
     publish_outputs = {"App/App.csproj|net11.0": [

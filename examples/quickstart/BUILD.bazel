@@ -25,7 +25,6 @@ msbuild_contract(
 
 msbuild_graph(
     name = "graph",
-    srcs = SOURCES,
     contract = ":contract",
     managed_sdk = True,
 )

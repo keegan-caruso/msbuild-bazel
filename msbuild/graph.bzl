@@ -23,7 +23,7 @@ load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS")
 load("//msbuild/private:packages.bzl", "package_archive_staging")
 load("//msbuild/private:partitions.bzl", "partition_targets")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _TOOLCHAIN = "TOOLCHAIN")
-load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildCompileMembershipInfo", "MSBuildPackageLockInfo", _MSBuildGraphInfo = "MSBuildGraphInfo", _MSBuildGraphRestoreInfo = "MSBuildGraphRestoreInfo")
+load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildCompileMembershipInfo", "MSBuildContractInfo", "MSBuildPackageLockInfo", _MSBuildGraphInfo = "MSBuildGraphInfo", _MSBuildGraphRestoreInfo = "MSBuildGraphRestoreInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
 load("//msbuild/private:sdk_identity.bzl", "same_sdk", _RunnerSdkInfo = "RunnerSdkInfo")
 
@@ -120,20 +120,54 @@ def _restore_outputs(ctx, shared):
         projects[project] = depset([obj] + [packages[path] for path in paths])
     return struct(root = root, marker = marker, projects = projects, outputs = outputs)
 
-def _group_contract(ctx, tc):
-    if ProjectGroupContractsInfo not in ctx.attr.contract:
+def _sync_contract(ctx, tc):
+    group = None
+    if ProjectGroupContractsInfo in ctx.attr.contract:
+        group = _group_contract(ctx)
+        contract = group
+    else:
         if ctx.attr.group:
             fail("group requires a grouped Sync contract")
-        if ctx.attr.srcs_from_contract:
-            fail("msbuild_graph requires srcs or a grouped Sync contract")
-        return None
+        if MSBuildContractInfo not in ctx.attr.contract:
+            if ctx.attr.srcs_from_contract:
+                fail("msbuild_graph requires srcs for a raw JSON contract")
+            return None, None
+        contract = ctx.attr.contract[MSBuildContractInfo]
+
+    kind = "Group" if group else "Contract"
+    if contract.dotnet != tc.dotnet or contract.sdk_version != tc.sdk_version or not same_sdk(contract, tc):
+        fail(kind + " Build and Restore require the SDK selected by Sync")
+    if ctx.attr.source_root:
+        fail(kind + " graphs use workspace-relative sources from Sync")
+    if not ctx.attr.srcs_from_contract:
+        # Legacy callers may repeat the closure explicitly. Check their files
+        # against local declarations without flattening the shared source set.
+        supplied = {file: False for file in ctx.files.srcs}
+
+        def check_sources(_node, files):
+            for file in files:
+                if file not in supplied:
+                    fail(kind + " graph srcs must match the selected closure")
+                supplied[file] = True
+
+        visit_closure([contract.source_node], check_sources)
+        if not all(supplied.values()):
+            fail(kind + " graph srcs must match the selected closure")
+    if ctx.attr.package_lock and (not contract.package_lock or ctx.attr.package_lock.label != contract.package_lock.label):
+        fail(kind + " Build and Restore require the package lock selected by Sync")
+    return contract, group
+
+def _group_contract(ctx):
     sync = ctx.attr.contract[ProjectGroupContractsInfo]
     selected = ctx.attr.group[ProjectGroupInfo] if ctx.attr.group else sync.group
     if sync.plans.get(selected.label) != selected.plan:
         fail("Group %s is outside the declared groups for Sync %s" % (selected.label, sync.label))
-    contract = struct(
+    return struct(
         sync = sync.label,
         group = selected,
+        srcs = selected.closure_srcs,
+        source_node = selected.source_node,
+        source_set = selected.source_set,
         contract_file = sync.contracts[selected.label],
         selection_error = sync.selection_errors.get(selected.label),
         configuration = sync.configuration,
@@ -146,29 +180,8 @@ def _group_contract(ctx, tc):
         restore_sources_only = sync.restore_sources_only,
         compile_placeholders = sync.compile_placeholders,
     )
-    if contract.dotnet != tc.dotnet or contract.sdk_version != tc.sdk_version or not same_sdk(contract, tc):
-        fail("Group Build and Restore require the SDK selected by Sync")
-    if ctx.attr.source_root:
-        fail("Group contracts use workspace-relative sources from the selector")
-    if not ctx.attr.srcs_from_contract:
-        # Legacy callers may repeat the closure explicitly. Check their files
-        # against local declarations without flattening the shared source set.
-        supplied = {file: False for file in ctx.files.srcs}
 
-        def check_sources(_node, files):
-            for file in files:
-                if file not in supplied:
-                    fail("Group graph srcs must match the selected closure")
-                supplied[file] = True
-
-        visit_closure([contract.group.source_node], check_sources)
-        if not all(supplied.values()):
-            fail("Group graph srcs must match the selected closure")
-    if ctx.attr.package_lock and (not contract.package_lock or ctx.attr.package_lock.label != contract.package_lock.label):
-        fail("Group Build and Restore require the package lock selected by Sync")
-    return contract
-
-def _resolve_restore_plan(ctx, tc, runner, prepare, group):
+def _resolve_restore_plan(ctx, tc, runner, prepare, group, package_lock):
     # Windows retains private staging with per-action Restore.
     # Use the execution platform here, never the target platform at macro time.
     group_restore = ctx.attr.cache_restore and group != None
@@ -193,9 +206,9 @@ def _resolve_restore_plan(ctx, tc, runner, prepare, group):
 
     # Plain partitions share obj trees. Locked graphs also project the
     # restored package store. Grouped contracts supply their own lock.
-    shared = ctx.attr.cache_restore and not per_partition and not group and not ctx.attr.package_lock
+    shared = ctx.attr.cache_restore and not per_partition and not group and not package_lock
     cached = ctx.attr.cache_restore and not per_partition and not shared
-    if cached and not group_cached and (not ctx.attr.package_lock or ctx.attr.target != "Build" or tc.is_windows or
+    if cached and not group_cached and (not package_lock or ctx.attr.target != "Build" or tc.is_windows or
                                         ctx.attr.bindings or ctx.attr.packages or ctx.attr.input_paths or ctx.attr.restore or
                                         ctx.attr.retain_intermediates):
         fail("cache_restore requires an ordinary POSIX Build with a synchronized package lock")
@@ -297,14 +310,15 @@ def _build_outputs(ctx, selection, debug_binlog, partial_output_layouts):
 
 def _register_graph(ctx, prepare):
     tc = ctx.toolchains[_TOOLCHAIN]
-    group = _group_contract(ctx, tc)
+    sync, group = _sync_contract(ctx, tc)
+    package_lock = sync.package_lock if sync else ctx.attr.package_lock
     partial_output_layouts = _partial_output_layouts(ctx, group) if not prepare else False
     if MSBuildCompileMembershipInfo in ctx.attr.contract and (ctx.attr.target != "Build" or prepare and not (group and ctx.attr.cache_restore)):
         fail("membership contracts require an ordinary Build target")
     runner = ctx.attr.runner[DefaultInfo].files.to_list()
     if len(runner) != 1:
         fail("runner must provide one graph runner payload")
-    plan = _resolve_restore_plan(ctx, tc, runner[0], prepare, group)
+    plan = _resolve_restore_plan(ctx, tc, runner[0], prepare, group, package_lock)
     if plan.skip_prepare:
         return struct(plan = plan, runner = runner, tc = tc)
     shared = plan.shared
@@ -314,13 +328,13 @@ def _register_graph(ctx, prepare):
     scope = plan.scope
     restore_inputs = plan.restore_inputs
     restore_root = plan.restore_root
-    authored = [] if group else ctx.files.srcs
-    source_set = group.group.source_set if group else None
+    authored = [] if sync else ctx.files.srcs
+    source_set = sync.source_set if sync else None
     source_inputs = depset()
     source_staging = None
     if source_set:
-        placeholders = prepare and plan.group_cached and group.compile_placeholders
-        source_inputs = (source_set.content if placeholders else group.group.closure_srcs) if prepare or not selection else source_set.build_files
+        placeholders = prepare and cached and sync.compile_placeholders
+        source_inputs = (source_set.content if placeholders else sync.srcs) if prepare or not selection else source_set.build_files
         source_staging = (source_set.placeholders if placeholders else source_set.staging) if prepare or not selection else source_set.build_staging
 
     debug_binlog = not prepare and ctx.attr.debug_binlog and ctx.attr.target != "DesignTimeBuild"
@@ -435,7 +449,6 @@ def _register_graph(ctx, prepare):
         stage(bindings, ".graph-tools/bindings.json")
 
     # Portable Restore supplies either resolved packages or the fallback archives.
-    package_lock = group.package_lock if group else ctx.attr.package_lock
     lock = package_lock[MSBuildPackageLockInfo] if package_lock and (not cached or prepare) else None
     packages = depset(ctx.files.packages, transitive = [lock.archives] if lock else [])
     package_staging = depset([package_archive_staging(file) for file in ctx.files.packages], transitive = [lock.archive_staging] if lock else []) if ctx.files.packages or lock and lock.rows else None
@@ -668,7 +681,7 @@ def msbuild_graph(name, contract, *, cache_restore = False, output_layouts = Non
 
     Args:
       name: Graph target exposed to consumers.
-      contract: JSON file or msbuild_contract target.
+      contract: JSON file (requires srcs) or msbuild_contract supplying srcs and package_lock.
       cache_restore: Cache offline Restore separately for eligible groups and locked graphs.
       output_layouts: Owned project paths to publish on split grouped builds. None keeps all.
       **kwargs: Graph inputs, target, group selection and common Bazel attributes.
