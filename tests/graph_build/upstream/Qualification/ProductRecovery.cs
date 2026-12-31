@@ -4,7 +4,8 @@ internal static partial class Program
 {
     static readonly string[] SyncFiles = ["BUILD.bazel", "MODULE.bazel", "MODULE.bazel.lock", GraphContract, Generated];
     static readonly string[] ProductFiles = [
-        "nuget.lock.json", "runtime-product.json", "runtime_product.bzl", "runtime_product_test.py",
+        "nuget.lock.json", "runtime-product.json", "runtime_product.bzl",
+        "verifier/contract.json", "verifier/Program.cs", "verifier/Verify.csproj", "verifier/test.sh",
         "source_repository.bzl", "LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT", "app/contract.json",
         "native/driver-contract.json", "native/BUILD.bazel", "native/native_action.bzl", "native/native_inputs.bzl",
         "native/coreclr.sh", "native/libraries.sh", "native/host.sh", "libraries/BUILD.bazel", "host/BUILD.bazel",

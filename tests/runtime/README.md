@@ -23,6 +23,8 @@ mkdir -p "$OUTPUT"
 
 The managed preparation driver writes native source archives, build scripts and worker declarations directly. `native_recipe.json` shares product order and the compiler environment with the retained Python host path. Portable tests check normalized archive bytes, edits and worker contracts; complete Linux native product and recovery parity remains a separate qualification gate.
 
+In the generated application workspace, `bazelisk test //:runtime_test` builds a managed verifier with the declared SDK. It checks runtime files against their producers, runs the app from the layout and the extracted package, and checks that an installation missing CoreCLR fails to launch. The test outputs include `runtime.json` and logs for each launch.
+
 ## Compare a prepared CI workload
 
 Use the [graph qualification commands](../graph_build/upstream/README.md) to prepare a qualified Linux ARM64 workspace and raw MSBuild results. The measurement driver expects the app and eight reviewed suites. The independent consumer needs the matching producer seed, an input-only workspace, and the same HTTP cache. Stop the producer first.

@@ -45,6 +45,7 @@ qualification_sources(
     name = "runtime_preparation",
     directory = "Preparation",
     shared = [
+        "//tests/graph_build:upstream/verifier/Program.cs",
         "Measurement/RecoveryTools.cs",
         "//msbuild/source_native:NativePreparation.cs.txt",
         "//msbuild/source_native:NativeBuild.cs.txt",

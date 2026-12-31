@@ -11,6 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="*.cs" />
+    <Compile Include="../../graph_build/upstream/verifier/Program.cs" />
     <Compile Include="../../../tools/ProjectSync/StarlarkLiteral.cs" />
     <Compile Include="../Measurement/RecoveryTools.cs" />
     <Compile Include="../../../msbuild/source_native/NativePreparation.cs.txt" />

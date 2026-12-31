@@ -1,5 +1,7 @@
-using System.Text.Json;
+using System.Formats.Tar;
+using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using static System.IO.Path;
 
@@ -22,9 +24,39 @@ internal static partial class Preparation
             TestDemo(temporary.FullName);
             TestNativeEnvironment();
             TestProduct(temporary.FullName);
+            TestVerifier(temporary.FullName);
             Console.WriteLine("Runtime preparation checks passed");
         }
         finally { temporary.Delete(true); }
+    }
+
+    static void TestVerifier(string root)
+    {
+        string source = Combine(root, "member"), archive = Combine(root, "package.tar.gz");
+        File.WriteAllText(source, "payload");
+        File.SetUnixFileMode(source, (UnixFileMode)0x1a4);
+        const string entry = "./runtime/member";
+        string Extract(Action<TarWriter> write)
+        {
+            using (var writer = new TarWriter(new GZipStream(File.Create(archive), CompressionLevel.Fastest), TarEntryFormat.Ustar))
+                write(writer);
+            string directory = Combine(root, GetRandomFileName());
+            RuntimeVerifier.Extract(archive, directory, new() { ["runtime/member"] = source });
+            return directory;
+        }
+        var valid = Extract(writer => AddText(writer, entry, "payload"));
+        Require(File.ReadAllText(Combine(valid, "runtime/member")) == "payload", "Package extraction");
+        Reject(() => Extract(writer => writer.WriteEntry(new UstarTarEntry(TarEntryType.Directory, "runtime/"))), "omits");
+        Reject(() => Extract(writer => AddText(writer, entry, "changed")), "content differs");
+        Reject(() => Extract(writer => AddText(writer, entry, "payload", (UnixFileMode)0x1ed)), "execute mode differs");
+        Reject(() => Extract(writer => AddText(writer, "../escaped", "payload")), "Unexpected or duplicate");
+        Reject(() => Extract(writer =>
+        {
+            AddText(writer, entry, "payload");
+            AddText(writer, entry, "payload");
+        }), "duplicate");
+        Reject(() => Extract(writer => writer.WriteEntry(new UstarTarEntry(TarEntryType.SymbolicLink, entry)
+            { LinkName = "../escaped" })), "member type");
     }
 
     static void TestContracts()
@@ -119,6 +151,12 @@ internal static partial class Preparation
         string build = File.ReadAllText(Combine(root, "BUILD.bazel"));
         Require(labels.All(build.Contains) && !build.Contains("9.0.23"), "Wrong BUILD package selection");
         Require(File.ReadAllText(Combine(root, "runtime_product.bzl")).Contains("msbuild_package_lock("), "Missing package lock");
+        string module = File.ReadAllText(Combine(root, "MODULE.bazel"));
+        Require(module.Contains("rules_shell") && !module.Contains("rules_python"), "Unexpected runtime verifier dependencies");
+        foreach (var file in new[] { "Verify.csproj", "Program.cs", "contract.json", "test.sh" })
+            Require(File.ReadAllBytes(Combine(root, "verifier", file)).SequenceEqual(File.ReadAllBytes(Combine(Upstream, "verifier", file))),
+                "Changed runtime verifier input " + file);
+        Require(File.GetUnixFileMode(Combine(root, "verifier/test.sh")).HasFlag(UnixFileMode.UserExecute), "Verifier launcher mode");
 
         TestSubset(root, native, sdk);
         Write(Combine(native, "inputs.json"), new { architecture = "x64" });
