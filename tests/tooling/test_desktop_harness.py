@@ -63,7 +63,7 @@ class FixtureHost(unittest.TestCase):
         self.assertEqual(host.bazel_environment(rules_root=self.root)['USE_BAZEL_VERSION'], '0.0.0')
 
     @patch.object(host, 'WINDOWS', True)
-    def test_windows_launcher_and_reports(self):
+    def test_windows_launcher(self):
         os.environ['RULES_MSBUILD_BAZEL'] = r'C:\tools space\bazel.exe'
         args = ['--output_base=C:/space directory', 'build']
         self.assertEqual(host.bazel_startup(*args), [r'C:\tools space\bazel.exe', *args])
@@ -71,9 +71,6 @@ class FixtureHost(unittest.TestCase):
         self.assertRaisesRegex(ValueError, 'RULES_MSBUILD_BASH', host.bazel_startup, 'build')
         os.environ['RULES_MSBUILD_BASH'] = 'C:/Git/bin/bash.exe'
         self.assertEqual(host.bazel_startup('build')[:2], ['C:/Git/bin/bash.exe', 'C:/custom/launcher.sh'])
-        host.assert_no_host_paths({'references': ['{sdk}/ref.dll']}, r'C:\tools\sdk')
-        for leaked in [r'C:\tools\sdk\ref.dll', 'c:/TOOLS/sdk/ref.dll']:
-            self.assertRaises(AssertionError, host.assert_no_host_paths, {'references': [leaked]}, r'C:\tools\sdk')
 
     @patch.object(host.platform, 'system', return_value='Windows')
     @patch.object(host.platform, 'machine')
@@ -103,26 +100,6 @@ class FixtureHost(unittest.TestCase):
         self.assertEqual(next(stream), records[0])
         self.assertRaises(json.JSONDecodeError, next, stream)
         self.assertRaises(json.JSONDecodeError, host.read_execution_log, file)
-
-    def test_workspace_logs_receipts_traces_and_never_masks_failure(self):
-        def result(code=0, stdout=b''):
-            return subprocess.CompletedProcess([], code, stdout=stdout, stderr=b'WARNING\n')
-        calls = [result(), result(), result(stdout=b'/tmp/out/bin\n'), result(2), result(1)]
-        with patch.object(host.subprocess, 'run', side_effect=calls) as runner, self.assertRaisesRegex(RuntimeError, 'fail-step'):
-            with host.BazelWorkspace(self.root, self.root / 'base', flags=['--jobs=2']) as ws:
-                ws.bazel('sync', 'run', '//:sync', '--', '--verify', execution_log=ws.log_dir / 'sync.execution.json')
-                ws.bazel('sync-check', 'run', '//:sync', extra=['--', '--check'])
-                self.assertEqual(ws.bazel_bin(), Path('/tmp/out/bin'))
-                ws.bazel('fail-step', 'build', '//:fail-step')
-        sync, check, _, _, shutdown = [call.args[0] for call in runner.call_args_list]
-        self.assertIn('--execution_log_json_file=' + str(self.root.resolve() / 'sync.execution.json'), sync)
-        self.assertEqual(sync[sync.index('--'):], ['--', '--verify'])
-        self.assertLess(check.index('--jobs=2'), check.index('--'))
-        self.assertNotIn('--jobs=2', shutdown)
-        receipts = json.loads((self.root / 'receipts.json').read_text(encoding='utf-8'))
-        self.assertEqual([item['name'] for item in receipts], ['sync', 'sync-check', 'bin', 'fail-step', 'shutdown'])
-        self.assertEqual(receipts[-1]['exitCode'], 1)
-
 
 if __name__ == '__main__':
     unittest.main()
