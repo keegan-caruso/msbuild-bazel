@@ -83,13 +83,12 @@ internal sealed partial class Scenario
     public void SourceGlobs()
     {
         ContractMembership();
-        void Workspace(bool graph = false, bool library = false)
+        void Workspace(bool graph = false)
         {
-            const string app = "name = \"app\", project = \"App/App.csproj\", tests = [\"Tests/Tests.csproj\"], mappings = \"sources.json\"";
-            const string lib = """name = "lib", project = "Library/Library.csproj", library = True, tests = ["Tests/Tests.csproj", "App/App.csproj"]""";
+            const string targets = """name = "workspace", apps = {"app": "App/App.csproj"}, libraries = {"lib": "Library/Library.csproj"}, tests = {"unit": "Tests/Tests.csproj"}, mappings = "sources.json" """;
             Write(BuildFile, "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_workspace\")\n" +
                 (graph ? "load(\":graph.generated.bzl\", \"app_graph\")\n" : "") +
-                "exports_files([\"global.json\"])\nmsbuild_workspace(" + (library ? lib : app) + (graph ? ", graph = app_graph" : "") + ")\n");
+                "exports_files([\"global.json\"])\nmsbuild_workspace(" + targets + (graph ? ", graph = app_graph" : "") + ")\n");
         }
 
         const string folder = "Library/LongDirectoryPrefix/";
@@ -137,8 +136,9 @@ internal sealed partial class Scenario
         Write(program, "System.Console.WriteLine(Added.Value);\n");
         Contains(Bazel("run", "//:app"), "new source");
         Bazel("test", "//:tests", "--test_output=errors");
-        Bazel("build", "//:publish");
-        Check(File.Exists("bazel-bin/publish.layout/App.dll"), "Missing published App.dll");
+        Bazel("build", "//:lib", "//:app_publish");
+        Check(File.Exists("bazel-bin/lib.layout/Library.dll"), "Missing built Library.dll");
+        Check(File.Exists("bazel-bin/app_publish.layout/App.dll"), "Missing published App.dll");
         Delete("Library/Added.cs");
         Bazel("run", "//:sync", "--", "--check");
         Write("App/Explicit.cs", "public class Explicit {}\n");
@@ -172,12 +172,5 @@ internal sealed partial class Scenario
         Contains(Fails("build", "//:foreign_sources"), "Graph sources from other repositories require input_paths");
         Write(external + "Sources/Added.cs", "public class Added {}");
         Contains(Fails("build", "@external_globs//:sources"), stale);
-
-        Write(program, "return 0;\n");
-        Workspace(graph: true, library: true);
-        WorkerSync();
-        Bazel("build", "//:lib");
-        Check(File.Exists("bazel-bin/lib.layout/Library.dll"), "Missing built Library.dll");
-        Bazel("test", "//:tests", "--test_output=errors");
     }
 }

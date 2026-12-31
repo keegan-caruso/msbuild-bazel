@@ -218,8 +218,12 @@ internal static class WorkspaceInit
         {
             throw new ArgumentException("Each project can be selected only once");
         }
+        if (!workspace && applications.Count == 0)
+        {
+            libraries.Add(entries[0]);
+        }
         var hasPackages = HasPackages(root, entries, properties, mappings, collection, evaluationContext, loadedProjects);
-        var build = RenderBuild(global, workspace, entries, applications, libraries, tests, mappingPath, options, hasPackages);
+        var build = RenderBuild(global, workspace, applications, libraries, tests, mappingPath, options, hasPackages);
         var command = workspace ? "bazel build //:workspace" : applications.Count == 0 ? "bazel build //:app" : "bazel run //:app";
         return new Description(Stamp(build, selection), entries.ToArray(), hasPackages, command, tests.Count != 0, mappingPath, mappings);
     }
@@ -274,7 +278,7 @@ internal static class WorkspaceInit
         return new(mappingPath, workspace, solutionValue, projectValue, testValues);
     }
 
-    private static string RenderBuild(bool global, bool workspace, List<string> entries, List<string> applications, List<string> libraries,
+    private static string RenderBuild(bool global, bool workspace, List<string> applications, List<string> libraries,
         List<string> tests, string? mappingPath, Dictionary<string, Dictionary<string, string>> options, bool hasPackages)
     {
         var build = """
@@ -286,40 +290,36 @@ internal static class WorkspaceInit
         {
             build += "exports_files([\"global.json\"])\n\n";
         }
-        if (workspace)
+        build += "msbuild_workspace(\n    name = \"workspace\",\n    graph = app_graph,\n";
+        var used = new HashSet<string>(["workspace", "sync", "graph", "graph_runner", "graph_restore", "graph_sources",
+            "graph_partition_restore", "tests", "explain", "update", "update_packages", "upgrade"]);
+        if (applications.Count != 0)
         {
-            build += "msbuild_workspace(\n    name = \"workspace\",\n    graph = app_graph,\n";
-            var used = new HashSet<string>(["workspace", "sync", "graph", "graph_runner", "tests", "explain", "update", "update_packages", "upgrade", "publish_graph", "publish_graph_runner"]);
-            foreach (var (kind, paths) in new[] { ("apps", applications), ("libraries", libraries), ("tests", tests) })
+            used.UnionWith(["publish_graph", "publish_graph_runner", "publish_graph_restore", "publish_graph_sources"]);
+        }
+        void Reserve(string label, string path)
+        {
+            if (label.StartsWith("graph__", StringComparison.Ordinal) || !used.Add(label))
             {
-                var targets = new Dictionary<string, string>();
-                foreach (var path in paths)
-                {
-                    var stem = new string(Path.GetFileNameWithoutExtension(path).ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_').ToArray());
-                    var label = stem == "tests" ? "project_tests" : stem;
-                    if (!used.Add(label) || kind == "apps" && !used.Add(label + "_publish"))
-                    {
-                        throw new InvalidDataException($"Conflicting target {label} for {path}. Use explicit msbuild_workspace labels.");
-                    }
-                    targets.Add(label, path);
-                }
-                if (targets.Count > 0)
-                {
-                    build += $"    {kind} = {StarlarkLiteral.Serialize(targets)},\n";
-                }
+                throw new InvalidDataException($"Conflicting target {label} for {path}. Use explicit msbuild_workspace labels.");
             }
         }
-        else
+        foreach (var (kind, paths) in new[] { ("apps", applications), ("libraries", libraries), ("tests", tests) })
         {
-            build += "msbuild_workspace(\n    name = \"app\",\n    graph = app_graph,\n";
-            if (applications.Count == 0)
+            var targets = new Dictionary<string, string>();
+            foreach (var path in paths)
             {
-                build += "    library = True,\n";
+                var label = !workspace && kind != "tests" ? "app" : TargetName(path);
+                Reserve(label, path);
+                if (kind == "apps")
+                {
+                    Reserve(label + "_publish", path);
+                }
+                targets.Add(label, path);
             }
-            build += $"    project = {StarlarkLiteral.Serialize(entries[0])},\n";
-            if (tests.Count != 0)
+            if (targets.Count > 0)
             {
-                build += $"    tests = {StarlarkLiteral.Serialize(tests)},\n";
+                build += $"    {kind} = {StarlarkLiteral.Serialize(targets)},\n";
             }
         }
         if (mappingPath is not null)
@@ -336,6 +336,12 @@ internal static class WorkspaceInit
         }
         build += ")\n";
         return build;
+    }
+
+    private static string TargetName(string path)
+    {
+        var stem = new string(Path.GetFileNameWithoutExtension(path).ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_').ToArray());
+        return stem == "tests" ? "project_tests" : stem;
     }
 
     private static string? TestProtocol(Project project, string path)
