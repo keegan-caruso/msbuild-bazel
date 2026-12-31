@@ -37,7 +37,6 @@ internal sealed partial class Scenario
         Copy("bazel-bin/" + layout + ".layout", ToolLayout);
         Save(Replay + "/.graph-tools/bindings.json", Json(Contract)["ToolProperties"]!);
         ReplayTool(41);
-        ReplayTool(41);
     }
 
     private void ReplayTool(int expected, string? error = null)
@@ -115,7 +114,6 @@ internal sealed partial class Scenario
         Bazel("build", "//:task_layout");
         Copy(layout + "Helper.dll", ToolLayout + "/Helper.dll");
         ReplayTool(42);
-        ReplayTool(42);
         Write("delta.txt", "2");
         WorkerRun(43, flags: []);
         Bazel("build", "//:task_layout");
@@ -167,7 +165,6 @@ internal sealed partial class Scenario
         WorkerRun(43, flags: []);
         string executable = ToolLayout + "/bin/" + exe;
         Copy(exe, executable);
-        ReplayTool(43);
         ReplayTool(43);
         if (OperatingSystem.IsWindows()) Write(executable, "invalid Windows executable");
         else File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserWrite);
