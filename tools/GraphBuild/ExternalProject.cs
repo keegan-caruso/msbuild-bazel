@@ -58,7 +58,8 @@ internal static class ExternalProjects
                 continue;
             }
             if (!seen.Add(relative) || binding.Framework != project.GetPropertyValue("TargetFramework") ||
-                !project.GetPropertyValue("OutputType").Equals("Library", StringComparison.OrdinalIgnoreCase))
+                !project.GetPropertyValue("OutputType").Equals("Library", StringComparison.OrdinalIgnoreCase) &&
+                !GraphProjectKind.IsReferenceExecutable(project))
             {
                 throw new InvalidDataException("External project configuration mismatch: " + relative);
             }

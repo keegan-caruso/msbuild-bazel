@@ -210,7 +210,7 @@ def _write_contracts(ctx, plans):
         fail("Coordinated and packaging partitions require contract_json. Rerun Sync to regenerate app_graph.")
     plan = ctx.actions.declare_file(ctx.label.name + ".selection.json")
     ctx.actions.write(plan, json.encode({file.path: selection for file, selection in plans.items()}))
-    _select_contract_action(ctx, ctx.file.contract, plan, plans.keys())
+    _select_contract_action(ctx, ctx.files.contract[0], plan, plans.keys())
 
 PartitionContractsInfo = provider("Selected contracts and shared edge/output lookups.", fields = ["files", "bindings", "edges", "outputs", "coordinated"])
 
@@ -263,12 +263,6 @@ def _group_products(info, graphs):
         label = dependency.group.label
         if expected.pop(label, None) != dependency.group.plan:
             fail("Unexpected or duplicate direct external project group: " + label)
-
-        # A successful direct producer already checked its external libraries.
-        # Only its owned products can newly introduce an executable here.
-        for path, metadata in dependency.group.products:
-            if metadata.kind != "Library":
-                fail("Expected matching external library reference and symbols for " + path + "|" + metadata.framework)
 
     if expected:
         fail("Missing direct external project group builds: " + ", ".join(sorted(expected)))
@@ -416,7 +410,7 @@ def select_projects(ctx, graphs, tc, group = None):
     reachable = _reachable(entries, edges)
     nodes = []
     for graph in graphs:
-        if not graph.boundary or graph.boundary.contract != ctx.file.contract or graph.dotnet != tc.dotnet or not same_sdk(graph, tc):
+        if not graph.boundary or graph.boundary.contract != ctx.files.contract[0] or graph.dotnet != tc.dotnet or not same_sdk(graph, tc):
             fail("External projects must use the same synchronized contract and SDK")
         used = any([path in reachable and product.key in graph.projects for path, product in graph.boundary.products.items()])
         if not used:
@@ -528,11 +522,10 @@ def select_projects(ctx, graphs, tc, group = None):
         product_nodes = [] if omitted[0] else nodes,
     )
 
-def project_boundary(ctx, selection, artifacts, contract_file = None):
+def project_boundary(selection, artifacts, contract_file):
     """Return all accessible producers, including transitive project references.
 
     Args:
-      ctx: Graph action context.
       selection: Result of select_projects.
       artifacts: Local split graph artifacts.
       contract_file: Authoritative contract file for this graph.
@@ -542,7 +535,6 @@ def project_boundary(ctx, selection, artifacts, contract_file = None):
     """
     if not selection:
         return None
-    base_contract = contract_file or ctx.file.contract
     grouped = getattr(selection, "group", None)
     products = {}
     compiler_files = []
@@ -562,10 +554,10 @@ def project_boundary(ctx, selection, artifacts, contract_file = None):
     local = products | selection.external if selection.external and not selection.product_nodes else products
     node = closure_node(products.values()[0].runtime.implementation if products else selection.contract, local, selection.product_nodes)
     if not grouped:
-        return struct(contract = base_contract, products = products, product_rows = rows, product_node = node, group = None)
+        return struct(contract = contract_file, products = products, product_rows = rows, product_node = node, group = None)
     for product in products.values():
         if not product.compile.reference or not product.runtime.symbols:
-            fail("Expected matching external library reference and symbols for " + product.key)
+            fail("Expected matching external project reference and symbols for " + product.key)
         destination = ".graph-refs/" + selection.outputs[product.key][0] + "/" + product.runtime.implementation.basename
         if "\n" in destination or "\r" in destination:
             fail("Line break in graph staging path: " + repr(destination))
@@ -573,15 +565,11 @@ def project_boundary(ctx, selection, artifacts, contract_file = None):
         compiler_staging.append((product.compile.reference, destination))
         if grouped.group.multiple_projects:
             if not product.compile.dependencies:
-                # Executables cannot be selected as external libraries and do
-                # not need a dependency metadata product of their own.
-                if selection.outputs[product.key][2] == "Library":
-                    fail("Missing external group reference metadata: " + product.key)
-            else:
-                compiler_files.append(product.compile.dependencies)
-                compiler_staging.append((product.compile.dependencies, destination + ".references.json"))
+                fail("Missing external group reference metadata: " + product.key)
+            compiler_files.append(product.compile.dependencies)
+            compiler_staging.append((product.compile.dependencies, destination + ".references.json"))
     return struct(
-        contract = base_contract,
+        contract = contract_file,
         products = products,
         group = grouped,
         producers = depset(

@@ -207,13 +207,13 @@ def _sync_impl(ctx):
     manifest = ctx.actions.declare_file(ctx.label.name + ".sync-inputs.json")
     ctx.actions.write(manifest, json.encode({"inputs": bound, "packages": packages, "packageLock": default_lock_label, "bindings": evaluation_bindings, "packageLocks": package_locks}))
     files = depset(input_files + binding_files, transitive = [package_files]) if input_files or binding_files or identities else None
-    if ctx.attr.srcs or ctx.attr.group:
+    if ctx.attr.srcs or ctx.attr.groups:
         return prepare_sync(ctx, tc, payload, manifest, files, validations, producer_trees)
     return sync_launcher(ctx, tc, payload, manifest = manifest, files = files, validations = validations)
 
 _SYNC_ATTRS = {
     "projects": attr.string_list(mandatory = True),
-    "group": attr.label(providers = [ProjectGroupInfo]),
+    "groups": attr.label_list(providers = [ProjectGroupInfo]),
     "srcs": attr.label_list(allow_files = True),
     "output": attr.string(default = "nuget.lock.json"),
     "nuget_update": attr.bool(),
@@ -266,14 +266,15 @@ def msbuild_sync(name, projects = None, *, srcs = None, **kwargs):
         fail("msbuild_sync selects qualification automatically. Remove qualification.")
     _declare_sync(_sync, name, projects, srcs, None, **kwargs)
 
-def msbuild_contract(name, projects = None, *, srcs = None, group = None, full_sync = False, **kwargs):
+def msbuild_contract(name, projects = None, *, srcs = None, group = None, groups = None, full_sync = False, **kwargs):
     """Build a JSON contract for msbuild_graph without publishing workspace files.
 
     Args:
         name: Build target name, conventionally contract.
-        projects: Workspace-relative project paths or a single .sln/.slnx. Omit with group.
+        projects: Workspace-relative project paths or a single .sln/.slnx. Omit with group or groups.
         srcs: Complete authored workspace snapshot. Exclude generated declarations and outputs.
         group: Root msbuild_project_group supplying projects and sources instead.
+        groups: Nonempty list of root groups sharing one contract per reachable group.
         full_sync: Read all source contents during Sync, even for a plain C# snapshot.
         **kwargs: Same optional bindings, configuration and Bazel attributes as msbuild_sync.
     """
@@ -281,30 +282,37 @@ def msbuild_contract(name, projects = None, *, srcs = None, group = None, full_s
         fail("msbuild_contract selects qualification automatically. Remove qualification.")
     if type(full_sync) != "bool":
         fail("full_sync must be a boolean")
-    _declare_sync(_contract, name, projects, srcs, "auto" if full_sync else None, group = group, **kwargs)
+    _declare_sync(_contract, name, projects, srcs, "auto" if full_sync else None, group = group, groups = groups, **kwargs)
 
 def sync_for_testing(name, projects = None, *, srcs = None, qualification = None, **kwargs):
     """Exercise a specific Sync mode in repository tests."""
     _declare_sync(_sync, name, projects, srcs, qualification, **kwargs)
 
-def contract_for_testing(name, projects = None, *, srcs = None, group = None, qualification = None, **kwargs):
+def contract_for_testing(name, projects = None, *, srcs = None, group = None, groups = None, qualification = None, **kwargs):
     """Exercise a specific contract qualification mode in repository tests."""
-    _declare_sync(_contract, name, projects, srcs, qualification, group = group, **kwargs)
+    _declare_sync(_contract, name, projects, srcs, qualification, group = group, groups = groups, **kwargs)
 
-def _declare_sync(target, name, projects, srcs, qualification, group = None, package_lock = None, package_locks = [], package_inputs = [], **kwargs):
+def _declare_sync(target, name, projects, srcs, qualification, group = None, groups = None, package_lock = None, package_locks = [], package_inputs = [], **kwargs):
     for option in ["contract_only", "package_build", "resolve_references", "infer_references", "compile_membership", "qualification_cache", "seed_build_cache"]:
         if option in kwargs:
             fail("%s was retired. Use msbuild_contract for build-time JSON." % option)
-    require_static(projects = projects, group = group, srcs = srcs, qualification = qualification, package_lock = package_lock)
+    require_static(projects = projects, group = group, groups = groups, srcs = srcs, qualification = qualification, package_lock = package_lock)
     if "command" in kwargs or "nuget_update" in kwargs:
         fail("Use msbuild_init, msbuild_update or msbuild_nuget_update for workspace commands")
-    if group and (target != _contract or projects != None or srcs != None):
-        fail("group supplies projects and srcs on msbuild_contract only")
-    if target == _contract and not (srcs or group):
+    if group != None:
+        if groups != None:
+            fail("Specify only one of group or groups")
+        groups = [group]
+    if groups != None:
+        if target != _contract or projects != None or srcs != None:
+            fail("group or groups supplies projects and srcs on msbuild_contract only")
+        if type(groups) not in ["list", "tuple"] or not groups:
+            fail("groups must be a nonempty list of root project groups")
+    if target == _contract and not (srcs or groups):
         fail("msbuild_contract requires a complete srcs workspace snapshot or a project group")
     if srcs != None and not srcs:
         fail("Cached sync requires a nonempty srcs workspace snapshot")
-    if not (projects or group):
+    if not (projects or groups):
         fail("Sync requires at least one entry project or a project group")
     projects = projects or []
     infer_membership = False
@@ -316,7 +324,7 @@ def _declare_sync(target, name, projects, srcs, qualification, group = None, pac
         plain = target == _contract and not (package_lock or package_locks or package_inputs or
                                              kwargs.get("mappings") or kwargs.get("inputs") or
                                              kwargs.get("build_inputs") or kwargs.get("bindings"))
-        qualification = "auto" if package_lock or package_locks or srcs or group else "none"
+        qualification = "auto" if package_lock or package_locks or srcs or groups else "none"
         infer_membership = plain and all([project.endswith(".csproj") for project in projects])
     if qualification not in QUALIFICATION_FLAGS:
         fail("qualification must be one of: " + ", ".join(QUALIFICATION_FLAGS.keys()))
@@ -330,7 +338,7 @@ def _declare_sync(target, name, projects, srcs, qualification, group = None, pac
             fail("membership qualification requires a package-free C# msbuild_contract")
     if qualification == "inferred":
         require_static(package_inputs = package_inputs)
-        if not ((srcs or group) and package_lock) or package_inputs:
+        if not ((srcs or groups) and package_lock) or package_inputs:
             fail("inferred qualification requires declared sources and a locked graph without custom package inputs")
     for project in projects:
         if not safe_relative_path(project) or not (project.endswith(".csproj") or project.endswith(".vbproj") or project.endswith(".fsproj") or project.endswith(".proj") or project.endswith(".ilproj") or project.endswith(".sln") or project.endswith(".slnx")):
@@ -342,7 +350,7 @@ def _declare_sync(target, name, projects, srcs, qualification, group = None, pac
         name = name,
         projects = projects,
         srcs = srcs or [],
-        group = group,
+        groups = groups or [],
         qualification = qualification,
         infer_membership = infer_membership,
         package_lock_name = lock_name,

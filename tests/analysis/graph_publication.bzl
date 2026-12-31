@@ -26,13 +26,14 @@ def _group_contract_impl(ctx):
         for path in ctx.attr.projects
     }
     group = ProjectGroupInfo(**declare_group(ctx, metadata, sources, ctx.files.shared_srcs, [file.path for file in ctx.files.srcs], [file.path for file in ctx.files.shared_srcs], dependencies))
-    scopes = group_scopes(group)
+    scopes = group_scopes([group])
     return [
         DefaultInfo(files = depset([ctx.file.contract])),
         group,
         ProjectGroupContractsInfo(
             label = ctx.attr.sync,
             group = group,
+            groups = (group,),
             contracts = {label: ctx.file.contract for label in scopes},
             plans = {label: scope.plan for label, scope in scopes.items()},
             selection_errors = group_selection_errors(scopes),
@@ -81,7 +82,7 @@ def _publication(env, target, directories, workspace):
         env.expect.that_bool(product.runtime.index != None).equals(directory in directories)
         env.expect.that_bool(plan["GroupedOutputs"][directory] == [directory + "/" + assembly + suffix for suffix in [".dll", ".pdb"]]).equals(True)
     env.expect.that_collection(plan["Files"]).contains_exactly(files)
-    env.expect.that_collection(plan["References"]).contains_exactly([_DIRECTORIES[1] + "/Library.dll"])
+    env.expect.that_collection(plan["References"]).contains_exactly([_DIRECTORIES[0] + "/App.dll", _DIRECTORIES[1] + "/Library.dll"])
     env.expect.that_collection(graph.artifacts.trees.keys()).contains_exactly(directories)
     env.expect.that_collection(graph.artifacts.indexes.keys()).contains_exactly(directories)
     outputs = paths(action(target).outputs)
@@ -94,17 +95,17 @@ def _publication(env, target, directories, workspace):
 def _sync_scope_probe(ctx):
     # Exercise the exact ownership validation used by grouped prepare_sync,
     # without requiring the root-package-only Sync declaration or a real SDK.
-    scopes = group_scopes(ctx.attr.group[ProjectGroupInfo])
+    scopes = group_scopes([target[ProjectGroupInfo] for target in ctx.attr.groups])
     return [DefaultInfo(files = depset([scope.plan for scope in scopes.values()]))]
 
 _sync_scopes = rule(
     implementation = _sync_scope_probe,
-    attrs = {"group": attr.label(providers = [ProjectGroupInfo])},
+    attrs = {"groups": attr.label_list(providers = [ProjectGroupInfo])},
 )
 
 def _chain_metadata(env, target):
     group = target[ProjectGroupInfo]
-    scopes = group_scopes(group)
+    scopes = group_scopes([group])
     env.expect.that_int(len(scopes)).equals(32)
     env.expect.that_int(len(group.records.to_list())).equals(32)
     plan = request(target, ".groups.json")
@@ -146,11 +147,22 @@ def _metadata_tests(name):
             tags = ["manual"],
         )
     analysis_test(name = name + "_metadata_chain", target = ":metadata_chain_31", impl = _chain_metadata)
+    _sync_scopes(name = "metadata_roots", groups = [":product_left_contract", ":product_right_contract"], tags = ["manual"])
+    analysis_test(
+        name = name + "_shared_scopes",
+        target = ":metadata_roots",
+        impl = lambda env, target: env.expect.that_collection(paths(target[DefaultInfo].files)).contains_exactly([
+            "tests/analysis/product_" + group + "_contract.groups.json"
+            for group in ["leaf", "left", "right"]
+        ]),
+    )
     analysis_test(name = name + "_selection_errors", target = ":metadata_chain_31", impl = _selection_errors)
     for branch in ["a", "b"]:
         _group_contract(name = "metadata_duplicate_" + branch, projects = ["Leaf/Leaf.csproj"], tags = ["manual"])
     _group_contract(name = "metadata_duplicate_root", projects = ["App/App.csproj"], deps = [":metadata_duplicate_a", ":metadata_duplicate_b"], tags = ["manual"])
-    _sync_scopes(name = "metadata_duplicate_sync", group = ":metadata_duplicate_root", tags = ["manual"])
+    _sync_scopes(name = "metadata_duplicate_sync", groups = [":metadata_duplicate_root"], tags = ["manual"])
+    _sync_scopes(name = "metadata_duplicate_roots", groups = [":metadata_duplicate_a", ":metadata_duplicate_b"], tags = ["manual"])
+    failure_test(name + "_metadata_duplicate_roots", ":metadata_duplicate_roots", "Project Leaf/Leaf.csproj belongs to both")
     failure_test(name + "_metadata_duplicate_sync", ":metadata_duplicate_sync", "Project Leaf/Leaf.csproj belongs to both")
 
 _DIAMOND_PROJECTS = ["Leaf/Leaf.csproj", "Left/Left.csproj", "Right/Right.csproj", "App/App.csproj"]
@@ -164,7 +176,7 @@ def _group_metadata(env, targets):
     env.expect.that_int(len(records)).equals(4)
     env.expect.that_bool(records[leaf.label] == leaf.records.to_list()[0]).equals(True)
     env.expect.that_collection([path for record in records.values() for path in record.projects]).contains_exactly(_DIAMOND_PROJECTS)
-    env.expect.that_int(len(group_scopes(group))).equals(4)
+    env.expect.that_int(len(group_scopes([group]))).equals(4)
     env.expect.that_bool(group.multiple_projects).equals(True)
     env.expect.that_bool(leaf.multiple_projects).equals(False)
     env.expect.that_str(type(targets.root[MSBuildGraphInfo].boundary.producers)).equals("depset")
@@ -196,7 +208,7 @@ def _shared_products(env, targets):
     ])
     staging = root.compiler_staging
     env.expect.that_str(type(staging)).equals("depset")
-    env.expect.that_int(len(staging.to_list())).equals(6)
+    env.expect.that_int(len(staging.to_list())).equals(7)
     env.expect.that_bool(products["Leaf/Leaf.csproj"] == leaf).equals(True)
     inputs = paths(action(targets.root).inputs)
     for project in ["Leaf", "Left", "Right"]:
@@ -247,6 +259,16 @@ def ordinary_consumer(name, producer):
         tags = ["manual"],
     )
 
+def _executable_consumer(env, targets):
+    app = targets.producer[MSBuildGraphInfo].boundary.products["App/App.csproj"]
+    assert_inputs(env, targets.consumer, [
+        app.compile.reference.short_path,
+        app.compile.dependencies.short_path,
+    ], [
+        app.runtime.implementation.short_path,
+        app.runtime.symbols.short_path,
+    ])
+
 def _product_tests(name):
     common = {"runner": ":runner_payload", "split_outputs": True, "output_layouts": [], "tags": ["manual"]}
     for group, project, dependencies in [
@@ -264,7 +286,7 @@ def _product_tests(name):
     msbuild_graph(name = "product_other_leaf", contract = ":product_leaf_contract", **common)
     msbuild_graph(name = "product_other_left", contract = ":product_left_contract", external_projects = [":product_leaf"], **common)
     msbuild_graph(name = "product_conflicting_right", contract = ":product_right_contract", external_projects = [":product_other_leaf"], **common)
-    failure_test(name + "_external_executable", ":product_executable_consumer", "Expected matching external library reference and symbols for App/App.csproj|net11.0")
+    analysis_test(name = name + "_external_executable", targets = {"producer": ":product_root", "consumer": ":product_executable_consumer"}, impl = _executable_consumer)
 
     ordinary_consumer("product_ordinary", ":product_leaf")
     analysis_test(name = name + "_shared_products", targets = {"root": ":product_root", "leaf": ":product_leaf", "ordinary": ":product_ordinary"}, impl = _shared_products)
@@ -294,7 +316,7 @@ def _source_inputs(env, targets, unified):
     env.expect.that_collection(paths(source_set.build_files)).contains_exactly(_source_paths(_SOURCE_BUILD))
     env.expect.that_collection([file.path for file in source_set.own_compile]).contains_exactly(_source_paths(["Source.cs", "Group shared's file.cs"]))
     env.expect.that_collection([destination for source, destination in source_set.placeholders.to_list() if source == None]).contains_exactly(_source_paths(_SOURCE_COMPILE))
-    scopes = group_scopes(group)
+    scopes = group_scopes([group])
     env.expect.that_collection(paths(scopes[group.label].source_set.content)).contains_exactly(_source_paths(_SOURCE_CONTENT))
     selected = request(targets.root, ".selection.json").values()[0]
     env.expect.that_collection(selected["StagedSources"]).contains_exactly(_source_paths(_SOURCE_BUILD))

@@ -128,6 +128,8 @@ def _sync_contract(ctx, tc):
     else:
         if ctx.attr.group:
             fail("group requires a grouped Sync contract")
+        if len(ctx.files.contract) != 1 or ctx.files.contract[0].extension != "json":
+            fail("msbuild_graph requires a single JSON file or a grouped contract")
         if MSBuildContractInfo not in ctx.attr.contract:
             if ctx.attr.srcs_from_contract:
                 fail("msbuild_graph requires srcs for a raw JSON contract")
@@ -160,6 +162,8 @@ def _sync_contract(ctx, tc):
 def _group_contract(ctx):
     sync = ctx.attr.contract[ProjectGroupContractsInfo]
     selected = ctx.attr.group[ProjectGroupInfo] if ctx.attr.group else sync.group
+    if not selected:
+        fail("Select a group when using a multi-root contract: " + str(sync.label))
     if sync.plans.get(selected.label) != selected.plan:
         fail("Group %s is outside the declared groups for Sync %s" % (selected.label, sync.label))
     return struct(
@@ -182,6 +186,8 @@ def _group_contract(ctx):
     )
 
 def _resolve_restore_plan(ctx, tc, runner, prepare, sync, group, package_lock):
+    base_contract = group.contract_file if group else ctx.files.contract[0]
+
     # Resolve defaults on the execution platform, where the Sync provider and
     # toolchains are available. An ineligible implicit Restore owns no action.
     supported = ctx.attr.target == "Build" and not (
@@ -193,7 +199,7 @@ def _resolve_restore_plan(ctx, tc, runner, prepare, sync, group, package_lock):
         cache_restore = bool(supported and sync and sync.restore_sources_only and (group or package_lock) and
                              _RunnerSdkInfo in ctx.attr.runner)
         if prepare and not cache_restore:
-            return struct(skip_prepare = True)
+            return struct(skip_prepare = True, base_contract = base_contract)
     if ctx.attr.debug_source_root and prepare:
         fail("debug_source_root requires an ordinary fresh Build")
     if cache_restore and sync and not sync.restore_sources_only:
@@ -224,10 +230,9 @@ def _resolve_restore_plan(ctx, tc, runner, prepare, sync, group, package_lock):
     if shared and prepare and not ctx.attr.partition_contracts and not ctx.attr.project_inputs:
         fail("cache_restore requires a partition plan for plain SDK projects")
     if prepare and (per_partition or (tc.is_windows and ctx.attr.optional_restore)):
-        return struct(skip_prepare = True)
+        return struct(skip_prepare = True, base_contract = base_contract)
     if prepare and (ctx.attr.external_projects or (ctx.attr.entry_projects and not ctx.attr.restore_partition)):
         fail("Project selection does not support prepared Restore")
-    base_contract = group.contract_file if group else ctx.file.contract
     selected_group = group if group and not prepare and _split_outputs(ctx, group) else None
     if group and ctx.attr.external_projects and not selected_group:
         fail("external_projects requires split_outputs on an eligible group Build")
@@ -538,7 +543,7 @@ def _register_graph(ctx, prepare):
 
 def _restore_action(ctx):
     action = _register_graph(ctx, prepare = True)
-    base_contract = action.plan.base_contract if hasattr(action.plan, "base_contract") else ctx.file.contract
+    base_contract = action.plan.base_contract
     if action.plan.skip_prepare:
         return [DefaultInfo(), _MSBuildGraphRestoreInfo(directory = None, contract = base_contract, runner = action.runner[0], sdk = action.tc.sdk, sdk_identity = action.tc.sdk_identity)]
     return [DefaultInfo(files = depset(action.layout.outputs)), OutputGroupInfo(runner = depset(action.runner)), _MSBuildGraphRestoreInfo(directory = action.layout.output, scope = action.plan.scope, contract = base_contract, runner = action.runner[0], sdk = action.tc.sdk, sdk_identity = action.tc.sdk_identity)]
@@ -556,7 +561,7 @@ def _build_action(ctx):
     providers = [
         DefaultInfo(files = depset(artifacts.outputs if artifacts else (layout.outputs if ctx.attr.target == "DesignTimeBuild" else [output]))),
         OutputGroupInfo(runner = depset(action.runner), workspace = depset([output] if output else []), diagnostics = depset(layout.diagnostics), intermediates = depset([intermediates] if intermediates else [])),
-        MSBuildGraphInfo(target = ctx.attr.target, directory = output, boundary = project_boundary(ctx, selection, artifacts, action.plan.base_contract), artifacts = artifacts, intermediates = intermediates, contract = action.plan.contract, dotnet = action.tc.dotnet, sdk = action.tc.sdk, sdk_identity = action.tc.sdk_identity, projects = projects, coverage_sources = action.coverage_sources),
+        MSBuildGraphInfo(target = ctx.attr.target, directory = output, boundary = project_boundary(selection, artifacts, action.plan.base_contract), artifacts = artifacts, intermediates = intermediates, contract = action.plan.contract, dotnet = action.tc.dotnet, sdk = action.tc.sdk, sdk_identity = action.tc.sdk_identity, projects = projects, coverage_sources = action.coverage_sources),
         coverage_common.instrumented_files_info(ctx, source_attributes = ["srcs", "input_paths"], dependency_attributes = ["contract", "group", "external_projects"], extensions = ["cs"]),
     ]
     if MSBuildContractInfo in ctx.attr.contract and not artifacts and ctx.attr.target in ["Build", "Publish"]:
@@ -589,8 +594,8 @@ _GENERATED_ATTRS = {
 
 _COMMON_GRAPH_ATTRS = _GENERATED_ATTRS | {
     "cache_restore": attr.bool(),
-    "contract": attr.label(allow_single_file = [".json"], mandatory = True),
-    "group": attr.label(providers = [ProjectGroupInfo], doc = "Group to select from a grouped Sync contract; defaults to the Sync target's root group."),
+    "contract": attr.label(allow_files = [".json"], mandatory = True),
+    "group": attr.label(providers = [ProjectGroupInfo], doc = "Group to select from a grouped Sync contract; required for multiple roots."),
     "runner": attr.label(default = Label("//tools/GraphBuild:runner"), cfg = "exec"),
     "managed_sdk": attr.bool(),
     "srcs": attr.label_list(allow_files = True),
