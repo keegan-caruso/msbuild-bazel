@@ -7,7 +7,6 @@ _CASES = {
     "LauncherStaging": [],
     "Artifacts": ["ArtifactTools"],
     "GraphOutputs": ["ArtifactTools"],
-    "NativePackages": ["ArtifactTools"],
     "RuntimeLayouts": ["ArtifactTools"],
     "RuntimeRecipes": ["ProjectSync"],
     "PackageExtraction": ["ArtifactTools"],
@@ -74,7 +73,6 @@ _GRAPH_CASES = {
 _RAW_GRAPH = ["//tests/graph_build:upstream/RuntimeRawGraph.cs.txt", "//tests/graph_build:upstream/RuntimeRawGraph.csproj.txt"]
 
 _DATA = {
-    "NativePackages": ["//msbuild/private:deb_decoder"],
     "SourceSdkArchiveTests": select({
         "@platforms//os:windows": [],
         "//conditions:default": ["@zstd//:zstd_cli"],
@@ -110,11 +108,6 @@ def _managed_test(case, tools):
         args = args + select({
             "@platforms//os:windows": [],
             "//conditions:default": ["RULES_MSBUILD_ZSTD=$(rootpath @zstd//:zstd_cli)"],
-        })
-    if case == "NativePackages":
-        args = args + select({
-            "@platforms//os:linux": ["RULES_MSBUILD_DEB_DECODER=$(rootpath //msbuild/private:deb_decoder)"],
-            "//conditions:default": [],
         })
     sh_test(
         name = target,

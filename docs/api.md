@@ -361,7 +361,7 @@ For a single-entry Windows x64 graph without temporary directories, bind `Deskto
 | `msbuild_graph_restore` | Prepared offline Restore for a matching graph contract, runner and SDK |
 | `msbuild_tool`, `msbuild_file_binding`, `msbuild_native_tool` | Bind complete task/native-tool layouts |
 | `msbuild_nuget_package`, `msbuild_generated_nuget_package`, `msbuild_nuget_dependencies`, `msbuild_package_lock` | Validate/extract acquired or Pack-produced packages and inventories |
-| `msbuild_test_tool`, `msbuild_native_toolchain*` | Select test runners/collectors and `.deb`-assembled native toolchains |
+| `msbuild_test_tool`, `msbuild_native_toolchain` | Select test runners/collectors and bind declared compiler trees or sysroots |
 
 Default `Build`/`Pack`/`Publish` outputs live under `bazel-bin/NAME.graph/workspace` (`MSBuildGraphInfo.directory`). Output groups: `+diagnostics` (`report.json` and, with `debug_binlog = True`, `report.binlog`), `+intermediates` (with `retain_intermediates = True`, exportable via `msbuild_graph_output(..., intermediate = True)`), `+runner` (exec-configured runner), and `+workspace` (on split graphs).
 
@@ -401,7 +401,7 @@ Handwritten graphs pass `contract`, `srcs`, and `project_outputs` (`project|fram
 
 For a prebuilt sysroot, use `use_repo_rule("@rules_msbuild//msbuild:native_tools.bzl", "native_toolchain_archive")` in MODULE.bazel with `urls` and `sha256`. Bind its `@<name>//:files` to `msbuild_native_toolchain(root = ...)` in place of the retired `msbuild_native_toolchain_archive` build rule. The archive must include real `usr` and `etc` directories containing files and no nested Bazel packages. Consumers declare the toolchain’s `files` and use `root_path` in arguments. Only a produced tree has a `root` File.
 
-`msbuild_native_toolchain_packages` assembles SHA-256-locked `.deb` files using the managed ArtifactTools runner and a SHA-256-pinned 7-Zip decoder for Linux ARM64 or x64. Select files with `manifest` or `exclude_prefixes` and add aliases with `symlinks`. The default output is a tree. For a deterministic GNU tar with empty directories and relative links, set `archive = True` and build with `--output_groups=archive`. The archive action reads the packages directly. Requesting both outputs runs both assemblies.
+`msbuild_native_toolchain_packages` has been removed. Supply a pinned sysroot as above or pass a Bazel-produced directory to `msbuild_native_toolchain(root = ...)`. Create required empty directories in the consuming action. Filegroups omit them, and tree artifacts can lose them during cache recovery. For the Debian worker images, use the [locked package layers](../containers/BUILD.bazel).
 
 ### Configured assembly outputs
 

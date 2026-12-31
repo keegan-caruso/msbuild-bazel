@@ -69,6 +69,7 @@ internal sealed partial class Scenario
         Bazel("build", sources, cache);
         var entries = WorkerTar(tar);
         Check(entries.ContainsKey(brotli + "fixture.c") && entries[brotli + BuildFile].Text.StartsWith("# upstream BUILD") &&
+            entries["src/native/external/libunwind/README.md"].Link == "README" &&
             !entries.ContainsKey("eng/Versions.props") && (entries["src/coreclr/run.sh"].Mode & executable) != 0 &&
             (entries["artifacts/obj/_version.h"].Mode & executable) == 0, "Source archive layout");
         Contains(entries["artifacts/obj/_version.c"].Text, "10.0.0 @Commit:");
@@ -85,46 +86,17 @@ internal sealed partial class Scenario
         Source(1);
         Bazel("build", sources, cache);
 
-        Write("fixture-deb/DEBIAN/control", """
-            Package: fixture
-            Version: 1.0
-            Architecture: all
-            Maintainer: fixture
-            Description: declared native tool archive control
-            """ + "\n");
-        const string tool = "fixture-deb/usr/bin/tool";
-        Write(tool, "#!/bin/sh\nprintf \"DECLARED_TOOL\\n\"\n");
-        Run("chmod", "+x", tool);
-        File.CreateSymbolicLink("fixture-deb/usr/bin/alias", "tool");
-        Write("fixture-deb/usr/share/doc/fixture/copyright", "fixture license\n");
-        Write("fixture-deb/etc/config", "fixture config\n");
-        Directory.CreateDirectory("fixture-deb/etc/empty");
-        Directory.CreateSymbolicLink("fixture-deb/usr/bin/config", "../../etc/empty");
-        Run("dpkg-deb", "--build", "fixture-deb", "fixture.deb");
-        Append(BuildFile, $$"""
-            load("@rules_msbuild//msbuild:defs.bzl","msbuild_native_toolchain_packages")
-            msbuild_native_toolchain_packages(name="tool_fixture",packages={"fixture.deb":"{{Hash("fixture.deb")}}"},archive=True,archive_empty_dirs=["mnt"])
-            filegroup(name="tool_archive",srcs=[":tool_fixture"],output_group="archive")
-            """ + "\n");
-        const string archive = "bazel-bin/tool_fixture.tar";
-        Bazel("build", "//:tool_archive", "--disk_cache=", "--remote_cache=");
-        var clean = Hash(archive);
-        var tools = WorkerTar(archive, true);
-        Check(tools["usr/bin/alias"].Link == "tool" && (tools["usr/bin/tool"].Mode & executable) != 0 &&
-            tools["usr/bin/tool"].Text.StartsWith("#!/bin/sh"), "Native package archive");
-
-        Check(tools.ContainsKey("etc/empty") && tools.ContainsKey("mnt") && tools["usr/bin/config"].Link == "../../etc/empty",
-            "Native package archive empty directories and link");
-        RecoverHttpOutputs(["//:tool_archive"], trace =>
+        var clean = Hash(tar);
+        RecoverHttpOutputs([sources], trace =>
         {
-            Check(Actions(trace).Count(a => (string?)a["mnemonic"] == "MSBuildNativeToolchainArchive" && (bool?)a["cacheHit"] != true) == 1,
-                "Expected an independent archive action");
-            Check(Hash(archive) == clean, "Clean native package archive mismatch");
+            Check(Actions(trace).Count(a => (string?)a["mnemonic"] == "PackageTar" && (bool?)a["cacheHit"] != true) == 2,
+                "Expected both the upstream and versioned native source archives to be built");
+            Check(Hash(tar) == clean, "Clean native source archive mismatch");
         }, trace =>
         {
-            RemoteHits(trace, ("MSBuildNativeToolchainArchive", 1), ("MSBuildNativeToolchainPackages", 0));
-            Check(Hash(archive) == clean, "Recovered native package archive mismatch");
-            Console.WriteLine($"Native package archive matched two builds and read-only recovery: {clean}");
+            RemoteHits(trace, ("PackageTar", 2), ("RuntimeNativeVersions", 1));
+            Check(Hash(tar) == clean, "Recovered native source archive mismatch");
+            Console.WriteLine($"Native sources matched two builds and read-only recovery: {clean}");
         });
 
         var original = OutputBase;
@@ -141,13 +113,13 @@ internal sealed partial class Scenario
         Check(Hash(tar) == seed, "Offline repository contents recovery");
     }
 
-    static Dictionary<string, (UnixFileMode Mode, string Text, string? Link)> WorkerTar(string path, bool epoch = false)
+    static Dictionary<string, (UnixFileMode Mode, string Text, string? Link)> WorkerTar(string path)
     {
         var entries = new Dictionary<string, (UnixFileMode, string, string?)>();
         using var reader = new TarReader(File.OpenRead(path));
         while (reader.GetNextEntry() is { } item)
         {
-            if (epoch) Check(item.ModificationTime == DateTimeOffset.UnixEpoch, item.Name);
+            Check(item.ModificationTime == DateTimeOffset.UnixEpoch, item.Name);
             var text = item.DataStream is null ? "" : new StreamReader(item.DataStream).ReadToEnd();
             entries[item.Name.TrimStart('.', '/')] = (item.Mode, text, item.EntryType == TarEntryType.SymbolicLink ? item.LinkName : null);
         }

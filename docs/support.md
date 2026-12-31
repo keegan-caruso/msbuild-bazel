@@ -33,7 +33,7 @@ Automatic GitHub CI runs only `//tests/suites:fast_unit_tests` on PRs and pushes
 
 | Suite under `//tests/suites` | Coverage |
 | --- | --- |
-| `fast_unit_tests` | 10 managed test classes including package extraction (automatic CI) |
+| `fast_unit_tests` | 9 managed test classes including package extraction (automatic CI) |
 | `unit_tests` | 27 xUnit classes covering sync, graph execution, artifacts, shell scripts and tooling |
 | `dotnet_checks` | `-warnaserror` Release build and `dotnet format` verification for the managed tools |
 | `repo_checks` | Managed tools, Starlark and shell checks, release archive, SDK host, toolchain pins, unit and contributor tests |
@@ -120,7 +120,7 @@ bazelisk test //tests/integration:{execution_requirements,sdk_repository,quickst
 
 The managed checks cover conditional inner-framework package discovery, Starlark escaping, linked inputs, malformed NuGet metadata, rollback, cancellation and desktop input validation. Desktop tests use SDK MSBuild on macOS. They do not qualify Windows path behavior or the .NET Framework host.
 
-The Unix discovery test verifies that a child holding inherited pipes is terminated after its parent exits. Cleanup after parent exit on Windows remains best effort. Native package assembly requires a Linux ARM64 or x64 execution platform and a declared .NET SDK. GNU tar headers support long link targets and change the digest of newly assembled toolchains. Existing pinned archives remain unchanged.
+The Unix discovery test verifies that a child holding inherited pipes is terminated after its parent exits. Cleanup after parent exit on Windows remains best effort.
 
 ## Core workflows and validation
 
@@ -177,9 +177,7 @@ The standalone native runtime and the VMR SDK target the [Debian 13 ARM64 worker
 
 ### SDK and runtime preparation checks
 
-**Debian package extraction.** The [assembler](../tools/ArtifactTools/NativeToolchainPackages.cs) streams the data member through a declared static 7-Zip 26.06 decoder. On Ubuntu 26.04.1 ARM64 with Bazel 9.4.0, `bazelisk test //tests/suites:managed_NativePackages` exercised gzip, xz and zstd with an empty decoder search path. Only fixture creation used `dpkg-deb`. This public packaging rule is independent of the Debian worker image. Use the [archive output group](api.md#native-toolchain-archives) when empty directories matter. Bazel can omit them from recovered trees.
-
-**Native package archive.** On Debian 13 ARM64 with Bazel 9.4.0 and SDK 11.0.101, `bazelisk test //tests/integration:native_preparation //tests/integration:execution_requirements --jobs=2 --local_test_jobs=1` checked the fixture archive and action requirements. Two independent assemblies and fresh read-only HTTP recovery matched byte for byte, including an empty directory with a relative link to it and a synthesized mount directory. On the reduced developer image, repeat `//tests/integration:native_preparation` with `--repo_env=CC=/usr/bin/clang-22 --test_env=CC=/usr/bin/clang-22`. This passed with the corrected tar headers. Bazel warned about missing MIME information because the image omits `file`. Both JSON outputs were intact. The same-guest consumer recovered the runner and archive (two hits, nine successful GETs, zero uploads) without requesting the default tree. Remote execution and x64 remain unverified for this action.
+**Native toolchains.** Use a [declared compiler tree or pinned sysroot](api.md#native-toolchain-archives). The [previous package assembler](https://github.com/keegan-caruso/msbuild-bazel/blob/d7a813f3/docs/support.md#sdk-and-runtime-preparation-checks) and its archive output group were retired. On macOS ARM64 with Bazel 9.4.0, `bazelisk test //tests/analysis:native_tree_binding --lockfile_mode=error` verified the tree, path and declared inputs. Run `//tests/integration:runtime_repository` to check the sysroot archive. On Linux ARM64, `//tests/integration:native_preparation` checks the versioned native sources, including the relative link, executable mode, edits and read-only HTTP cache recovery.
 
 **SDK and runtime layouts.** The [managed commands](../tools/ArtifactTools/SourceLayouts.cs) use the producer's bootstrap SDK when composing the compiler itself. The archive benchmark declares a separate downloaded SDK 11.0.101 for this step. Run `bazelisk test //tests/suites:source_sdk_tests //tests/analysis:all --build_tests_only` for archive, inventory, link, overlay and declaration checks.
 

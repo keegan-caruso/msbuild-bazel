@@ -187,16 +187,6 @@ internal static class Program
         });
         root.Add(prepareSdk);
 
-        var nativePackages = CliHost.CreateCommand("native-toolchain-packages", "Assemble native toolchain packages into a sysroot.");
-        var nativePackagesReq = new Argument<string>("request");
-        nativePackages.Add(nativePackagesReq);
-        nativePackages.SetAction(parseResult =>
-        {
-            NativeToolchainPackages.Assemble(Read(parseResult.GetRequiredValue(nativePackagesReq), ArtifactJson.Default.NativeToolchainPackagesRequest));
-            return 0;
-        });
-        root.Add(nativePackages);
-
         var testProtocol = CliHost.CreateCommand("test-protocol", "Run an application, executable test, MTP or VSTest suite.", passthrough: true);
         var testReq = new Argument<string>("request");
         testProtocol.Add(testReq);
