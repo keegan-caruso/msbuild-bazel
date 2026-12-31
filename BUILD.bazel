@@ -38,14 +38,6 @@ exports_files(
     visibility = ["//tests/suites:__pkg__"],
 )
 
-exports_files(
-    ["scripts/shared-cache-guest-relay.py"],
-    visibility = [
-        "//tests/graph_build:__pkg__",
-        "//tests/suites:__pkg__",
-    ],
-)
-
 # Declared sources for independent integration consumers; no checkout access.
 filegroup(
     name = "catalog_web_sources",

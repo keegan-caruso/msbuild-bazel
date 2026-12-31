@@ -39,16 +39,19 @@ filegroup(
     visibility = ["//tests/suites:__pkg__"],
 )
 
-filegroup(
-    name = "private_http_cache",
-    testonly = True,
-    srcs = [
-        "fixture_host.py",
-        "linux_action_recovery.py",
-        "private_http_cache.py",
-        "//:scripts/shared-cache-guest-relay.py",
-    ],
+exports_files(
+    ["Cache/CacheServer.cs"],
     visibility = ["//tests/integration:__pkg__"],
+)
+
+qualification_sources(
+    name = "cache_recovery",
+    directory = "Cache",
+    shared = [
+        "upstream/Qualification/Products.cs",
+        "//tests/runtime:Measurement/RecoveryTools.cs",
+        "//tests/source_sdk:Qualification/QualificationHost.cs",
+    ],
 )
 
 filegroup(
@@ -73,7 +76,7 @@ qualification_sources(
 qualification_sources(
     name = "source_sdk_sdk_benchmark",
     directory = "Benchmarks",
-    shared = _APP,
+    shared = _APP + ["Cache/CacheServer.cs"],
 )
 
 qualification_sources(
@@ -89,6 +92,8 @@ qualification_sources(
     name = "runtime_qualification",
     directory = "upstream/Qualification",
     shared = [
+        "Cache/CacheServer.cs",
+        "Cache/Guard.cs",
         "//tests/runtime:Measurement/RecoveryTools.cs",
         "//tests/runtime:Preparation/RuntimePins.cs",
         "//tools/ProjectSync:StarlarkLiteral.cs",

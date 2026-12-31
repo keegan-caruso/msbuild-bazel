@@ -17,23 +17,29 @@ internal sealed partial class Qualification
         foreach (string lane in lanes)
         {
             var folder = Directory.CreateDirectory(Combine(paths[1], lane)).FullName;
-            using var server = Interactive(Python, Host, "cache", Combine(folder, "cache"));
-            try { MeasureRecovery(root, folder, lane, server, controls, baseline); }
-            finally { Close(server); }
+            using var server = CacheServer.Local(Combine(folder, "cache"), 1L << 30);
+            MeasureRecovery(root, folder, lane, server, controls, baseline);
         }
         if (defaults) CheckDefaults(root);
     }
 
-    private static JsonNode Phase(Process server, bool readOnly)
+    private static JsonNode Phase(CacheServer server, bool readOnly)
     {
-        server.StandardInput.WriteLine(readOnly ? "consumer" : "seed");
-        return JsonNode.Parse(Receive(server))!;
+        server.Phase = readOnly ? "consumer" : "seed";
+        var reads = server.Reads;
+        return new JsonObject
+        {
+            ["cacheBytes"] = server.Used,
+            ["acReads"] = reads.GetValueOrDefault("consumer|ac"),
+            ["casReads"] = reads.GetValueOrDefault("consumer|cas"),
+            ["uploads"] = server.Requests.Where(r => r.Key.StartsWith("consumer|PUT|", StringComparison.Ordinal)).Sum(r => r.Value),
+        };
     }
 
-    private void MeasureRecovery(string root, string folder, string lane, Process server,
+    private void MeasureRecovery(string root, string folder, string lane, CacheServer server,
                                  Dictionary<string, JsonNode> controls, string? baseline)
     {
-        string url = $"http://127.0.0.1:{int.Parse(Receive(server))}";
+        string url = server.Url;
         var groups = Groups([.. Enumerable.Repeat(8, 8)]);
         if (lane == "split")
             foreach (var (key, name) in new[] { ("leaf", "Leaf1"), ("middle", "Middle0") })

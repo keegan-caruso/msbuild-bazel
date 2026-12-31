@@ -70,15 +70,7 @@ fi
 if [[ "${RULES_MSBUILD_SHARED_CACHE_RELAY:-}" == 1 ]]; then
     relay_options=()
     if [[ "${RULES_MSBUILD_SHARED_CACHE_ALLOW_HTTP:-0}" == 1 ]]; then relay_options+=(--allow-http); fi
-    python3 scripts/shared-cache-guest-relay.py "${relay_options[@]}" --url "$RULES_MSBUILD_SHARED_CACHE_URL" \
-        --socket /var/host-services/shared-cache.sock --ready /tmp/shared-cache-relay.ready &
-    relay_pid=$!
-    for attempt in {1..100}; do
-        [[ -e /tmp/shared-cache-relay.ready ]] && break
-        kill -0 "$relay_pid" 2>/dev/null || { wait "$relay_pid"; exit 1; }
-        sleep 0.1
-    done
-    [[ -e /tmp/shared-cache-relay.ready ]] || { echo 'Shared cache relay startup timed out.' >&2; exit 1; }
+    sh scripts/source_runtime/relay.sh "$RULES_MSBUILD_SHARED_CACHE_URL" --rules "$PWD" "${relay_options[@]}"
 fi
 if [[ -n "${RULES_MSBUILD_SHARED_CACHE_URL:-}" ]]; then
     # Guest-only defaults, including nested consumers using Bazelisk.

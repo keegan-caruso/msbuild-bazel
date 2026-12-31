@@ -7,39 +7,6 @@ internal static partial class Program
         ["RuntimeNative"] = 3, ["MSBuildGraph"] = 3, ["MSBuildGraphRestore"] = 1, ["RuntimeNativeVersions"] = 1,
     };
 
-    // Record every directory, link target and permission bit. Only Bazel-created
-    // root convenience links may be excluded from the audited input closure.
-    static JsonObject Tree(string root, bool inputs = false)
-    {
-        var result = new JsonObject();
-        HashSet<string> convenience = ["bazel-bin", "bazel-out", "bazel-testlogs", "bazel-" + GetFileName(root)];
-        void Visit(string dir)
-        {
-            foreach (var file in new DirectoryInfo(dir).EnumerateFileSystemInfos().OrderBy(f => f.Name, StringComparer.Ordinal))
-            {
-                string key = GetRelativePath(root, file.FullName);
-                if (inputs)
-                {
-                    if (file.LinkTarget != null && convenience.Contains(key)) continue;
-                    Require(file.LinkTarget == null && file.Name is not ("bin" or "obj" or ".nuget" or ".graph-tools"),
-                        "Workspace contains links or outputs: " + key);
-                }
-                if (file.LinkTarget is string link) result[key] = new JsonObject { ["link"] = link };
-                else if (file is DirectoryInfo)
-                {
-                    result[key] = new JsonObject
-                    {
-                        ["directory"] = true, ["mode"] = OperatingSystem.IsWindows() ? 511 : (int)file.UnixFileMode & 511,
-                    };
-                    Visit(file.FullName);
-                }
-                else result[key] = Products.Fingerprint(file.FullName);
-            }
-        }
-        Visit(root);
-        return result;
-    }
-
     static void CopyClosure(string source, string target, JsonObject manifest)
     {
         Fresh(target);
@@ -53,13 +20,13 @@ internal static partial class Program
         if (!OperatingSystem.IsWindows())
             foreach (var (name, entry) in manifest.Reverse().Where(p => p.Value!.Flag("directory")))
                 File.SetUnixFileMode(Combine(target, name), (UnixFileMode)(int)entry!["mode"]!);
-        Require(JsonNode.DeepEquals(Tree(target, inputs: true), manifest), "Input closure changed during copying");
+        Require(JsonNode.DeepEquals(Products.Tree(target, inputs: true), manifest), "Input closure changed during copying");
     }
 
     static JsonNode RuntimeLayout(string root)
     {
         var archiveSha256 = Digest(Combine(root, "bazel-bin/runtime_package.tar.gz"));
-        var files = Tree(Combine(root, "bazel-bin/app_source_runtime.layout"));
+        var files = Products.Tree(Combine(root, "bazel-bin/app_source_runtime.layout"));
         var fileCount = files.Count(p => p.Value!["sha256"] != null);
         Require(fileCount > 100, "Expected complete runtime layout");
         return JsonSerializer.SerializeToNode(new { archiveSha256, fileCount, files })!;
@@ -98,7 +65,7 @@ internal static partial class Program
         Require(Output(Start(rules, "git", "status", "--porcelain")).Trim() == "", "Rules checkout must be clean");
         Directory.CreateDirectory(folder);
         Require(Drive(folder).AvailableFreeSpace >= 45L << 30, "At least 45 GiB free is required");
-        var manifest = Tree(source, inputs: true);
+        var manifest = Products.Tree(source, inputs: true);
         Write(Combine(folder, "input-manifest.json"), manifest);
         var producer = Combine(folder, "producer");
         var consumer = Combine(folder, "consumer");
@@ -134,9 +101,8 @@ internal static partial class Program
             var workspace = seed ? producer : consumer;
             var output = Combine(folder, seed ? "seed-base" : "consumer-base");
             var log = Combine(folder, name + ".execution.json");
-            var info = Pinned(Start(workspace, "python3", [
-                Combine(Upstream, "runtime_http_recovery.py"), "--cache-phase", cache, name, timeout.ToString(), Combine(folder, name + ".log"),
-                bazel, "--batch", "--host_jvm_args=-Xmx1024m", "--output_base=" + output, "--output_user_root=" + output + "-user",
+            var info = Pinned(Start(workspace, bazel, [
+                "--batch", "--host_jvm_args=-Xmx1024m", "--output_base=" + output, "--output_user_root=" + output + "-user",
                 "--ignore_all_rc_files", action, .. targets, "--override_module=rules_msbuild=" + rules,
                 "--jobs=1", "--strategy=MSBuildGraph=linux-sandbox", "--disk_cache=", "--remote_cache=", "--remote_cache_async=false",
                 "--execution_log_json_file=" + log, .. flags,
@@ -145,7 +111,7 @@ internal static partial class Program
             if (options.Get("--distdir") is string distdir) info.ArgumentList.Add("--distdir=" + Absolute(distdir));
             Save();
             var watch = Stopwatch.StartNew();
-            var response = JsonNode.Parse(Output(info))!.AsObject();
+            var response = Guard.Phase(cache, name, timeout, Combine(folder, name + ".log"), info);
             var phase = new JsonObject
             {
                 ["command"] = response["command"]!.DeepClone(), ["wallSeconds"] = watch.Elapsed.TotalSeconds,
@@ -177,12 +143,12 @@ internal static partial class Program
             var expected = RuntimeLayout(producer);
             report["producer"] = expected;
             Require(!File.Exists(Combine(folder, "seed-base/server/server.pid.txt")) &&
-                JsonNode.DeepEquals(Tree(producer, inputs: true), manifest), "Producer is running or modified its inputs");
-            var inventory = Tree(cache);
+                JsonNode.DeepEquals(Products.Tree(producer, inputs: true), manifest), "Producer is running or modified its inputs");
+            var inventory = Products.Tree(cache);
             var recovered = Invoke("recover", "build", ["//:app", "//:runtime_package"],
                 "--experimental_remote_require_cached", "--remote_upload_local_results=false", "--remote_download_outputs=all");
             report["recoveryActions"] = VerifyRecovery(recovered);
-            Require(JsonNode.DeepEquals(RuntimeLayout(consumer), expected) && JsonNode.DeepEquals(Tree(consumer, inputs: true), manifest),
+            Require(JsonNode.DeepEquals(RuntimeLayout(consumer), expected) && JsonNode.DeepEquals(Products.Tree(consumer, inputs: true), manifest),
                 "Recovered output or input parity differs");
             var tested = Invoke("forced-tests", "test", ["//:app_test", "//:runtime_test"],
                 "--remote_upload_local_results=false", "--nocache_test_results", "--test_output=all", "--remote_download_outputs=all");
@@ -192,7 +158,7 @@ internal static partial class Program
                 "Both product tests must actually execute");
             var local = tested.Where(row => row.Text("mnemonic") != "TestRunner" && !row.Flag("cacheHit")).ToList();
             Require(local.Count == 0, "Unexpected local preparation during forced tests");
-            Require(JsonNode.DeepEquals(Tree(cache), inventory), "Read-only consumer modified the cache");
+            Require(JsonNode.DeepEquals(Products.Tree(cache), inventory), "Read-only consumer modified the cache");
             report["passed"] = true;
         }
         catch (Exception error)

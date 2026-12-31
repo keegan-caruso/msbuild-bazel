@@ -77,13 +77,9 @@ internal sealed partial class Qualification
         };
         var whole = auto.Prepare(Combine(folder, "auto"), [2, 2], 0, "auto", false, null, true, false, false, false);
         Require((string)whole["benchmarkGroups"]!["grouped"]![0]! == Entry, "Automatic whole graph plan");
-        using var server = Interactive(Python, Host, "cache", Combine(folder, "cache"));
-        try
-        {
-            Require(int.Parse(Receive(server)) > 0 && (int)Phase(server, false)["cacheBytes"]! == 0 &&
-                (int)Phase(server, true)["uploads"]! == 0, "Cache phase statistics");
-        }
-        finally { Close(server); }
+        using var server = CacheServer.Local(Combine(folder, "cache"), 1L << 30);
+        Require((long)Phase(server, false)["cacheBytes"]! == 0 &&
+            (int)Phase(server, true)["uploads"]! == 0, "Cache phase statistics");
         TestIncrementalLayouts(Combine(folder, "incremental"));
         TestProducer(Combine(folder, "current"));
         Console.WriteLine("PASS graph benchmark controls");

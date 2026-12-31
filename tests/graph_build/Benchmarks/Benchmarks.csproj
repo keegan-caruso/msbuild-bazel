@@ -9,6 +9,8 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Compile Include="../Cache/CacheServer.cs" />
     <Compile Include="*.cs" />
     <Compile Include="../../managed/GraphChain.cs" />
     <Compile Include="../../source_sdk/Qualification/QualificationHost.cs" />
