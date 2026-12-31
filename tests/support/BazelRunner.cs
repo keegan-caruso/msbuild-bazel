@@ -63,38 +63,29 @@ internal abstract class BazelRunner
 
     internal static Result Execute(ProcessStartInfo start, int? seconds = null)
     {
-        start.RedirectStandardOutput = start.RedirectStandardError = true;
-        using var process = Process.Start(start)!;
-        if (start.RedirectStandardInput) process.StandardInput.Close();
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        if (seconds.HasValue && !process.WaitForExit(TimeSpan.FromSeconds(seconds.Value)))
-        {
-            process.Kill(entireProcessTree: true);
-            process.WaitForExit();
-            throw new TimeoutException(start.FileName);
-        }
-        process.WaitForExit();
-        return new(process.ExitCode, stdout.Result, stderr.Result);
+        var (code, stdout, stderr) = ProcessCapture.Run(start, seconds.HasValue ? TimeSpan.FromSeconds(seconds.Value) : null);
+        return new(code, stdout, stderr);
     }
 
     internal static int StreamLog(ProcessStartInfo info, string? log, bool check = true, double? timeout = null)
     {
         info.RedirectStandardOutput = info.RedirectStandardError = true;
         using var file = log == null ? null : File.CreateText(log);
-        var writer = TextWriter.Synchronized(file ?? TextWriter.Null);
         using var process = Process.Start(info)!;
-        process.OutputDataReceived += (_, e) => { if (e.Data != null) writer.WriteLine(e.Data); };
-        process.ErrorDataReceived += (_, e) => { if (e.Data != null) writer.WriteLine(e.Data); };
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-        if (timeout.HasValue && !process.WaitForExit(TimeSpan.FromSeconds(timeout.Value)))
+        async Task Drain()
         {
-            process.Kill(entireProcessTree: true);
-            process.WaitForExit();
-            throw new TimeoutException(log);
+            await foreach (var line in process.ReadAllLinesAsync().ConfigureAwait(false))
+                file?.WriteLine(line.Content);
         }
-        process.WaitForExit();
+        var drain = Drain();
+        try
+        {
+            ProcessCapture.Wait(process, timeout.HasValue ? TimeSpan.FromSeconds(timeout.Value) : null, log);
+        }
+        finally
+        {
+            drain.GetAwaiter().GetResult();
+        }
         Harness.Require(!check || process.ExitCode == 0, $"{info.FileName} exited with {process.ExitCode}, see {log}");
         return process.ExitCode;
     }

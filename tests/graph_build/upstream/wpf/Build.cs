@@ -52,9 +52,8 @@ void Run(string cwd, string file, IReadOnlyDictionary<string, string?>? env, par
             else start.Environment[key] = value;
         }
     }
-    using var child = Process.Start(start)!;
-    child.WaitForExit();
-    if (child.ExitCode != 0) throw new Exception($"{file} exited {child.ExitCode}");
+    int exitCode = Process.Run(start).ExitCode;
+    if (exitCode != 0) throw new Exception($"{file} exited {exitCode}");
 }
 void Copy(string from, string to, bool replace = false)
 {

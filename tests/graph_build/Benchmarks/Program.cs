@@ -22,9 +22,7 @@ internal sealed partial class Qualification : BazelRunner
             string[] adapter = runtime
                 ? [Combine(Rules, "scripts/managed.sh"), "tests/graph_build/upstream/Qualification/Qualification.csproj", "benchmark"]
                 : [Combine(Here, "upstream/avalonia_worker.py")];
-            using var process = Process.Start(new ProcessStartInfo(runtime ? "bash" : Python, adapter.Concat(args.Skip(1))))!;
-            process.WaitForExit();
-            return process.ExitCode;
+            return Process.Run(runtime ? "bash" : Python, adapter.Concat(args.Skip(1))).ExitCode;
         }
         var suite = new Qualification();
         var options = new Options(args.Skip(1).ToArray());

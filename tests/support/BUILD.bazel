@@ -8,6 +8,14 @@ filegroup(
 )
 
 exports_files(
+    ["ProcessCapture.cs"],
+    visibility = [
+        "//tests/integration:__pkg__",
+        "//tests/managed:__pkg__",
+    ],
+)
+
+exports_files(
     ["Harness.cs"],
     visibility = ["//tests/suites:__pkg__"],
 )

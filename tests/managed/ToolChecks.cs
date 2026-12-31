@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 public sealed class ToolChecks : ToolFixture
 {
     private void Executable(string relative, string body)
@@ -5,6 +7,23 @@ public sealed class ToolChecks : ToolFixture
         Write(relative, "#!/usr/bin/env bash\nset -euo pipefail\n" + body + "\n");
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(PathOf(relative), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    [Fact]
+    public void CaptureDrainsBothPipesAndClosesInput()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Uses a POSIX shell probe.");
+        var start = new ProcessStartInfo("bash", ["-c", """
+            printf '%s' "$1"
+            printf '%131072s' x >&2
+            printf '%131072s' y
+            cat
+            exit 17
+            """, "probe", "value with 'quotes'"]) { RedirectStandardInput = true };
+        var (code, stdout, stderr) = ProcessCapture.Run(start, TimeSpan.FromSeconds(15), "input");
+        Assert.Equal(17, code);
+        Assert.Equal("value with 'quotes'" + "y".PadLeft(131072) + "input", stdout);
+        Assert.Equal("x".PadLeft(131072), stderr);
     }
 
     [Fact]

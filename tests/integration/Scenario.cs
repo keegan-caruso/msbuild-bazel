@@ -372,16 +372,11 @@ internal sealed partial class Scenario
     private static string RunFails(string executable, params string[] args) => Invoke(executable, args, failure: true);
     private static string Invoke(string executable, string[] args, bool failure = false, bool stdoutOnly = false, int alternateExit = 0)
     {
-        var start = new ProcessStartInfo(executable) { RedirectStandardError = true, RedirectStandardOutput = true };
-        foreach (string arg in args) start.ArgumentList.Add(arg);
-        using var child = Process.Start(start)!;
-        var errors = child.StandardError.ReadToEndAsync();
-        var output = child.StandardOutput.ReadToEnd();
-        child.WaitForExit();
-        var stderr = errors.GetAwaiter().GetResult();
-        if ((child.ExitCode != 0 && child.ExitCode != alternateExit) != failure)
-            throw new InvalidDataException($"{executable} {Describe(args)} exited {child.ExitCode}\n{stderr}{output}");
-        return stdoutOnly ? output : stderr + output;
+        var result = Process.RunAndCaptureText(executable, args);
+        int code = result.ExitStatus.ExitCode;
+        if ((code != 0 && code != alternateExit) != failure)
+            throw new InvalidDataException($"{executable} {Describe(args)} exited {code}\n{result.StandardError}{result.StandardOutput}");
+        return stdoutOnly ? result.StandardOutput : result.StandardError + result.StandardOutput;
     }
 
     private static string Describe(string[] args) => string.Join(' ', args.Select(arg =>

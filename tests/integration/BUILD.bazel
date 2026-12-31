@@ -26,6 +26,7 @@ filegroup(
         "Scenario.cs",
         "//tests/graph_build:Cache/CacheServer.cs",
         "//tests/managed:GraphChain.cs",
+        "//tests/support:ProcessCapture.cs",
     ] + glob(["scenarios/*.cs"]),
 )
 

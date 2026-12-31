@@ -29,11 +29,7 @@ internal static partial class Preparation
                     break;
                 case ["linux-exec", var folder, var action, .. var app]:
                     var command = LinuxCommand(folder, Read(Combine(folder, "setup.json")), action, app);
-                    using (var process = System.Diagnostics.Process.Start(command)!)
-                    {
-                        process.WaitForExit();
-                        return process.ExitCode;
-                    }
+                    return System.Diagnostics.Process.Run(command).ExitCode;
                 case ["self-test"]:
                     TestLinuxSetup();
                     SelfTest();

@@ -248,17 +248,9 @@ internal static partial class Preparation
             var start = BazelRunner.Command(Root, workspace, ["--batch", "--host_jvm_args=-Xmx768m", "--output_base=" + Combine(report, "base"),
                 "--ignore_all_rc_files", "build", "//native:runtime", "--jobs=2", "--strategy=MSBuildGraph=linux-sandbox",
                 "--disk_cache=" + Combine(report, "cache"), "--execution_log_json_file=" + trace]);
-            start.RedirectStandardOutput = start.RedirectStandardError = true;
-            using var process = Process.Start(start)!;
-            var stdout = process.StandardOutput.ReadToEndAsync();
-            var stderr = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(240000))
-            {
-                process.Kill(true);
-                throw new TimeoutException(name);
-            }
-            File.WriteAllText(log, stdout.Result + stderr.Result);
-            Require((process.ExitCode == 0) == value.HasValue, "Unexpected native result: " + log);
+            var (code, stdout, stderr) = ProcessCapture.Run(start, TimeSpan.FromMinutes(4), timeoutMessage: name);
+            File.WriteAllText(log, stdout + stderr);
+            Require((code == 0) == value.HasValue, "Unexpected native result: " + log);
             var ran = ExecutionLogs.GraphActions(trace, "RuntimeNative").Where(row => (bool?)row["cacheHit"] != true)
                 .Select(row => row["targetLabel"]!.ToString()).ToArray();
             if (value.HasValue)
@@ -271,7 +263,7 @@ internal static partial class Preparation
                 }
                 finally { NativeLibrary.Free(handle); }
             }
-            var record = new { value, @case = name, exitCode = process.ExitCode, generationExecuted = ran };
+            var record = new { value, @case = name, exitCode = code, generationExecuted = ran };
             records.Add(record);
             Write(Combine(report, "report.json"), records);
             Console.WriteLine(JsonSerializer.Serialize(record));

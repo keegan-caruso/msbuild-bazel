@@ -36,8 +36,7 @@ public abstract class ArtifactFixture : ToolFixture
             start.Environment[key] = value;
         using var process = Process.Start(start)!;
         process.StandardInput.Close();
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
+        var capture = process.ReadAllTextAsync();
         try
         {
             // Wait only for process exit, independent of inherited stream handles.
@@ -70,7 +69,8 @@ public abstract class ArtifactFixture : ToolFixture
                 Assert.True(SpinWait.SpinUntil(() => File.Exists(Path.Combine(directory, "done")), 5000),
                     "Fixture child did not acknowledge release.");
         }
-        return new(process.ExitCode, stdout.GetAwaiter().GetResult(), stderr.GetAwaiter().GetResult());
+        var (stdout, stderr) = capture.GetAwaiter().GetResult();
+        return new(process.ExitCode, stdout, stderr);
     }
 
     protected string CompileReporter(string assembly, string source)

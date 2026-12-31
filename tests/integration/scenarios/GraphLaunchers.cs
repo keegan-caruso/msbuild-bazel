@@ -26,19 +26,10 @@ internal sealed partial class Scenario
 
     private static string Complete(ProcessStartInfo info, int expected = 0, string? diagnostic = null, string? stdin = null)
     {
-        using var process = Process.Start(info)!;
-        var output = process.StandardOutput.ReadToEndAsync();
-        var errors = process.StandardError.ReadToEndAsync();
-        if (stdin != null) process.StandardInput.Write(stdin);
-        process.StandardInput.Close();
-        if (!process.WaitForExit(30000))
-        {
-            process.Kill(entireProcessTree: true);
-            throw new TimeoutException(info.FileName);
-        }
-        Check(process.ExitCode == expected, $"{info.FileName} exited {process.ExitCode}\n{output.Result}{errors.Result}");
-        if (diagnostic != null) Contains(errors.Result, diagnostic);
-        return output.Result;
+        var (code, output, errors) = ProcessCapture.Run(info, TimeSpan.FromSeconds(30), stdin);
+        Check(code == expected, $"{info.FileName} exited {code}\n{output}{errors}");
+        if (diagnostic != null) Contains(errors, diagnostic);
+        return output;
     }
 
     private static void SmokeProgram()

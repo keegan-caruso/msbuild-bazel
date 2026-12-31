@@ -164,15 +164,7 @@ public abstract class ToolFixture : IDisposable
     protected static ToolResult Run(
         string executable, IEnumerable<string> args, string? cwd = null, IDictionary<string, string?>? env = null)
     {
-        var info = new ProcessStartInfo(executable)
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            WorkingDirectory = cwd ?? Environment.CurrentDirectory
-        };
-        foreach (var arg in args)
-            info.ArgumentList.Add(arg);
+        var info = new ProcessStartInfo(executable, args) { WorkingDirectory = cwd ?? Environment.CurrentDirectory };
         info.Environment["DOTNET_ROOT"] = SDK;
         foreach (var key in new[] { "XML_OUTPUT_FILE", "TEST_UNDECLARED_OUTPUTS_DIR", "COVERAGE_OUTPUT_FILE" })
             info.Environment.Remove(key);
@@ -182,15 +174,9 @@ public abstract class ToolFixture : IDisposable
                     info.Environment.Remove(key);
                 else
                     info.Environment[key] = value;
-        using var process = Process.Start(info)!;
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(120000))
-        {
-            process.Kill(entireProcessTree: true);
-            throw new TimeoutException($"{info.FileName} exceeded two minutes");
-        }
-        return new(process.ExitCode, stdout.GetAwaiter().GetResult(), stderr.GetAwaiter().GetResult());
+        var (code, stdout, stderr) = ProcessCapture.Run(info, TimeSpan.FromMinutes(2),
+            timeoutMessage: $"{info.FileName} exceeded two minutes");
+        return new(code, stdout, stderr);
     }
 
     public void Dispose() => Directory.Delete(parent ?? Root, recursive: true);

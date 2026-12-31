@@ -27,6 +27,7 @@ filegroup(
     srcs = glob(["*.cs"]) + [
         "ManagedTests.csproj",
         "packages.lock.json",
+        "//tests/support:ProcessCapture.cs",
         "//tools:IsolatedDotnet.cs",
         "//tools:RelativePathComponents.cs",
         "//tools:Runfiles.cs",
