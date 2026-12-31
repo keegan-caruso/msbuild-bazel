@@ -60,6 +60,21 @@ def _matches_target(ctx, rid):
                 ctx.target_platform_has_constraint(getattr(ctx.attr, os_attr)[platform_common.ConstraintValueInfo]) and
                 ctx.target_platform_has_constraint(getattr(ctx.attr, cpu_attr)[platform_common.ConstraintValueInfo]))
 
+def managed_launcher_env(ctx, tc):
+    """Use portable IL for SDK dependencies compiled on another platform.
+
+    Args:
+        ctx: Launcher rule context.
+        tc: Execution SDK that supplied the adapter's dependencies.
+
+    Returns:
+        Environment overrides for the target launcher only.
+    """
+
+    # The worker SDK copies ReadyToRun images (e.g. System.CommandLine)
+    # beside the portable adapter. A foreign CLR cannot load their native code.
+    return {} if _matches_target(ctx, tc.runtime_identifier) else {"DOTNET_ReadyToRun": "0"}
+
 def target_sdk(ctx, tc, purpose):
     """Select the SDK runfiles for a launcher, never the worker's foreign host.
 

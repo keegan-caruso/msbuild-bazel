@@ -3,7 +3,7 @@
 load("//msbuild:groups.bzl", "ProjectGroupInfo")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "SingleNodeSettingInfo", "shell_env_exports")
 load("//msbuild/private:macro.bzl", "require_static")
-load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "LAUNCH_TOOLCHAINS", "target_sdk")
+load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "LAUNCH_TOOLCHAINS", "managed_launcher_env", "target_sdk")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
@@ -328,7 +328,7 @@ exec "$dotnet" "$runner" explain "$workspace" %s "$@"
 """ % (
         _bash_dotnet_host_prelude(ctx, host_inputs.input, host_inputs.direct, entry_point),
         _quote(_runfile(ctx, tc.runner)),
-        shell_env_exports(DOTNET_ISOLATED_ENV),
+        shell_env_exports(DOTNET_ISOLATED_ENV | managed_launcher_env(ctx, tc)),
         _quote(target),
     ))
     return [_shell_default_info(ctx, launcher, [host_inputs.input, tc.runner], transitive_files = depset(transitive = [host_inputs.files, tc.runner_support]))]
