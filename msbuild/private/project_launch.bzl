@@ -2,9 +2,9 @@
 
 load(":coverage.bzl", "coverage_source_map")
 load(":defaults.bzl", "shell_env_exports")
-load(":artifact_tools.bzl", "managed_launcher_env", "target_sdk")
+load(":artifact_tools.bzl", "artifact_action", "managed_launcher_env", "target_sdk")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _runfile = "runfile")
-load(":providers.bzl", "MSBuildPackageInfo", "MSBuildRuntimeInfo")
+load(":providers.bzl", "MSBuildGraphInfo", "MSBuildPackageInfo", "MSBuildRuntimeInfo")
 load(":shell_launcher.bzl", "bash_dotnet_host_prelude", "resolve_host_inputs", "runfiles_prelude", "shell_default_info", "write_shell_script")
 
 def _runtime_entry(context, file, destination, index):
@@ -28,7 +28,43 @@ def _add_runtime_entries(content, context, rows, destinations):
 
     content.add_all(rows, map_each = entries, expand_directories = False, allow_closure = True)
 
-def _write_launch_request(ctx, output, request, split_inputs):
+def project_layout(ctx, runtime, entry = None, launch = None):
+    """Select a configured project from the build-time contract and export its runtime.
+
+    Args:
+        ctx: Graph consumer rule context.
+        runtime: Declared directory for the selected layout.
+        entry: Optional launcher request or entry filename output.
+        launch: Optional launcher request template.
+    """
+    graph = ctx.attr.graph[MSBuildGraphInfo]
+    request = ctx.actions.declare_file(ctx.label.name + ".selection.json")
+    ctx.actions.write(request, json.encode({
+        "contract": graph.contract.path,
+        "workspace": graph.directory.path,
+        "target": graph.target,
+        "path": "",
+        "output": runtime.path,
+        "bazelInputs": True,
+        "selection": {
+            "project": ctx.attr.project,
+            "framework": ctx.attr.framework,
+            "entry": entry.path if entry else None,
+            "launch": launch,
+        },
+    }))
+    artifact_action(
+        ctx,
+        arguments = ["graph-output", request.path],
+        inputs = [graph.directory, graph.contract, request],
+        outputs = [runtime, entry] if entry else [runtime],
+        mnemonic = "MSBuildGraphRuntime" if entry else "MSBuildGraphLayout",
+    )
+
+def _write_launch_request(ctx, output, request, split_inputs, runtime):
+    if request["assembly"] == None:
+        project_layout(ctx, runtime, output, request)
+        return
     if split_inputs == None:
         ctx.actions.write(output, json.encode(request))
         return
@@ -99,7 +135,7 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
 
     Args:
         ctx: Project rule context.
-        assembly: Entry assembly filename.
+        assembly: Entry assembly filename, or None for contract-time selection.
         runtime: Application output tree, or None when split_inputs or app_files is supplied.
         runtime_data: Direct runtime data file destinations.
         test: Whether to apply executable test options.
@@ -151,6 +187,13 @@ input="${RULES_MSBUILD_RESOLVED_RUNFILE%%/*}" """ % _quote(_runfile(ctx, app_fil
         setup = ["resolve_runfile " + _quote(_runfile(ctx, row.file)) + "; copy_input \"$RULES_MSBUILD_RESOLVED_RUNFILE\" \"$temporary/\"" + _quote(row.destination) for row in runtime_data]
         resolve = """resolve_runfile %s
 input="$RULES_MSBUILD_RESOLVED_RUNFILE" """ % _quote(_runfile(ctx, runtime))
+    if assembly == None:
+        entry = ctx.actions.declare_file(ctx.label.name + ".assembly")
+        project_layout(ctx, runtime, entry)
+        files.append(entry)
+        resolve += """
+resolve_runfile %s
+assembly="$(<"$RULES_MSBUILD_RESOLVED_RUNFILE")" """ % _quote(_runfile(ctx, entry))
     ctx.actions.expand_template(
         template = ctx.file._project_launch_template,
         output = launcher,
@@ -171,7 +214,7 @@ input="$RULES_MSBUILD_RESOLVED_RUNFILE" """ % _quote(_runfile(ctx, runtime))
             "@@COLLECT@@": "\n".join(collection) or ":",
             "@@IS_TEST@@": "1" if test else "0",
             "@@READONLY@@": "1" if app_files else "0",
-            "@@ASSEMBLY@@": _quote(assembly),
+            "@@ASSEMBLY@@": _quote(assembly) if assembly else '"$assembly"',
             "@@WORKING_DIRECTORY@@": _quote(ctx.attr.test_working_directory if test else ""),
             "@@SETUP@@": "\n".join(setup),
             "@@CORE_ROOT@@": 'export CORE_ROOT="$native_host_root"' if host.launch_mode == "corerun" else "",
@@ -196,7 +239,7 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
     Args:
         ctx: Project rule context.
         tc: MSBuild toolchain.
-        name: Assembly name.
+        name: Assembly name, or None for contract-time selection.
         runtime: Compiled runtime output tree, or None when split_inputs is supplied.
         runtime_data: Direct runtime data file destinations.
         coverage_sources: Shared logical source path and File rows, highest priority first.
@@ -251,7 +294,7 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
         },
         "data": [{"source": _runfile(ctx, row.file), "path": row.destination} for row in runtime_data],
     }
-    _write_launch_request(ctx, launch_request, request_data, split_inputs)
+    _write_launch_request(ctx, launch_request, request_data, split_inputs, runtime)
     data_files = [row.file for row in runtime_data] + ([ctx.file.test_settings] if ctx.file.test_settings else [])
     target_sdk(ctx, tc, "Managed MTP/VSTest adapter")
     launcher_env = managed_launcher_env(ctx, tc)

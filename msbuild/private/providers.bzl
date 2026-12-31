@@ -24,5 +24,6 @@ MSBuildContractInfo = provider("Private inputs and declared roots of an ordinary
     "sdk_version",
 ])
 MSBuildCompileMembershipInfo = provider("A Build contract evaluated using C# source paths.", fields = [])
+DeferredProjectOutputsInfo = provider("An ordinary graph whose configured outputs are in the contract.", fields = [])
 MSBuildGraphInfo = provider("A declared MSBuild graph workspace and its execution SDK.", fields = {"boundary": "Configured project producers for external Build references", "target": "Requested MSBuild target", "directory": "Published products rooted at workspace-relative paths", "artifacts": "Optional configured Build artifacts and logical paths", "intermediates": "Optional SDK intermediate tree", "contract": "Declared graph output ownership", "dotnet": "Execution host", "sdk": "Declared SDK files", "sdk_identity": "Shared identity of the declared SDK artifact set", "projects": "Configured project runtime outputs", "coverage_sources": "Shared highest-priority-first depset of logical source path and File rows"})
 MSBuildGraphRestoreInfo = provider("An explicitly declared offline Restore artifact.", fields = ["directory", "contract", "runner", "sdk", "sdk_identity", "scope"])

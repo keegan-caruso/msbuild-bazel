@@ -1,9 +1,12 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace RulesMSBuild.ArtifactTools;
 
-internal sealed record GraphOutputRequest(string Contract, string Workspace, string Path, string Output, bool Directory = false, bool BazelInputs = false, bool Restore = false, string Target = "Build");
-internal sealed record OutputContract(Dictionary<string, OutputDeclaration> Projects, RestoreOutputDeclaration? Restore = null);
+internal sealed record ProjectSelection(string Project, string? Framework = null, string? Entry = null, JsonObject? Launch = null);
+internal sealed record GraphOutputRequest(string Contract, string Workspace, string Path, string Output, bool Directory = false, bool BazelInputs = false, bool Restore = false, string Target = "Build", ProjectSelection? Selection = null);
+internal sealed record OutputContract(Dictionary<string, OutputDeclaration> Projects, RestoreOutputDeclaration? Restore = null,
+    Dictionary<string, string[]>? ProjectOutputs = null, Dictionary<string, string[]>? PublishOutputs = null);
 internal sealed record RestoreOutputDeclaration(string[] Outputs);
 internal sealed record OutputDeclaration(string[]? OutputDirectories = null, string[]? OutputFiles = null, OutputDeclaration[]? Configurations = null, string[]? PackOutputFiles = null, string? PublishDirectory = null);
 
@@ -11,8 +14,19 @@ internal static class GraphOutputs
 {
     internal static void Export(GraphOutputRequest request)
     {
-        var path = Staging.Safe(request.Path);
         var contract = JsonSerializer.Deserialize(File.ReadAllText(request.Contract), ArtifactJson.Default.OutputContract) ?? throw new InvalidDataException("Missing graph output contract");
+        string? assembly = null;
+        if (request.Selection is { } selection)
+        {
+            var selected = SelectProject(contract, request, selection);
+            request = request with
+            {
+                Path = selected.Directory,
+                Directory = true
+            };
+            assembly = selected.Assembly;
+        }
+        var path = Staging.Safe(request.Path);
         var outputs = new DeclaredOutputs(contract, request);
         outputs.Require(path, request.Directory);
         var workspace = Path.TrimEndingDirectorySeparator(Path.GetFullPath(request.Workspace));
@@ -29,10 +43,68 @@ internal static class GraphOutputs
         if (request.Directory)
         {
             CopyTree(source, request.Output, path, outputs, request.BazelInputs);
+            if (assembly is not null)
+            {
+                if (!File.Exists(Staging.Under(request.Output, assembly)))
+                {
+                    throw new InvalidDataException("Missing graph assembly: " + assembly);
+                }
+                WriteEntry(request.Selection!, assembly);
+            }
         }
         else
         {
             Program.Copy(source, request.Output);
+        }
+    }
+
+    private static (string Directory, string Assembly) SelectProject(OutputContract contract, GraphOutputRequest request, ProjectSelection selection)
+    {
+        var outputs = request.Target switch
+        {
+            "Build" => contract.ProjectOutputs,
+            "Publish" => contract.PublishOutputs,
+            _ => throw new InvalidDataException("Project selection requires Build or Publish")
+        };
+        var prefix = Staging.Safe(selection.Project) + "|";
+        var matches = outputs?.Where(pair => pair.Key.StartsWith(prefix, StringComparison.Ordinal) &&
+            (string.IsNullOrEmpty(selection.Framework) || pair.Key == prefix + selection.Framework)).Take(2).ToArray();
+        if (matches is not [{ Value: [var directory, var assembly, var kind] }] || !contract.Projects.ContainsKey(selection.Project))
+        {
+            throw new InvalidDataException($"Select one {request.Target} project/framework with project and framework: {prefix}{selection.Framework}");
+        }
+        if (Staging.Safe(assembly).Contains('/'))
+        {
+            throw new InvalidDataException("Expected an assembly filename: " + assembly);
+        }
+        if (selection.Entry is not null && !string.Equals(kind, "Exe", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(kind, "WinExe", StringComparison.OrdinalIgnoreCase) &&
+            selection.Launch?["testOptions"]?["protocol"]?.GetValue<string>() != "vstest")
+        {
+            throw new InvalidDataException("Run and executable tests require an executable project: " + selection.Project);
+        }
+        return (directory, assembly);
+    }
+
+    private static void WriteEntry(ProjectSelection selection, string assembly)
+    {
+        if (selection.Entry is not { } entry)
+        {
+            return;
+        }
+        if (!assembly.EndsWith(".dll", StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("Expected a managed entry assembly: " + assembly);
+        }
+        // Shell launchers read the filename as data, never as shell syntax.
+        if (selection.Launch is { } launch)
+        {
+            launch["assembly"] = assembly[..^4];
+            File.WriteAllText(entry, launch.ToJsonString());
+        }
+        else
+        {
+            File.WriteAllText(entry, assembly);
         }
     }
 
@@ -87,7 +159,9 @@ internal static class GraphOutputs
                 return;
             }
 
-            foreach (var project in contract.Projects.Values)
+            IEnumerable<OutputDeclaration> projects = request.Selection is { } selection
+                ? [contract.Projects[selection.Project]] : contract.Projects.Values;
+            foreach (var project in projects)
             {
                 Add(project, request.Target);
                 foreach (var configuration in project.Configurations ?? [])
