@@ -17,12 +17,16 @@ Prints `Hello from MSBuild and Bazel` using a Bazel-supplied SDK (no host SDK re
 
 ```starlark
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
-dotnet.sdk(name = "dotnet", global_json = "//:global.json")
+dotnet.sdk(
+    name = "dotnet",
+    global_json = "//:global.json",
+    platforms = ["linux-arm64", "linux-x64", "osx-arm64", "osx-x64", "win-x64"],
+)
 use_repo(dotnet, "dotnet")
 register_toolchains("@dotnet//:all")
 ```
 
-On Windows, add `platforms = ["win-x64"]` or `platforms = ["win-arm64"]` to `dotnet.sdk` in the copied example’s `MODULE.bazel`. Run the same two Bazel commands from Git Bash. See [Windows prerequisites and qualification](../../docs/support.md#windows-qualification-in-progress).
+On Windows x64, run the same commands from Git Bash. On Windows ARM64, add `"win-arm64"` to the existing `platforms` list in `MODULE.bazel` first. See [Windows prerequisites and qualification](../../docs/support.md#windows-qualification-in-progress).
 
 The first build writes SDK URLs and hashes to `MODULE.bazel.lock`. Commit the lockfile and [global.json](global.json) together. To change SDKs, edit the pin, rebuild and review the lockfile. See [SDK configuration](../../docs/api.md#sdks).
 

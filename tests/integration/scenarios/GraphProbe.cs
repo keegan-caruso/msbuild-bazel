@@ -12,8 +12,7 @@ internal sealed partial class Scenario
         // Reuse the quickstart module and pin, but author the entire consumer under test.
         foreach (var item in Directory.GetFileSystemEntries(Consumer))
             if (Path.GetFileName(item) is not (ModuleFile or "global.json")) Delete(item);
-        if (OperatingSystem.IsWindows())
-            Replace(ModuleFile, "global_json = ", $"platforms = [\"{Rid}\"], global_json = ");
+        WindowsSdk();
         Environment.SetEnvironmentVariable("DOTNET_ROOT", HostSdk);
         Environment.SetEnvironmentVariable("DOTNET_HOST_PATH", HostDotnet);
         switch (probe)

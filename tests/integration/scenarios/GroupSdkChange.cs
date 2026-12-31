@@ -61,8 +61,7 @@ internal sealed partial class Scenario
         Build("11.0.101");
         // Keep the target framework and all project sources fixed across the SDK edit.
         Write("global.json", """{"sdk":{"version":"10.0.302","rollForward":"disable"}}""");
-        const string global = """global_json = "//:global.json",""";
-        Replace(ModuleFile, global, global + $" metadata_urls = [{JsonSerializer.Serialize(SdkUri(Env("GROUP_SDK_METADATA")))}],");
+        Write(ModuleFile, FixtureSdk(Read(ModuleFile), $"{GlobalPin} metadata_urls = [{JsonSerializer.Serialize(SdkUri(Env("GROUP_SDK_METADATA")))}],"));
         Build("10.0.302");
     }
 }

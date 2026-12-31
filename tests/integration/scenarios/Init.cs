@@ -1,7 +1,7 @@
 internal sealed partial class Scenario
 {
     private string InitModule(string module) =>
-        Regex.Replace(module, "global_json = .*", $"version = \"11.0.101\", platforms = [\"{Rid}\"],");
+        FixtureSdk(module, $"version = \"11.0.101\", platforms = [\"{Rid}\"],");
 
     private void Init()
     {
