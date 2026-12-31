@@ -27,6 +27,7 @@ internal static class SourceLayouts
         Add("pack-sdk-layout", "Compose a compiler with standalone application packs.", 7, 8, PackSdk);
         Add("source-runtime-layout", "Stage the two VMR shared frameworks.", 7, 7, Runtime);
         Add("runtime-native-sources", "Prepare native runtime sources and version inputs.", 6, 6, NativeSources);
+        Add("strip-runtime", "Strip debug data from ELF runtime files.", 4, int.MaxValue, StripRuntime);
         Add("sdk-zstd", "Recompress an SDK installer without changing the tar stream.", 4, 4, SdkExtraction.Recompress);
         Add("sdk-layout", "Extract a declared SDK inventory and package overlays.", 9, int.MaxValue, SdkExtraction.Extract);
     }
@@ -38,6 +39,50 @@ internal static class SourceLayouts
         if (!OperatingSystem.IsWindows())
         {
             File.SetUnixFileMode(destination, Executable);
+        }
+    }
+
+    private static void StripRuntime(string[] args)
+    {
+        if (args.Length < 4 || !OperatingSystem.IsLinux())
+        {
+            throw new InvalidDataException("Expected a Linux runtime root, output, strip executable and declared inputs");
+        }
+        var strip = Path.GetFullPath(args[2]);
+        void Copy(string source, string destination)
+        {
+            using var input = File.OpenRead(source);
+            Span<byte> magic = stackalloc byte[4];
+            if (input.ReadAtLeast(magic, magic.Length, throwOnEndOfStream: false) == 4 && magic.SequenceEqual("\u007fELF"u8))
+            {
+                if (ProcessRunner.Run(new ProcessStartInfo(strip, ["--strip-debug", "-o", destination, source])) != 0)
+                {
+                    throw new InvalidDataException("Could not strip " + source);
+                }
+                if (!OperatingSystem.IsWindows())
+                {
+                    File.SetUnixFileMode(destination, File.GetUnixFileMode(source));
+                }
+            }
+            else
+            {
+                File.Copy(source, destination);
+            }
+        }
+
+        foreach (var path in args[3..])
+        {
+            var relative = Path.GetRelativePath(args[0], path);
+            var target = relative == "." ? args[1] : Staging.Under(args[1], relative);
+            if (Directory.Exists(path))
+            {
+                Staging.CopyDirectory(path, target, [], Copy);
+            }
+            else
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                Copy(path, target);
+            }
         }
     }
 

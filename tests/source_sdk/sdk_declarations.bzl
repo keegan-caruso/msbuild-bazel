@@ -38,7 +38,12 @@ def sdk_targets(sdk_version, runtime_version, layout, managed_only = False, zstd
     msbuild_sdk(name = "produced", dotnet = ":full_dotnet" if managed_only else ":dotnet", files = [":full_layout" if managed_only else ":layout"], **identity)
     native.filegroup(name = "core_files", srcs = [":layout"], output_group = "core_runtime")
     sdk_runtime(name = "console_runtime", dotnet = ":dotnet", files = ":core_files", runtime_only = True, runtime_identifier = rid, version = runtime_version)
-    stripped_runtime(name = "stripped_console_runtime", runtime = ":console_runtime")
+    stripped_runtime(
+        name = "stripped_console_runtime",
+        runtime = ":console_runtime",
+        controller = layout["controller"],
+        exec_compatible_with = layout["exec_compatible_with"],
+    )
     native.filegroup(name = "managed_layout", srcs = [":layout"], output_group = "managed")
     msbuild_sdk(name = "produced_managed", dotnet = ":dotnet", files = [":managed_layout"], share_native_runtime = True, **identity)
     msbuild_graph_runner(name = "runner")
