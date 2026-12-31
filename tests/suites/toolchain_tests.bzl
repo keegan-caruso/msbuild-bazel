@@ -1,8 +1,8 @@
 """Validate the downloadable SDK and Bazelisk pins and probe the selected versions."""
 
+load("@repo_toolchain_pins//:pins.bzl", "BAZEL", "EXPECTED_BAZEL", "PINS", "SDK")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@rules_testing//lib:unit_test.bzl", "unit_test")
-load("@test_toolchain_pins//:pins.bzl", "BAZEL", "EXPECTED_BAZEL", "PINS", "SDK")
 
 def _error(pins, sdk):
     if pins["dotnet"]["version"] != sdk:

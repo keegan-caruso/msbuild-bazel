@@ -74,12 +74,15 @@ use_repo(starlark_tools, "starlark_tools")
 toolchain_pins = use_repo_rule("//tests/suites:toolchain_pins.bzl", "toolchain_pins")
 
 toolchain_pins(
-    name = "test_toolchain_pins",
+    name = "repo_toolchain_pins",
     dev_dependency = True,
     global_json = "//:global.json",
     manifest = "//:scripts/toolchains.json",
     version_file = "//:.bazelversion",
 )
+
+bazel_dep(name = "jq.bzl", version = "0.1.0", dev_dependency = True)
+bazel_dep(name = "platforms_contrib", version = "1.0.0-alpha.0", dev_dependency = True)
 
 # msbuild_workspace declares fixed target names in the repository root.
 workspace_entries = use_extension("//tests/analysis:workspace_entries.bzl", "workspace_entries", dev_dependency = True)
