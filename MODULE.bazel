@@ -69,6 +69,10 @@ register_toolchains(
     "//msbuild:released_linux-x64",
     "//msbuild:released_osx-arm64",
     "//msbuild:released_win-x64",
+    "//msbuild:released_target_linux-arm64",
+    "//msbuild:released_target_linux-x64",
+    "//msbuild:released_target_osx-arm64",
+    "//msbuild:released_target_win-x64",
 )
 
 # Static decoders for Linux native packages, selected for the execution platform.

@@ -1,7 +1,7 @@
 """Create launchers for explicit executable and test projects."""
 
 load(":coverage.bzl", "coverage_source_map")
-load(":native_tools.bzl", "require_target_sdk", "target_native_tools", "unified_native_tools", "windows_launcher", "windows_tools")
+load(":native_tools.bzl", "target_native_tools", "target_sdk", "windows_launcher", "windows_tools")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load(":providers.bzl", "MSBuildRuntimeInfo", "MSBuildTestToolInfo")
 load(":shell_launcher.bzl", "bash_dotnet_host_prelude", "resolve_host_inputs", "runfiles_prelude", "shell_default_info", "write_shell_script")
@@ -124,7 +124,7 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
             fail("Runtime destinations must be safe relative paths: " + path)
     win_tools = windows_tools(ctx)
     if win_tools:
-        host_inputs = resolve_host_inputs(host, allow_direct = unified_native_tools(ctx))
+        host_inputs = resolve_host_inputs(host, allow_direct = win_tools.unified)
         runtime_files = _runtime_files(runtime, split_inputs)
         request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
         request_data = {
@@ -238,12 +238,12 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
         runner_files.append(def_tool.files)
         runner = _runfile(ctx, def_tool.directory) + "/" + def_tool.path
     elif ctx.attr.test_sdk_runner:
-        require_target_sdk(ctx, tc, "test_sdk_runner")
-        runner = _runfile(ctx, tc.dotnet).rsplit("/", 1)[0] + "/sdk/" + tc.sdk_version + "/vstest.console.dll"
-        runner_files.append(tc.sdk)
+        sdk = target_sdk(ctx, tc, "test_sdk_runner")
+        runner = _runfile(ctx, sdk.dotnet).rsplit("/", 1)[0] + "/sdk/" + sdk.sdk_version + "/vstest.console.dll"
+        runner_files.append(sdk.sdk)
     host = _runtime_host(ctx)
     use_windows_native = windows_tools(ctx)
-    host_inputs = resolve_host_inputs(host, allow_direct = not use_windows_native or unified_native_tools(ctx))
+    host_inputs = resolve_host_inputs(host, allow_direct = not use_windows_native or use_windows_native.unified)
     runtime_files = _runtime_files(runtime, split_inputs)
     launch_request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
     request_data = {
@@ -274,7 +274,7 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
         transitive = depset(transitive = [host_inputs.files, runtime_files] + runner_files)
         return windows_launcher(ctx, use_windows_native, launch_request, files, transitive, tool = "artifact_tools", outputs = runtime_files, environment = ctx.attr.env)
     native_tools = target_native_tools(ctx)
-    if native_tools and unified_native_tools(ctx):
+    if native_tools and native_tools.unified:
         launcher = ctx.actions.declare_file(ctx.label.name)
         script = """#!/usr/bin/env bash
 set -euo pipefail
@@ -297,7 +297,7 @@ exec "$artifact_tools" test-protocol "$request" "$@"
             transitive_files = depset(transitive = [host_inputs.files, runtime_files] + runner_files),
         )
         return [RunEnvironmentInfo(environment = ctx.attr.env), info]
-    require_target_sdk(ctx, tc, "Managed MTP/VSTest adapter")
+    target_sdk(ctx, tc, "Managed MTP/VSTest adapter")
     adapter_host = _adapter_host(ctx, host)
     adapter_inputs = resolve_host_inputs(adapter_host)
     launcher = ctx.actions.declare_file(ctx.label.name)

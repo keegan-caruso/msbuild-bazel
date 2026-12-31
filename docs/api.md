@@ -542,7 +542,7 @@ Adds source-built `Microsoft.AspNetCore.App` and `:aspnet_targeting_pack` on top
 
 `msbuild_sdk` wraps a downloaded or Bazel-produced layout beside its declared `dotnet`/`dotnet.exe` (register `<name>_registered` and `<name>_runtime_registered`; host-path SDK repos are unsupported). Adapters require C# 12, .NET 10+, and MSBuild 18+ (SDK 8/9 unsupported). Optional flags: `share_native_runtime = True` (register `<name>_native_runtime_registered` first for configuration-independent layouts) and `reuse_sdk_assemblies = True` (loads MSBuild from the SDK in Sync/GraphBuild; qualified on macOS ARM64 [lean fixture](performance.md#core-sdk-inputs)). Execution toolchains expose `components.{host,runtime,compiler,targets,nuget,packs,optional,other}`, `tc.runtime`, `tc.managed`, `tc.restore`, and `tc.sdk`.
 
-SDK runners execute on a platform matching the SDK runtime identifier. The bundled runtime and host follow the target platform. Sync and diagnostic launchers, the SDK VSTest runner and the managed test adapter require the execution SDK to match the target OS and CPU. A target runtime override only changes the application host.
+When the worker and target differ, include both platforms in `dotnet.sdk(platforms = [...])` and register `@dotnet//:all`. For example, use `["linux-arm64", "osx-arm64"]` for a Linux ARM64 worker and a Mac ARM64 target. The worker SDK builds the managed tools. The target SDK supplies `dotnet` and the SDK files for runnable Sync and `test_sdk_runner`. The managed test adapter and Explain run with a target runtime. Both SDKs must have the same version. An application `runtime_host` does not provide a complete SDK. See the [analysis checks and limits](support.md#native-aot-tools).
 
 ## Runtimes
 
@@ -557,7 +557,7 @@ Pass `runtime_host = "@app_runtime//:runtime"` to `msbuild_graph_binary`/`msbuil
 
 ## Native AOT tools
 
-Bazel lazily selects [native-v0.1.1](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.1) by execution OS/CPU (`osx-arm64`, `linux-arm64`, `linux-x64`, `win-x64`) with SHA-256 verification ([msbuild/native_tools.bzl](../msbuild/native_tools.bzl)). Disable release bindings (e.g., on musl or older glibc) via `build --@rules_msbuild//msbuild:native_helpers=false`.
+Bazel lazily selects [native-v0.1.1](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.1) separately for worker actions and target launchers (`osx-arm64`, `linux-arm64`, `linux-x64`, `win-x64`) with SHA-256 verification ([msbuild/native_tools.bzl](../msbuild/native_tools.bzl)). Disable release bindings (e.g., on musl or older glibc) via `build --@rules_msbuild//msbuild:native_helpers=false`.
 
 Publish and package locally with `bazelisk build //tests/suites:native_tools` (or copy and optionally upload an archive with `bash scripts/release-native-tools.sh .cache/host-release [$TAG]`), and register custom binaries with `msbuild_native_tools` or `native_tools_archive`:
 
@@ -569,10 +569,10 @@ native_tools_archive(
     urls = ["https://artifacts.example.org/v1/rules-msbuild-tools-linux-x64.tar.gz"],
     sha256 = "REPLACE_WITH_ARCHIVE_SHA256",
 )
-register_toolchains("@host_tools//:tools")
+register_toolchains("@host_tools//:tools", "@host_tools//:tools_target")
 ```
 
-See [qualification](support.md#native-aot-tools).
+Register `<name>` for actions and `<name>_target` for launchers. Register both when replacing the defaults on one platform. The release has no native helpers for `osx-x64` and `win-arm64`. Windows shell launchers require a launcher template, a launcher maker and a Windows Bash executable. Set `BAZEL_SH` to the full path to `bash.exe` on Windows. A POSIX worker's `/bin/bash` cannot serve as the Windows interpreter. See [qualification](support.md#native-aot-tools).
 
 ## Tests
 

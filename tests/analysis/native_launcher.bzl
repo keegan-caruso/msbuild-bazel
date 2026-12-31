@@ -9,6 +9,7 @@ load("//msbuild:native_tools.bzl", "msbuild_native_tools")
 load("//msbuild:sync.bzl", "msbuild_explain")
 load("//msbuild/testing:defs.bzl", "SHELL_LAUNCHER_TOOLCHAINS", "SHELL_TOOLCHAIN", "shell_launcher", "shell_launcher_attrs")
 load("//msbuild/testing:launchers.bzl", "launcher_fixtures")
+load(":cross_launchers.bzl", "cross_launcher_tests")
 load(":graph_launch_manifests.bzl", "deferred_launcher_tests")
 load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "paths", "request")
 
@@ -381,4 +382,4 @@ def native_launcher_tests(name):
         "mtp_posix_cross_managed",
         "windows_unified_executable",
         "windows_legacy_executable",
-    ]] + [name + "_deferred"])
+    ]] + [name + "_deferred"] + cross_launcher_tests(name))

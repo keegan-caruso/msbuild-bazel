@@ -18,6 +18,8 @@ toolchain_type(name = "native_toolchain_type")
 
 toolchain_type(name = "native_tools_type")
 
+toolchain_type(name = "target_native_tools_type")
+
 exports_files([
     "debian-trixie.sha256",
     "defs.bzl",
