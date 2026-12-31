@@ -1,10 +1,11 @@
 """Exercise public argument checks before a macro attempts to declare targets."""
 
-load("//msbuild:defs.bzl", "msbuild_contract", "msbuild_graph", "msbuild_sync", "msbuild_workspace")
+load("//msbuild:defs.bzl", "msbuild_binary", "msbuild_contract", "msbuild_graph", "msbuild_library", "msbuild_sync", "msbuild_test", "msbuild_workspace")
 load(":helpers.bzl", "failure_test")
 
 def _cases():
     projects = ["App.csproj"]
+    project = dict(project = "App.csproj", framework = "net11.0")
     contract = "contract.json"
     cases = {
         "contract_qualification": (msbuild_contract, dict(qualification = "membership"), "selects qualification automatically"),
@@ -12,9 +13,12 @@ def _cases():
         "graph_sandbox_inputs": (msbuild_graph, dict(contract = contract, sandbox_inputs = False), "sandbox_inputs build flag"),
         "sync_qualification": (msbuild_sync, dict(qualification = "auto"), "selects qualification automatically"),
         "missing_srcs": (msbuild_contract, dict(projects = projects), "msbuild_contract requires a complete srcs workspace snapshot"),
+        "binary_library": (msbuild_binary, project | dict(output_type = "Library"), "msbuild_binary requires output_type Exe or WinExe"),
+        "mtp_library": (msbuild_test, project | dict(test_protocol = "mtp", output_type = "Library"), "Library for vstest"),
     }
     for option, macro, value, attrs in [
         ("cache_restore", msbuild_graph, False, dict(contract = contract)),
+        ("deps", msbuild_library, [], project),
         ("tests", msbuild_workspace, {}, dict(apps = {"app": "App.csproj"})),
     ]:
         attrs[option] = select({"//conditions:default": value})

@@ -45,6 +45,83 @@ msbuild_graph_layout = _msbuild_graph_layout
 
 msbuild_graph_output = _msbuild_graph_output
 
+def _project(name, project, framework, output_type, expose, *, contract = ":contract", srcs = [], shared_srcs = [], deps = [], assembly_name = None, output_path = None, **kwargs):
+    require_static(project = project, srcs = srcs, deps = deps, output_type = output_type)
+    references = [native.package_relative_label(dep) for dep in deps]
+    project_label = native.package_relative_label(project)
+
+    # A contract depends only on groups. Builds consume the contract and the
+    # dependency builds, never their launchers, test targets or layouts.
+    msbuild_project_group(
+        name = name + "_group",
+        projects = [project],
+        framework = framework,
+        srcs = [project_label] + [src for src in srcs if native.package_relative_label(src) != project_label],
+        shared_srcs = shared_srcs,
+        deps = [dep.same_package_label(dep.name + "_group") for dep in references],
+        assembly_names = {project: assembly_name} if assembly_name != None else {},
+        output_paths = {project: output_path} if output_path != None else {},
+        executable_projects = [project] if output_type == "Exe" else [],
+        winexe_projects = [project] if output_type == "WinExe" else [],
+        tags = ["manual"],
+        visibility = ["//visibility:private"],
+    )
+    msbuild_graph(
+        name = name + "_graph",
+        contract = contract,
+        group = ":" + name + "_group",
+        external_projects = [dep.same_package_label(dep.name + "_graph") for dep in references],
+        split_outputs = True,
+        tags = ["manual"],
+        visibility = ["//visibility:private"],
+    )
+    expose(name = name, graph = ":" + name + "_graph", project = project, framework = framework, **kwargs)
+
+def msbuild_library(name, project, framework, **kwargs):
+    """Build a grouped C# library and expose its output layout.
+
+    Args:
+        name: Public layout target. Also declares <name>_group and <name>_graph.
+        project: Workspace-relative .csproj path, automatically included in srcs.
+        framework: Single target framework.
+        **kwargs: srcs, shared_srcs, deps (direct project labels), contract (default :contract),
+            assembly_name, output_path and layout attributes.
+    """
+    _project(name, project, framework, "Library", msbuild_graph_layout, **kwargs)
+
+def msbuild_binary(name, project, framework, output_type = "Exe", **kwargs):
+    """Build a grouped C# executable and expose its launcher.
+
+    Args:
+        name: Public runnable target.
+        project: Workspace-relative .csproj path.
+        framework: Single target framework.
+        output_type: Exe or WinExe.
+        **kwargs: Same project options as msbuild_library and msbuild_graph_binary attributes.
+    """
+    require_static(output_type = output_type)
+    if output_type not in ["Exe", "WinExe"]:
+        fail("msbuild_binary requires output_type Exe or WinExe")
+    _project(name, project, framework, output_type, msbuild_graph_binary, **kwargs)
+
+def msbuild_test(name, project, framework, test_protocol = "executable", output_type = None, **kwargs):
+    """Build a grouped C# test project and expose its Bazel test.
+
+    Args:
+        name: Public test target.
+        project: Workspace-relative .csproj path.
+        framework: Single target framework.
+        test_protocol: executable, mtp or vstest.
+        output_type: Exe or WinExe. VSTest also accepts Library, its default.
+        **kwargs: Same project options as msbuild_library and msbuild_graph_test attributes.
+    """
+    require_static(test_protocol = test_protocol, output_type = output_type)
+    if output_type == None:
+        output_type = "Library" if test_protocol == "vstest" else "Exe"
+    if output_type not in ["Exe", "WinExe"] and not (test_protocol == "vstest" and output_type == "Library"):
+        fail("msbuild_test requires output_type Exe or WinExe, or Library for vstest")
+    _project(name, project, framework, output_type, msbuild_graph_test, test_protocol = test_protocol, **kwargs)
+
 def _workspace_projects(name, apps, libraries, tests):
     targets = ["sync", "update", "upgrade", "update_packages", "graph", "graph_runner", "graph_restore", "graph_sources", "graph_partition_restore", "explain", name]
     if apps:
