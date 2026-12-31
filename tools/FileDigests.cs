@@ -34,6 +34,9 @@ internal static class FileDigests
         return (Convert.ToHexStringLower(sha256), Convert.ToBase64String(sha512.GetHashAndReset()));
     }
 
+    internal static string CopyAndSha256Lower(Stream input, Stream output) =>
+        Convert.ToHexStringLower(Hash(input, null, output));
+
     internal static string CopyAndSha256Lower(string source, string destination, out int unixMode)
     {
         unixMode = OperatingSystem.IsWindows() ? 0 : (int)File.GetUnixFileMode(source);
