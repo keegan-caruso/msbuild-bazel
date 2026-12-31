@@ -2,8 +2,7 @@ internal sealed partial class Scenario
 {
     public void ExecutionRequirements()
     {
-        // Bazelisk can report a first-run download on stderr.
-        var version = Invoke(Env("BIT_BAZEL_BINARY"), ["--version"], stdoutOnly: true).Trim();
+        var version = BazelVersion();
         var pinned = Env("USE_BAZEL_VERSION") is { Length: > 0 } value ? value : Read(Rules + "/.bazelversion").Trim();
         var expectedVersion = "bazel " + pinned;
         Check(version == expectedVersion || version == expectedVersion + "- (@non-git)",

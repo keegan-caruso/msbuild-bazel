@@ -154,7 +154,7 @@ internal sealed partial class Scenario
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             Environment.SetEnvironmentVariable(bazel, path);
         }
-        string command = $"exec \"{Env("BIT_BAZEL_BINARY")}\" --nosystem_rc --nohome_rc --noworkspace_rc";
+        string command = $"exec \"{Env("BIT_BAZEL_BINARY")}\"";
         Environment.SetEnvironmentVariable("RULES_MSBUILD_EXPLAIN_DIR", history);
         Launcher($"{command} \"--output_base={OutputBase}\" \"$@\"");
         Contains(BazelStdout("run", "//:explain"), "MSBuildGraph //:graph");

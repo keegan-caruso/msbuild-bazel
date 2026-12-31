@@ -34,14 +34,7 @@ internal sealed partial class Scenario
         Rules = nested ? Path.Combine(temporary, "msbuild-bazel") : runfiles;
     }
 
-    private string Env(string name)
-    {
-        var value = Environment.GetEnvironmentVariable(name) ?? "";
-        if (value.Length == 0) return value;
-        if (name == "BAZEL_9" || name.EndsWith("_METADATA", StringComparison.Ordinal))
-            return string.Join(' ', value.Split(' ').Select(path => Path.GetFullPath(path, runfiles)));
-        return name is "RULES_ARCHIVE" or "NATIVE_HELPERS" ? Path.GetFullPath(value, runfiles) : value;
-    }
+    private static string Env(string name) => Environment.GetEnvironmentVariable(name) ?? "";
 
     private static int Main(string[] args)
     {
@@ -80,14 +73,17 @@ internal sealed partial class Scenario
                 else test.StandaloneGraph(name);
                 return;
             }
+            // Resolve each declared rootpath while still in the runfiles directory.
+            foreach (var key in Env("ENV_VARS_TO_ABSOLUTIFY").Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                Environment.SetEnvironmentVariable(key, Path.GetFullPath(Env(key)));
             // The framework's TEST_TMPDIR can inherit the rules checkout's .editorconfig.
             test.CopyFixture();
             Directory.CreateDirectory(test.Rules);
-            TarFile.ExtractToDirectory(test.Env("RULES_ARCHIVE"), test.Rules, false);
+            TarFile.ExtractToDirectory(Env("RULES_ARCHIVE"), test.Rules, false);
             Check(!Directory.EnumerateFileSystemEntries(test.Rules, "*", SearchOption.AllDirectories)
                 .Any(p => File.GetAttributes(p).HasFlag(FileAttributes.ReparsePoint)), "Linked rules archive entry");
             Directory.SetCurrentDirectory(test.Consumer);
-            test.RunCases(test.Env("SCENARIO").Split(' '));
+            test.RunCases(Env("SCENARIO").Split(' '));
         }
         finally
         {
@@ -415,16 +411,20 @@ internal sealed partial class Scenario
     // Split graphs publish the compatibility tree only when explicitly requested.
     private void BuildGraphWorkspace() => Bazel("build", "//:graph", "--output_groups=workspace,diagnostics");
 
+    // Startup flags preclude --version. Bazelisk can print its own version before Bazel's.
+    private string BazelVersion() => BazelStdout("version", "--gnu_format").Split('\n', StringSplitOptions.TrimEntries)
+        .Single(line => line.StartsWith("bazel ", StringComparison.Ordinal));
+
     private string Bazel(params string[] args) => Nested(args);
     private string BazelStdout(params string[] args) => Nested(args, stdoutOnly: true);
     private string Fails(params string[] args) => Nested(args, failure: true);
     private string Nested(string[] args, bool failure = false, bool stdoutOnly = false)
     {
-        string[] options = ["--nosystem_rc", "--nohome_rc", "--noworkspace_rc", "--output_base=" + OutputBase, args[0]];
+        string[] options = ["--output_base=" + OutputBase, args[0]];
         var cache = Env("RULES_MSBUILD_TEST_REPOSITORY_CACHE");
         if (cache != "" && args[0] is "build" or "test" or "run" or "coverage") options = [.. options, "--repository_cache=" + cache];
         Console.WriteLine($"bazel {Describe(args)}");
-        string[] command = standalone ?? [Env("BIT_BAZEL_BINARY")];
+        string[] command = standalone == null ? [Env("BIT_BAZEL_BINARY")] : [.. standalone, "--ignore_all_rc_files"];
         return Invoke(command[0], [.. command[1..], .. options, .. args[1..]], failure, stdoutOnly);
     }
     private void Shutdown()

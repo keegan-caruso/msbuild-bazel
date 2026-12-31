@@ -55,9 +55,8 @@ internal sealed partial class Scenario
             SdkClone("clone", () =>
             {
                 SdkBatch("clone-base", [..request, StrictLock]);
-                var binary = Env("BAZEL_9").Split(' ').Single(p => p.EndsWith("/bazel_binary"));
-                SdkBatch("cross-update", request, binary: binary);
-                SdkBatch("cross-strict", [..request, StrictLock], binary: binary);
+                SdkBatch("cross-update", request);
+                SdkBatch("cross-strict", [..request, StrictLock]);
             });
         }
         else SdkBatch("locked", [..request, StrictLock, ..SdkCache()]);

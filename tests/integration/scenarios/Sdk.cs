@@ -8,10 +8,10 @@ internal sealed partial class Scenario
 
         """;
 
-    private string SdkBatch(string name, string[] args, bool fail = false, string? binary = null)
+    private string SdkBatch(string name, string[] args, bool fail = false)
     {
-        string[] command = ["--batch", "--ignore_all_rc_files", $"--output_base={Scratch}/{name}", ..args];
-        binary ??= Env("BIT_BAZEL_BINARY");
+        string[] command = ["--batch", $"--output_base={Scratch}/{name}", ..args];
+        string binary = Env("BIT_BAZEL_BINARY");
         return fail ? RunFails(binary, command) : Run(binary, command);
     }
 
@@ -24,7 +24,7 @@ internal sealed partial class Scenario
 
     private void SdkOffline(params string[] args)
     {
-        if (!Run(Env("BIT_BAZEL_BINARY"), "--version").Trim().StartsWith("bazel 9.3.")) return;
+        if (!BazelVersion().StartsWith("bazel 9.3.")) return;
         Write(Scratch + "/downloader.config", "block .*\n");
         SdkBatch("blocked", [..args, StrictLock, "--downloader_config=" + Scratch + "/downloader.config", ..SdkCache()]);
     }
@@ -134,7 +134,7 @@ internal sealed partial class Scenario
         var template = Scratch + "/template";
         Copy(Consumer, template);
         var options = CacheFlags(Env("SDK_VERSION_CACHE_URL"));
-        foreach (var file in Env("SDK_VERSION_METADATA").Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var file in new[] { Env("SDK_10_METADATA"), Env("SDK_11_METADATA") })
         {
             var sdk = Json(file)["releases"]![0]!["sdk"]!;
             var version = sdk["version"]!.ToString();

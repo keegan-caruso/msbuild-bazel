@@ -1,5 +1,5 @@
-load("@bazel_binaries//:defs.bzl", "bazel_binaries")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("//msbuild/testing:launchers.bzl", "launcher_fixtures")
 load("//tests/suites:test_support.bzl", "test_adapter")
 load(":integration.bzl", "CASES", "FIXTURE_EXCLUDES", "UNIX_CASES", "graph_acceptance", "integration", "runfiles_library")
@@ -80,10 +80,10 @@ pkg_tar(
     strip_prefix = "/",
 )
 
-filegroup(
-    name = "sdk_lock_bazel_9",
+sh_binary(
+    name = "managed_runner",
     testonly = True,
-    srcs = [bazel_binaries.label(bazel_binaries.versions.current)],
+    srcs = ["managed.sh"],
 )
 
 pkg_tar(
