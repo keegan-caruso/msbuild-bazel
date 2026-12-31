@@ -17,6 +17,9 @@ internal static class IsolatedDotnet
 
     internal static IReadOnlyList<(string Name, string Value)> Canonical => CanonicalVariables;
 
+    internal static string SearchPath(string sdk) =>
+        OperatingSystem.IsWindows() ? sdk + Path.PathSeparator + Environment.SystemDirectory : sdk;
+
     internal static void Apply(IDictionary<string, string?> environment)
     {
         foreach (var (name, value) in CanonicalVariables)

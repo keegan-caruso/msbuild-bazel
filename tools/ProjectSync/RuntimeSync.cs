@@ -94,7 +94,7 @@ internal static class RuntimeSync
             using var environment = new EnvironmentScope();
             var dotnet = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
             environment.Set("DOTNET_ROOT", dotnet);
-            environment.Set("PATH", dotnet + ":/usr/bin:/bin");
+            environment.Set("PATH", IsolatedDotnet.SearchPath(dotnet));
             environment.ApplyProfile(Path.Combine(scratch.FullName, "home"));
             use(scratch.FullName);
         }

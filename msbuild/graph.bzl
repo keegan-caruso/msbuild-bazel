@@ -532,7 +532,6 @@ _COMMON_GRAPH_ATTRS = {
     "publish_outputs": attr.string_list_dict(),
     "retain_intermediates": attr.bool(doc = "Expose SDK intermediates in the intermediates output group."),
     "debug_binlog": attr.bool(default = False, doc = "Include an MSBuild binary log in diagnostics for Build, Pack or Publish. Logs can contain sensitive data."),
-    "_staged_graph_template": attr.label(default = Label("//msbuild/private:staged_graph.sh.tpl"), allow_single_file = True),
     "target": attr.string(default = "Build", values = ["Build", "Pack", "Publish", "DesignTimeBuild"]),
 }
 
@@ -552,13 +551,13 @@ _RESTORE_ATTRS = {
 _msbuild_graph = rule(
     implementation = _build_action,
     attrs = _COMMON_GRAPH_ATTRS | _BUILD_ATTRS,
-    toolchains = [NATIVE_TOOLS, _TOOLCHAIN, SHELL_TOOLCHAIN] + EXECUTION_TOOLCHAINS,
+    toolchains = [NATIVE_TOOLS, _TOOLCHAIN] + EXECUTION_TOOLCHAINS,
 )
 
 _msbuild_graph_restore = rule(
     implementation = _restore_action,
     attrs = _COMMON_GRAPH_ATTRS | _RESTORE_ATTRS,
-    toolchains = [NATIVE_TOOLS, _TOOLCHAIN, SHELL_TOOLCHAIN] + EXECUTION_TOOLCHAINS,
+    toolchains = [NATIVE_TOOLS, _TOOLCHAIN] + EXECUTION_TOOLCHAINS,
 )
 
 def _partitioned_graph_impl(ctx):

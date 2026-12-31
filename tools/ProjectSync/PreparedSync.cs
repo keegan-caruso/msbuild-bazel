@@ -32,7 +32,7 @@ internal sealed class PreparedWorkspace : IDisposable
         var dotnetRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
         environment.Set("DOTNET_ROOT", dotnetRoot);
         environment.ApplyProfile(Path.Combine(scratch, "home"));
-        environment.Set("PATH", dotnetRoot + Path.PathSeparator + (OperatingSystem.IsWindows() ? Environment.SystemDirectory : "/usr/bin:/bin"));
+        environment.Set("PATH", IsolatedDotnet.SearchPath(dotnetRoot));
         string[] mappings = args[4] == "-" ? [] : ["--mappings", Path.GetFullPath(args[4])];
         return [root, sdk, .. args[6..], .. mappings, "--inputs", Path.GetFullPath(args[3]), "--runfiles", runfiles];
     }

@@ -250,16 +250,18 @@ public sealed class Artifacts : ArtifactFixture
         Write("sdk/dotnet", """
             #!/bin/sh
             set -eu
+            test "$PATH" = "$DOTNET_ROOT"
+            # Use the POSIX utility search path only in this recording shim.
             test -z "${RULES_MSBUILD_PARTITION_ASSETS:-}"
             case "$3" in
                 prepare)
-                    mkdir -p "$7"
-                    cp "$4/source.txt" "$7/manifest.json"
+                    command -p mkdir -p "$7"
+                    command -p cp "$4/source.txt" "$7/manifest.json"
                     ;;
                 action)
                     test "$7" = Build
                     test "$8" = --publish
-                    cp "$RULES_MSBUILD_GRAPH_PREPARED_RESTORE/manifest.json" "$9/receipt"
+                    command -p cp "$RULES_MSBUILD_GRAPH_PREPARED_RESTORE/manifest.json" "$9/receipt"
                     ;;
                 *) exit 1 ;;
             esac
