@@ -3,7 +3,7 @@
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 load(":defaults.bzl", "ACTION_ENV", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node", "single_node_resources")
 load(":group_metadata.bzl", "group_scopes", "group_selection_errors")
-load(":native_tools.bzl", "target_sdk", "windows_launcher", "windows_tools")
+load(":native_tools.bzl", "managed_launcher_env", "target_sdk", "windows_launcher", "windows_tools")
 load(":paths.bzl", "TOOLCHAIN", "quote", "runfile")
 load(":providers.bzl", "MSBuildCompileMembershipInfo")
 load(":shell_launcher.bzl", "runfiles_prelude", "shell_default_info")
@@ -209,6 +209,7 @@ def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = No
     Returns:
         Executable providers for Bazel run.
     """
+    launcher_env = managed_launcher_env(ctx, tc)
     tc = target_sdk(ctx, tc, "ProjectSync launcher")
     if prepared:
         mode = "publish"
@@ -248,7 +249,7 @@ def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = No
         content.add_joined(arguments, map_each = _argument_json, join_with = ",")
         content.add("]}")
         ctx.actions.write(request, content)
-        return windows_launcher(ctx, tools, request, files, transitive, outputs = depset([prepared]) if prepared else None, tool = "launcher")
+        return windows_launcher(ctx, tools, request, files, transitive, outputs = depset([prepared]) if prepared else None, tool = "launcher", environment = launcher_env)
 
     setup = []
     for name, file in [("prepared", prepared), ("inputs", manifest), ("mappings", mappings)]:
@@ -283,7 +284,7 @@ workspace="${BUILD_WORKSPACE_DIRECTORY:?Run with bazel run}"
 case "$rules_msbuild_platform" in windows) export DOTNET_ROOT="$(native_path "$DOTNET_ROOT")"; workspace="$(native_path "$workspace")" ;; esac
 %s
 %s
-exec "$dotnet" "$runner" %s""" % (quote(runfile(ctx, tc.dotnet)), quote(runner), shell_env_exports(DOTNET_ISOLATED_ENV), "\n".join(setup), argv) + " \\")
+exec "$dotnet" "$runner" %s""" % (quote(runfile(ctx, tc.dotnet)), quote(runner), shell_env_exports(DOTNET_ISOLATED_ENV | launcher_env), "\n".join(setup), argv) + " \\")
     content.add_all(arguments, map_each = _shell_argument_line, expand_directories = False)
     content.add(suffix + ' "$@"\n')
     ctx.actions.write(launcher, content, is_executable = True)
