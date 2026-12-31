@@ -2,26 +2,25 @@
 
 ## Source-built SDKs and standalone runtimes
 
-Choose a Debian 13 ARM64 worker image (`//containers`) for the workload. Register the appropriate execution platform in `MODULE.bazel`:
+Choose the [Debian 13 image](support.md#debian-13-worker-images) for your workload and register the matching execution platform from `@rules_msbuild//msbuild/source_native`. Each tier includes the tools of the preceding tiers.
 
-```starlark
-register_execution_platforms("@rules_msbuild//msbuild/source_native:source_build_platform")
-```
-
-| Platform in `@rules_msbuild//msbuild/source_native` | Worker image (`//containers`) | Capability |
+| Worker image in `//containers` | x64 platform | ARM64 platform |
 | --- | --- | --- |
-| `managed_graph_platform` | `managed_graph_worker` | Managed MSBuild graphs without a shell |
-| `managed_test_platform` | `managed_test_worker` | Managed graphs and Linux tests using Bazel’s test setup script |
-| `native_runtime_platform` | `native_runtime_worker` | Standalone native CoreCLR/host builds |
-| `source_build_platform` | `source_build_worker` | Full and component VMR SDK builds |
+| `managed_graph_worker` | `managed_graph_x64_platform` | `managed_graph_platform` |
+| `managed_test_worker` | `managed_test_x64_platform` | `managed_test_platform` |
+| `native_runtime_worker` | `native_runtime_x64_platform` | `native_runtime_platform` |
+| `source_build_worker` | `source_build_x64_platform` | `source_build_platform` |
 
-For remote Linux tests, select `managed_test_platform` as both the target (`--platforms`) and execution platform (`--extra_execution_platforms`). The executor must route `rules-msbuild-worker=managed_test_worker` to the corresponding image.
+For remote Linux tests, select the matching managed test platform for both `--platforms` and `--extra_execution_platforms`.
 
 ### Source-built .NET 11 SDK
 
+Choose one RID per source declaration. The examples below use x64. For ARM64 use `platforms = ["linux-arm64"]` and the ARM64 platform from the table.
+
 ```starlark
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
-dotnet.sdk(version = "11.0.101", source = True, components = True, split_fsharp = True)
+register_execution_platforms("@rules_msbuild//msbuild/source_native:source_build_x64_platform")
+dotnet.sdk(version = "11.0.101", platforms = ["linux-x64"], source = True, components = True, split_fsharp = True)
 ```
 
 Set `runtime = "standalone"` on `dotnet.sdk` to pair either a downloaded or component-built compiler with standalone CoreCLR 11.0.1 packs. See [examples/source-sdk-app](../examples/source-sdk-app/README.md) and [examples/runtime-packs](../examples/runtime-packs/README.md).
@@ -30,15 +29,18 @@ Set `runtime = "standalone"` on `dotnet.sdk` to pair either a downloaded or comp
 
 ```starlark
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
-dotnet.runtime(name = "app_runtime", version = "11.0.1", kind = "coreclr", source = True)
-# Or ASP.NET Core standalone:
-# dotnet.runtime(name = "dotnet", version = "11.0.1", kind = "aspnetcore-standalone", source = True)
+register_execution_platforms("@rules_msbuild//msbuild/source_native:native_runtime_x64_platform")
+dotnet.runtime(name = "app_runtime", version = "11.0.1", kind = "coreclr", platforms = ["linux-x64"], source = True)
 use_repo(dotnet, "app_runtime")
 ```
 
-Pass `runtime_host = "@app_runtime//:runtime"` to binaries and tests. See [examples/standalone-runtime-11](../examples/standalone-runtime-11/README.md) and [examples/standalone-aspnet-11](../examples/standalone-aspnet-11/README.md).
+For ASP.NET Core, set `kind = "aspnetcore-standalone"` and register the runtime and pack SDK toolchains as shown in the ASP.NET Core example. Pass `runtime_host = "@app_runtime//:runtime"` to binaries and tests. See [examples/standalone-runtime-11](../examples/standalone-runtime-11/README.md) and [examples/standalone-aspnet-11](../examples/standalone-aspnet-11/README.md).
 
 ## Custom toolchains and cross-OS execution
+
+On Linux the released Native AOT helpers require a platform advertising glibc 2.34 or newer. The Debian platforms above declare this automatically. For local builds add `bazel_dep(name = "platforms_contrib", version = "1.0.0-alpha.0")` to your root `MODULE.bazel` and set `common --host_platform=@platforms_contrib//host:generic` in `.bazelrc` to detect host libc.
+
+Bazel checks build tools against the execution platform and launchers against the target platform. Older or unspecified glibc and musl-only platforms use managed helpers where a compatible SDK is available. This fallback does not provide a musl SDK.
 
 - **Custom SDKs:** Wrap a verified archive or Bazel-produced layout with `msbuild_sdk` and register `<name>_registered` and `<name>_runtime_registered`. Host-path SDK repositories are unsupported.
 - **Cross-OS builds:** Include both worker and target RIDs in `dotnet.sdk(platforms = ["linux-arm64", "osx-arm64"])`. The worker SDK runs actions; the target SDK supplies target launchers and `dotnet`.
@@ -79,4 +81,4 @@ bazel build //:app --remote_cache=http://cache:9090 --remote_download_outputs=al
 bazel build //:app --remote_cache=http://cache:9090 --remote_upload_local_results=false
 ```
 
-Start a new remote cache epoch after rules, SDK, or worker-image upgrades. For remote execution, route actions to the Debian 13 ARM64 worker platforms using `rules-msbuild-worker` and `rules-msbuild-lock` execution properties.
+Start a new remote cache epoch after rules, SDK, or worker-image upgrades. For remote execution, route actions by all three execution properties, `rules-msbuild-worker` (image tier), `rules-msbuild-arch` (`amd64` or `arm64`) and `rules-msbuild-lock` (shared manifest digest).

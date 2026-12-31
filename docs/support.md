@@ -8,7 +8,7 @@ Current pins: Bazel **9.4.0**, Bazelisk **1.31.0**, .NET SDK **11.0.101**, runti
 | --- | --- | --- | --- | --- | --- |
 | **macOS ARM64** | Qualified (Build, Pack, Publish, `init`, MTP/VSTest, sharding, Coverlet) | Qualified (`native-v0.1.1`) | Local, HTTP cache, Linux RBE client | Host for Debian 13 ARM64 Apple Container guests | Linux checks run in an ARM64 guest |
 | **Debian 13 ARM64** | Qualified (quickstart, web/Razor, MTP/VSTest, standalone runtime) | Qualified (`native-v0.1.1`) | Same-guest HTTP recovery, downloaded-SDK RBE worker | Qualified (full & split VMR SDK 11.0.101, standalone CoreCLR 10.0.16 / 11.0.1, ASP.NET Core 11, developer packs, F#/VB) | Clang 22.1.8; cross-host recovery & source-build RBE unqualified |
-| **Linux x64** | Qualified (downloaded SDK quickstart) | Qualified (`native-v0.1.1`) | RBE & HTTP cache | Unqualified for .NET 11 | Whole upstream graphs & component SDK unqualified |
+| **Linux x64** | Qualified (downloaded SDK quickstart) | Qualified (`native-v0.1.1`) | RBE & HTTP cache | Tested on Debian 13 (full VMR SDK 11.0.101) | Source builds tested with network-isolated Bubblewrap and `processwrapper-sandbox`. Component SDK, `linux-sandbox` and source-build RBE unqualified |
 | **Windows x64** (Server 2025) | In progress (ordinary graphs, MTP/VSTest, downloaded & experimental source WPF/WinForms) | Qualified (`native-v0.1.1`; needs VC++ redist) | Loopback RBE (Buildbarn) | Experimental WinForms/WPF source packs | Bash fallback apostrophe bug; no filesystem isolation; Init/bare-launch awaits next `ArtifactTools` release; sharding & coverage unqualified |
 | **Windows ARM64** | In progress (ordinary graphs, MTP/VSTest, quickstart) | Unqualified (fallback) | Unqualified | Unqualified | Same Bash fallback bug; desktop & native helpers unqualified |
 
@@ -23,7 +23,7 @@ Current pins: Bazel **9.4.0**, Bazelisk **1.31.0**, .NET SDK **11.0.101**, runti
 
 ## Debian 13 worker images
 
-Build any [worker image](../containers/BUILD.bazel) for Linux ARM64 or x64 by selecting the target platform. Source-build qualification remains ARM64 only.
+Build any [worker image](../containers/BUILD.bazel) for Linux ARM64 or x64 by selecting the target platform. See the [support matrix](#platform-support-matrix) for the source workflows tested on each architecture.
 
 ```sh
 bazelisk build //containers:native_runtime_worker --platforms=//containers:linux_arm64

@@ -1,16 +1,17 @@
-# Source SDK 11.0.101 on Debian 13 ARM64
+# Source SDK 11.0.101 on Debian 13
 
-Pin file: [msbuild/source_sdk/pin-linux-arm64-11.json](../../msbuild/source_sdk/pin-linux-arm64-11.json) (signed VMR `d203efbc`, bootstrap SDK 11.0.100, controller SDK 10.0.405). Use the [Debian 13 ARM64 worker](../../docs/support.md#debian-13-arm64-worker-images) (4 CPUs, 12 GiB RAM, ≥60 GiB free disk).
+Pin file: [msbuild/source_sdk/pin-linux-11.json](../../msbuild/source_sdk/pin-linux-11.json) (signed VMR `d203efbc`, bootstrap SDK 11.0.100, controller SDK 10.0.405). Use the [Debian 13 worker](../../docs/support.md#debian-13-worker-images) (4 CPUs, 12 GiB RAM, ≥60 GiB free disk).
 
 ## Run the Bazel producer
 
 ```bash
 driver=(bash scripts/managed.sh tests/source_sdk/Qualification/Qualification.csproj)
-"${driver[@]}" prepare "$work"
+"${driver[@]}" prepare "$work/workspace"
 cd "$work/workspace"
 bazelisk --output_base="$work/base" build //:sdk //:layout
 ```
 
+- On a Debian 13 x64 worker, pass `--architecture=x64` to `prepare` to exercise the x64 producer and check its SDK pack inventory. The default is `arm64`.
 - Pass `--sdk-zstd` to `prepare` to also build `//:sdk_zstd`, `//:sdk_zstd_provenance`, and `//:layout_zstd`.
 - Pass `--managed-only` to skip writing Native AOT / ILCompiler / CrossGen2 payloads during extraction.
 - For normal consumer usage, declare `dotnet.sdk(name = "dotnet", version = "11.0.101", source = True)` directly (see [Advanced workflows](../../docs/advanced.md#source-built-sdks-and-standalone-runtimes)).
