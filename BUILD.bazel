@@ -34,6 +34,8 @@ exports_files(
         ".bcr/release.BUILD",
         ".bcr/smoke/BUILD.bazel",
         ".bcr/smoke/MODULE.bazel",
+        ".github/workflows/desktop.yml",
+        ".github/workflows/unit.yml",
     ],
     visibility = ["//tests/suites:__pkg__"],
 )

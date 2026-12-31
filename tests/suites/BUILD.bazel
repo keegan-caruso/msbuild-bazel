@@ -1,5 +1,6 @@
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("@yq.bzl//yq:yq.bzl", "yq_test")
 load("//tests/suites:test_support.bzl", "managed_tool", "test_adapter")
 load(":graph_probes.bzl", "graph_probes")
 load(":managed.bzl", "direct_probe", "managed_tests")
@@ -121,6 +122,20 @@ test_suite(
     name = "dotnet_checks",
     tests = [":dotnet_check_" + tool for tool in TOOLS],
 )
+
+[
+    yq_test(
+        name = workflow + "_bazelisk_test",
+        file1 = "//:.github/workflows/" + workflow + ".yml",
+        file2 = "//:scripts/toolchains.json",
+        filter1 = '[.jobs[].steps[] | select(.uses == "bazel-contrib/setup-bazel@*") | .with.bazelisk-version]',
+        filter2 = "[.bazelisk.version]",
+    )
+    for workflow in [
+        "desktop",
+        "unit",
+    ]
+]
 
 filegroup(
     name = "release_sources",
