@@ -8,6 +8,27 @@ internal sealed partial class Qualification
             catch (InvalidDataException) { return; }
             throw new InvalidOperationException("Accepted mismatched recovery evidence");
         }
+        var execution = Combine(tempDirectory, "remote.json");
+        var action = new JsonObject { ["mnemonic"] = "MSBuildGraph", ["runner"] = "remote", ["digest"] = new JsonObject { ["hash"] = "key" } };
+        var forced = new JsonObject { ["mnemonic"] = "TestRunner", ["runner"] = "remote" };
+        string Validate(string strategy)
+        {
+            File.WriteAllText(execution, action.ToJsonString() + "\n" + forced.ToJsonString());
+            return RemoteActions(execution, strategy, true, false);
+        }
+        Require(Validate("remote") == "key", "Remote graph digest omitted");
+        forced["cacheHit"] = true;
+        Reject(() => Validate("remote"));
+        forced["cacheHit"] = false;
+        forced["runner"] = "linux-sandbox";
+        Reject(() => Validate("remote"));
+        Reject(() => Validate("recover"));
+        action["runner"] = "remote cache hit";
+        action["cacheHit"] = true;
+        Require(Validate("recover") == "key", "Cache recovery");
+        forced["cacheHit"] = true;
+        Reject(() => Validate("recover"));
+
         var path = Combine(tempDirectory, "report.json");
         var seed = JsonNode.Parse("""{"revision":"revision","nonce":"nonce","inputTree":{},"toolchainPins":{}}""")!.AsObject();
         var graph = JsonNode.Parse("""
