@@ -31,14 +31,15 @@ def _group_contract_impl(ctx):
         DefaultInfo(files = depset([ctx.file.contract])),
         group,
         ProjectGroupContractsInfo(
-            label = ctx.attr.sync,
+            label = ctx.label,
             group = group,
             groups = (group,),
             contracts = {label: ctx.file.contract for label in scopes},
             plans = {label: scope.plan for label, scope in scopes.items()},
             selection_errors = group_selection_errors(scopes),
-            configuration = "Release",
-            framework = "",
+            configuration = ctx.attr.configuration,
+            framework = ctx.attr.framework,
+            evaluation_inputs = struct(mappings = ctx.file.mappings),
             dotnet = tc.dotnet,
             sdk = tc.sdk,
             sdk_identity = tc.sdk_identity,
@@ -59,7 +60,9 @@ _group_contract = rule(
         "package_lock": attr.label(providers = [MSBuildPackageLockInfo]),
         "projects": attr.string_list(default = _PROJECTS),
         "deps": attr.label_list(providers = [ProjectGroupInfo]),
-        "sync": attr.string(default = "publication_sync"),
+        "configuration": attr.string(default = "Release"),
+        "framework": attr.string(),
+        "mappings": attr.label(allow_single_file = True),
     },
     toolchains = ["//msbuild:toolchain_type"],
 )
@@ -300,6 +303,16 @@ def _product_tests(name):
     ]:
         msbuild_graph(name = "product_" + case, contract = ":product_root_contract", external_projects = deps, **common)
         failure_test(name + "_products_" + case, ":product_" + case, message)
+    for case, options, message in [
+        ("configuration", {"configuration": "Debug"}, "matching configuration"),
+        ("framework", {"framework": "net11.0"}, "matching framework"),
+        ("lock", {"package_lock": ":package_lock"}, "matching package lock"),
+        ("mappings", {"mappings": ":contract.json"}, "matching Sync evaluation inputs"),
+    ]:
+        target = "product_" + case
+        _group_contract(name = target + "_contract", projects = ["Left/Left.csproj"], deps = [":product_leaf_contract"], tags = ["manual"], **options)
+        msbuild_graph(name = target, contract = ":" + target + "_contract", external_projects = [":product_leaf"], **common)
+        failure_test(name + "_products_" + case, ":" + target, message)
 
 _SOURCE_COMPILE = ["Source.cs", "Library.cs", "Group shared's file.cs"]
 _SOURCE_CONTENT = ["App.csproj", "Library.csproj", "payload.txt"]

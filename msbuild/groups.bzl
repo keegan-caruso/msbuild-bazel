@@ -38,6 +38,7 @@ ProjectGroupContractsInfo = provider(
         "sdk_identity": "Shared identity of the declared SDK artifact set.",
         "sdk_version": "SDK version used for evaluation.",
         "package_lock": "Default Sync package inventory target, if any.",
+        "evaluation_inputs": "Other declared Sync inputs shared by compatible group builds.",
         "restore_sources_only": "Sync uses authored sources and at most one default lock.",
         "compile_placeholders": "Sync reviewed the C# files as Compile-only inputs.",
     },

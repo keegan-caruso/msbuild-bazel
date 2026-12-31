@@ -61,9 +61,9 @@ internal sealed partial class Scenario
             msbuild_graph_layout(name = "delivery", graph = ":app_build", project = "App/App.csproj")
             msbuild_graph_binary(name = "program", graph = ":app_build", project = "App/App.csproj")
             msbuild_graph(name = "missing", contract = ":scoped", group = ":app", {{split}}, external_projects = [":left_build"])
-            msbuild_contract(name = "other_sync", group = ":left", {{settings}})
-            msbuild_graph(name = "other_leaf", contract = ":other_sync", group = ":leaf", {{split}})
-            msbuild_graph(name = "mismatch", contract = ":scoped", group = ":left", {{split}}, external_projects = [":other_leaf"])
+            msbuild_contract(name = "leaf_sync", group = ":leaf", {{settings}})
+            msbuild_graph(name = "other_leaf", contract = ":leaf_sync", {{split}})
+            msbuild_graph(name = "independent_left", contract = ":scoped", group = ":left", {{split}}, external_projects = [":other_leaf"])
             """);
         return build.ToString();
     }
@@ -96,7 +96,10 @@ internal sealed partial class Scenario
         VerifyGroupPublication("app_build", "App", true);
         AssertReferenceBoundaryEdit(VerifyGroupBuild, "private body", "no-op", "public API", checkBinary: true);
         Contains(Fails("build", "//:missing", "--jobs=1"), "Missing direct external project group builds");
-        Contains(Fails("build", "//:mismatch", "--jobs=1"), "External group builds must select contracts from the same Sync target");
+        Bazel("build", "//:independent_left", "--jobs=1");
+        VerifyGroupPublication("independent_left", "Left", true);
+        Replace(BuildFile, """name = "leaf_sync",""", """name = "leaf_sync", configuration = "Debug",""");
+        Contains(Fails("build", "//:independent_left", "--nobuild"), "matching configuration");
 
         Replace(BuildFile, """name = "right", projects""", """name = "right", assembly_names = {"Right/Right.csproj": "left"}, projects""");
         Contains(Fails("build", "//:app_build", "--jobs=1"), "Split group contracts require distinct assembly names");
@@ -282,6 +285,10 @@ internal sealed partial class Scenario
         VerifyGroupPublication("left_build", "Left", false);
         VerifyGroupPublication("right_build", "Right", false);
         VerifyGroupPublication("app_build", "App", true);
+        Bazel("build", "//:independent_left", "--nobuild");
+        Append(BuildFile, """msbuild_package_lock(name = "other_lock", packages = [":number"])""" + "\n");
+        Replace(BuildFile, """group = ":leaf", package_lock = ":lock",""", """group = ":leaf", package_lock = ":other_lock",""");
+        Contains(Fails("build", "//:independent_left", "--nobuild"), "matching package locks");
     }
 
     private void VerifyGroupBuild(string edit, int expected, params string[] compiled)
