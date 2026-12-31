@@ -51,7 +51,7 @@ internal static class PartitionPlanner
 {
     // Action setup includes Restore. External projects cost work even when
     // their implementation is shielded by a reference assembly.
-    internal static PartitionPlan? Plan(PartitionGraph? graph, PartitionOptions options)
+    internal static PartitionPlan? Plan(PartitionGraph? graph, PartitionOptions options, bool coordinated = false)
     {
         var pins = options.Validate(graph);
         options.Profile?.Validate(graph);
@@ -68,7 +68,7 @@ internal static class PartitionPlanner
         }
         var whole = new PartitionEstimate(wholeCost, wholeCost, wholeCost, wholeCost);
         var baseline = new PartitionPlan("whole", whole, whole, null, options.Profile is not null);
-        if (pins.Count == 0 && (options.MaxPartitions == 1 || (graph.Projects.Count < 32 && options.Profile is null)))
+        if (pins.Count == 0 && (options.MaxPartitions == 1 || (!coordinated && graph.Projects.Count < 32 && options.Profile is null)))
         {
             return baseline;
         }
@@ -84,6 +84,12 @@ internal static class PartitionPlanner
             }
         }
         PartitionPlan? best = pins.Count == 0 ? baseline : null;
+        if (coordinated && pins.Count == 0 && options.Profile is null &&
+            Assign(graph, options, pins, parents, 1, []) is { } leaves &&
+            Estimate(graph, leaves, options.Parallelism, costs) is { } estimate)
+        {
+            return new("coordinated projects", whole, estimate, leaves, false);
+        }
         var limits = new[] { options.MaxProjectsPerPartition, 32, 16, 8 }
             .Where(limit => limit <= options.MaxProjectsPerPartition).Distinct().ToArray();
         foreach (var limit in limits)

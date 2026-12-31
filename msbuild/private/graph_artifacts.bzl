@@ -14,7 +14,7 @@ def _check_directories(trees):
             fail("Nested project output directories require unsplit publication: " + directory)
 
 def declare_artifacts(ctx, prefix, selection):
-    """Declare Build outputs for a single graph action.
+    """Declare assembly outputs for a single graph action.
 
     Args:
       ctx: Graph rule context.
@@ -24,8 +24,10 @@ def declare_artifacts(ctx, prefix, selection):
     Returns:
       Publication plan and configured products indexed by key and logical path.
     """
-    if ctx.attr.target != "Build" or not (selection.outputs if selection else ctx.attr.project_outputs):
-        fail("split_outputs requires Build with configured project_outputs")
+    if ctx.attr.target not in ["Build", "Pack", "Publish"]:
+        fail("split_outputs requires Build, Pack or Publish")
+    if not (selection.outputs if selection else ctx.attr.project_outputs):
+        fail("split_outputs requires %s with configured project_outputs" % ctx.attr.target)
     files = {}
     trees = {}
     directories = {}

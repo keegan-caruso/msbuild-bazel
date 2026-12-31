@@ -98,6 +98,8 @@ With `msbuild_contract(name = "contract", group = ":app")`, build `//:contract` 
 
 Set an option to `False` to disable it. Explicit `True` requires compatible inputs. Supply `srcs` for raw JSON. A [build-time contract](getting-started.md#option-b-build-time-contracts-no-checked-in-generated-files) already supplies its source files and default package lock. If repeated, both must match the contract.
 
+For a synchronized Traversal graph, use `app_graph(name = "pack", target = "Pack", partitions = "auto", split_outputs = True)`. The same options work with `Build` and `Publish`. Eligible C# projects own their outputs. Nested `dirs.proj` files and multi-target outer builds add no separate output partitions. When a reference changes global properties or a dependency needs multiple configurations across partitions, the planner keeps the graph together. Request `--output_groups=workspace` to materialize the combined tree.
+
 For a split Build, select each group from the same contract and list its direct dependency builds in `external_projects`. The groups supply their sources.
 
 ```starlark

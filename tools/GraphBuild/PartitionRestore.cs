@@ -113,14 +113,17 @@ internal static class PartitionRestore
         {
             return contract;
         }
-        if (contract.ExternalProjects is not null && !File.Exists(Path.Combine(assets, LibraryMarker)))
+        // Coordinated projections use the complete portable package store.
+        // Only scoped package partitions require the library-only index.
+        var scoped = contract.ExternalProjects is not null && contract.PartitionReferences is not null;
+        if (scoped && !File.Exists(Path.Combine(assets, LibraryMarker)))
         {
             throw new InvalidDataException("Partitioned package builds require plain managed library assets. Use whole-graph Build.");
         }
         var packageRoot = Path.Combine(assets, ".nuget");
         // Standalone execution may see other groups' files. Read only owned package roots.
-        var directories = contract.ExternalProjects is not null
-            ? contract.Projects.Keys.Where(project => !contract.ExternalProjects.ContainsKey(project))
+        var directories = scoped
+            ? contract.Projects.Keys.Where(project => !contract.ExternalProjects!.ContainsKey(project))
                 .SelectMany(project => NuGetLocks.PackagePaths(Path.Combine(root, project))).Distinct(StringComparer.Ordinal)
                 .Select(path => Path.Combine(packageRoot, path))
             : Directory.Exists(packageRoot) ? [packageRoot] : Array.Empty<string>();

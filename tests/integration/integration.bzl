@@ -163,6 +163,7 @@ UNIX_CASES = {
     "source_globs": {},
     "sdk_doctor": dict(helpers = ["sdk_doctor_fixture.sh"], platforms = UNIX),
     "traversal_contracts": dict(fixture = "traversal", platforms = UNIX),
+    "traversal_partitions": dict(fixture = "traversal", platforms = UNIX),
     "visual_basic": dict(fixture = "visual_basic"),
     "workspace_sdk": dict(platforms = UNIX, metadata = {"WORKSPACE_SDK_METADATA": ["sdk-11.0.101"]}),
 }
