@@ -56,8 +56,18 @@ def partition_targets(name, partitions, attrs, target_roots = []):
 
     # Bazel checks cycles on the resulting external_projects label edges.
     targets = {}
+    requested = {path: True for path in target_roots}
     for group in sorted(partitions):
-        entries = sorted([project for project in partitions[group] if project in target_roots or project not in internal])
+        entries = sorted([project for project in partitions[group] if project not in internal])
+        target = attrs.get("target", "Build")
+        if requested:
+            roots = sorted([project for project in partitions[group] if project in requested])
+            if not roots:
+                target = "Build"
+            elif target != "Build":
+                if any([entry not in requested for entry in entries]):
+                    fail("Keep Build-only roots separate from %s entries in partition %s" % (target, group))
+                entries = roots
         if not entries:
             fail("No entry project in partition: " + group)
         reachable = {}
@@ -75,6 +85,7 @@ def partition_targets(name, partitions, attrs, target_roots = []):
         owned = {project: True for project in partitions[group]}
         external_paths = sorted([project for project in reachable if project not in owned])
         targets[name + "__" + group] = dict(
+            target = target,
             entry_projects = entries,
             external_projects = [":" + name + "__" + producer for producer in sorted(dependencies[group])],
             split_outputs = True,

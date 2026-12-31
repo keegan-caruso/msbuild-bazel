@@ -126,9 +126,20 @@ public sealed class Partitions : ToolFixture
         Assert.True(HasGroup(report, Shared));
         var projects = report["projects"]!.AsArray();
         Assert.Equal(2, projects.Count);
-        Assert.Equal([Shared], projects.Single(p => (string?)p!["path"] == Entry)!["references"]!.Deserialize<string[]>());
+        Assert.Equal([Shared], projects.Single(p => (string?)p!["path"] == Entry)!["references"]!.Deserialize<string[]>()!);
         Assert.Contains(Entry + "|net11.0\"", Read(Declaration));
         Assert.Contains(Entry + "|net11.0-windows\"", Read(Declaration));
+    }
+
+    [Fact]
+    public void MultiTargetExternalReferencesKeepTheFullGraph()
+    {
+        WriteProject("App", "Shared");
+        Write(Shared, Read(Shared).Replace("<TargetFramework>net11.0</TargetFramework>",
+            "<TargetFrameworks>net11.0;net11.0-windows</TargetFrameworks>"));
+        var report = Report("--package-build", "--resolve-references");
+        Assert.False((bool)report["eligible"]!);
+        Assert.DoesNotContain("automatic_partitions = ", Read(Declaration));
     }
 
     [Fact]

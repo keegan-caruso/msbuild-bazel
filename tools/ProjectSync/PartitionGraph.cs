@@ -26,7 +26,7 @@ internal sealed class PartitionGraph
     // Keep one owner per project path. MSBuild's outer build still dispatches
     // all configured inner builds inside that owner.
     internal sealed record Projection(
-        SortedDictionary<string, ProjectGraphNode[]> Owners,
+        SortedDictionary<string, List<ProjectGraphNode>> Owners,
         SortedDictionary<string, string[]> References,
         Dictionary<string, string[]> TargetRoots);
 
@@ -41,6 +41,16 @@ internal sealed class PartitionGraph
         {
             var project = node.ProjectInstance;
             var path = PathOf(node);
+            // Re-rooting a project must reproduce its global properties.
+            // Keep the original coordinator whenever an edge adds or changes
+            // properties, including TraversalGlobalProperties overrides.
+            if (project.GlobalProperties.Any(pair => pair.Key is not ("IsGraphBuild" or "TargetFramework") &&
+                evaluated.EvaluationProperties.GetValueOrDefault(pair.Key) != pair.Value) ||
+                GraphProjectKind.IsTraversal(project) && (project.GetPropertyValue("TraversalGlobalProperties").Length != 0 ||
+                    project.GetItems("ProjectReference").Any(item => !string.IsNullOrWhiteSpace(item.GetMetadataValue("AdditionalProperties").Trim(';')))))
+            {
+                return null;
+            }
             var children = node.ProjectReferences.SelectMany(child => frontier[child]).Distinct(StringComparer.Ordinal).ToArray();
             if (GraphProjectKind.IsTraversal(project) || project.GetPropertyValue("IsCrossTargetingBuild") == "true")
             {
@@ -62,7 +72,10 @@ internal sealed class PartitionGraph
             configurations.Add(node);
             references[path].UnionWith(children);
         }
-        if (owners.Count < 2)
+        // ExternalProject is keyed by path. Only an owner with a single
+        // configuration can serve as an external producer.
+        if (owners.Count < 2 || references.Values.SelectMany(paths => paths).Any(path =>
+            qualified.Declarations[path].Configurations is not { Length: 1 }))
         {
             return null;
         }
@@ -71,8 +84,8 @@ internal sealed class PartitionGraph
         var roots = new Dictionary<string, string[]>();
         foreach (var target in new[] { "Build", "Pack", "Publish" })
         {
-            var paths = graph.GetTargetLists([target]).Where(pair => pair.Value.Contains(target, StringComparer.OrdinalIgnoreCase))
-                .Select(pair => PathOf(pair.Key)).Where(owners.ContainsKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            var paths = PackagingOutputs.Requested(graph, target).Select(PathOf)
+                .Where(owners.ContainsKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
             if (paths.Length > 0)
             {
                 roots.Add(target, paths);
@@ -82,8 +95,12 @@ internal sealed class PartitionGraph
         {
             return null;
         }
-        return new(new(owners.ToDictionary(p => p.Key, p => p.Value.ToArray()), StringComparer.Ordinal),
-            new(references.ToDictionary(p => p.Key, p => p.Value.ToArray()), StringComparer.Ordinal), roots);
+        var edges = new SortedDictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (var (path, children) in references)
+        {
+            edges.Add(path, children.ToArray());
+        }
+        return new(owners, edges, roots);
     }
 
     internal SortedDictionary<string, PartitionProject> Projects { get; } = new(StringComparer.Ordinal);

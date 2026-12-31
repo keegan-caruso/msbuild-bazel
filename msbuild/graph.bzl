@@ -649,7 +649,8 @@ def _partitioned_graph_impl(ctx):
     for graph in graphs:
         if graph.boundary.contract != ctx.file.contract or graph.dotnet != graphs[0].dotnet or not same_sdk(graph, graphs[0]):
             fail("Partitions must share a synchronized contract and SDK")
-        projects.update(graph.projects)
+        if ctx.attr.target != "Publish" or graph.target == "Publish":
+            projects.update(graph.projects)
     if projects != ctx.attr.project_outputs:
         fail("Partition outputs do not cover the synchronized graph")
 
@@ -667,7 +668,7 @@ def _partitioned_graph_impl(ctx):
             intermediates = depset(),
         ),
         MSBuildGraphInfo(
-            target = graphs[0].target,
+            target = ctx.attr.target,
             directory = workspace,
             boundary = None,
             artifacts = artifacts,
@@ -686,6 +687,7 @@ _partitioned_graph = rule(
     implementation = _partitioned_graph_impl,
     attrs = {
         "parts": attr.label_list(providers = [MSBuildGraphInfo], allow_empty = False),
+        "target": attr.string(mandatory = True),
         "contract": attr.label(allow_single_file = True, mandatory = True),
         "project_outputs": attr.string_list_dict(mandatory = True),
     },
@@ -807,19 +809,19 @@ def msbuild_graph_generated(name, partitions = None, automatic_partitions = None
     elif kwargs.get("entry_projects"):
         require_static(project_references = kwargs.get("project_references"), contract_json = kwargs.get("contract_json"))
     target_roots = kwargs.pop("target_roots", {})
-    target = kwargs.get("target", "Build")
-    roots = target_roots.get(target, [])
+    requested_target = kwargs.get("target", "Build")
+    target_entries = target_roots.get(requested_target, []) if target_roots else []
     if partitions == "auto":
         if kwargs.get("entry_projects") or kwargs.get("external_projects"):
             fail("partitions cannot be combined with entry_projects or external_projects")
         partitions = None
-        if ((target == "Build" or roots) and kwargs.get("project_references") and
+        if ((requested_target == "Build" or target_entries) and kwargs.get("project_references") and
             not kwargs.get("restore") and not kwargs.get("retain_intermediates")):
             # A small graph may stay whole. Keep artifact-aware consumers
             # working when a later sync moves across that threshold.
             kwargs["split_outputs"] = True
             partitions = automatic_partitions
-    targets = partition_targets(name, partitions, kwargs, roots) if partitions != None else None
+    targets = partition_targets(name, partitions, kwargs, target_entries) if partitions != None else None
     references = kwargs.pop("project_references", {})
     entries = kwargs.get("entry_projects", [])
     labels = declare_project_references(name, references) if targets or entries else {}
@@ -871,8 +873,8 @@ def msbuild_graph_generated(name, partitions = None, automatic_partitions = None
     # Project the authoritative contract once. Each Build keys only its own file.
     partition_contracts(
         name = name + "__contracts",
-        coordinated = bool(roots),
-        packaging = target in ["Pack", "Publish"],
+        coordinated = bool(target_entries),
+        packaging = requested_target in ["Pack", "Publish"],
         owners = {name + "__" + group: projects for group, projects in partitions.items()},
         entries = {target: part["entry_projects"] for target, part in targets.items()},
         project_roots = [labels[path] for part in targets.values() for path in part["entry_projects"]],
@@ -881,6 +883,11 @@ def msbuild_graph_generated(name, partitions = None, automatic_partitions = None
         visibility = ["//visibility:private"],
         **{key: kwargs[key] for key in ["contract", "project_outputs", "project_artifacts", "reference_inputs", "resolve_external_dependencies", "testonly", "target_compatible_with", "exec_compatible_with"] if key in kwargs},
     )
+    products = kwargs["project_outputs"]
+    if requested_target == "Publish":
+        published = {path: True for path in target_entries}
+        products = {key: value for key, value in kwargs["publish_outputs"].items() if key.split("|")[0] in published}
+        kwargs["publish_outputs"] = products
     kwargs["partition_contracts"] = ":" + name + "__contracts"
     for target, selection in targets.items():
         owned_projects = selection.pop("_owned_projects")
@@ -915,8 +922,9 @@ def msbuild_graph_generated(name, partitions = None, automatic_partitions = None
         _msbuild_graph(name = target, project_roots = roots, skip_workspace = True, **attrs)
     _partitioned_graph(
         name = name,
+        target = requested_target,
         parts = [":" + target for target in targets],
         contract = kwargs["contract"],
-        project_outputs = kwargs["publish_outputs"] if kwargs.get("target") == "Publish" else kwargs["project_outputs"],
+        project_outputs = products,
         **{key: kwargs[key] for key in ["tags", "visibility", "testonly", "target_compatible_with", "exec_compatible_with"] if key in kwargs},
     )

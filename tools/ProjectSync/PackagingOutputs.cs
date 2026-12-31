@@ -11,7 +11,7 @@ internal sealed class PackagingOutputs(ProjectGraph graph, Func<string, string> 
     private readonly HashSet<ProjectGraphNode> pack = Requested(graph, "Pack");
     private readonly HashSet<ProjectGraphNode> publish = Requested(graph, "Publish");
 
-    private static HashSet<ProjectGraphNode> Requested(ProjectGraph graph, string target) =>
+    internal static HashSet<ProjectGraphNode> Requested(ProjectGraph graph, string target) =>
         graph.GetTargetLists([target]).Where(pair => pair.Value.Contains(target, StringComparer.OrdinalIgnoreCase))
             .Select(pair => pair.Key).ToHashSet();
 

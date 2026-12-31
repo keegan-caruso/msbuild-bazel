@@ -17,13 +17,11 @@ internal sealed partial class Scenario
             msbuild_graph_binary(name="published", graph=":publish", project="src/App/App.csproj")
             """);
         string[] targets = ["build", "pack", "publish"];
-        string trace = Path.Combine(Temp, "traversal-partitions.json");
         void Build(bool edited)
         {
-            Bazel(["build", .. targets.Select(name => "//:" + name), "--jobs=2", "--disk_cache=", "--remote_cache=",
-                "--output_groups=+workspace,+diagnostics", "--execution_log_json_file=" + trace]);
-            var actions = Actions(trace).Where(action => (string?)action["mnemonic"] == "MSBuildGraph" &&
-                (bool?)action["cacheHit"] != true).ToArray();
+            var trace = Trace(Path.Combine(Temp, "traversal-partitions.json"),
+                ["build", .. targets.Select(name => "//:" + name), .. QualificationFlags, "--output_groups=+workspace,+diagnostics"]);
+            var actions = trace.Executed("MSBuildGraph").ToArray();
             foreach (string name in targets)
             {
                 var owners = actions.Where(action => action["targetLabel"]!.ToString().Contains(":" + name + "__auto_")).ToArray();
@@ -43,5 +41,21 @@ internal sealed partial class Scenario
         Write("src/App/Code.cs", "System.Console.WriteLine(Library.Value() + 2);");
         Build(true);
         WorkerRun(3, name: "published", flags: ["--jobs=1"]);
+
+        // Both executables use the same library. A body edit preserves its
+        // compiler-facing reference while replacing the runtime assembly.
+        Write(TCode, "public class Library { public static int Value() => 4; }\n");
+        var libraryEdit = Trace(Path.Combine(Temp, "traversal-library-edit.json"), ["build", "//:build", .. QualificationFlags]);
+        libraryEdit.Expect(("MSBuildGraph", 1), ("MSBuildGraphRestore", 0));
+        Check(libraryEdit.Executed("MSBuildGraph").Single()["inputs"]!.AsArray().Any(file => (string?)file!["path"] == TCode),
+            "Expected only the shared library to rebuild");
+        WorkerRun(6, flags: ["--jobs=1"]);
+
+        // Projecting to independent roots must never drop a property set by
+        // the coordinator, even when the selected paths do not change.
+        Replace(TRoot, "<ItemGroup>", "<PropertyGroup><TraversalGlobalProperties>Flavor=Blue</TraversalGlobalProperties></PropertyGroup><ItemGroup>");
+        PackageSync(check: false);
+        Check(!Read(GraphDefs).Contains("automatic_partitions = "), "Traversal properties require the original entry");
+        Contains(Read(Contract), "\"Flavor\": \"Blue\"");
     }
 }

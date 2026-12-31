@@ -143,6 +143,8 @@ def _select_contract(contract, selection, coordinated = False):
                 fail("Expected one synchronized C# configuration: " + path)
             projects[path] = project
             for config in project["Configurations"]:
+                if config.get("ImplementationDependencies") or config.get("OutputFiles") or (config.get("OutputDirectories") and not config.get("ReferenceBoundary")):
+                    fail("Project requires a standard reference boundary: " + path)
                 for p in config.get("Inputs") or []:
                     kept_inputs[p] = True
             continue
