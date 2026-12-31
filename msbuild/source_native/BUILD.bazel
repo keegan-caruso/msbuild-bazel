@@ -1,15 +1,22 @@
 load("@msbuild_worker_lock//:lock.bzl", "LOCK_SHA256")
-load(":worker.bzl", "SOURCE_WORKER")
+load(":worker.bzl", "MANAGED_WORKER", "NATIVE_WORKER", "SOURCE_WORKER")
 
-platform(
-    name = "source_build_platform",
-    constraint_values = SOURCE_WORKER,
-    exec_properties = {
-        "rules-msbuild-lock": LOCK_SHA256,
-        "rules-msbuild-worker": "source_build_worker",
-    },
-    visibility = ["//visibility:public"],
-)
+[
+    platform(
+        name = tier + "_platform",
+        constraint_values = constraints,
+        exec_properties = {
+            "rules-msbuild-lock": LOCK_SHA256,
+            "rules-msbuild-worker": tier + "_worker",
+        },
+        visibility = ["//visibility:public"],
+    )
+    for tier, constraints in {
+        "managed_graph": MANAGED_WORKER,
+        "native_runtime": NATIVE_WORKER,
+        "source_build": SOURCE_WORKER,
+    }.items()
+]
 
 _FILES = glob([
     "*.bzl",

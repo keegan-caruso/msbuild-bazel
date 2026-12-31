@@ -16,6 +16,9 @@ assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" 
 (
     uname() { if [[ $1 == -s ]]; then echo Linux; else echo aarch64; fi; }
     source() { ID=debian VERSION_ID=13; }
+    curl() { :; }
+    git() { :; }
+    python3() { :; }
     gpg() { :; }
     gpgv() { :; }
     clang-22() { :; }
@@ -37,6 +40,16 @@ assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" 
     RULES_MSBUILD_BAZEL=launcher
     RULES_MSBUILD_BAZELISK=missing
     . "$sdk_dir/preflight.sh" --batch --output_base=/work/base
+    # The standalone compiler uses the native layer, which has no VMR tools.
+    (
+        command() {
+            if [[ $1 == -v && $2 =~ ^(gpg|gpgv|curl|git)$ ]]; then return 1; fi
+            builtin command "$@"
+        }
+        sed -e 's/^selection="source"/selection="downloaded-standalone"/' \
+            -e "s|^toolchain_sha256=.*|toolchain_sha256=$toolchain_sha256|" "$sdk_dir/preflight.sh" > "$TEST_TMPDIR/check.sh"
+        . "$TEST_TMPDIR/check.sh" --batch --output_base=/work/base
+    )
     unset RULES_MSBUILD_BAZEL
     RULES_MSBUILD_BAZELISK=launcher
     . "$sdk_dir/preflight.sh" --batch --output_base=/work/base

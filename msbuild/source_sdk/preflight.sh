@@ -36,7 +36,11 @@ echo "Declared platforms $platforms"
 if [[ $selection != downloaded ]]; then
     source /etc/os-release
     [[ "$ID/$VERSION_ID" == debian/13 ]] || fail "Use the Debian 13 ARM64 source-build image."
-    for tool in tar df sha256sum gpg gpgv clang-22 lld-22; do
+    required=(tar df sha256sum clang-22 lld-22 python3)
+    if [[ $selection != downloaded-standalone ]]; then
+        required+=(gpg gpgv curl git)
+    fi
+    for tool in "${required[@]}"; do
         command -v "$tool" >/dev/null || fail "Missing $tool in the source-build image."
     done
     if [[ -z "$toolchain_sha256" ]]; then
