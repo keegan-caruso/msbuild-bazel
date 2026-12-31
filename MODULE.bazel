@@ -7,6 +7,7 @@ bazel_dep(name = "platforms", version = "1.1.0")
 
 bazel_dep(name = "rules_pkg", version = "1.4.0", dev_dependency = True)
 bazel_dep(name = "rules_testing", version = "0.9.0", dev_dependency = True)
+bazel_dep(name = "rules_cc", version = "0.2.31", dev_dependency = True)
 
 register_toolchains(
     "//tests/analysis:toolchain",
@@ -126,3 +127,12 @@ use_repo(apt, "debian_trixie")
 
 images = use_extension("//containers:dependencies.bzl", "images", dev_dependency = True)
 use_repo(images, "container_bazelisk", "worker_packages")
+
+# Isolate qualification macro expansions from recursive main-repository builds.
+local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "local_repository")
+
+local_repository(
+    name = "sdk_declaration_tests",
+    dev_dependency = True,
+    path = "tests/analysis/sdk_declarations",
+)

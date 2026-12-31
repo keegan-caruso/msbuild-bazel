@@ -1,0 +1,13 @@
+load("@rules_msbuild//tests/analysis:sdk_declarations.bzl", "sdk_declaration_test")
+
+package(default_visibility = ["//visibility:public"])
+
+sdk_declaration_test(
+    name = "test",
+    zstd = True,
+)
+
+exports_files(
+    ["BUILD.bazel"],
+    visibility = ["//visibility:public"],
+)

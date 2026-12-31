@@ -85,7 +85,6 @@ def contributor_tests(name = "contributor_tests"):
             "global.json",
             ".bazelversion",
             "//tests/source_sdk:scenarios",
-            _SDK + "test_source_action_prepare.py",
             _SDK + "test_sdk_pack_layout.py",
             _SDK + "starlark_fixture.py",
             "//msbuild/private:sdk_layout_files.bzl",
@@ -129,7 +128,7 @@ def contributor_tests(name = "contributor_tests"):
     suites = {
         "applications": [":application_qualification"],
         "runtime": [":runtime_host", ":runtime_measurement", ":runtime_preparation", ":runtime_qualification"],
-        "source_sdk": [":source_sdk_qualification", ":source_sdk_sdk_benchmark"],
+        "source_sdk": [":source_sdk_qualification", ":source_sdk_sdk_benchmark", "//tests/analysis:sdk_declarations"],
         "sdk_contracts": [":sdk_contracts_sdk_bootstrap"],
     }
     for key, data in _INPUTS.items():

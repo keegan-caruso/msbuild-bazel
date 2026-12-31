@@ -89,12 +89,25 @@ sdk_subset_tests(name = "sdk_subsets")
 
 sdk_selection_tests(name = "sdk_selection")
 
+test_suite(
+    name = "sdk_declarations",
+    tests = [
+        "@sdk_declaration_tests//default:test",
+        "@sdk_declaration_tests//shared:test",
+        "@sdk_declaration_tests//split:test",
+    ],
+    visibility = ["//tests/suites:__pkg__"],
+)
+
 worker_layer_test(name = "worker_layers")
 
 filegroup(
     name = "starlark_sources",
     testonly = True,
-    srcs = ["BUILD.bazel"] + glob(["*.bzl"]),
+    srcs = [
+        "BUILD.bazel",
+        "@sdk_declaration_tests//:starlark_sources",
+    ] + glob(["*.bzl"]),
     visibility = ["//:__pkg__"],
 )
 
