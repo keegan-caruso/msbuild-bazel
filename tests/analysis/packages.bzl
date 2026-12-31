@@ -45,17 +45,11 @@ def _staging(env, target, unified):
         for name in ["root", "left", "core", "right"]
     ])
     env.expect.that_collection(inputs).not_contains("tests/analysis/packages_root.package")
-    if unified:
-        entries = request(target, ".graph-request.json")["inputs"]
-        staged = {row["destination"]: row["source"] for row in entries}
-        for name in ["root", "left", "core", "right"]:
-            env.expect.that_str(staged[".package-source/" + name + ".1.0.0.nupkg"]).equals("tests/analysis/" + name + ".1.0.0.nupkg")
-    else:
-        for name in ["root", "left", "core", "right"]:
-            destination = ".package-source/" + name + ".1.0.0.nupkg"
-            env.expect.that_collection(build.argv).contains(destination)
-            index = build.argv.index(destination)
-            env.expect.that_str(build.argv[index - 1]).equals("tests/analysis/" + name + ".1.0.0.nupkg")
+    env.expect.that_int(len(build.argv)).equals(3 if unified else 4)
+    entries = request(target, ".graph-request.json")["inputs"]
+    staged = {row["destination"]: row["source"] for row in entries}
+    for name in ["root", "left", "core", "right"]:
+        env.expect.that_str(staged[".package-source/" + name + ".1.0.0.nupkg"]).equals("tests/analysis/" + name + ".1.0.0.nupkg")
 
 def packages_tests(name):
     """Declare package-only controls without executing extract or graph actions.
@@ -118,7 +112,7 @@ def packages_tests(name):
         package_lock = ":" + name + "_diamond",
         tags = ["manual"],
     )
-    analysis_test(name = name + "_shell_staging", target = ":" + name + "_graph", config_settings = {
+    analysis_test(name = name + "_managed_staging", target = ":" + name + "_graph", config_settings = {
         str(Label("//msbuild:native_helpers")): False,
     }, impl = lambda env, target: _staging(env, target, False))
     analysis_test(name = name + "_unified_staging", target = ":" + name + "_graph", config_settings = {

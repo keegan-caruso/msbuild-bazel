@@ -3,12 +3,12 @@
 set -euo pipefail
 commands="$PWD/$1"
 source "$commands"
-for file in graph_execution sdk_bootstrap sync_preparation; do
+for file in sdk_bootstrap sync_preparation; do
     grep -F 'DOTNET_ISOLATED_ENV' "msbuild/private/$file.bzl" >/dev/null
     grep -F 'shell_env_exports' "msbuild/private/$file.bzl" >/dev/null
 done
 grep -F 'PROGRAMFILES(X86)=' msbuild/private/defaults.bzl >/dev/null
-grep -F 'windows_dotnet_shell_prelude' msbuild/private/graph_execution.bzl >/dev/null
+grep -F 'tc.runner.path, "graph"' msbuild/private/graph_execution.bzl >/dev/null
 grep -F 'args.set_param_file_format("multiline")' msbuild/private/sdk_bootstrap.bzl >/dev/null
 grep -F 'args.use_param_file("%s", use_always = True)' msbuild/private/sdk_bootstrap.bzl >/dev/null
 folder="$(mktemp -d "$TEST_TMPDIR/sdk-bootstrap.XXXXXX")"

@@ -67,11 +67,12 @@ def _unix(env, target):
     env.expect.that_str(target[DefaultInfo].files_to_run.executable.path).equals(target[ScriptInfo].file.path)
     env.expect.that_collection([item.mnemonic for item in target[TestingAspectInfo].actions]).not_contains("MSBuildShellLauncher")
 
-def _unused_inputs_uses_exec_script(env, target):
+def _unused_inputs_uses_managed_helper(env, target):
     build = action(target, "MSBuildGraph")
-    env.expect.that_str(build.argv[0]).contains("deep__app.build.sh")
+    env.expect.that_str(build.argv[0]).contains("dotnet")
+    env.expect.that_str(build.argv[2]).equals("graph")
     env.expect.that_collection(build.argv).not_contains("C:/Program Files/Git/bin/bash.exe")
-    env.expect.that_collection(paths(build.inputs)).contains("tests/analysis/deep__app.build.sh")
+    env.expect.that_collection(paths(build.inputs)).contains("tests/analysis/deep__app.graph-request.json")
 
 def _layout_uses_native_artifact_tools(env, target):
     layout = action(target, "MSBuildLayout")
@@ -208,7 +209,7 @@ def native_launcher_tests(name):
         impl = _layout_uses_native_artifact_tools,
     )
     analysis_test(
-        name = name + "_unused_inputs_shell_test",
+        name = name + "_unused_inputs_managed_test",
         target = ":deep__app",
         config_settings = {
             "//command_line_option:platforms": str(Label(":" + name + "_windows")),
@@ -216,7 +217,7 @@ def native_launcher_tests(name):
             "//command_line_option:extra_toolchains": [str(Label(":" + name + "_toolchain"))],
             str(Label("//msbuild:native_helpers")): False,
         },
-        impl = _unused_inputs_uses_exec_script,
+        impl = _unused_inputs_uses_managed_helper,
     )
     msbuild_native_tools(
         name = name + "_unified_osx",
@@ -369,7 +370,7 @@ def native_launcher_tests(name):
         "missing",
         "mtp_target_runtime",
         "layout_native_tools",
-        "unused_inputs_shell",
+        "unused_inputs_managed",
         "unified_prepared_graph",
         "explain_unified_native",
         "explain_cross_managed",

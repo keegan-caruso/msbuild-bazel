@@ -1,7 +1,6 @@
-"""Graph action execution dispatch: direct sandbox, BuildLauncher, and shell."""
+"""Graph action execution dispatch: direct sandbox, BuildLauncher, and managed ArtifactTools."""
 
-load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
-load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "SINGLE_NODE_ENV", "shell_env_exports", "windows_dotnet_shell_prelude")
+load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV", "DotnetProcessorCountSettingInfo", "NugetXmldocModeSettingInfo", "SINGLE_NODE_ENV")
 load(":native_tools.bzl", "NATIVE_TOOLS_TYPE", "build_launcher", "unified_native_tools")
 load(":paths.bzl", "TOOLCHAIN")
 
@@ -23,8 +22,8 @@ def _input_arguments(item):
 def _input_json(item):
     return json.encode({"source": _input_source(item), "destination": item["destination"]})
 
-def _shell_args(ctx, request, staging):
-    # Only the pinned v0.1.1 BuildLauncher and the Bash fallback use this wire format.
+def _released_args(ctx, request, staging):
+    # The pinned v0.1.1 BuildLauncher uses positional parameters.
     args = ctx.actions.args()
     args.add_all([
         request["dotnet"],
@@ -108,7 +107,7 @@ def run_direct_graph(ctx, plan, exec_spec):
     )
 
 def run_staged_graph(ctx, plan, exec_spec):
-    """Run a staged graph or Restore action via BuildLauncher or shell.
+    """Run a staged graph or Restore action via native or managed dispatch.
 
     Args:
       ctx: Graph rule context.
@@ -139,7 +138,6 @@ def run_staged_graph(ctx, plan, exec_spec):
         action_env["RULES_MSBUILD_GRAPH_TRUSTED_SDK"] = "1"
     if shared or cached:
         action_env["RULES_MSBUILD_PARTITION_RESTORE"] = "create" if prepare else "apply"
-    action_env["rules_msbuild_platform"] = "windows" if tc.is_windows else "posix"
     action = dict(
         resource_set = resources if prepare or args["prepared"] or ctx.attr.partition_contracts or shared or cached else None,
         inputs = action_inputs,
@@ -157,7 +155,8 @@ def run_staged_graph(ctx, plan, exec_spec):
     if getattr(plan.selection, "group", None) and plan.selection.has_external:
         deferred.append(plan.selection.compiler_staging)
     staging = depset(transitive = deferred) if deferred else None
-    if native_launcher and unified_native_tools(ctx):
+    unified = unified_native_tools(ctx)
+    if unified or not native_launcher or prepared_restore:
         request = ctx.actions.declare_file(ctx.label.name + ".graph-request.json")
         args.update({
             "partitionRestore": action_env.pop("RULES_MSBUILD_PARTITION_RESTORE", None),
@@ -177,41 +176,18 @@ def run_staged_graph(ctx, plan, exec_spec):
         content.add("]}")
         ctx.actions.write(request, content)
         action["inputs"] = depset([request], transitive = [action_inputs])
-        ctx.actions.run(executable = native_launcher, toolchain = NATIVE_TOOLS_TYPE, arguments = ["graph", request.path], **action)
+        if unified:
+            ctx.actions.run(executable = native_launcher, toolchain = NATIVE_TOOLS_TYPE, arguments = ["graph", request.path], **action)
+        else:
+            action["tools"] = depset([tc.runner], transitive = [exec_spec.tools, tc.runner_support, tc.runtime])
+            ctx.actions.run(executable = tc.dotnet, toolchain = TOOLCHAIN, arguments = [tc.runner.path, "graph", request.path], **action)
         return
 
-    params = _shell_args(ctx, args, staging)
-    if native_launcher or not tc.is_windows:
-        # Large runtime graphs can exceed ARG_MAX even with the shell fallback.
-        params.set_param_file_format("multiline")
-        params.use_param_file("@%s", use_always = bool(native_launcher))
-
-    # v0.1.1 only implements partition Restore and ordinary builds.
-    if native_launcher and not prepared_restore:
-        # v0.1.1 owns a random staging directory. Let GraphBuild claim the
-        # stable name for the duration of an in-process publication only.
-        if not prepare and args["target"] != "DesignTimeBuild":
-            action_env["RULES_MSBUILD_RELEASED_GRAPH_OUTPUT"] = args["output"]
-        ctx.actions.run(executable = native_launcher, toolchain = NATIVE_TOOLS_TYPE, arguments = ["graph", params], **action)
-        return
-
-    launcher = ctx.actions.declare_file(ctx.label.name + ".build.sh")
-    ctx.actions.expand_template(
-        template = ctx.file._staged_graph_template,
-        output = launcher,
-        substitutions = {
-            "@@DOTNET_ISOLATED_ENV@@": shell_env_exports(DOTNET_ISOLATED_ENV),
-            "@@WINDOWS_DOTNET_PRELUDE@@": windows_dotnet_shell_prelude(set_dotnet_root = True),
-        },
-        is_executable = True,
-    )
-    if unused and not tc.is_windows:
-        # Execute the script by its shebang on the execution platform.
-        ctx.actions.run(executable = launcher, toolchain = TOOLCHAIN, arguments = [params], **action)
-    else:
-        # Windows needs Bazel's execution shell. run_shell cannot prune
-        # unused inputs, so keep the full input set for this fallback.
-        if unused:
-            action.pop("unused_inputs_list")
-        action["tools"] = depset([launcher], transitive = [exec_spec.tools])
-        ctx.actions.run_shell(toolchain = SHELL_TOOLCHAIN, command = 'exec "${BASH:-bash}" "$@"', arguments = [launcher.path, params], **action)
+    # The released launcher supports ordinary and partitioned builds. For
+    # in-process publication GraphBuild owns the stable staging directory.
+    params = _released_args(ctx, args, staging)
+    params.set_param_file_format("multiline")
+    params.use_param_file("@%s", use_always = True)
+    if not prepare and args["target"] != "DesignTimeBuild":
+        action_env["RULES_MSBUILD_RELEASED_GRAPH_OUTPUT"] = args["output"]
+    ctx.actions.run(executable = native_launcher, toolchain = NATIVE_TOOLS_TYPE, arguments = ["graph", params], **action)

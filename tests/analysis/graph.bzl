@@ -7,7 +7,7 @@ load(":graph_layouts.bzl", "layouts_tests")
 load(":graph_partitions.bzl", "partitions_tests")
 load(":graph_publication.bzl", "publication_tests")
 load(":graph_sdk.bzl", "sdk_tests")
-load(":helpers.bzl", "action", "failure_test", "paths")
+load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
 def _inputs(env, targets):
     for step in [action(targets.package, "MSBuildNugetExtract"), action(targets.layout, "MSBuildLayout")]:
@@ -34,8 +34,11 @@ def _node_policy(env, targets, restricted):
         env.expect.that_str(step.env["RULES_MSBUILD_GRAPH_TRUSTED_SDK"]).equals("1")
         env.expect.that_bool("RULES_MSBUILD_PARTITION_RESTORE" in step.env).equals(False)
     for target, mnemonic in [(targets.graph, "MSBuildGraph"), (targets.restore, "MSBuildGraphRestore"), (targets.prepared, "MSBuildGraph")]:
-        setting = action(target, mnemonic).env.get("RULES_MSBUILD_GRAPH_SINGLE_NODE", "")
-        env.expect.that_str(setting).equals("1" if restricted else "")
+        step = action(target, mnemonic)
+        if step.argv[-1].endswith(".graph-request.json"):
+            env.expect.that_bool(request(target, ".graph-request.json")["singleNode"]).equals(restricted)
+        else:
+            env.expect.that_str(step.env.get("RULES_MSBUILD_GRAPH_SINGLE_NODE", "")).equals("1" if restricted else "")
 
 def graph_tests(name):
     """Declare graph analysis controls.
