@@ -20,7 +20,7 @@ load("//msbuild/private:graph_artifacts.bzl", "compose_workspace", "declare_arti
 load("//msbuild/private:graph_execution.bzl", "run_direct_graph", "run_staged_graph")
 load("//msbuild/private:graph_outputs.bzl", _graph_test_rule = "graph_test_rule", _msbuild_graph_binary = "msbuild_graph_binary", _msbuild_graph_layout = "msbuild_graph_layout", _msbuild_graph_layouts = "msbuild_graph_layouts", _msbuild_graph_output = "msbuild_graph_output", _msbuild_graph_test = "msbuild_graph_test")
 load("//msbuild/private:macro.bzl", "require_static")
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "build_launcher")
+load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS")
 load("//msbuild/private:packages.bzl", "package_archive_staging")
 load("//msbuild/private:partitions.bzl", "partition_targets")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _TOOLCHAIN = "TOOLCHAIN")
@@ -56,7 +56,6 @@ def _runner(ctx):
         [output],
         "MSBuildGraphBootstrap",
         path_map = True,
-        launcher = build_launcher(ctx),
         sdk_version = tc.sdk_version,
         sdk_files = tc.managed,
         reuse_sdk_assemblies = tc.reuse_sdk_assemblies,
@@ -70,7 +69,7 @@ msbuild_graph_runner = rule(
         "_sources": attr.label(default = Label("//tools/GraphBuild:sources")),
         "_project": attr.label(default = Label("//tools/GraphBuild:GraphBuild.csproj"), allow_single_file = True),
     },
-    toolchains = [NATIVE_TOOLS, _TOOLCHAIN],
+    toolchains = [_TOOLCHAIN],
 )
 
 def _restore_outputs(ctx):

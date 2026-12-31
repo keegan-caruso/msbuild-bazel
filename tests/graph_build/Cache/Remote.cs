@@ -31,7 +31,8 @@ internal sealed partial class Qualification
         if (cold && native)
         {
             tools["MSBuildLayout"] = windows ? "ArtifactTools.exe" : "ArtifactTools";
-            tools["MSBuildGraphBootstrap"] = tools["MSBuildSyncBootstrap"] = tools["MSBuildGraphRuntime"] = launcher;
+            tools["MSBuildGraphBootstrap"] = tools["MSBuildSyncBootstrap"] = windows ? "dotnet.exe" : "dotnet";
+            tools["MSBuildGraphRuntime"] = launcher;
             // Only the released Windows launcher still stages the SDK runtime.
             if (windows) tools["DotnetSdkRuntime"] = launcher;
         }

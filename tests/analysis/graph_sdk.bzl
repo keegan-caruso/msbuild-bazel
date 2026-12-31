@@ -6,7 +6,7 @@ load("//msbuild:sync.bzl", "msbuild_sync_runner")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 load("//msbuild/source_sdk:source_action.bzl", "native_driver")
 load("//msbuild/testing:defs.bzl", "sdk_components_for_target", "sdk_components_target", "sdk_files", "sdk_runner", "sdk_runtime")
-load(":helpers.bzl", "action", "failure_test", "paths", "request")
+load(":helpers.bzl", "action", "failure_test", "paths")
 
 _NativeToolsProbeInfo = provider("Whether native helper tools resolved in this configuration.", fields = ["enabled"])
 
@@ -57,23 +57,17 @@ def _classified_sdk(env, targets):
     for field in ["host", "runtime", "targets", "compiler", "nuget", "packs", "optional", "other"]:
         env.expect.that_collection(paths(getattr(shared.parts, field))).contains_exactly(paths(getattr(direct.parts, field)))
 
-def _deterministic_bootstrap(env, target, bootstrap):
+def _deterministic_bootstrap(env, bootstrap):
     for key, value in {"TZ": "UTC", "LANG": "C.UTF-8", "Deterministic": "true"}.items():
         env.expect.that_str(bootstrap.env.get(key)).equals(value)
     args = bootstrap.argv
-    if args[1] == "bootstrap":
-        if len(args) == 3:
-            env.expect.that_bool(request(target, ".bootstrap.json")["pathMap"]).equals(True)
-        else:
-            env.expect.that_str(args[-3]).equals("1")
-    else:
-        command = " ".join(args)
-        env.expect.that_str(command).contains("-p:MapSources=true")
-        env.expect.that_str(command).contains("-p:Deterministic=true")
+    env.expect.that_str(args[1]).equals("exec")
+    env.expect.that_bool(args[2].endswith("/MSBuild.dll")).equals(True)
+    env.expect.that_collection(args).contains_at_least(["-p:MapSources=true", "-p:Deterministic=true", "-p:UseSharedCompilation=false"])
 
 def _sdk_runner_exec_alignment(env, target):
     bootstrap = action(target, "MSBuildRunnerBootstrap")
-    _deterministic_bootstrap(env, target, bootstrap)
+    _deterministic_bootstrap(env, bootstrap)
     env.expect.that_collection(paths(bootstrap.outputs)).contains("tests/analysis/generated_sdk_runner/ArtifactTools.dll")
 
 def _sdk_host_runfiles_host(env, target):
@@ -86,7 +80,7 @@ def _sdk_host_runfiles_host(env, target):
 def _bootstrap_inputs(env, targets, mnemonic):
     expected = paths(targets.sources[DefaultInfo].files) + paths(targets.sdk[DefaultInfo].files)
     bootstrap = action(targets.runner, mnemonic)
-    _deterministic_bootstrap(env, targets.runner, bootstrap)
+    _deterministic_bootstrap(env, bootstrap)
     env.expect.that_collection(paths(bootstrap.inputs)).contains_at_least(expected)
 
 def _graph_bootstrap_inputs(env, targets):
@@ -120,24 +114,12 @@ def _native_helpers_in_exec(env, target, expected):
 
 def _adapter_flags(env, target):
     args = action(target, "MSBuildGraphBootstrap").argv
-    if args[1] == "bootstrap":
-        if len(args) == 3:
-            env.expect.that_bool(request(target, ".bootstrap.json")["reuse"]).equals(True)
-        else:
-            env.expect.that_str(args[-2]).equals("1")
-        return
     command = " ".join(args)
     env.expect.that_str(command).contains("-p:RulesMSBuildCopyEngine=false")
     env.expect.that_str(command).contains("-p:UseAppHost=false")
 
 def _adapter_defaults(env, target):
     args = action(target, "MSBuildGraphBootstrap").argv
-    if args[1] == "bootstrap":
-        if len(args) == 3:
-            env.expect.that_bool(request(target, ".bootstrap.json")["reuse"]).equals(False)
-        else:
-            env.expect.that_str(args[-2]).equals("0")
-        return
     command = " ".join(args)
     env.expect.that_bool("RulesMSBuildCopyEngine" in command).equals(False)
 
@@ -292,7 +274,7 @@ def sdk_tests(name):
     analysis_test(
         name = name + "_driver_bootstrap",
         target = ":driver_bootstrap",
-        impl = lambda env, target: _deterministic_bootstrap(env, target, action(target, "SourceSdkDriver")),
+        impl = lambda env, target: _deterministic_bootstrap(env, action(target, "SourceSdkDriver")),
     )
     msbuild_graph_runner(name = "adapter_runner", tags = ["manual"])
     msbuild_sync_runner(name = "sdk_sync_runner", tags = ["manual"])

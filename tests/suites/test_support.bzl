@@ -1,7 +1,7 @@
 """Build the repository test tools without registering the SDK for analysis tests."""
 
 load("@rules_python//python:defs.bzl", "py_test")
-load("//msbuild/testing:defs.bzl", "NATIVE_TOOLS", "bootstrap_project", "build_launcher", "sdk_components")
+load("//msbuild/testing:defs.bzl", "bootstrap_project", "sdk_components")
 
 def _sdk_version(dotnet, files):
     root = dotnet.dirname + "/"
@@ -43,13 +43,11 @@ def _adapter(ctx):
         sdk_version = version,
         sdk_files = sdk.managed,
         packages = feed_dir,
-        launcher = build_launcher(ctx),
     )
     return [DefaultInfo(files = depset([output]))]
 
 managed_tool = rule(
     implementation = _adapter,
-    toolchains = [NATIVE_TOOLS],
     attrs = {
         "dotnet": attr.label(default = "@test_dotnet//:dotnet", allow_single_file = True, cfg = "exec"),
         "packages": attr.label(),
