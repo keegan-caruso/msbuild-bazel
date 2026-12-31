@@ -91,22 +91,50 @@ With `msbuild_contract(name = "contract", group = ":app")`, build `//:contract` 
 
 ### `msbuild_graph`
 
+For a split Build, select each group from the same contract and list its direct dependency builds in `external_projects`. The groups supply their sources.
+
 ```starlark
 msbuild_graph(
+    name = "lib_build",
+    contract = ":contract",
+    group = ":lib",
+    split_outputs = True,
+)
+
+msbuild_graph(
     name = "app_build",
-    contract = ":contract",       # JSON file or msbuild_contract target
-    group = ":app",               # optional group from a grouped msbuild_contract
-    srcs = SOURCES,               # omit when contract is a grouped msbuild_contract
-    target = "Build",             # "Build" | "Pack" | "Publish" | "DesignTimeBuild"
-    package_lock = "@nuget//:packages",
+    contract = ":contract",
+    group = ":app",
     external_projects = [":lib_build"],
-    cache_restore = True,
     split_outputs = True,
     output_layouts = ["App/App.csproj"],  # optional subset on split grouped builds
+)
+```
+
+Use a whole graph for tool bindings and mapped inputs. Supply a JSON file or an ordinary `msbuild_contract` target.
+
+```starlark
+msbuild_graph(
+    name = "custom_build",
+    contract = "graph.generated.json",
+    srcs = SOURCES,
+    target = "Build",             # "Build" | "Pack" | "Publish" | "DesignTimeBuild"
     bindings = [":my_tool"],
     input_paths = {":gen": "App/Generated.cs"},
     env = {"MY_VAR": "1"},        # supports select()
     args = ["-p:MyProp=1"],       # MSBuild property args; supports select()
+)
+```
+
+For a whole-graph Build with a synchronized package lock on POSIX, omit `bindings` and `input_paths` to enable [Restore caching](concepts.md#restore-caching-cache_restore).
+
+```starlark
+msbuild_graph(
+    name = "locked_build",
+    contract = "graph.generated.json",
+    srcs = SOURCES,
+    package_lock = "@nuget//:packages",
+    cache_restore = True,
 )
 ```
 
@@ -124,13 +152,14 @@ msbuild_graph_test(
     graph = ":graph",
     project = "Tests/Tests.csproj",
     test_protocol = "vstest",     # "executable" (default) | "mtp" | "vstest"
-    test_adapters = {"@nuget//:xunit.runner.visualstudio": "build/net8.0"},
+    test_adapters = {"@nuget//:xunit.runner.visualstudio__4.0.2": "build/net8.0"},
     test_coverage = "coverlet",
-    test_coverage_collector = {"@nuget//:coverlet.collector": "build/netstandard2.0"},
+    test_coverage_collector = {"@nuget//:coverlet.collector__10.1.1": "build/netstandard2.0"},
     shard_count = 3,
 )
 ```
 
+- **NuGet labels:** use `@nuget//:<id>__<version>` with the lowercase package ID and version from `nuget.lock.json`.
 - **VSTest runner:** omit `test_runner` to use the registered SDK's `vstest.console.dll` automatically, or pass `{package_label: "relative/path/vstest.console.dll"}`.
 - **Test options:** `expected_exit_code` (0–255, `executable` only), `test_settings` / `test_settings_output`, `test_working_directory`, `test_output_dirs`, `test_filter_argument` (MTP), `allow_empty_tests`, `data_paths`, `env`, `runtime_host`, `native_runfiles` (`True`/`False`, default automatic read-only runfiles on eligible POSIX binaries/executable tests).
 - **Coverage:** run `bazel coverage //:tests --combined_report=lcov` (`bazel-out/_coverage/_coverage_report.dat`).
