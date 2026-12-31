@@ -5,6 +5,7 @@ load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 # The lock records a transitive closure only for manifest roots. Name
 # runtime libraries explicitly, including Kerberos's private dependencies.
 _MANAGED = [
+    "base-files",  # Debian identification and merged /usr symlinks.
     "gcc-14-base",
     "libc6",
     "libcom-err2",
@@ -36,7 +37,6 @@ _NATIVE = [
     "cmake",
     "diffutils",
     "gzip",
-    "libc-bin",
     "libclang-rt-22-dev",
     "libicu-dev",
     "libkrb5-dev",
@@ -84,9 +84,9 @@ def _images(ctx):
     lock = json.decode(ctx.read(Label("//containers:debian-trixie.lock.json")))
     packages = {p["name"]: p for p in lock["packages"]}
 
-    # CMake and bsdtar share libarchive. Keep its libraries in a separate
-    # layer so managed dev guests can reuse them without installing Clang.
-    archive = _closure(packages, ["libarchive-tools"])
+    # CMake and bsdtar share libarchive. Bazel and bsdtar also need the
+    # C.UTF-8 locale from libc-bin in the managed dev guest.
+    archive = _closure(packages, ["libarchive-tools", "libc-bin"])
     archive.pop("libarchive-tools")
     layers = {}
     assigned = {}

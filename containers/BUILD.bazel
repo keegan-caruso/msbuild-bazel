@@ -71,9 +71,6 @@ pkg_tar(
     portable_mtime = False,
     stamp = 0,
     symlinks = {
-        "bin": "usr/bin",
-        "sbin": "usr/sbin",
-        "lib": "usr/lib",
         "etc/localtime": "../usr/share/zoneinfo/Etc/UTC",
     },
     tags = ["manual"],
