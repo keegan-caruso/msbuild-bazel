@@ -99,9 +99,10 @@ def contributor_tests(name = "contributor_tests"):
         name = "runtime_host",
         project = "tests/host_tooling/RuntimeHost/RuntimeHost.csproj",
         data = _RUNTIME_HOST + [
-            "scripts/setup-runtime-demo.py",
+            "//containers:debian-trixie.lock.json",
+            "scripts/setup-source-runtime.sh",
+            "scripts/setup-runtime-demo.sh",
             "tests/host_tooling/RuntimeHost/container.sh",
-            "tests/host_tooling/RuntimeHost/fixture.py",
         ],
     )
     fixture_test(

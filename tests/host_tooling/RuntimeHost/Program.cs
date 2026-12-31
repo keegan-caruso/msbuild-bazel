@@ -9,7 +9,6 @@ internal sealed class RuntimeHost
 {
     static readonly string Root = Environment.GetEnvironmentVariable("RULES_MSBUILD_TEST_ROOT") ?? Environment.CurrentDirectory;
     static readonly string Here = Combine(Root, "tests/host_tooling/RuntimeHost");
-    static readonly string Python = Environment.GetEnvironmentVariable("RULES_MSBUILD_PYTHON") ?? "python3";
     static readonly string Version = File.ReadAllText(Combine(Root, ".bazelversion")).Trim();
     static readonly string Digest = "sha256:" + new string('a', 64);
     static readonly string Image = "runtime@" + Digest;
@@ -20,10 +19,11 @@ internal sealed class RuntimeHost
     string Calls => Combine(work, "calls");
     string FileAt(string name) => Combine(work, name);
 
-    static void Main(string[] args)
+    static int Main(string[] args)
     {
+        if (args is ["source" or "demo", ..]) return RuntimeSetup.Fixture(args);
         if (args is not ["self-test"]) throw new ArgumentException("Expected self-test");
-        if (OperatingSystem.IsWindows()) { Console.WriteLine("Container controls require POSIX."); return; }
+        if (OperatingSystem.IsWindows()) { Console.WriteLine("Container controls require POSIX."); return 0; }
         var temp = Directory.CreateTempSubdirectory();
         try
         {
@@ -33,6 +33,7 @@ internal sealed class RuntimeHost
             test.Linux();
             test.GuestScripts();
             Console.WriteLine("Runtime host command checks passed.");
+            return 0;
         }
         finally { temp.Delete(true); }
     }
@@ -42,10 +43,22 @@ internal sealed class RuntimeHost
         env = new()
         {
             ["FIXTURE"] = folder, ["FIXTURE_SYSTEM"] = "Darwin", ["USE_BAZEL_VERSION"] = Version,
-            ["PATH"] = folder + ":" + Environment.GetEnvironmentVariable("PATH"), ["PYTHONDONTWRITEBYTECODE"] = "1"
+            ["PATH"] = folder + ":" + Environment.GetEnvironmentVariable("PATH"),
+            ["RULES_MSBUILD_TEST_ROOT"] = FileAt("repo")
         };
+        Directory.CreateDirectory(FileAt("repo/.git"));
+        foreach (var name in new[] { ".bazelversion", "global.json", "msbuild/debian-trixie.sha256", "containers/debian-trixie.lock.json",
+            "examples/source-runtime-app/source.json", "scripts/setup-source-runtime.sh", "scripts/source_runtime/bazel-options.sh",
+            "scripts/source_runtime/relay.sh", "scripts/source_runtime/extract-rules.sh" })
+        {
+            var file = FileAt("repo/" + name);
+            Directory.CreateDirectory(GetDirectoryName(file)!);
+            File.Copy(Combine(Root, name), file);
+        }
+        File.WriteAllText(FileAt("meminfo"), "MemTotal: 8388608 kB\nSwapTotal: 0 kB\n");
         Script("container", File.ReadAllText(Combine(Here, "container.sh")));
-        Script("git", "#!/bin/sh\nprintf '.bazelversion\\0scripts/setup-source-runtime.py\\0'\n");
+        Script("git", "#!/bin/sh\nprintf '.bazelversion\\0scripts/setup-source-runtime.sh\\0scripts/source_runtime/relay.sh\\0scripts/build-apple-container-image.sh\\0'\n");
+        Script("repo/scripts/build-apple-container-image.sh", "#!/bin/sh\nprintf '%s\\n' \"$RULES_MSBUILD_BAZELISK\" \"$RULES_MSBUILD_CONTAINER_TAG\"\n");
     }
     void Script(string name, string body)
     {
@@ -78,8 +91,7 @@ internal sealed class RuntimeHost
     string[] Cli(string output, string? error, params string[] args)
     {
         File.WriteAllText(Calls, "");
-        var script = output == "demo" ? "setup-runtime-demo.py" : "setup-source-runtime.py";
-        Execute(error, Python, [Combine(Here, "fixture.py"), Combine(Root, "scripts", script), FileAt(output), .. args]);
+        Execute(error, Environment.ProcessPath!, [typeof(RuntimeHost).Assembly.Location, output == "demo" ? "demo" : "source", FileAt(output), .. args]);
         return File.ReadAllText(Calls).Split('\0', StringSplitOptions.RemoveEmptyEntries);
     }
     void Worker(JsonObject state, string key, string status = "running", string? owner = null, string? image = null,
@@ -147,7 +159,9 @@ internal sealed class RuntimeHost
         Check(calls.Contains("start") && Array.IndexOf(calls, "start") < Array.IndexOf(calls, "relay") &&
             calls.TakeLast(4).SequenceEqual(["--bazel-cache-read-only", "--", "--describe-runtime", "two words"]), "Restore and forward");
         calls = Cli("apple", null, "--resume");
-        Check(calls.Contains("--resume") && calls.Contains("--bazel-cache-read-only"), "Resume policy");
+        Check(!calls.Contains("--resume") && calls.Contains("--bazel-cache-read-only"), "Restart in an empty or owned guest");
+        File.Move(FileAt("apple/rules/scripts/setup-source-runtime.sh"), FileAt("apple/rules/scripts/setup-source-runtime.py"));
+        Check(Cli("apple", null, "--resume").Contains("/source-runtime/rules/scripts/setup-source-runtime.py"), "Frozen guest launch command");
         Cli("apple", "options changed", "--cache-url=https://changed.example");
         state["sourceIdentity"] = "changed";
         Save(file, state);
@@ -171,13 +185,16 @@ internal sealed class RuntimeHost
         Save(Combine(seed, "transfer.json"), new { inputsSha256 = Hash(Combine(seed, "inputs.tar.gz")) });
         Save(Combine(seed, "seed.json"), new { testCachePolicy = "yes" });
         Cli("demo", "does not exist", "--resume");
-        var first = Cli("demo", null, "--image=" + Image, "--cache-url=" + Cache);
+        env["RULES_MSBUILD_BAZELISK"] = FileAt("container");
+        var first = Cli("demo", null, "--cache-url=" + Cache);
+        env.Remove("RULES_MSBUILD_BAZELISK");
         string file = FileAt("demo/setup.json");
         var state = Read(file);
+        string tag = "rules-msbuild-runtime-demo:" + state["id"];
+        Check((string?)state["image"] == Image && first.Contains(tag) &&
+            File.ReadAllLines(FileAt("demo/image-build.log")).SequenceEqual([FileAt("container"), tag]), "Frozen image build and pin");
         Check(first.Contains("/demo/rules/scripts/managed.sh") && (bool)state["ready"]! &&
             (string?)Read(FileAt("demo/consumer-config.json"))["inputsSha256"] == Hash(FileAt("demo/inputs.tar.gz")), "Guest provisioning");
-        Execute(null, Python, "-E", "-O", FileAt("demo/control.py"), "--help");
-        Check(!File.Exists(FileAt("demo/source_runtime/common.py")), "Standalone control unexpectedly depends on checkout");
         const string run = "--run=/tmp/fresh-demo";
         Cli("demo", "without a verified archive", run);
         Worker(state, "producer");
@@ -186,6 +203,8 @@ internal sealed class RuntimeHost
         Cli("demo", "ownership", "--archive-producer");
         Worker(state, "producer", "stopped");
         Worker(state, "consumer");
+        Execute(null, "bash", FileAt("demo/run.sh"), "/tmp/body", "--test-cache=no", "--body-edit");
+        Check(File.ReadAllText(Calls).Contains("/tmp/body\0--test-cache=no\0--body-edit\0"), "Standalone demo control");
         var calls = Cli("demo", null, run);
         Check(calls.Contains("--require-test-recovery") && calls.Contains("--test-cache=yes"), "Recovery policy");
         calls = Cli("demo", null, run, "--test-cache=no");
@@ -253,7 +272,7 @@ internal sealed class RuntimeHost
         Cli("bad-sdk", "one SDK root");
         File.Delete(FileAt("noisy"));
         var query = File.ReadAllLines(calls);
-        Check(query[0].EndsWith("preferred bazel") && File.Exists(Combine(query[1], "scripts/setup-source-runtime.py")) &&
+        Check(query[0].EndsWith("preferred bazel") && File.Exists(Combine(query[1], "scripts/setup-source-runtime.sh")) &&
             query.Skip(2).SequenceEqual([Version, "--batch", "run", "//tests/suites:dotnet", "--", "--print-sdk-root"]), "SDK query");
         env["RULES_MSBUILD_BAZEL"] = "";
         env["RULES_MSBUILD_DOTNET_ROOT"] = FileAt("missing-sdk");
