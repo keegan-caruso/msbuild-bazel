@@ -1,0 +1,26 @@
+{
+  "coreclr": {
+    "coreclr": "libcoreclr.so",
+    "jit": "libclrjit.so",
+    "host": "corerun",
+    "gc": "libclrgc.so",
+    "gcexp": "libclrgcexp.so",
+    "dac": "libmscordaccore.so",
+    "dbi": "libmscordbi.so",
+    "trace": "libcoreclrtraceptprovider.so",
+    "dump": "createdump"
+  },
+  "libraries": {
+    "system_native": "libSystem.Native.so",
+    "compression": "libSystem.IO.Compression.Native.so",
+    "openssl": "libSystem.Security.Cryptography.Native.OpenSsl.so",
+    "globalization": "libSystem.Globalization.Native.so",
+    "net_security": "libSystem.Net.Security.Native.so"
+  },
+  "host": {
+    "muxer": "dotnet",
+    "fxr": "libhostfxr.so",
+    "policy": "libhostpolicy.so"
+  },
+  "prefix": "set -euo pipefail\nexport PATH=/usr/lib/llvm-22/bin:$PATH\nexport CC=clang-22 CXX=clang++-22\nSOURCE_DIR=$(pwd -P)\nexport EXTRA_CFLAGS=\"-gno-record-command-line -ffile-prefix-map=$SOURCE_DIR=/source -fdebug-prefix-map=$SOURCE_DIR=/source\"\nexport EXTRA_CXXFLAGS=\"$EXTRA_CFLAGS\" ASMFLAGS=\"$EXTRA_CFLAGS\"\n. /etc/os-release\ntest \"$ID/$VERSION_ID\" = debian/13\ntest \"$(uname -m)\" = aarch64\nclang-22 -dumpmachine | grep -E '^aarch64-.*linux-gnu$'\nclang-22 --version | grep -F 'clang version 22.1.8'\n"
+}

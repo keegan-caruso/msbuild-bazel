@@ -95,10 +95,7 @@ internal static partial class Preparation
         var origin = Directory.CreateDirectory(Combine(native, "source")).FullName;
         foreach (var name in new[] { "_version.c", "_version.h", "runtime_version.h" })
             File.WriteAllText(Combine(origin, name), "fixture");
-        var products = NativeArchive(new
-        {
-            folder, component = "coreclr", jobs = 4, ninja = true, product = true, origin, versions = origin,
-        })["products"];
+        var products = NativeArchive(folder, origin, "coreclr", 4, ninja: true, product: true, versions: origin).Products;
         Write(Combine(folder, "acquisition.json"), new { commit = Commit, jobs = 4, generator = "Ninja", products });
         foreach (var name in new[] { "libraries", "host" })
             Native(["component", folder, Combine(native, name), name, "--ninja"]);

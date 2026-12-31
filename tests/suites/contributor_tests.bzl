@@ -20,12 +20,12 @@ _TEMPLATES = ["//msbuild/source_sdk:source_action.bzl", "//msbuild/source_sdk:pi
 _NATIVE = [
     "global.json",
     "//msbuild:debian-trixie.sha256",
-    "tests/runtime/native_driver.py",
     "//tests/runtime:native_preparation_sources",
 ]
 _RECOVERY = ["scripts/shared-cache-guest-relay.py", _FIXTURE_HOST, _GRAPH + "linux_action_recovery.py"]
 
 _RUNTIME_HOST = _NATIVE + [
+    "tests/runtime/native_driver.py",
     ".bazelversion",
     _FIXTURE_HOST,
     "scripts/setup-source-runtime.py",
@@ -105,7 +105,7 @@ def contributor_tests(name = "contributor_tests"):
             "//msbuild/source_runtime:10.0.16/linux-arm64/nuget.lock.json",
             _UPSTREAM + "runtime_product_test.py",
             "scripts/toolchains.json",
-        ] + ["scripts/source_runtime/" + f + ".py" for f in ["__init__", "common", "native", "recipes", "state"]],
+        ],
     )
     fixture_test(
         name = "runtime_measurement",

@@ -13,12 +13,8 @@ def write_contract(folder, sources=()):
 
 
 COMMIT = 'e90aefe1c96f1632dd6892fb72fc179ef60d64a6'
-CORECLR = dict(coreclr='libcoreclr.so', jit='libclrjit.so', host='corerun', gc='libclrgc.so', gcexp='libclrgcexp.so',
-    dac='libmscordaccore.so', dbi='libmscordbi.so', trace='libcoreclrtraceptprovider.so', dump='createdump')
-LIBRARIES = dict(system_native='libSystem.Native.so', compression='libSystem.IO.Compression.Native.so',
-    openssl='libSystem.Security.Cryptography.Native.OpenSsl.so', globalization='libSystem.Globalization.Native.so',
-    net_security='libSystem.Net.Security.Native.so')
-HOST = dict(muxer='dotnet', fxr='libhostfxr.so', policy='libhostpolicy.so')
+_RECIPE = json.loads(Path(__file__).with_name('native_recipe.json').read_text())
+CORECLR, LIBRARIES, HOST = (_RECIPE[name] for name in ('coreclr', 'libraries', 'host'))
 
 
 def build_recipe(component, commit, architecture='arm64', jobs=4, ninja=True, product=True):
@@ -31,18 +27,7 @@ def build_recipe(component, commit, architecture='arm64', jobs=4, ninja=True, pr
         products = {key: products[key] for key in ['coreclr', 'jit', 'host']}
     flags = f'-clang22 -{architecture} -release'
     parallel = f'-numproc {jobs}' + (' -ninja' if ninja else '')
-    prefix = """set -euo pipefail
-export PATH=/usr/lib/llvm-22/bin:$PATH
-export CC=clang-22 CXX=clang++-22
-SOURCE_DIR=$(pwd -P)
-export EXTRA_CFLAGS="-gno-record-command-line -ffile-prefix-map=$SOURCE_DIR=/source -fdebug-prefix-map=$SOURCE_DIR=/source"
-export EXTRA_CXXFLAGS="$EXTRA_CFLAGS" ASMFLAGS="$EXTRA_CFLAGS"
-. /etc/os-release
-test "$ID/$VERSION_ID" = debian/13
-test "$(uname -m)" = aarch64
-clang-22 -dumpmachine | grep -E '^aarch64-.*linux-gnu$'
-clang-22 --version | grep -F 'clang version 22.1.8'
-"""
+    prefix = _RECIPE['prefix']
     if component == 'coreclr':
         prefix += 'export ASMFLAGS="-gdwarf-4 $EXTRA_CFLAGS"\n'
         lines = [f'./src/coreclr/build-runtime.sh {flags} -component runtime -component jit -component hosts {parallel}']

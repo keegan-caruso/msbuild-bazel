@@ -15,9 +15,6 @@ internal static partial class Preparation
             Combine(output, "_version.h"), Combine(output, "runtime_version.h"), Combine(output, "_version.c")]);
     }
 
-    static JsonNode NativeArchive(object inputs) =>
-        JsonNode.Parse(Run("python3", [Combine(Root, "tests/runtime/native_driver.py"), JsonSerializer.Serialize(inputs)]))!;
-
     static void Native(List<string> args)
     {
         bool ninja = args.Remove("--ninja");
@@ -30,7 +27,7 @@ internal static partial class Preparation
             string origin = GetFullPath(input), folder = GetFullPath(output);
             Require(!Directory.Exists(folder), "Component already exists");
             Directory.CreateDirectory(folder);
-            var products = NativeArchive(new { folder, component, jobs, ninja, product = true, origin })["products"]!;
+            var products = NativeArchive(folder, origin, component, jobs, ninja, product: true).Products;
             var destinations = products.AsObject().ToDictionary(pair => pair.Value!.ToString(), pair => Shared + "/" + pair.Value);
             if (component == "host")
             {
@@ -65,16 +62,12 @@ internal static partial class Preparation
                 source = selected;
             }
             Versions(source, temporary.FullName, Commit);
-            var data = NativeArchive(new
-            {
-                folder = target, component = "coreclr", jobs, ninja, product, origin = source,
-                versions = temporary.FullName, checkout,
-            });
+            var data = NativeArchive(target, source, "coreclr", jobs, ninja, product, temporary.FullName, checkout);
             string[] files = ["build-native.sh", "source.tar"];
             var report = JsonSerializer.SerializeToNode(new
             {
                 commit = Commit, sourceArchiveSha256 = checkout ? null : SourceSha256, jobs, generator,
-                products = data["products"], sourceFiles = data["sourceFiles"],
+                products = data.Products, sourceFiles = data.SourceFiles,
                 inputs = files.ToDictionary(name => name, name => new { sha256 = Digest(Combine(target, name)), bytes = new FileInfo(Combine(target, name)).Length }),
             })!;
             Console.WriteLine(report.ToJsonString());

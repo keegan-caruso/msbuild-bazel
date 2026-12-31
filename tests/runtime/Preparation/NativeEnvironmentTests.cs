@@ -27,22 +27,6 @@ internal static partial class Preparation
         {
             string root = temporary.FullName;
             TestNative(Combine(root, "native-control"));
-            string runtime = Combine(root, "tests/runtime");
-            string scripts = Combine(root, "scripts/source_runtime");
-            string example = Combine(root, "examples/source-runtime-app");
-            Directory.CreateDirectory(runtime);
-            Directory.CreateDirectory(scripts);
-            Directory.CreateDirectory(example);
-            File.Copy(Combine(Root, "global.json"), Combine(root, "global.json"));
-            foreach (string name in new[] { "__init__.py", "common.py", "native.py", "recipes.py", "state.py" })
-                File.Copy(Combine(Root, "scripts/source_runtime", name), Combine(scripts, name));
-            foreach (string name in new[] { "native_driver.py", "native_inputs.bzl", "source_repository.bzl" })
-                File.Copy(Combine(Root, "tests/runtime", name), Combine(runtime, name));
-            string assets = Directory.CreateDirectory(Combine(root, "msbuild/source_native")).FullName;
-            foreach (string name in new[] { "NativeBuild.cs.txt", "NativePreparation.cs.txt", "native_action.bzl" })
-                File.Copy(Combine(Root, "msbuild/source_native", name), Combine(assets, name));
-            File.WriteAllText(Combine(root, "msbuild/debian-trixie.sha256"), WorkerPin);
-
             var arm = Read(Combine(Example, "source.json"));
             var x64 = Read(Combine(Example, "source-x64.json"));
             var sdk = x64["sdk"]!;
@@ -53,26 +37,22 @@ internal static partial class Preparation
                 sdk.AsObject().Select(p => p.Key).ToHashSet().SetEquals(["version", "runtime_version", "platform", "urls", "integrity"]),
                 "Source-runtime recipe or bootstrap SDK pins changed");
 
-            string source = Combine(root, "source.tar");
-            File.WriteAllText(source, "fixture");
-            arm["source"]!["sha256"] = Digest(source);
-            Write(Combine(example, "source.json"), arm);
-            string native = Combine(scripts, "native.py");
-            static void Fails(Action command, string diagnostic)
-            {
-                try { command(); }
-                catch (InvalidOperationException error) when (error.Message.Contains(diagnostic)) { return; }
-                throw new InvalidDataException("Expected native tool failure: " + diagnostic);
-            }
-
             string input = Combine(root, "inputs"), workspace = Combine(root, "workspace");
-            Run("python3", [native, "prepare", input, source, "arm64"]);
-            var inputs = Read(Combine(input, "inputs.json"));
-            Require((string?)inputs["architecture"] == "arm64" && (string?)inputs["source"]!["sha256"] == Digest(source),
-                "Prepared source identity differs");
+            Directory.CreateDirectory(input);
+            var inputs = new JsonObject
+            {
+                ["architecture"] = "arm64",
+                ["source"] = new JsonObject
+                {
+                    ["urls"] = new JsonArray("file:///source.tar", arm["source"]!["url"]!.ToString()),
+                    ["sha256"] = arm["source"]!["sha256"]!.ToString(),
+                    ["commit"] = arm["source"]!["revision"]!.ToString()
+                },
+            };
+            Write(Combine(input, "inputs.json"), inputs);
             Directory.CreateDirectory(workspace);
             File.WriteAllText(Combine(workspace, "MODULE.bazel"), "module(name=\"fixture\")\n");
-            var provenance = JsonNode.Parse(Run("python3", [native, workspace, input]))!["identity"]!;
+            var provenance = DeclareNativeInputs(workspace, input)["identity"]!;
             Require((string?)provenance["kind"] == "worker" && (string?)provenance["manifestSha256"] == WorkerPin &&
                 (string?)provenance["distribution"] == "debian-13", "Unexpected worker provenance");
             string declarations = Combine(workspace, "native");
@@ -88,10 +68,13 @@ internal static partial class Preparation
                     "Unexpected worker compiler: " + path);
                 Run("/bin/bash", ["-n", path]);
             }
-            Fails(() => Run("python3", [native, "prepare", Combine(root, "unsupported"), source, "x64"]), "Unsupported source-runtime architecture");
+            inputs["architecture"] = "x64";
+            Write(Combine(input, "inputs.json"), inputs);
+            Reject(() => DeclareNativeInputs(workspace, input), "Unsupported source-runtime architecture");
+            inputs["architecture"] = "arm64";
             inputs["source"]!["sha256"] = new string('0', 64);
             Write(Combine(input, "inputs.json"), inputs);
-            Fails(() => Run("python3", [native, workspace, input]), "Prepared source differs");
+            Reject(() => DeclareNativeInputs(workspace, input), "Prepared source differs");
             Console.WriteLine("Debian worker and source declarations passed");
         }
         finally { temporary.Delete(true); }

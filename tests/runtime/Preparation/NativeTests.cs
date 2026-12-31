@@ -118,6 +118,7 @@ internal static partial class Preparation
         string version = Combine(root, "eng/native/version");
         Directory.CreateDirectory(version);
         TestWorker(root);
+        TestNativeArchive(root);
         string props = Combine(root, "eng/Versions.props");
         File.WriteAllText(props, "<Project><PropertyGroup><ProductVersion>10.0.16</ProductVersion><MajorVersion>10</MajorVersion><MinorVersion>0</MinorVersion><PatchVersion>16</PatchVersion></PropertyGroup></Project>");
         File.WriteAllText(Combine(version, "_version.h"), "// authored header\n#define VER_PRODUCTVERSION 00,00,00,00000\n#define VER_PRODUCTVERSION_STR \"0.0.0\"\n");
@@ -172,6 +173,45 @@ internal static partial class Preparation
             foreach (var token in new[] { "-ninja", "-clang22 -arm64", "export CC=clang-22 CXX=clang++-22", "debian/13", "clang version 22.1.8" })
                 Require(script.Contains(token), "Missing native command: " + token);
         }
+    }
+
+    static void TestNativeArchive(string root)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        string origin = Directory.CreateDirectory(Combine(root, "archive-input")).FullName;
+        string folder = Directory.CreateDirectory(Combine(root, "archive-output")).FullName;
+        string versions = Directory.CreateDirectory(Combine(root, "archive-versions")).FullName;
+        string longName = "src/native/" + new string('a', 110) + ".txt";
+        var files = new Dictionary<string, string>
+        {
+            ["eng/Versions.props"] = "excluded", ["src/native/keep.txt"] = "authored\n",
+            ["src/native/run.sh"] = "#!/bin/sh\n", [longName] = "long\n", ["src/native/é.txt"] = "unicode\n",
+        };
+        foreach (var (name, text) in files)
+        {
+            string path = Combine(origin, name);
+            Directory.CreateDirectory(GetDirectoryName(path)!);
+            File.WriteAllText(path, text);
+            File.SetUnixFileMode(path, (UnixFileMode)(name.EndsWith(".sh", StringComparison.Ordinal) ? 0x1ed : 0x1a4));
+        }
+        File.CreateSymbolicLink(Combine(origin, "src/native/link"), "/src/native/keep.txt");
+        File.CreateSymbolicLink(Combine(origin, "src/native/dangling"), "missing");
+        Directory.CreateSymbolicLink(Combine(origin, "src/native/directory"), "../native");
+        foreach (string name in new[] { "_version.c", "_version.h", "runtime_version.h" })
+            File.WriteAllText(Combine(versions, name), name + "\n");
+        var report = NativeArchive(folder, origin, "coreclr", 3, ninja: false, product: false, versions);
+        Require(report.SourceFiles == 7 && report.Products.Count == 3, "Native archive selection changed");
+        // Independent Python tarfile reference: normalized PAX records, file modes,
+        // lexical order, Linux symlink modes, version append order and padding.
+        Require(Digest(Combine(folder, "source.tar")) == "e32a0942646349897da09913911c0aa1a1cd0b4f4b4a86d6e5c6c97960fbefe5", "Normalized native archive differs from the reference");
+        string first = Digest(Combine(folder, "source.tar"));
+        var repeat = Directory.CreateDirectory(Combine(root, "archive-repeat")).FullName;
+        NativeArchive(repeat, origin, "coreclr", 3, ninja: false, product: false, versions);
+        Require(Digest(Combine(repeat, "source.tar")) == first, "Native archive is nondeterministic");
+        File.AppendAllText(Combine(origin, "src/native/keep.txt"), "edit\n");
+        var edited = Directory.CreateDirectory(Combine(root, "archive-edit")).FullName;
+        NativeArchive(edited, origin, "coreclr", 3, ninja: false, product: false, versions);
+        Require(Digest(Combine(edited, "source.tar")) != first, "Native archive missed an authored edit");
     }
 
     static string[] SyntheticProducts(string native)
