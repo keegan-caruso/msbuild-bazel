@@ -139,10 +139,10 @@ public sealed class ProducerInputs : InputFixture
         Assert.Empty(Strings(graph["Restore"]!["Inputs"]).Intersect(buildInputs));
         Assert.Equal(["producer/empty"], Strings(graph["InputTrees"]!["producer"]!["Directories"]));
         Assert.Contains("producer", Strings(graph["InputDirectories"]));
-        string[] declarations = Read(Declaration).Split("    msbuild_graph_restore(", 2)[1].Split("    msbuild_graph(", 2);
-        Assert.DoesNotContain("@producer//", declarations[0]);
-        Assert.Contains("@producer//:tree", declarations[1]);
-        Assert.Contains("@producer//:file", declarations[1]);
+        string[] declarations = Read(Declaration).Split("prepared_restore = struct(", 2);
+        Assert.DoesNotContain("@producer//", declarations[1]);
+        Assert.Contains("@producer//:tree", declarations[0]);
+        Assert.Contains("@producer//:file", declarations[0]);
         var generated = Snapshot(Outputs);
         foreach (var output in Outputs)
             File.Delete(PathOf(output));

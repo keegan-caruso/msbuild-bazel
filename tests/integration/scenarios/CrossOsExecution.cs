@@ -49,10 +49,10 @@ internal sealed partial class Scenario
             """);
         Contains(Remote("explain", "run", ["//:explain", "--", Log("app"), Log("edit")]), "changed Library/Message.cs");
 
-        void Partitions(string name, string setting, int expected)
+        void Partitions(string name, int expected)
         {
             Append(BuildFile, PartitionTargets + $$"""
-                app_graph(name="grouped", {{setting}}=True, partitions={
+                app_graph(name="grouped", cache_restore=True, partitions={
                     "app":["App/App.csproj"], "middle":["Left/Left.csproj","Right/Right.csproj"], "shared":["Leaf/Leaf.csproj"],
                 })
                 """);
@@ -72,7 +72,7 @@ internal sealed partial class Scenario
             """);
         Remote("sync", "run", ["//:sync"]);
         Remote("check", "run", ["//:sync", "--", "--check"]);
-        Partitions("shared", "share_restore", 2);
+        Partitions("shared", 2);
 
         // Partitioned package builds require plain managed libraries. Keep
         // the test SDKs and their build targets in whole graphs below.
@@ -85,11 +85,11 @@ internal sealed partial class Scenario
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_package", "msbuild_package_lock")
             {{NugetArchive("number", "Number", "1.0.0", "Number.1.0.0.nupkg")}}
             msbuild_package_lock(name="lock", packages=[":number"])
-            msbuild_sync(name="sync", projects=["App/App.csproj"], package_build=True, mappings="mapping.json", package_lock=":lock")
+            msbuild_sync(name="sync", projects=["App/App.csproj"], qualification="auto", mappings="mapping.json", package_lock=":lock")
 
             """);
         Remote("package-sync", "run", ["//:sync"], "MSBuildNugetExtract");
-        Partitions("cached", "cache_restore", 80);
+        Partitions("cached", 80);
 
         foreach (string protocol in new[] { "mtp", "vstest" })
         {

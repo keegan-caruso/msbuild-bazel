@@ -14,7 +14,7 @@ internal sealed partial class Scenario
         WorkerNode(W2, resolved ? drop + late : drop);
         Copy(BuildFile + ".in", BuildFile);
         var config = resolved ? "resolved.json" : "compiler.json";
-        var options = resolved ? ", package_build = True, resolve_references = True" : "";
+        var options = resolved ? ", qualification = \"auto\"" : "";
         Replace(BuildFile, "projects = [\"P2/P2.csproj\"]", $"projects = [\"P2/P2.csproj\"], mappings = \"{config}\"{options}");
         void Mapping(string mode)
         {
@@ -114,7 +114,7 @@ internal sealed partial class Scenario
         WorkerWrite("outer.json", new { projectDefaults = new { referenceBoundary = true, preparedRestore = true } });
         Write(BuildFile, """
             load("@rules_msbuild//msbuild:sync.bzl","msbuild_sync")
-            msbuild_sync(name="sync",projects=["Multi/Multi.csproj"],mappings="outer.json",package_build=True,resolve_references=True)
+            msbuild_sync(name="sync",projects=["Multi/Multi.csproj"],mappings="outer.json",qualification="auto")
             """ + "\n");
         WorkerSync();
         var rows = Json(Contract)["Projects"]!["Multi/Multi.csproj"]!["Configurations"]!.AsArray();

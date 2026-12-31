@@ -8,7 +8,7 @@ msbuild_nuget_update(
 msbuild_sync(
     name = "sync",
     mappings = "mappings.json",
-    package_build = True,
     package_lock = "@nuget//:packages",
     projects = ["App/App.csproj"],
+    qualification = "auto",
 )

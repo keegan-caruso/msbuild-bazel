@@ -11,7 +11,7 @@ internal static class GraphStarlarkEmitter
     internal const string ContractName = "graph.generated.json";
     internal const string BuildName = "graph.generated.bzl";
     internal const string AppGraphSignature =
-        "def app_graph(name = \"app\", target = \"Build\", debug_binlog = False, *, debug_source_root = \"\", retain_intermediates = False, split_outputs = False, entry_projects = [], external_projects = [], partitions = \"default\", share_restore = False, cache_restore = None, sandbox_inputs = None, runner = None):\n";
+        "def app_graph(name = \"app\", target = \"Build\", debug_binlog = False, *, debug_source_root = \"\", retain_intermediates = False, split_outputs = False, partitions = \"default\", cache_restore = None, sandbox_inputs = None, runner = None):\n";
 
     internal static StarlarkEmission Emit(
         EvaluatedGraph evaluated,
@@ -46,24 +46,23 @@ internal static class GraphStarlarkEmitter
         var managedSdk = graph.ProjectNodes.All(node =>
             node.ProjectInstance.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
             !node.ProjectInstance.GetPropertyValue("PublishAot").Equals("true", StringComparison.OrdinalIgnoreCase));
-        var restoreRule = BuildRestoreRule(qualified.Restore, view, managedSdk);
 
         var (selectionArguments, automaticBuild) = RenderSelectionArguments(
-            evaluated, qualified, selection.Contract, sources, selection.Partitionable, selection.Partition, selection.Plan, options);
+            evaluated, qualified, selection.Contract, sources, selection.Partition, selection.Plan, options);
         var (_, finalContract, partitionGraph, plan, partitionable) = selection;
-        var guards = BuildMacroGuards(qualified.CachedPackages, partitionable, automaticBuild && plan?.Groups is not null);
+        var guards = BuildMacroGuards(qualified.CachedPackages,
+            partitionable && (qualified.CachedPackages || view?.DefaultPackageLock is null),
+            automaticBuild && plan?.Groups is not null);
 
         var text = Header +
-            "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_graph\"" +
-            (qualified.Restore is null ? "" : ", \"msbuild_graph_restore\"") + ")\n" +
+            "load(\"@rules_msbuild//msbuild:graph.bzl\", \"msbuild_graph_generated\")\n" +
             sourceGlobs.Load + "\n" +
             AppGraphSignature +
             "    if native.package_name():\n        fail(\"app_graph must be called from the workspace root\")\n" +
             guards +
             "    native.alias(name = name + \"_runner\", actual = runner or \"@rules_msbuild//tools/GraphBuild:runner\", tags = [\"manual\"])\n" +
             sourceGlobs.Declaration +
-            restoreRule +
-            "    msbuild_graph(\n" +
+            "    msbuild_graph_generated(\n" +
             "        name = name,\n" +
             (managedSdk ? "        managed_sdk = True,\n" : "") +
             "        debug_source_root = debug_source_root,\n" +
@@ -73,7 +72,6 @@ internal static class GraphStarlarkEmitter
             "        debug_binlog = debug_binlog,\n" +
             "        target = target,\n" +
             "        runner = \":\" + name + \"_runner\",\n" +
-            (qualified.Restore is null ? "" : "        restore = \":\" + name + \"_restore\" if not debug_source_root else None,\n") +
             (runfiles.Count == 0 ? "" : "        runfiles_extras = " + StarlarkLiteral.Serialize(runfiles) + ",\n") +
             "        contract = \"" + ContractName + "\",\n" +
             "        srcs = " + sourceGlobs.Expression + ",\n" +
@@ -84,6 +82,7 @@ internal static class GraphStarlarkEmitter
             "        runtime_copies = " + StarlarkLiteral.Serialize(runtimeCopies) + ",\n" +
             "        publish_outputs = " + StarlarkLiteral.Serialize(publishOutputs) + ",\n" +
             (view?.DefaultPackageLock is null ? "" : "        package_lock = " + StarlarkLiteral.Serialize(view.DefaultPackageLock) + ",\n") +
+            PreparedRestoreInputs(qualified.Restore, view) +
             "    )\n";
         return new StarlarkEmission(text, finalContract, partitionGraph, plan);
     }
@@ -227,15 +226,12 @@ internal static class GraphStarlarkEmitter
                     node.ProjectInstance.GetPropertyValue("OutputType")
                 });
 
-    private static string BuildRestoreRule(RestoreContract? restore, WorkspaceView? view, bool managedSdk) =>
+    private static string PreparedRestoreInputs(RestoreContract? restore, WorkspaceView? view) =>
         restore is null ? "" :
-            "    msbuild_graph_restore(\n        name = name + \"_restore\",\n        runner = \":\" + name + \"_runner\",\n" +
-            (managedSdk ? "        managed_sdk = True,\n" : "") +
-            "        contract = \"" + ContractName + "\",\n        optional_restore = True,\n        debug_binlog = debug_binlog,\n" +
-            "        srcs = " + StarlarkLiteral.Serialize(restore.Inputs.Where(path => view?.Labels.ContainsKey(path) != true && !path.StartsWith(".graph-tools/", StringComparison.Ordinal)).ToArray()) + ",\n" +
-            "        bindings = " + StarlarkLiteral.Serialize(view?.GraphBindingLabels ?? []) + ",\n" +
-            "        input_paths = " + StarlarkLiteral.Serialize(view?.Bindings(restore.Inputs) ?? []) + ",\n" +
-            (view?.DefaultPackageLock is null ? "" : "        package_lock = " + StarlarkLiteral.Serialize(view.DefaultPackageLock) + ",\n") + "    )\n";
+            "        prepared_restore = struct(\n" +
+            "            sources = " + StarlarkLiteral.Serialize(restore.Inputs.Where(path => view?.Labels.ContainsKey(path) != true && !path.StartsWith(".graph-tools/", StringComparison.Ordinal)).ToArray()) + ",\n" +
+            "            input_paths = " + StarlarkLiteral.Serialize(view?.Bindings(restore.Inputs) ?? []) + ",\n" +
+            "        ),\n";
 
     private sealed record Selection(PartitionSelection? Partition, GraphContract Contract, PartitionGraph? PartitionGraph, PartitionPlan? Plan, bool Partitionable);
 
@@ -369,14 +365,13 @@ internal static class GraphStarlarkEmitter
         AnalyzedGraph qualified,
         GraphContract contract,
         string[] sources,
-        bool partitionable,
         PartitionSelection? partitionSelection,
         PartitionPlan? plan,
         SyncOptions options)
     {
         var view = options.View;
         var automaticBuild = false;
-        var selectionArguments = partitionable && !qualified.CachedPackages ? "" : "        partitions = partitions,\n";
+        var selectionArguments = "        partitions = partitions,\n        cache_restore = cache_restore,\n";
         // The opt-in promises that Restore can observe Compile membership but
         // does not read its bytes. Keep definitions and shared inputs content-keyed.
         if (qualified.CachedPackages || partitionSelection is not null && view is { Labels.Count: > 0 })
@@ -384,10 +379,6 @@ internal static class GraphStarlarkEmitter
             var compile = sources.Where(path => (qualified.CachedPackages || view?.Labels.ContainsKey(path) == true) &&
                 evaluated.CompilerSources.ContainsKey(path) && !evaluated.Definitions.ContainsKey(path))
                 .Except(qualified.Shared, StringComparer.Ordinal).ToArray();
-            if (qualified.CachedPackages)
-            {
-                selectionArguments += "        cache_restore = cache_restore,\n";
-            }
             var enabled = qualified.CachedPackages ? "cache_restore" : "partitions != None";
             selectionArguments += "        restore_compile_inputs = " + StarlarkLiteral.Serialize(compile) + " if " + enabled + " else [],\n";
         }
@@ -398,18 +389,15 @@ internal static class GraphStarlarkEmitter
             var projectReferences = partitionSelection.ProjectReferences;
             var resolveDependencies = partitionSelection.ResolveDependencies;
             var referenceInputs = partitionSelection.ReferenceInputs;
-            var selected = qualified.CachedPackages ? "cache_restore and partitions != None" : "entry_projects or partitions != None";
+            var selected = qualified.CachedPackages ? "cache_restore and partitions != None" : "partitions != None";
+            selectionArguments += "        sandbox_inputs = sandbox_inputs,\n";
             if (qualified.CachedPackages)
             {
-                selectionArguments += "        sandbox_inputs = sandbox_inputs,\n";
                 selectionArguments += "        project_packages = " + StarlarkLiteral.Serialize(partitionSelection.ProjectPackages) + " if " + selected + " else {},\n";
-                selectionArguments += referenceInputs ? "        reference_inputs = cache_restore,\n" : "";
             }
-            else
+            if (referenceInputs)
             {
-                selectionArguments += (referenceInputs ? "        reference_inputs = share_restore,\n" : "") +
-                    "        share_restore = share_restore,\n        sandbox_inputs = sandbox_inputs,\n" +
-                    "        entry_projects = entry_projects,\n        external_projects = external_projects,\n        partitions = partitions,\n";
+                selectionArguments += "        reference_inputs = cache_restore,\n";
             }
             // Only opt in layouts for which the sandbox can keep bin and obj
             // private. The action checks the execution toolchain and source paths.
@@ -456,17 +444,12 @@ internal static class GraphStarlarkEmitter
     private static string BuildMacroGuards(bool cachedPackages, bool partitionable, bool automaticDefaults)
     {
         var guards = new StringBuilder();
-        if (!partitionable || cachedPackages)
-        {
-            guards.Append("    if entry_projects or external_projects:\n");
-            guards.Append("        fail(\"entry_projects and external_projects are not supported for this synchronized graph\")\n");
-            guards.Append("    if share_restore:\n");
-            guards.Append("        fail(\"share_restore is not supported for this synchronized graph\")\n");
-        }
         if (!cachedPackages)
         {
-            guards.Append("    if cache_restore:\n");
-            guards.Append("        fail(\"cache_restore is not supported for this synchronized graph\")\n");
+            guards.Append(partitionable ? "    if cache_restore and partitions in [None, \"default\"]:\n" : "    if cache_restore:\n");
+            guards.Append(partitionable
+                ? "        fail(\"cache_restore requires a partition plan for plain SDK projects\")\n"
+                : "        fail(\"cache_restore is not supported for this synchronized graph\")\n");
         }
         if (!partitionable)
         {
@@ -485,11 +468,8 @@ internal static class GraphStarlarkEmitter
         {
             guards.Append("    if partitions == \"default\":\n");
             guards.Append("        partitions = None\n");
-            if (cachedPackages)
-            {
-                guards.Append("    if cache_restore == None:\n");
-                guards.Append("        cache_restore = False\n");
-            }
+            guards.Append("    if cache_restore == None:\n");
+            guards.Append("        cache_restore = False\n");
         }
         return guards.ToString();
     }

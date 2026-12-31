@@ -231,7 +231,7 @@ internal sealed partial class Scenario
         }});
         GenerateApp("""
             genrule(name="task",srcs=["Task.dll"],outs=["generated/Task.dll"],cmd="cp $(location Task.dll) $@")
-            msbuild_sync(name="sync",package_build=True,projects=["App/App.csproj"],mappings="mapping.json",inputs={":task":"tools/Task.dll"})
+            msbuild_sync(name="sync",qualification="auto",projects=["App/App.csproj"],mappings="mapping.json",inputs={":task":"tools/Task.dll"})
             """, "GenerateCode", null, null);
         Write("value.txt", "42");
         WorkerRun(42, flags: []);

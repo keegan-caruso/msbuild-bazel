@@ -59,9 +59,10 @@ internal sealed partial class Scenario
         graph["Restore"] = JsonSerializer.SerializeToNode(new { Inputs = inputs, Outputs = outputs });
         Save("contract.json", graph);
         Write(BuildFile, $"""
-            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph","msbuild_graph_restore","msbuild_graph_binary")
-            msbuild_graph_restore(name="prepare",contract="contract.json",srcs={JsonSerializer.Serialize(inputs)})
-            msbuild_graph(name="graph",contract="contract.json",restore=":prepare",srcs={JsonSerializer.Serialize(sources)})
+            load("@rules_msbuild//msbuild:defs.bzl","msbuild_graph_binary")
+            load("@rules_msbuild//msbuild:graph.bzl","graph_restore_rule","msbuild_graph_generated")
+            graph_restore_rule(name="prepare",contract="contract.json",srcs={JsonSerializer.Serialize(inputs)})
+            msbuild_graph_generated(name="graph",contract="contract.json",restore=":prepare",srcs={JsonSerializer.Serialize(sources)})
             msbuild_graph_binary(name="app",graph=":graph",assembly="P2/bin/Release/net11.0/P2.dll")
             """);
         void Sync() => Run(HostDotnet, SyncArguments(W2, "--mappings", Scratch + "/mapping.json"));

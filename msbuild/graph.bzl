@@ -29,7 +29,6 @@ load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
 load("//msbuild/private:sdk_identity.bzl", "same_sdk", _RunnerSdkInfo = "RunnerSdkInfo")
 
 MSBuildGraphInfo = _MSBuildGraphInfo
-MSBuildGraphRestoreInfo = _MSBuildGraphRestoreInfo
 graph_test_rule = _graph_test_rule
 msbuild_graph_layout = _msbuild_graph_layout
 msbuild_graph_output = _msbuild_graph_output
@@ -71,12 +70,12 @@ msbuild_graph_runner = rule(
     toolchains = [_TOOLCHAIN],
 )
 
-def _restore_outputs(ctx):
+def _restore_outputs(ctx, shared):
     # Keep NuGet's logical layout. Each owned project consumes its own obj
     # tree and its resolved packages, shared by File identity across groups.
     prefix = ctx.label.name + ".restore/"
     inputs = ctx.attr.project_packages
-    if ctx.attr.share_restore:
+    if shared:
         # A plain SDK Restore has no package marker. Each project's obj tree
         # can be consumed independently when the directories do not overlap.
         inputs = {project: [] for project in ctx.attr.project_inputs}
@@ -87,7 +86,7 @@ def _restore_outputs(ctx):
     # Reserve both shared outputs before declaring any project trees. Check
     # parents against the full set so input order cannot hide a nested obj.
     directories = {}
-    owners = {"managed-libraries": "package marker", ".nuget": "package store"} if ctx.attr.cache_restore else {}
+    owners = {"managed-libraries": "package marker", ".nuget": "package store"} if not shared else {}
     for project in inputs:
         if not safe_relative_path(project):
             fail("Invalid Restore project: " + project)
@@ -104,7 +103,7 @@ def _restore_outputs(ctx):
             if parent in owners:
                 fail("Overlapping Restore outputs for %s and %s: %s" % (owners[parent], project, relative))
 
-    marker = ctx.actions.declare_file(prefix + "managed-libraries") if ctx.attr.cache_restore else None
+    marker = ctx.actions.declare_file(prefix + "managed-libraries") if not shared else None
     packages = {}
     projects = {}
     root = marker.dirname if marker else None
@@ -188,20 +187,25 @@ def _resolve_restore_plan(ctx, tc, runner, prepare, group):
         sdk = ctx.attr.runner[_RunnerSdkInfo]
         if sdk.dotnet != tc.dotnet or not same_sdk(sdk, tc):
             fail("Cached group Restore requires a graph runner built with the Sync SDK")
-    if group_restore and (ctx.attr.share_restore or ctx.attr.restore):
+    if group_restore and ctx.attr.restore:
         fail("Cached group Restore requires its own Restore action")
     if ctx.attr.cache_restore and not group and not ctx.attr.partition_contracts and (ctx.attr.entry_projects or ctx.attr.external_projects):
         fail("cache_restore requires whole-graph Build or a partition plan")
     per_partition = ctx.attr.automatic_restore and tc.is_windows
     per_partition = per_partition or (group_restore and not group_cached)
-    cached = ctx.attr.cache_restore and not per_partition
+
+    # Plain partitions share obj trees. Locked graphs also project the
+    # restored package store. Grouped contracts supply their own lock.
+    shared = ctx.attr.cache_restore and not per_partition and not group and not ctx.attr.package_lock
+    cached = ctx.attr.cache_restore and not per_partition and not shared
     if cached and not group_cached and (not ctx.attr.package_lock or ctx.attr.target != "Build" or tc.is_windows or
                                         ctx.attr.bindings or ctx.attr.packages or ctx.attr.input_paths or ctx.attr.restore or
-                                        ctx.attr.share_restore or ctx.attr.retain_intermediates):
+                                        ctx.attr.retain_intermediates):
         fail("cache_restore requires an ordinary POSIX Build with a synchronized package lock")
-    shared = ctx.attr.share_restore and not per_partition
-    if shared and (tc.is_windows or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.package_lock):
-        fail("share_restore requires ordinary POSIX partitions with plain synchronized SDK projects")
+    if shared and prepare and not ctx.attr.partition_contracts and not ctx.attr.project_inputs:
+        fail("cache_restore requires a partition plan for plain SDK projects")
+    if shared and (tc.is_windows or ctx.attr.restore or ctx.attr.bindings or ctx.attr.packages or ctx.attr.target != "Build" or ctx.attr.retain_intermediates):
+        fail("cache_restore requires ordinary POSIX partitions with plain synchronized SDK projects")
     if prepare and (per_partition or (tc.is_windows and ctx.attr.optional_restore)):
         return struct(skip_prepare = True)
     if prepare and (ctx.attr.external_projects or (ctx.attr.entry_projects and not ctx.attr.restore_partition)):
@@ -209,11 +213,11 @@ def _resolve_restore_plan(ctx, tc, runner, prepare, group):
     base_contract = group.contract_file if group else ctx.file.contract
     selection = None if prepare and group else select_projects(ctx, [dep[MSBuildGraphInfo] for dep in ctx.attr.external_projects], tc, group = group)
     contract = selection.contract if selection else base_contract
-    scope = _restore_outputs(ctx) if prepare and not group_cached and (cached and ctx.attr.project_packages or shared and not selection) else None
+    scope = _restore_outputs(ctx, shared) if prepare and not group_cached and (cached and ctx.attr.project_packages or shared and not selection) else None
     restore = (None if prepare else ctx.attr.partition_assets) if shared or cached else ctx.attr.restore
-    prepared = restore[MSBuildGraphRestoreInfo] if restore else None
+    prepared = restore[_MSBuildGraphRestoreInfo] if restore else None
     if shared and not prepare and (not selection or not prepared):
-        fail("share_restore requires a partition plan")
+        fail("cache_restore requires a partition plan")
     restore_inputs = depset()
     restore_root = "-"
     if prepared and getattr(prepared, "scope", None):
@@ -299,7 +303,7 @@ def _register_graph(ctx, prepare):
     group = _group_contract(ctx, tc)
     partial_output_layouts = _partial_output_layouts(ctx, group) if not prepare else False
     if MSBuildCompileMembershipInfo in ctx.attr.contract and (ctx.attr.target != "Build" or prepare and not (group and ctx.attr.cache_restore)):
-        fail("compile_membership contracts require an ordinary Build target")
+        fail("membership contracts require an ordinary Build target")
     runner = ctx.attr.runner[DefaultInfo].files.to_list()
     if len(runner) != 1:
         fail("runner must provide one graph runner payload")
@@ -412,7 +416,7 @@ def _register_graph(ctx, prepare):
             if (file.is_source or file.is_directory or file.extension != "cs" or not file.path.startswith("bazel-out/") or
                 not relative.endswith(".cs") or relative not in build_inputs or not mapped_compile.pop(relative, None) or relative in coverage_sources or
                 any([part.startswith(".") or part.lower() in ["external", "bazel-out", "bin", "obj"] for part in relative.split("/")])):
-                fail("share_restore input_paths requires unique generated C# project inputs: " + relative)
+                fail("cache_restore input_paths requires unique generated C# project inputs: " + relative)
             if prepare or relative in selection.excluded:
                 continue
             remapped.append((file, relative))
@@ -494,8 +498,8 @@ def _restore_action(ctx):
     action = _register_graph(ctx, prepare = True)
     base_contract = action.plan.base_contract if hasattr(action.plan, "base_contract") else ctx.file.contract
     if action.plan.skip_prepare:
-        return [DefaultInfo(), MSBuildGraphRestoreInfo(directory = None, contract = base_contract, runner = action.runner[0], sdk = action.tc.sdk, sdk_identity = action.tc.sdk_identity)]
-    return [DefaultInfo(files = depset(action.layout.outputs)), OutputGroupInfo(runner = depset(action.runner)), MSBuildGraphRestoreInfo(directory = action.layout.output, scope = action.plan.scope, contract = base_contract, runner = action.runner[0], sdk = action.tc.sdk, sdk_identity = action.tc.sdk_identity)]
+        return [DefaultInfo(), _MSBuildGraphRestoreInfo(directory = None, contract = base_contract, runner = action.runner[0], sdk = action.tc.sdk, sdk_identity = action.tc.sdk_identity)]
+    return [DefaultInfo(files = depset(action.layout.outputs)), OutputGroupInfo(runner = depset(action.runner)), _MSBuildGraphRestoreInfo(directory = action.layout.output, scope = action.plan.scope, contract = base_contract, runner = action.runner[0], sdk = action.tc.sdk, sdk_identity = action.tc.sdk_identity)]
 
 def _build_action(ctx):
     action = _register_graph(ctx, prepare = False)
@@ -511,32 +515,14 @@ def _build_action(ctx):
         coverage_common.instrumented_files_info(ctx, source_attributes = ["srcs", "input_paths"], dependency_attributes = ["contract", "group", "external_projects"], extensions = ["cs"]),
     ]
 
-_COMMON_GRAPH_ATTRS = {
+# Supplied by ProjectSync or derived while declaring the partition plan.
+_GENERATED_ATTRS = {
     "automatic_restore": attr.bool(),
-    "cache_restore": attr.bool(),
-    "share_restore": attr.bool(),
-    "restore": attr.label(providers = [MSBuildGraphRestoreInfo]),
-    "contract": attr.label(allow_single_file = [".json"], mandatory = True),
-    "group": attr.label(providers = [ProjectGroupInfo], doc = "Group to select from a grouped Sync contract; defaults to the Sync target's root group."),
+    "restore": attr.label(providers = [_MSBuildGraphRestoreInfo]),
     "contract_json": attr.string(),
-    "runner": attr.label(default = Label("//tools/GraphBuild:runner"), cfg = "exec"),
-    "managed_sdk": attr.bool(),
-    "srcs": attr.label_list(allow_files = True),
     "srcs_from_contract": attr.bool(),
-    "bindings": attr.label_list(providers = [MSBuildBindingInfo], cfg = "exec"),
-    "input_paths": attr.label_keyed_string_dict(allow_files = True),
-    "packages": attr.label_list(allow_files = [".nupkg"]),
-    "package_lock": attr.label(providers = [MSBuildPackageLockInfo]),
-    "source_root": attr.string(),
     "automatic_sandbox_inputs": attr.bool(),
-    "_sandbox_inputs_setting": attr.label(default = Label("//msbuild:sandbox_inputs"), providers = [SandboxInputsSettingInfo]),
-    "_single_node_setting": attr.label(default = Label("//msbuild:single_node"), providers = [SingleNodeSettingInfo]),
-    "_dotnet_processor_count_setting": attr.label(default = Label("//msbuild:dotnet_processor_count"), providers = [DotnetProcessorCountSettingInfo]),
-    "_nuget_xmldoc_mode_setting": attr.label(default = Label("//msbuild:nuget_xmldoc_mode"), providers = [NugetXmldocModeSettingInfo]),
-    "sandbox_inputs": attr.bool(doc = "Direct source reads in a local Bazel sandbox for plain SDK or qualified locked partitions."),
-    "debug_source_root": attr.string(doc = "Opt-in absolute local source directory recorded in Debug PDBs for local debugging/hot reload. This changes metadata only; compilation still reads declared staged inputs."),
     "entry_projects": attr.string_list(doc = "Build the closure of these synchronized C# projects."),
-    "external_projects": attr.label_list(providers = [MSBuildGraphInfo], doc = "Prebuilt graph targets supplying project references."),
     "project_inputs": attr.string_list_dict(),
     "srcs_scoped": attr.bool(),
     "partition_contracts": attr.label(providers = [PartitionContractsInfo]),
@@ -545,10 +531,31 @@ _COMMON_GRAPH_ATTRS = {
     "restore_compile_inputs": attr.string_list(),
     "resolve_external_dependencies": attr.bool(),
     "reference_inputs": attr.bool(),
-    "project_outputs": attr.string_list_dict(),
     "runfiles_extras": attr.string_list_dict(),
     "runtime_copies": attr.string_list_dict(doc = "Possible copy-local products per configured runtime directory."),
     "project_artifacts": attr.string_list_dict(doc = "Reference and symbol paths per configured project, empty when absent."),
+}
+
+_COMMON_GRAPH_ATTRS = _GENERATED_ATTRS | {
+    "cache_restore": attr.bool(),
+    "contract": attr.label(allow_single_file = [".json"], mandatory = True),
+    "group": attr.label(providers = [ProjectGroupInfo], doc = "Group to select from a grouped Sync contract; defaults to the Sync target's root group."),
+    "runner": attr.label(default = Label("//tools/GraphBuild:runner"), cfg = "exec"),
+    "managed_sdk": attr.bool(),
+    "srcs": attr.label_list(allow_files = True),
+    "bindings": attr.label_list(providers = [MSBuildBindingInfo], cfg = "exec"),
+    "input_paths": attr.label_keyed_string_dict(allow_files = True),
+    "packages": attr.label_list(allow_files = [".nupkg"]),
+    "package_lock": attr.label(providers = [MSBuildPackageLockInfo]),
+    "source_root": attr.string(),
+    "_sandbox_inputs_setting": attr.label(default = Label("//msbuild:sandbox_inputs"), providers = [SandboxInputsSettingInfo]),
+    "_single_node_setting": attr.label(default = Label("//msbuild:single_node"), providers = [SingleNodeSettingInfo]),
+    "_dotnet_processor_count_setting": attr.label(default = Label("//msbuild:dotnet_processor_count"), providers = [DotnetProcessorCountSettingInfo]),
+    "_nuget_xmldoc_mode_setting": attr.label(default = Label("//msbuild:nuget_xmldoc_mode"), providers = [NugetXmldocModeSettingInfo]),
+    "sandbox_inputs": attr.bool(doc = "Direct source reads in a local Bazel sandbox for plain SDK or qualified locked partitions."),
+    "debug_source_root": attr.string(doc = "Opt-in absolute local source directory recorded in Debug PDBs for local debugging/hot reload. This changes metadata only; compilation still reads declared staged inputs."),
+    "external_projects": attr.label_list(providers = [MSBuildGraphInfo], doc = "Prebuilt graph targets supplying project references."),
+    "project_outputs": attr.string_list_dict(),
     "split_outputs": attr.bool(doc = "Publish Build assemblies separately and compose the full workspace on request."),
     "publish_outputs": attr.string_list_dict(),
     "retain_intermediates": attr.bool(doc = "Expose SDK intermediates in the intermediates output group."),
@@ -557,7 +564,7 @@ _COMMON_GRAPH_ATTRS = {
 }
 
 _BUILD_ATTRS = {
-    "partition_assets": attr.label(providers = [MSBuildGraphRestoreInfo]),
+    "partition_assets": attr.label(providers = [_MSBuildGraphRestoreInfo]),
     "skip_workspace": attr.bool(),
     "select_output_layouts": attr.bool(),
     "output_layouts": attr.string_list(doc = "Owned projects whose complete output directories are published."),
@@ -575,7 +582,7 @@ _msbuild_graph = rule(
     toolchains = [_TOOLCHAIN] + EXECUTION_TOOLCHAINS,
 )
 
-_msbuild_graph_restore = rule(
+graph_restore_rule = rule(
     implementation = _restore_action,
     attrs = _COMMON_GRAPH_ATTRS | _RESTORE_ATTRS,
     toolchains = [_TOOLCHAIN] + EXECUTION_TOOLCHAINS,
@@ -640,16 +647,59 @@ def _manual_attrs(attrs):
 def _restore_attrs(attrs):
     return _manual_attrs({key: value for key, value in attrs.items() if key not in _BUILD_ATTRS})
 
-def msbuild_graph(name, partitions = None, automatic_partitions = None, output_layouts = None, **kwargs):
-    """Build one graph or a set of named partitions sharing one runner.
+def _whole_graph(name, attrs, output_layouts, restore_compile_inputs = []):
+    attrs["select_output_layouts"] = output_layouts != None
+    attrs["output_layouts"] = output_layouts if output_layouts != None else []
+    attrs["srcs_from_contract"] = "srcs" not in attrs
+    if attrs.get("cache_restore"):
+        _declare_cached_restore(name, attrs, restore_compile_inputs)
+    _msbuild_graph(name = name, **attrs)
+
+def _declare_cached_restore(name, attrs, restore_compile_inputs, project_packages = {}):
+    restore_attrs = _restore_attrs(attrs)
+    restore_attrs.pop("entry_projects", None)
+    restore_attrs.pop("external_projects", None)
+    graph_restore_rule(name = name + "_restore", project_packages = project_packages, restore_compile_inputs = restore_compile_inputs, **restore_attrs)
+    attrs["partition_assets"] = ":" + name + "_restore"
+
+def msbuild_graph(name, contract, *, cache_restore = False, output_layouts = None, **kwargs):
+    """Build a JSON contract or a selected project group.
+
+    Args:
+      name: Graph target exposed to consumers.
+      contract: JSON file or msbuild_contract target.
+      cache_restore: Cache offline Restore separately for eligible groups and locked graphs.
+      output_layouts: Owned project paths to publish on split grouped builds. None keeps all.
+      **kwargs: Graph inputs, target, group selection and common Bazel attributes.
+    """
+    require_static(cache_restore = cache_restore)
+    for key in kwargs:
+        if key in _GENERATED_ATTRS or key in _BUILD_ATTRS:
+            fail("msbuild_graph does not accept %s. Use a synchronized app_graph or a project group." % key)
+    _whole_graph(name, dict(kwargs, contract = contract, cache_restore = cache_restore), output_layouts)
+
+def msbuild_graph_generated(name, partitions = None, automatic_partitions = None, output_layouts = None, prepared_restore = None, **kwargs):
+    """Internal entry point for ProjectSync-generated graph declarations.
 
     Args:
       name: Graph target exposed to consumers.
       partitions: Explicit project groups, "auto" for the synchronized plan, or None.
       automatic_partitions: Optional ownership dictionary supplied by ProjectSync.
-      output_layouts: Owned project paths whose complete output directories are published; None keeps all and [] keeps none. Requires split grouped Build.
-      **kwargs: Graph configuration and inputs supplied by ProjectSync.
+      output_layouts: Owned projects to publish on split grouped builds.
+      prepared_restore: Explicit Restore source and producer inputs.
+      **kwargs: Graph configuration and synchronized metadata.
     """
+    if prepared_restore != None:
+        restore_attrs = {key: kwargs[key] for key in ["runner", "contract", "managed_sdk", "bindings", "package_lock", "tags", "testonly", "target_compatible_with", "exec_compatible_with"] if key in kwargs}
+        graph_restore_rule(
+            name = name + "_restore",
+            optional_restore = True,
+            srcs = prepared_restore.sources,
+            input_paths = prepared_restore.input_paths,
+            **restore_attrs,
+        )
+        if not kwargs.get("debug_source_root"):
+            kwargs["restore"] = ":" + name + "_restore"
     require_static(partitions = partitions, cache_restore = kwargs.get("cache_restore"), entry_projects = kwargs.get("entry_projects"))
     if partitions != None:
         # These values control the target graph and the per-partition globs.
@@ -659,7 +709,6 @@ def msbuild_graph(name, partitions = None, automatic_partitions = None, output_l
             restore = kwargs.get("restore"),
             retain_intermediates = kwargs.get("retain_intermediates"),
             external_projects = kwargs.get("external_projects"),
-            share_restore = kwargs.get("share_restore"),
             project_references = kwargs.get("project_references"),
             shared_srcs = kwargs.get("shared_srcs"),
             project_compile_globs = kwargs.get("project_compile_globs"),
@@ -672,11 +721,6 @@ def msbuild_graph(name, partitions = None, automatic_partitions = None, output_l
             require_static(package_lock = kwargs.get("package_lock"))
     elif kwargs.get("entry_projects"):
         require_static(project_references = kwargs.get("project_references"), contract_json = kwargs.get("contract_json"))
-    kwargs.pop("srcs_scoped", None)
-    kwargs.pop("skip_workspace", None)
-    kwargs["select_output_layouts"] = output_layouts != None
-    kwargs["output_layouts"] = output_layouts if output_layouts != None else []
-    kwargs["srcs_from_contract"] = "srcs" not in kwargs
     if partitions == "auto":
         if kwargs.get("entry_projects") or kwargs.get("external_projects"):
             fail("partitions cannot be combined with entry_projects or external_projects")
@@ -696,26 +740,21 @@ def msbuild_graph(name, partitions = None, automatic_partitions = None, output_l
     shared_srcs = kwargs.pop("shared_srcs", None)
     project_compile_globs = kwargs.pop("project_compile_globs", {})
     contract_json = kwargs.pop("contract_json", "")
-    if targets != None and kwargs.get("cache_restore") and not kwargs.get("package_lock") and not kwargs.get("share_restore"):
-        kwargs["share_restore"] = True
-        kwargs["cache_restore"] = False
-    if kwargs.get("cache_restore"):
-        if targets and (entries or kwargs.get("external_projects")):
-            fail("cache_restore requires whole-graph Build or a partition plan")
-        restore_attrs = _restore_attrs(kwargs)
-        restore_attrs.pop("entry_projects", None)
-        restore_attrs.pop("external_projects", None)
-        _msbuild_graph_restore(name = name + "_restore", project_packages = project_packages if targets else {}, restore_compile_inputs = restore_compile_inputs, **restore_attrs)
-        kwargs["partition_assets"] = ":" + name + "_restore"
     if targets == None:
         if entries:
             kwargs["project_roots"] = [labels[path] for path in entries if path in labels]
             if contract_json:
                 kwargs["contract_json"] = contract_json
-        _msbuild_graph(name = name, **kwargs)
+        _whole_graph(name, kwargs, output_layouts, restore_compile_inputs)
         return
 
-    if kwargs.get("share_restore") and kwargs.get("input_paths"):
+    if output_layouts != None:
+        fail("output_layouts requires a split grouped Build")
+    kwargs["srcs_from_contract"] = "srcs" not in kwargs
+    shared = kwargs.get("cache_restore") and not kwargs.get("package_lock")
+    if kwargs.get("cache_restore") and not shared:
+        _declare_cached_restore(name, kwargs, restore_compile_inputs, project_packages)
+    if shared and kwargs.get("input_paths"):
         kwargs["restore_compile_inputs"] = restore_compile_inputs
     definitions_set = {path: True for path in kwargs.get("project_definitions", [])}
     project_inputs_map = kwargs.get("project_inputs", {})
@@ -723,11 +762,11 @@ def msbuild_graph(name, partitions = None, automatic_partitions = None, output_l
 
     # Disconnected groups have no common Restore work. Reuse each group's
     # selected contract and let Bazel cache its NuGet walk independently.
-    independent = kwargs.get("share_restore") and len(targets) > 1 and not any([
+    independent = shared and len(targets) > 1 and not any([
         part["external_projects"]
         for part in targets.values()
     ])
-    if kwargs.get("share_restore") and not independent:
+    if shared and not independent:
         partition_restore = _restore_attrs(kwargs)
         if shared_srcs != None and not kwargs.get("source_root") and not kwargs.get("input_paths"):
             # Glob-only sources belong to Build. Keep explicitly shared and project inputs even if a glob matches them.
@@ -736,7 +775,7 @@ def msbuild_graph(name, partitions = None, automatic_partitions = None, output_l
                 for path in paths:
                     scoped[path] = True
             partition_restore["srcs"] = sorted(scoped)
-        _msbuild_graph_restore(name = name + "_partition_restore", **partition_restore)
+        graph_restore_rule(name = name + "_partition_restore", **partition_restore)
         kwargs["partition_assets"] = ":" + name + "_partition_restore"
 
     # Project the authoritative contract once. Each Build keys only its own file.
@@ -777,7 +816,7 @@ def msbuild_graph(name, partitions = None, automatic_partitions = None, output_l
                 restore_attrs = dict(attrs, srcs = sorted(scoped))
             attrs["srcs"] = sorted(scoped | compile_sources)
         if independent:
-            _msbuild_graph_restore(name = target + "__restore", restore_partition = target, project_roots = roots, **_restore_attrs(restore_attrs))
+            graph_restore_rule(name = target + "__restore", restore_partition = target, project_roots = roots, **_restore_attrs(restore_attrs))
             attrs["partition_assets"] = ":" + target + "__restore"
         if attrs.get("srcs_scoped"):
             attrs["project_inputs"] = {}
@@ -789,17 +828,3 @@ def msbuild_graph(name, partitions = None, automatic_partitions = None, output_l
         project_outputs = kwargs["project_outputs"],
         **{key: kwargs[key] for key in ["tags", "visibility", "testonly", "target_compatible_with", "exec_compatible_with"] if key in kwargs},
     )
-
-def msbuild_graph_restore(name, **kwargs):
-    """Prepare Restore; generated optional Restore falls back on Windows.
-
-    Args:
-      name: Restore target name.
-      **kwargs: Graph configuration and inputs supplied by ProjectSync.
-    """
-
-    # Handwritten Restore and Build calls may share a synchronized attribute dict.
-    for key in ["project_references", "shared_srcs", "project_compile_globs", "contract_json"] + list(_BUILD_ATTRS):
-        kwargs.pop(key, None)
-    kwargs["srcs_from_contract"] = "srcs" not in kwargs
-    _msbuild_graph_restore(name = name, **kwargs)

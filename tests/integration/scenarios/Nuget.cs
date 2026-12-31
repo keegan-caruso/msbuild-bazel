@@ -34,7 +34,7 @@ internal sealed partial class Scenario
         Append("BUILD.bazel", $"""
 
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
-            msbuild_sync(name="sync", {settings}, package_lock="@nuget//:packages", package_build=True)
+            msbuild_sync(name="sync", {settings}, package_lock="@nuget//:packages", qualification="auto")
 
             """);
     }

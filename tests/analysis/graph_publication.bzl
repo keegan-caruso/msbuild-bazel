@@ -3,7 +3,7 @@
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "MSBuildPackageLockInfo", "msbuild_graph")
-load("//msbuild:graph.bzl", "MSBuildGraphInfo")
+load("//msbuild:graph.bzl", "MSBuildGraphInfo", "msbuild_graph_generated")
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 
 # Exercise the production metadata factory and the Sync boundary directly.
@@ -247,7 +247,7 @@ def _product_tests(name):
     msbuild_graph(name = "product_executable_consumer", contract = ":product_consumer_contract", external_projects = [":product_root"], **common)
     failure_test(name + "_external_executable", ":product_executable_consumer", "Expected matching external library reference and symbols for App/App.csproj|net11.0")
 
-    msbuild_graph(
+    msbuild_graph_generated(
         name = "product_ordinary",
         contract = "contract.json",
         runner = ":runner_payload",

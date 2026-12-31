@@ -19,7 +19,7 @@ internal sealed partial class Scenario
 
         const string declarations = """
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_project_group")
-            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract")
 
             LEFT_DEPS = [":leaf"]
 
@@ -59,21 +59,19 @@ internal sealed partial class Scenario
                 deps = [":left", ":right"],
             )
 
-            msbuild_sync(
+            msbuild_contract(
                 name = "scoped",
                 group = ":app",
                 mappings = "mappings.json",
-                contract_only = True,
-                package_build = False,
+                qualification = "none",
             )
 
-            msbuild_sync(
+            msbuild_contract(
                 name = "control",
                 projects = ["App/App.csproj"],
                 srcs = glob(["App/*", "Leaf/*", "Left/*", "Right/*"]) + ["Directory.Build.props", "GroupRefs.props"],
                 mappings = "mappings.json",
-                contract_only = True,
-                package_build = False,
+                qualification = "none",
             )
 
             """;
@@ -200,7 +198,7 @@ internal sealed partial class Scenario
         Diamond();
         Write(BuildFile, """
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_project_group")
-            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract")
 
             msbuild_project_group(name = "leaf", projects = ["Leaf/Leaf.csproj"], framework = "net11.0",
                 srcs = glob(["Leaf/*"]))
@@ -211,15 +209,14 @@ internal sealed partial class Scenario
             msbuild_project_group(name = "app", projects = ["App/App.csproj"], framework = "net11.0",
                 srcs = glob(["App/*"]), deps = [":left", ":right"], executable_projects = ["App/App.csproj"])
 
-            msbuild_sync(name = "membership", group = ":app", contract_only = True,
-                package_build = False, compile_membership = True)
+            msbuild_contract(name = "membership", group = ":app", qualification = "membership")
             msbuild_graph(name = "member_build", contract = ":membership", group = ":left", cache_restore = True)
             msbuild_graph(name = "invalid_pack", contract = ":membership", group = ":left", target = "Pack",
                 srcs = glob(["Left/*", "Leaf/*"]))
 
             """);
         CheckGroupActions("//:membership", "+group_contracts", "app", "leaf", "left", "right");
-        Contains(Fails("build", "//:invalid_pack", "--jobs=1"), "compile_membership contracts require an ordinary Build target");
+        Contains(Fails("build", "//:invalid_pack", "--jobs=1"), "membership contracts require an ordinary Build target");
 
         string leftContract = GroupContract("membership", "left");
         string digest = Hash(leftContract);

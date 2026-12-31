@@ -2,8 +2,8 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
-load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_output", "msbuild_graph_test")
-load("//msbuild:graph.bzl", "msbuild_graph_runner")
+load("//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_output", "msbuild_graph_test")
+load("//msbuild:graph.bzl", "msbuild_graph_generated", "msbuild_graph_runner")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
 load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "failure_test", "paths", "request")
 
@@ -230,10 +230,10 @@ def partitions_tests(name, common):
     msbuild_toolchain(name = "osx_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":sdk_files", runtime_identifier = "osx-arm64", tags = ["manual"])
     native.toolchain(name = "osx_toolchain", toolchain = ":osx_sdk", toolchain_type = "//msbuild:toolchain_type", tags = ["manual"])
     msbuild_graph_runner(name = "osx_runner", tags = ["manual"])
-    msbuild_graph(
+    msbuild_graph_generated(
         name = "auto_sandbox_graph",
         partitions = groups,
-        share_restore = True,
+        cache_restore = True,
         automatic_sandbox_inputs = True,
         **dict(boundary, source_root = "", runner = ":osx_runner", split_outputs = False),
     )
@@ -284,7 +284,7 @@ def partitions_tests(name, common):
         source_root = "",
         runner = ":adapter_runner",
         split_outputs = False,
-        share_restore = True,
+        cache_restore = True,
         sandbox_inputs = True,
         partitions = {"app": [app], "lib": [lib]},
         project_inputs = {app: [app, "src/App/Mapped.cs"], lib: [lib]},
@@ -293,18 +293,18 @@ def partitions_tests(name, common):
         project_outputs = {app + "|net10.0": ["app", "App.dll", "Exe"], lib + "|net10.0": ["lib", "Library.dll", "Library"]},
         project_artifacts = {lib + "|net10.0": ["obj/ref/Library.dll", "lib/Library.pdb"]},
     )
-    msbuild_graph(name = "mapped_shared", input_paths = {":produced_cs": "src/App/Mapped.cs"}, **mapped)
+    msbuild_graph_generated(name = "mapped_shared", input_paths = {":produced_cs": "src/App/Mapped.cs"}, **mapped)
     failure_test(name + "_sandbox_shared_mapping", ":mapped_shared_partition_restore", "requires unique generated C# project inputs")
     mapped["restore_compile_inputs"] = ["src/App/Mapped.cs"]
-    msbuild_graph(name = "mapped", input_paths = {":produced_cs": "src/App/Mapped.cs"}, **mapped)
+    msbuild_graph_generated(name = "mapped", input_paths = {":produced_cs": "src/App/Mapped.cs"}, **mapped)
     analysis_test(
         name = name + "_sandbox_generated_input",
         targets = {"app": ":mapped__app", "lib": ":mapped__lib", "restore": ":mapped_partition_restore"},
         impl = _sandbox_generated_input,
     )
-    msbuild_graph(name = "mapped_source", input_paths = {"Source.cs": "src/App/Mapped.cs"}, **mapped)
+    msbuild_graph_generated(name = "mapped_source", input_paths = {"Source.cs": "src/App/Mapped.cs"}, **mapped)
     failure_test(name + "_sandbox_source_mapping", ":mapped_source__app", "requires unique generated C# project inputs")
-    msbuild_graph(
+    msbuild_graph_generated(
         name = "cpu_graph",
         partitions = groups,
         sandbox_inputs = True,
@@ -322,7 +322,7 @@ def partitions_tests(name, common):
         config_settings = {str(Label("//msbuild:dotnet_processor_count")): "1"},
         impl = lambda env, target: _processor_budget(env, target, "1"),
     )
-    msbuild_graph(
+    msbuild_graph_generated(
         name = "unified_restore_graph",
         partitions = groups,
         cache_restore = True,
@@ -333,10 +333,10 @@ def partitions_tests(name, common):
         targets = {"restore": ":unified_restore_graph_partition_restore", "app": ":unified_restore_graph__app"},
         impl = _unified_cache_restore_package_free,
     )
-    msbuild_graph(
+    msbuild_graph_generated(
         name = "independent",
         partitions = groups,
-        share_restore = True,
+        cache_restore = True,
         shared_srcs = [],
         project_compile_globs = {"App.csproj": ["Source*.cs"]},
         **dict(boundary, source_root = "", project_references = {"App.csproj": [], "Library.csproj": []}, project_inputs = {"App.csproj": ["App.csproj"], "Library.csproj": ["Library.csproj"]}, runtime_copies = {}),
@@ -354,10 +354,10 @@ def partitions_tests(name, common):
         targets = {"restore": ":independent__app__restore", "app": ":independent__app", "project": ":part_project", "file": ":part_file", "directory": ":part_directory"},
         impl = _independent_partition,
     )
-    msbuild_graph(
+    msbuild_graph_generated(
         name = "connected_shared_globs",
         partitions = groups,
-        share_restore = True,
+        cache_restore = True,
         shared_srcs = ["launcher-template.txt"],
         project_compile_globs = {"App.csproj": ["Source*.cs", "launcher-template.txt"]},
         **dict(boundary, source_root = "", project_inputs = {"App.csproj": ["App.csproj"], "Library.csproj": ["Library.csproj"]}),
@@ -367,20 +367,20 @@ def partitions_tests(name, common):
         targets = {"restore": ":connected_shared_globs_partition_restore", "app": ":connected_shared_globs__app"},
         impl = _connected_shared_restore_globs,
     )
-    msbuild_graph(
-        name = "both_restore_modes",
+    msbuild_graph_generated(
+        name = "locked_restore_bindings",
+        bindings = [":task_tool"],
         partitions = groups,
         cache_restore = True,
-        share_restore = True,
         package_lock = ":package_lock",
         **dict(boundary, source_root = "", split_outputs = False),
     )
     failure_test(
-        name + "_both_restore_modes",
-        ":both_restore_modes_partition_restore",
+        name + "_locked_restore_bindings",
+        ":locked_restore_bindings_restore",
         "cache_restore requires an ordinary POSIX Build with a synchronized package lock",
     )
-    msbuild_graph(name = "grouped", partitions = groups, automatic_partitions = {"ignored": ["Missing.csproj"]}, **dict(boundary, split_outputs = False))
+    msbuild_graph_generated(name = "grouped", partitions = groups, automatic_partitions = {"ignored": ["Missing.csproj"]}, **dict(boundary, split_outputs = False))
     locked = dict(
         cache_restore = True,
         package_lock = ":package_lock",
@@ -401,13 +401,13 @@ def partitions_tests(name, common):
         "packages": [".nuget/pkg/1/App.csproj"],
     }.items():
         target = "overlap_" + case
-        msbuild_graph(
+        msbuild_graph_generated(
             name = target,
             **dict(locked, project_packages = {project: [] for project in projects}),
         )
         failure_test(name + "_" + target, ":" + target + "_restore", "Overlapping Restore outputs")
 
-    msbuild_graph(name = "locked", **locked)
+    msbuild_graph_generated(name = "locked", **locked)
     analysis_test(name = name + "_locked_inputs", targets = {"app": ":locked__app", "lib": ":locked__lib", "restore": ":locked_restore"}, impl = _locked_inputs)
     analysis_test(
         name = name + "_nuget_xmldoc_mode_flag",
@@ -422,7 +422,7 @@ def partitions_tests(name, common):
         impl = lambda env, targets: _xmldoc_mode(env, targets, ""),
     )
     projects = ["App", "Left", "Right", "Leaf", "Spare"]
-    msbuild_graph(
+    msbuild_graph_generated(
         name = "diamond",
         partitions = {"app": ["App.csproj"], "branches": ["Left.csproj", "Right.csproj", "Spare.csproj"], "leaf": ["Leaf.csproj"]},
         project_outputs = {p + ".csproj|net10.0": [p, p + ".dll", "Library"] for p in projects},
@@ -453,12 +453,12 @@ def partitions_tests(name, common):
         reference_inputs = True,
         resolve_external_dependencies = True,
     )
-    msbuild_graph(
+    msbuild_graph_generated(
         name = "deep",
         project_artifacts = {p + ".csproj|net10.0": ["" if p == "App" else p + "/ref/" + p + ".dll", ""] for p in deep_projects},
         **deep_common,
     )
-    msbuild_graph(
+    msbuild_graph_generated(
         name = "deep_no_ref",
         project_artifacts = {p + ".csproj|net10.0": ["" if p in ["App", "Leaf"] else p + "/ref/" + p + ".dll", ""] for p in deep_projects},
         **deep_common,
@@ -475,11 +475,11 @@ def partitions_tests(name, common):
         impl = _deep_reference_inputs,
     )
     planned = dict(boundary, automatic_partitions = groups, split_outputs = False)
-    msbuild_graph(name = "automatic", partitions = "auto", **planned)
-    msbuild_graph(name = "ordinary", **planned)
-    msbuild_graph(name = "retained_auto", partitions = "auto", retain_intermediates = True, **planned)
-    msbuild_graph(name = "unsupported_auto", partitions = "auto", **dict(planned, project_references = {}))
-    msbuild_graph(name = "small", partitions = "auto", **dict(boundary, split_outputs = False))
+    msbuild_graph_generated(name = "automatic", partitions = "auto", **planned)
+    msbuild_graph_generated(name = "ordinary", **planned)
+    msbuild_graph_generated(name = "retained_auto", partitions = "auto", retain_intermediates = True, **planned)
+    msbuild_graph_generated(name = "unsupported_auto", partitions = "auto", **dict(planned, project_references = {}))
+    msbuild_graph_generated(name = "small", partitions = "auto", **dict(boundary, split_outputs = False))
     msbuild_graph_output(name = "small_ref", project = "Library.csproj", graph = ":small", artifact = "reference", tags = ["manual"])
     analysis_test(
         name = name + "_automatic_partitions",
@@ -510,7 +510,7 @@ def partitions_tests(name, common):
         },
         "PartitionReferences": {"App.csproj": ["Library.csproj"], "Library.csproj": []},
     })
-    msbuild_graph(
+    msbuild_graph_generated(
         name = "starlark_part",
         partitions = groups,
         contract_json = starlark_contract,
@@ -525,15 +525,15 @@ def partitions_tests(name, common):
         impl = _starlark_contracts,
         config_settings = FAKE_SDK_PLATFORM,
     )
-    msbuild_graph(
+    msbuild_graph_generated(
         name = "nested_partitions",
         partitions = groups,
         **dict(boundary, project_outputs = {"App.csproj|net10.0": ["app", "App.dll", "Exe"], "Library.csproj|net10.0": ["app/sub", "Library.dll", "Library"]}, runtime_copies = {}),
     )
     failure_test(name + "_nested_partitions", ":nested_partitions", "Nested project output directories")
     for prefix, attributes in [("", boundary), ("impl_", dict(boundary, project_artifacts = {"Library.csproj|net10.0": ["", "lib/Library.pdb"]}))]:
-        msbuild_graph(name = prefix + "producer", entry_projects = ["Library.csproj"], **attributes)
-        msbuild_graph(name = prefix + "consumer", entry_projects = ["App.csproj"], external_projects = [":" + prefix + "producer"], **attributes)
+        msbuild_graph_generated(name = prefix + "producer", entry_projects = ["Library.csproj"], **attributes)
+        msbuild_graph_generated(name = prefix + "consumer", entry_projects = ["App.csproj"], external_projects = [":" + prefix + "producer"], **attributes)
     msbuild_graph_layout(name = "external_layout", project = "App.csproj", graph = ":consumer", tags = ["manual"])
     msbuild_graph_test(name = "external_coverage_test", graph = ":consumer", project = "App.csproj", test_protocol = "mtp", test_coverage = "coverlet", tags = ["manual"])
     analysis_test(name = name + "_external_coverage", target = ":external_coverage_test", impl = _external_coverage, config_settings = FAKE_SDK_PLATFORM | {"//command_line_option:collect_code_coverage": True})
@@ -545,5 +545,5 @@ def partitions_tests(name, common):
         ("ambiguous_producer", ["App.csproj"], [":producer", ":impl_producer"], "Multiple producers"),
         ("invalid_external", ["App.csproj"], [":selected"], "same synchronized contract"),
     ]:
-        msbuild_graph(name = case, entry_projects = entries, external_projects = dependencies, **boundary)
+        msbuild_graph_generated(name = case, entry_projects = entries, external_projects = dependencies, **boundary)
         failure_test(name + "_" + case, ":" + case, message)

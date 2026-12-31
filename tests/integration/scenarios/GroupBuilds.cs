@@ -3,7 +3,7 @@ internal sealed partial class Scenario
     private const string GroupBuildDeclarations = """
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout",
                  "msbuild_project_group")
-            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract")
 
             msbuild_project_group(name = "leaf", projects = ["Leaf/Leaf.csproj"], framework = "net11.0",
                 srcs = glob(["Leaf/*"]))
@@ -14,8 +14,7 @@ internal sealed partial class Scenario
             msbuild_project_group(name = "app", projects = ["App/App.csproj"], framework = "net11.0",
                 srcs = glob(["App/*"]), deps = [":left", ":right"], executable_projects = ["App/App.csproj"])
 
-            msbuild_sync(name = "scoped", group = ":app", contract_only = True,
-                package_build = False, compile_membership = True)
+            msbuild_contract(name = "scoped", group = ":app", qualification = "membership")
 
             msbuild_graph(name = "leaf_build", contract = ":scoped", group = ":leaf", split_outputs = True)
             msbuild_graph(name = "left_build", contract = ":scoped", group = ":left", split_outputs = True,
@@ -26,8 +25,8 @@ internal sealed partial class Scenario
                 external_projects = [":left_build", ":right_build"])
 
             SOURCES = glob(["App/*", "Leaf/*", "Left/*", "Right/*"])
-            msbuild_sync(name = "whole_contract", projects = ["App/App.csproj"], srcs = SOURCES,
-                contract_only = True, package_build = False)
+            msbuild_contract(name = "whole_contract", projects = ["App/App.csproj"], srcs = SOURCES,
+                qualification = "none")
             msbuild_graph(name = "whole", contract = ":whole_contract", srcs = SOURCES,
                 project_outputs = {"App/App.csproj|net11.0": ["App/bin/Release/net11.0", "App.dll", "Exe"]})
             msbuild_graph_layout(name = "control", graph = ":whole", project = "App/App.csproj")
@@ -36,7 +35,7 @@ internal sealed partial class Scenario
 
             msbuild_graph(name = "missing", contract = ":scoped", group = ":app", split_outputs = True,
                 external_projects = [":left_build"])
-            msbuild_sync(name = "other_sync", group = ":left", contract_only = True, package_build = False)
+            msbuild_contract(name = "other_sync", group = ":left", qualification = "none")
             msbuild_graph(name = "other_leaf", contract = ":other_sync", group = ":leaf", split_outputs = True)
             msbuild_graph(name = "mismatch", contract = ":scoped", group = ":left", split_outputs = True,
                 external_projects = [":other_leaf"])
@@ -70,7 +69,7 @@ internal sealed partial class Scenario
         Contains(Fails("build", "//:app_build", "--jobs=1"), "Split group contracts require distinct assembly names");
         Write(BuildFile, GroupBuildDeclarations);
 
-        Replace(BuildFile, ", compile_membership = True", "");
+        Replace(BuildFile, "qualification = \"membership\"", "qualification = \"none\"");
         Replace("App/App.csproj", """<ProjectReference Include="../Right/Right.csproj" />""",
             """<ProjectReference Include="../Right/Right.csproj" Condition="'$(Configuration)' == 'Debug'" />""");
         Replace("App/Code.cs", "Left.Value() + Right.Value()", "Left.Value()");
@@ -192,7 +191,7 @@ internal sealed partial class Scenario
             .Replace("\"msbuild_project_group\")", "\"msbuild_project_group\", \"msbuild_graph_output\")")
             .Replace("projects = [\"App/App.csproj\"], framework", "projects = [\"App/App.csproj\", \"Extra/Extra.csproj\"], framework")
             .Replace("glob([\"App/*\"])", "glob([\"App/*\", \"Extra/*\"])")
-            .Replace(", compile_membership = True", "");
+            .Replace("qualification = \"membership\"", "qualification = \"none\"");
         Write(BuildFile, declarations + """
             msbuild_graph_output(name = "metadata", graph = ":app_build", path = "App/bin/Release/net11.0/App.deps.json")
             msbuild_graph_output(name = "copy_file", graph = ":app_build", path = "App/bin/Release/net11.0/Right.dll")
@@ -232,8 +231,8 @@ internal sealed partial class Scenario
             {"projectDefaults":{"referenceBoundary":true,"properties":{"DisableTransitiveProjectReferences":"true"}}}
             """);
         string declarations = GroupBuildDeclarations
-            .Replace("package_build = False, compile_membership = True", """package_build = False, mappings = "mappings.json" """)
-            .Replace("contract_only = True, package_build = False)", """contract_only = True, package_build = False, mappings = "mappings.json")""");
+            .Replace("qualification = \"membership\"", """qualification = "none", mappings = "mappings.json" """)
+            .Replace("qualification = \"none\")", """qualification = "none", mappings = "mappings.json")""");
         Write(BuildFile, declarations.Replace("split_outputs = True", "split_outputs = True, cache_restore = True"));
         VerifyGroupBuild("direct references with cached Restore", 2, "leaf_build", "left_build", "right_build", "app_build");
         const string leafReference = "bazel-bin/leaf_build.graph/files/Leaf/obj/Release/net11.0/ref/Leaf.dll";
@@ -283,15 +282,15 @@ internal sealed partial class Scenario
 
             var manifest = Convert.ToBase64String(SHA512.HashData(File.ReadAllBytes(archive)));
             string declarations = GroupBuildDeclarations
-                .Replace("""load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")""", $$"""
-                    load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+                .Replace("""load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract")""", $$"""
+                    load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract")
                     load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_package", "msbuild_package_lock")
                     msbuild_nuget_package(name = "number", package_id = "{{package}}", version = "{{version}}",
                         archive = "{{archive}}", archive_sha256 = "{{Hash(archive)}}", content_hash = "{{manifest}}")
                     msbuild_package_lock(name = "lock", packages = [":number"])
                     """)
-                .Replace("package_build = False, compile_membership = True", """package_lock = ":lock", mappings = "mappings.json" """)
-                .Replace("contract_only = True, package_build = False)", """contract_only = True, package_lock = ":lock", mappings = "mappings.json")""")
+                .Replace("qualification = \"membership\"", """package_lock = ":lock", mappings = "mappings.json" """)
+                .Replace("qualification = \"none\")", """package_lock = ":lock", mappings = "mappings.json")""")
                 .Replace("split_outputs = True", "split_outputs = True, cache_restore = True")
                 .Replace("""name = "whole", contract = ":whole_contract", srcs = SOURCES,""",
                     """name = "whole", contract = ":whole_contract", srcs = SOURCES, package_lock = ":lock",""");

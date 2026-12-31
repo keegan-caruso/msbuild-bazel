@@ -1,4 +1,4 @@
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_test", "msbuild_nuget_update", "msbuild_sync")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_test", "msbuild_nuget_update")
 
 exports_files(["global.json"])
 
@@ -28,10 +28,9 @@ SOURCES = [
     ],
 )
 
-msbuild_sync(
+msbuild_contract(
     name = "contract",
     srcs = SOURCES,
-    contract_only = True,
     mappings = "mappings.json",
     package_lock = "@nuget//:packages",
     projects = [

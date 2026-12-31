@@ -4,6 +4,7 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild:defs.bzl", "MSBuildProductInfo", "MSBuildRuntimeInfo", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_output", "msbuild_graph_test", "msbuild_layout", "msbuild_runtime", "msbuild_runtime_layout")
+load("//msbuild:graph.bzl", "msbuild_graph_generated")
 load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "failure_test", "paths", "request")
 
 def _publication(env, targets):
@@ -327,7 +328,7 @@ def layouts_tests(name, common):
         msbuild_graph_layout(name = case, graph = ":graph", tags = ["manual"], **attrs)
         failure_test(name + "_" + case, ":" + case, message)
     msbuild_graph_output(name = "file", graph = ":graph", path = "bin/Release/net10.0/App.dll", tags = ["manual"])
-    msbuild_graph(
+    msbuild_graph_generated(
         name = "split",
         split_outputs = True,
         project_outputs = {"App.csproj|net10.0": ["bin", "App.dll", "Exe"]},
@@ -340,7 +341,7 @@ def layouts_tests(name, common):
         ("implicit", ["App.deps.json"]),
     ]:
         target = "duplicate_metadata_" + suffix
-        msbuild_graph(
+        msbuild_graph_generated(
             name = target,
             split_outputs = True,
             project_outputs = {"App.csproj|net10.0": ["app", "App.dll", "Exe"]},
@@ -350,7 +351,7 @@ def layouts_tests(name, common):
         )
         msbuild_graph_binary(name = target + "_app", graph = ":" + target, project = "App.csproj", native_runfiles = True, tags = ["manual"])
         failure_test(name + "_" + target, ":" + target + "_app", "Invalid or duplicate runfile metadata")
-    msbuild_graph(
+    msbuild_graph_generated(
         name = "selected",
         split_outputs = True,
         project_outputs = {"App.csproj|net10.0": ["app", "App.dll", "Exe"], "Sibling.csproj|net10.0": ["sibling", "Sibling.dll", "Library"], "Lib.csproj|net10.0": ["lib", "Lib.dll", "Library"]},
@@ -376,7 +377,7 @@ def layouts_tests(name, common):
         ("ref_copy", ["obj/ref/App.dll"], "Expected a declared implementation or symbol"),
         ("shadow_copy", ["app/App.dll"], "Conflicting runtime copy"),
     ]:
-        msbuild_graph(
+        msbuild_graph_generated(
             name = case,
             split_outputs = True,
             project_outputs = {"App|net10.0": ["app", "App.dll", "Exe"]},

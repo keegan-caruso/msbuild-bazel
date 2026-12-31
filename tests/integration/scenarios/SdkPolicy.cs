@@ -121,7 +121,7 @@ internal sealed partial class Scenario
             nuget.lock(name="nuget", lockfile="//:nuget.lock.json")
             use_repo(nuget, "nuget")
             """);
-        Replace(BuildFile, "name = \"sync\",", "name = \"sync\", package_lock=\"@nuget//:packages\", package_build=True,");
+        Replace(BuildFile, "name = \"sync\",", "name = \"sync\", package_lock=\"@nuget//:packages\", qualification=\"auto\",");
         Bazel("run", "//:sync");
         QuickstartTargets();
         string[] combined = ["run", "@dotnet//:update", "--", "--bazel", wrapper, "--nuget-update", "//:update_packages", "--sync", "//:sync"];

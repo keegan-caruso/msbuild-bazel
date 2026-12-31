@@ -50,7 +50,7 @@ internal sealed partial class Scenario
         Check((string?)Json("App/packages.lock.json")["dependencies"]!["net10.0"]!["Microsoft.Extensions.Options"]!["type"] == "Transitive", "Options transitiveness");
         Write(LibraryProject, original);
         Write("mappings.json", """{"projectDefaults":{"referenceBoundary":true}}""");
-        DeclarePackageSync("""projects=["App/App.csproj","Library/Library.csproj"], package_inputs=[".editorconfig"], resolve_references=True, mappings="mappings.json" """);
+        DeclarePackageSync("""projects=["App/App.csproj","Library/Library.csproj"], package_inputs=[".editorconfig"], mappings="mappings.json" """);
         PackageSync(false);
         DeclarePackageTest("build", "App/App.csproj");
         var options = PackageOptions();
