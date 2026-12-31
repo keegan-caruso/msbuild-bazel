@@ -13,17 +13,6 @@ internal sealed partial class Qualification : BazelRunner
     const string Greeting = "Hello from MSBuild and Bazel";
     static readonly string[] QuickSources = ["Library/Message.cs", "App/Program.cs", "Tests/Program.cs"];
 
-    static string QuickWorkspace(string rules, string workspace)
-    {
-        CopyWorkspace(Combine(rules, "examples/quickstart"), workspace, excludeBuildOutputs: true);
-        var module = Combine(workspace, "MODULE.bazel");
-        var original = File.ReadAllText(module);
-        var pattern = new Regex("""(local_path_override\(\s*module_name\s*=\s*"rules_msbuild",\s*path\s*=\s*)"[^"]+"(?=\s*,)""");
-        Require(pattern.IsMatch(original), "Quickstart rules override not found");
-        File.WriteAllText(module, pattern.Replace(original, m => m.Groups[1].Value + Literal(rules), 1));
-        return workspace;
-    }
-
     static string Invoke(ProcessStartInfo command, string? log = null, int timeout = 900)
     {
         command.RedirectStandardInput = command.RedirectStandardOutput = command.RedirectStandardError = true;
@@ -38,12 +27,11 @@ internal sealed partial class Qualification : BazelRunner
         string? phase = crossHost ? args.FirstOrDefault() : null;
         if (crossHost && phase is not ("seed" or "action")) throw new ArgumentException("Expected seed or action");
         var options = new Options(crossHost ? args[1..] : args);
-        string Required(string name) => options.Value(name) ?? throw new ArgumentException("--" + name + " is required");
-        var rules = Required("rules");
-        var revision = Required(crossHost ? "revision" : "expected-revision");
-        var nonce = crossHost ? Required("nonce") : null;
+        var rules = options.Required("rules");
+        var revision = options.Required(crossHost ? "revision" : "expected-revision");
+        var nonce = crossHost ? options.Required("nonce") : null;
         var seed = crossHost ? options.Value("seed") : null;
-        var launcher = crossHost ? null : GetFullPath(Required("bazel"));
+        var launcher = crossHost ? null : GetFullPath(options.Required("bazel"));
         var cache = options.Value(crossHost ? "acquisition" : "repository-cache");
         var output = options.Paths(1).Single();
         if (phase == "action" && !File.Exists(seed)) throw new ArgumentException("--seed is required for action and must name an existing report");
@@ -61,7 +49,7 @@ internal sealed partial class Qualification : BazelRunner
         }
 
         Fresh(output);
-        var workspace = QuickWorkspace(rules, Combine(output, crossHost ? "workspace" : "quickstart"));
+        var workspace = WorkspaceFixtures.QuickstartWorkspace(rules, Combine(output, crossHost ? "workspace" : "quickstart"));
         if (crossHost)
             foreach (var path in QuickSources)
                 File.AppendAllText(Combine(workspace, path), $"\n// Qualification nonce: {nonce}\n");
@@ -107,7 +95,7 @@ internal sealed partial class Qualification : BazelRunner
         };
         ProcessStartInfo BazelCommand(string[] command)
         {
-            if (crossHost) return RecoveryTools.Bazel(rules, workspace, command);
+            if (crossHost) return BazelRunner.Command(rules, workspace, command);
             var start = new ProcessStartInfo(launcher!, command) { WorkingDirectory = workspace };
             start.Environment["USE_BAZEL_VERSION"] = QuickBazel;
             return start;
@@ -121,13 +109,7 @@ internal sealed partial class Qualification : BazelRunner
             if (step == "edit")
             {
                 message += " (edited)";
-                foreach (var source in QuickSources)
-                {
-                    var path = Combine(workspace, source);
-                    var text = File.ReadAllText(path);
-                    Require(text.Contains(Greeting), "Missing greeting in " + path);
-                    File.WriteAllText(path, text.Replace(Greeting, message));
-                }
+                foreach (var source in QuickSources) EditFile(Combine(workspace, source), Greeting, message, all: true);
             }
             if (!crossHost) server.Phase = step;
             string[] startup = ["--ignore_all_rc_files", "--host_jvm_args=-Xmx1024m",
