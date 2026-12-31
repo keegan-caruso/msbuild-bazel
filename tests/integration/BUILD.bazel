@@ -232,6 +232,12 @@ integration(
 )
 
 integration(
+    name = "traversal_contracts",
+    fixture = "traversal",
+    platforms = UNIX,
+)
+
+integration(
     name = "traversal",
     fixture = "traversal",
     helpers = ["CompilationLog.cs.txt"],
@@ -397,6 +403,7 @@ test_suite(
         ":solutions",
         ":source_globs",
         ":source_sdk",
+        ":traversal_contracts",
         ":visual_basic",
         ":workspace_sdk",
         "//tests/suites:design_time",

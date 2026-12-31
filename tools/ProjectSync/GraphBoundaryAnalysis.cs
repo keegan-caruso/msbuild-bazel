@@ -288,7 +288,7 @@ internal static class GraphBoundaryAnalysis
     {
         var project = node.ProjectInstance;
         var obj = Path.Combine(Path.GetDirectoryName(project.FullPath)!, "obj");
-        return project.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
+        return (project.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) || GraphProjectKind.IsTraversal(project)) &&
             project.GetPropertyValue("ProjectAssetsFile") == Path.Combine(obj, "project.assets.json") &&
             project.GetPropertyValue("MSBuildProjectExtensionsPath").TrimEnd('/', '\\') == obj;
     }

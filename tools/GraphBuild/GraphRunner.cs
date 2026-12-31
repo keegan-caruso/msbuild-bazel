@@ -14,7 +14,8 @@ internal static class GraphRunner
         rawContract = options.ApplyArguments(rawContract);
         if (options.ManagedSdk && (rawContract.NativeAot ||
             rawContract.Properties.Any(pair => pair.Key.Equals("PublishAot", StringComparison.OrdinalIgnoreCase) && pair.Value.Equals("true", StringComparison.OrdinalIgnoreCase)) ||
-            rawContract.Projects.Keys.Any(path => !path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))))
+            rawContract.Projects.Keys.Any(path => !path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) &&
+                !path.EndsWith(".proj", StringComparison.OrdinalIgnoreCase))))
         {
             throw new InvalidDataException("managed_sdk requires C# projects without NativeAOT. Set managed_sdk = False for a full SDK.");
         }

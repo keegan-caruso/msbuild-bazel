@@ -50,8 +50,8 @@ internal static class GraphStarlarkEmitter
 
         var runtimeCopies = CollectRuntimeCopies(runtimeOutputs, artifacts, qualified.DependencyCopies);
         var runfiles = CollectRunfiles(evaluated, qualified, runtimeOutputs);
-        var managedSdk = !contract.NativeAot && graph.ProjectNodes.All(node =>
-            node.ProjectInstance.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase));
+        var managedSdk = !contract.NativeAot && runtimeOutputs.Count > 0 && graph.ProjectNodes.All(node =>
+            node.ProjectInstance.FullPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) || GraphProjectKind.IsTraversal(node.ProjectInstance));
 
         var (selectionArguments, automaticBuild) = RenderSelectionArguments(
             evaluated, qualified, selection.Contract, sources, selection.Partition, selection.Plan, options);
