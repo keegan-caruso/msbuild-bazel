@@ -3,8 +3,48 @@ name: Fast unit tests
 on:
   pull_request:
     branches: [main]
+    # Keep in sync with //tests/suites:fast_unit_tests and its Bazel inputs.
+    paths: &fast_unit_paths
+      - '.github/workflows/unit.yml'
+      - '.bazelignore'
+      - '.bazelrc'
+      - '.bazelversion'
+      - '.editorconfig'
+      - 'BUILD.bazel'
+      - 'MODULE.bazel'
+      - 'MODULE.bazel.lock'
+      - 'global.json'
+      # The selected classes share one compiled test assembly.
+      - 'tests/managed/**'
+      - 'tests/support/BUILD.bazel'
+      - 'tests/support/ProcessCapture.cs'
+      - 'tools/**/BUILD.bazel'
+      - 'tools/**/*.cs'
+      - 'tools/**/*.csproj'
+      - 'tools/*.props'
+      # Test data, launchers and SDK pins.
+      - 'scripts/build-apple-container-image.sh'
+      - 'scripts/managed.sh'
+      - 'scripts/release-native-tools.sh'
+      - 'scripts/run-apple-container.sh'
+      - 'scripts/toolchains.json'
+      - 'tests/integration/fixtures/worker/global.json'
+      - 'tests/suites/check_toolchain.sh'
+      - 'tests/suites/run_managed.sh'
+      # Bazel loads the registered test toolchains from tests/analysis.
+      - 'msbuild/**/BUILD.bazel'
+      - 'msbuild/**/*.bzl'
+      - 'tests/analysis/BUILD.bazel'
+      - 'tests/analysis/*.bzl'
+      - 'tests/source_sdk/BUILD.bazel'
+      - 'tests/source_sdk/*strip*.bzl'
+      - 'tests/suites/BUILD.bazel'
+      - 'tests/suites/*.bzl'
+      - 'tests/tooling/BUILD.bazel'
+      - 'tests/tooling/bazel_tests.bzl'
   push:
     branches: [main]
+    paths: *fast_unit_paths
 
 permissions:
   contents: read
