@@ -69,7 +69,7 @@ internal static class GraphBoundaryAnalysis
 
         // A build-time consumer cannot see evaluation results at Bazel analysis
         // time. Reuse the fallback receipt for an unsupported ordinary lock.
-        if (options.ContractOnly && options.GroupPlan is null && options.View?.DefaultPackageLock is not null && !selection.CachedPackages)
+        if (options.GroupPlan is null && options.View?.DefaultPackageLock is not null && !selection.CachedPackages)
         {
             groupRestoreEligible = false;
         }

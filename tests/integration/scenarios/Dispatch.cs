@@ -81,6 +81,7 @@ internal sealed partial class Scenario
             case "dynamic_sources": DynamicSources(); break;
             case "external_projects": ExternalProjects(); break;
             case "project_groups": ProjectGroups(); break;
+            case "providers": Providers(); break;
             case "group_qualification": GroupQualification(); break;
             case "group_builds": GroupBuilds(); break;
             case "group_recovery": GroupRecovery(); break;

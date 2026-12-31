@@ -392,6 +392,7 @@ test_suite(
         ":package_locks",
         ":package_sdks",
         ":project_groups",
+        ":providers",
         ":quickstart",
         ":solutions",
         ":source_globs",
@@ -408,6 +409,11 @@ integration(name = "package_sdks")
 integration(name = "external_projects")
 
 integration(name = "project_groups")
+
+integration(
+    name = "providers",
+    data = ["fixtures/providers/consumer.bzl"],
+)
 
 integration(
     name = "group_restore",
