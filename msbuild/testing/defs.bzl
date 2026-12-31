@@ -6,6 +6,7 @@ load("//msbuild/private:global_json.bzl", _global_json_sdk = "global_json_sdk")
 load("//msbuild/private:graph_artifacts.bzl", _workspace_selection_args = "workspace_selection_args")
 load("//msbuild/private:graph_execution.bzl", _run_staged_graph = "run_staged_graph")
 load("//msbuild/private:native_tools.bzl", _NATIVE_TOOLS = "NATIVE_TOOLS")
+load("//msbuild/private:providers.bzl", _MSBuildGraphRestoreInfo = "MSBuildGraphRestoreInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", _bootstrap_project = "bootstrap_project", _sdk_runner = "sdk_runner", _sdk_runtime = "sdk_runtime", _sdk_runtime_toolchain = "sdk_runtime_toolchain")
 load("//msbuild/private:sdk_components.bzl", _sdk_components = "sdk_components", _sdk_components_for_target = "sdk_components_for_target", _sdk_components_target = "sdk_components_target")
 load("//msbuild/private:sdk_identity.bzl", _RunnerSdkInfo = "RunnerSdkInfo")
@@ -17,6 +18,7 @@ load("//msbuild/private:shell_launcher.bzl", _SHELL_LAUNCHER_TOOLCHAINS = "SHELL
 visibility(["//:__pkg__", "//tests/..."])
 
 DOTNET_ISOLATED_ENV = _DOTNET_ISOLATED_ENV
+MSBuildGraphRestoreInfo = _MSBuildGraphRestoreInfo
 MSBuildSdkLayoutInfo = _MSBuildSdkLayoutInfo
 NATIVE_TOOLS = _NATIVE_TOOLS
 SHELL_TOOLCHAIN = _SHELL_TOOLCHAIN

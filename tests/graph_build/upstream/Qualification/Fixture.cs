@@ -22,7 +22,7 @@ internal static partial class Program
 
     static string Instrument(string original, string marker)
     {
-        const string start = "    msbuild_graph(\n", inputs = "        srcs = [";
+        const string start = "    msbuild_graph_generated(\n", inputs = "        srcs = [";
         var parts = original.Split(start);
         Require(parts.Length == 2 && !original.Contains(marker), "Expected one uninstrumented graph");
         return parts[0] + start + ReplaceOne(parts[1], inputs, inputs + "\"" + marker + "\",");

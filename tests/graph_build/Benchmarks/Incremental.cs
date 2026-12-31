@@ -54,10 +54,10 @@ internal sealed partial class Qualification
     {
         File.WriteAllText(Combine(root, "BUILD.bazel"), $$"""
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph")
-            load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract")
 
             SOURCES = ["global.json"] + glob(["{{projectPrefix}}*/*.cs", "{{projectPrefix}}*/*.csproj", "{{projectPrefix}}*/*.bin", "{{projectPrefix}}*/packages.lock.json"], allow_empty=True)
-            msbuild_sync(name="contract", projects=["{{projectPrefix + Entry}}"], srcs=SOURCES, mappings="mappings.json", contract_only=True{{(locked ? ", package_lock=\"@nuget//:packages\"" : "")}})
+            msbuild_contract(name="contract", projects=["{{projectPrefix + Entry}}"], srcs=SOURCES, mappings="mappings.json"{{(locked ? ", package_lock=\"@nuget//:packages\"" : "")}})
             msbuild_graph(name="graph", srcs=SOURCES, contract=":contract", managed_sdk=True{{(locked ? ", package_lock=\"@nuget//:packages\"" : "")}})
             """);
         return ["//:graph"];
@@ -73,13 +73,13 @@ internal sealed partial class Qualification
         string[] branches = [.. Enumerable.Range(0, sizes.Length).Select(i => $"branch{i}")];
         using var build = File.CreateText(Combine(root, "BUILD.bazel"));
         build.WriteLine("""
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_project_group", "msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_project_group", "msbuild_contract")
             """);
         // The original payloads are EmbeddedResources. Package-free Sync must
         // use content inputs for these projects and retain the original mappings.
-        string preparation = locked ? "package_lock=\"@nuget//:packages\", infer_references=True" : "package_build=False";
+        string preparation = locked ? "package_lock=\"@nuget//:packages\", qualification=\"inferred\"" : "qualification=\"none\"";
         build.WriteLine($"""
-            msbuild_sync(name="contract", group=":entry", contract_only=True, mappings="mappings.json", {preparation})
+            msbuild_contract(name="contract", group=":entry", mappings="mappings.json", {preparation})
             """);
         foreach (var (name, owned) in groups)
         {

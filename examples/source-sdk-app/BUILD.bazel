@@ -1,4 +1,4 @@
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_test", "msbuild_sync")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_test")
 
 exports_files(["global.json"])
 
@@ -13,15 +13,14 @@ SOURCES = ["global.json"] + glob(
     ],
 )
 
-msbuild_sync(
+msbuild_contract(
     name = "contract",
     srcs = SOURCES,
-    contract_only = True,
-    package_build = False,
     projects = [
         "App/App.csproj",
         "Tests/Tests.csproj",
     ],
+    qualification = "none",
 )
 
 msbuild_graph(

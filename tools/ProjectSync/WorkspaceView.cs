@@ -359,7 +359,7 @@ internal sealed class WorkspaceView : IDisposable
             if (Directory.EnumerateDirectories(source).Any(path => new[] { "build", "buildTransitive", "buildMultiTargeting", "content", "contentFiles" }
                 .Contains(Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)))
             {
-                throw new InvalidDataException("Graph sync package " + identity + " contains build/content assets; review the package inputs and set package_build = True for offline graph sync");
+                throw new InvalidDataException("Graph sync package " + identity + " contains build/content assets; review the package inputs and set qualification = \"auto\" for offline graph sync");
             }
         }
         return identities;

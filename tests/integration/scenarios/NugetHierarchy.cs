@@ -37,7 +37,7 @@ internal sealed partial class Scenario
             Append("BUILD.bazel", $"""
                 [msbuild_sync(name=name, {Pair},
                     srcs=glob(["App/*","Library/*","Tests/*","global.json","NuGet.Config"]),
-                    package_lock="@nuget//:packages", mappings="inferred.json", infer_references=infer,
+                    package_lock="@nuget//:packages", mappings="inferred.json", qualification="inferred" if infer else "auto",
                 ) for name, infer in [("full_sync",False),("inferred_sync",True)]]
 
                 """);

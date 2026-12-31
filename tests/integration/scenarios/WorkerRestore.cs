@@ -6,7 +6,7 @@ internal sealed partial class Scenario
     {
         Write(BuildFile, """
             load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
-            msbuild_sync(name="sync",projects=["P0/P0.csproj"],mappings="producer.json",package_build=True)
+            msbuild_sync(name="sync",projects=["P0/P0.csproj"],mappings="producer.json",qualification="auto")
             """ + "\n");
         Write("producer.json", """{"projectDefaults":{"preparedRestore":true}}""");
         void Producer(int value) => Write(WCode, $"public class P0 {{ public const int Value = {value}; }}\n");
@@ -21,7 +21,7 @@ internal sealed partial class Scenario
             load(":producer.generated.bzl", producer_graph="app_graph")
             producer_graph(name="producer")
             msbuild_graph_output(name="references",graph=":producer",path="P0/bin/Release/net10.0",directory=True)
-            msbuild_sync(name="sync",projects=["Use/Use.csproj"],mappings="consumer.json",package_build=True,build_inputs={":references":"refs"})
+            msbuild_sync(name="sync",projects=["Use/Use.csproj"],mappings="consumer.json",qualification="auto",build_inputs={":references":"refs"})
             """ + "\n");
         const string use = "Use/Use.csproj";
         Write(use, """
@@ -101,14 +101,12 @@ internal sealed partial class Scenario
 
         void VerifyCopies(bool inferCopies)
         {
-            // Explicit copies must also exercise the SDK selection enabled by package_build.
-            var options = inferCopies ? "resolve_references=True," : "";
             Write(BuildFile, $$"""
                 load("@rules_msbuild//msbuild:defs.bzl","msbuild_nuget_package","msbuild_package_lock")
                 load("@rules_msbuild//msbuild:sync.bzl","msbuild_sync")
                 msbuild_nuget_package(name="package",package_id="Fixture.Copy",version="1.0.0",archive="{{archive}}",archive_sha256="{{Hash(archive)}}",content_hash="{{Convert.ToBase64String(SHA512.HashData(File.ReadAllBytes(archive)))}}")
                 msbuild_package_lock(name="packages",packages=[":package"])
-                msbuild_sync(name="sync",package_build=True,{{options}}package_lock=":packages",projects=["P2/P2.csproj"],mappings="copies.json")
+                msbuild_sync(name="sync",qualification="auto",package_lock=":packages",projects=["P2/P2.csproj"],mappings="copies.json")
                 """ + "\n");
             const string root = ".nuget/fixture.copy/1.0.0/";
             var bindings = new JsonObject();

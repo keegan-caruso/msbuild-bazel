@@ -49,8 +49,7 @@ internal sealed partial class Scenario
         Append(BuildFile, """
             msbuild_project_group(name = "independent", projects = ["Independent/Independent.csproj"], framework = "net11.0",
                 srcs = glob(["Independent/*"]))
-            msbuild_sync(name = "standalone", group = ":independent", contract_only = True, compile_membership = True,
-                package_build = False)
+            msbuild_contract(name = "standalone", group = ":independent", qualification = "membership")
             msbuild_graph(name = "independent_build", contract = ":standalone", split_outputs = True)
             msbuild_graph_layout(name = "independent_delivery", graph = ":independent_build", project = "Independent/Independent.csproj")
             msbuild_graph_layout(name = "independent_control", graph = ":whole", project = "Independent/Independent.csproj")
@@ -81,7 +80,7 @@ internal sealed partial class Scenario
         Delivery("add-referenced-project", 7, 6, ["app_build", "extra_build"], independentLayouts);
 
         // An authored import requires ordinary scoped evaluation.
-        Replace(BuildFile, ", compile_membership = True", "");
+        Replace(BuildFile, "qualification = \"membership\"", "qualification = \"none\"");
         Replace(BuildFile, """framework = "net11.0",""", """framework = "net11.0", shared_srcs = ["Directory.Build.props"],""");
         Replace(BuildFile, "SOURCES = glob(", """SOURCES = ["Directory.Build.props"] + glob(""");
         Write(DirectoryProps, "<Project><PropertyGroup><DefineConstants>BASELINE</DefineConstants></PropertyGroup></Project>");

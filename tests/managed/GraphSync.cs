@@ -31,8 +31,9 @@ public sealed class GraphSync : GraphFixture
         Assert.DoesNotContain(inputs, p => p.EndsWith(".cs", StringComparison.Ordinal));
         Assert.Equal(15, restore["Outputs"]!.AsArray().Count);
         string facade = Read(Facade);
-        Assert.Contains("restore = \":\" + name + \"_restore\"", facade);
-        string section = facade.Split("msbuild_graph_restore(")[1].Split("    msbuild_graph(")[0];
+        Assert.Contains("msbuild_graph_generated(", facade);
+        Assert.DoesNotContain("msbuild_graph_restore", facade);
+        string section = facade.Split("prepared_restore = struct(")[1];
         Assert.Contains("restore.settings", section);
         Assert.DoesNotContain("Code.cs", section);
         Generate(null, [.. args, "--check"]);
@@ -42,7 +43,7 @@ public sealed class GraphSync : GraphFixture
         Write("mapping.json", "{}");
         Generate(null, args);
         Assert.Null(JsonNode.Parse(Read(Manifest))!["Restore"]);
-        Assert.DoesNotContain("msbuild_graph_restore", Read(Facade));
+        Assert.DoesNotContain("prepared_restore", Read(Facade));
     }
 
     [Fact]

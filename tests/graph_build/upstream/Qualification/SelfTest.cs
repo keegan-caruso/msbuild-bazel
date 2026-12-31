@@ -134,7 +134,7 @@ internal static partial class Program
         var artifact = Combine(temp, "test.graph");
         var workspace = Combine(artifact, "workspace");
         var generated = Combine(temp, Generated);
-        const string original = "    msbuild_graph(\n        srcs = [],\n    )";
+        const string original = "    msbuild_graph_generated(\n        srcs = [],\n    )";
         File.WriteAllText(generated, original);
         using (var edit = new GraphEdit(temp, "marker"))
         {

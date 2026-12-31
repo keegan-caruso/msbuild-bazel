@@ -143,10 +143,10 @@ public sealed class RestoreInputs : InputFixture
         Assert.Contains("Program.cs", inputs);
         Assert.Contains(App, inputs);
         string generated = Read(Declaration);
-        Assert.Contains("optional_restore = True", generated);
-        Assert.Contains("if not debug_source_root else None", generated);
+        Assert.Contains("Program.cs", generated.Split("prepared_restore = struct(")[1]);
         Sync(new { projectDefaults = new { preparedRestore = true } }, flags);
         Assert.DoesNotContain("Program.cs", Strings(Graph()["Restore"]!["Inputs"]));
+        Assert.DoesNotContain("Program.cs", Read(Declaration).Split("prepared_restore = struct(")[1]);
         var disabled = new { preparedRestore = false };
         foreach (object mapping in new[] { new { projectDefaults = disabled }, Mapping(App, disabled) })
         {

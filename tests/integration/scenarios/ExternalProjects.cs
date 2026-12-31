@@ -26,10 +26,10 @@ internal sealed partial class Scenario
             load(":graph.generated.bzl", "app_graph")
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_layout")
             app_graph(name="whole",split_outputs=True)
-            app_graph(name="leaf",split_outputs=True,entry_projects=["Leaf/Leaf.csproj"])
-            app_graph(name="left",split_outputs=True,entry_projects=["Left/Left.csproj"],external_projects=[":leaf"])
-            app_graph(name="right",split_outputs=True,entry_projects=["Right/Right.csproj"],external_projects=[":leaf"])
-            app_graph(name="top",split_outputs=True,entry_projects=["App/App.csproj"],external_projects=[":left",":right"])
+            app_graph(name="top", partitions={
+                "leaf": ["Leaf/Leaf.csproj"], "left": ["Left/Left.csproj"],
+                "right": ["Right/Right.csproj"], "top": ["App/App.csproj"],
+            })
             msbuild_graph_layout(name="control",graph=":whole",project="App/App.csproj")
             msbuild_graph_layout(name="delivery",graph=":top",project="App/App.csproj")
 
@@ -45,7 +45,7 @@ internal sealed partial class Scenario
         void Build(string name, int expected, params string[] changed)
         {
             string trace = Path.Combine(Temp, "external-" + name + ".json");
-            Bazel("build", "//:leaf", "//:left", "//:right", "//:top", "//:delivery", "//:control",
+            Bazel("build", "//:top", "//:delivery", "//:control",
                 "--output_groups=+diagnostics", "--execution_log_json_file=" + trace);
             Check(FileHashes("bazel-bin/control.layout").SequenceEqual(FileHashes("bazel-bin/delivery.layout")), name + " layout parity");
             Check(Run(Path.GetFullPath(Env("INTEGRATION_HOST"), runfiles), "bazel-bin/delivery.layout/App.dll").Trim() == expected.ToString(), name);
@@ -54,8 +54,8 @@ internal sealed partial class Scenario
             {
                 string graph = record["listedOutputs"]![0]!.ToString().Split(".graph/")[0].Split('/').Last();
                 if (graph == "whole") continue;
-                actions.Add(graph);
-                if (graph == "leaf") continue;
+                actions.Add(graph["top__".Length..]);
+                if (graph == "top__leaf") continue;
                 Check((int?)Json($"bazel-bin/{graph}.graph/report.json")["compilerTasks"] == 1, name + " compiler count");
                 Check(!record["inputs"]!.AsArray().Any(i => i!["path"]!.ToString().EndsWith("Leaf/Code.cs", StringComparison.Ordinal)), name + " leaked leaf source");
             }

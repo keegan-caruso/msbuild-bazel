@@ -98,28 +98,28 @@ Open `trace.json` in Perfetto or `chrome://tracing`. Look for `MSBuildSyncPrepar
 
 ### Build-time contracts
 
-In a development checkout, set `contract_only = True` to build a single JSON contract under `bazel-bin`. Bazel runs ProjectSync as a cacheable action and passes its output directly to GraphBuild. ProjectSync emits only JSON for this mode, including scoped group contracts. No launcher or source-tree publication is involved. Use this mode for a whole graph with known source and assembly paths, as in the [quick start](../examples/quickstart/BUILD.bazel).
+Use `msbuild_contract` to build a single JSON contract under `bazel-bin`. Bazel runs ProjectSync as a cacheable action and passes its output directly to GraphBuild. ProjectSync emits only JSON for this mode, including scoped group contracts. No launcher or source-tree publication is involved. Use this mode for a whole graph with known source and assembly paths, as in the [quick start](../examples/quickstart/BUILD.bazel).
 
 ```starlark
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_sync")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_contract")
 
 SOURCES = ["global.json", "App/App.csproj", "App/Program.cs"]
-msbuild_sync(name = "contract", projects = ["App/App.csproj"], srcs = SOURCES,
-             contract_only = True, package_build = False)
+msbuild_contract(name = "contract", projects = ["App/App.csproj"], srcs = SOURCES,
+             qualification = "none")
 msbuild_graph(name = "graph", contract = ":contract", srcs = SOURCES)
 msbuild_graph_binary(name = "app", graph = ":graph", assembly = "App/bin/Release/net11.0/App.dll")
 ```
 
 Declare a complete source snapshot in the main workspace root, including any imports and configuration. For [locked packages](../examples/catalog-web/BUILD.bazel), supply the same `package_lock` to both rules and keep the default offline package evaluation. Bazel cannot load an action-produced macro during analysis. Use explicit sync for generated project selectors, split outputs or partition plans.
 
-For a reviewed package-free C# graph, `compile_membership = True` makes Sync depend on Compile file paths. Keep `contract_only = True` and `package_build = False`, and pass the full source list to Build. Use this mode with `Microsoft.NET.Sdk` projects that use literal properties, ordinary project references and default C# globs or literal `Compile` items. ProjectSync rejects authored imports, custom targets, property expressions, mappings and any C# files used outside `Compile`. Additions and removals rerun contract preparation. Body edits rerun Build with the current source bytes, including its in-action Restore. Other configurations use content inputs for Sync by default.
+For a reviewed package-free C# graph, `qualification = "membership"` makes Sync depend on Compile file paths. Pass the full source list to Build. Use this mode with `Microsoft.NET.Sdk` projects that use literal properties, ordinary project references and default C# globs or literal `Compile` items. ProjectSync rejects authored imports, custom targets, property expressions, mappings and any C# files used outside `Compile`. Additions and removals rerun contract preparation. Body edits rerun Build with the current source bytes, including its in-action Restore. Other configurations use content inputs for Sync by default.
 
 ### Scoped project groups
 
 For a standard SDK-style C# graph, declare group ownership and direct dependencies in the root BUILD file. A group can own several projects on one target framework. Each group has a cacheable Sync action over its authored sources and declared dependency closure.
 
 ```starlark
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_project_group", "msbuild_sync")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_project_group", "msbuild_contract")
 
 COMMON = ["global.json", "Directory.Build.props"]
 
@@ -141,8 +141,7 @@ msbuild_project_group(
     executable_projects = ["App/App.csproj"],
 )
 
-msbuild_sync(name = "contract", group = ":application", contract_only = True,
-             package_build = False)
+msbuild_contract(name = "contract", group = ":application", qualification = "none")
 msbuild_graph(name = "graph", contract = ":contract", cache_restore = True)
 ```
 
@@ -153,14 +152,12 @@ Declare every project's authored inputs, including imports and shared configurat
 For offline qualification, include each project's native `packages.lock.json` in its group sources and supply the closed package inventory. On POSIX, ProjectSync automatically uses [reference inference](#reference-inference) for eligible groups with reviewed reference boundaries. Other supported groups qualify with a private Build of their declared closure, using the current source bytes. For example, a source generator referenced across groups needs a dependency on its owning group. Its consumers qualify with the generator's implementation.
 
 ```starlark
-msbuild_sync(name = "qualified", group = ":application", contract_only = True,
-             package_lock = "@nuget//:packages", mappings = "mappings.json")
-msbuild_sync(name = "strict_inference", group = ":application", contract_only = True,
-             package_lock = "@nuget//:packages", mappings = "mappings.json",
-             infer_references = True)
+msbuild_contract(name = "qualified", group = ":application", package_lock = "@nuget//:packages", mappings = "mappings.json")
+msbuild_contract(name = "strict_inference", group = ":application", package_lock = "@nuget//:packages", mappings = "mappings.json",
+             qualification = "inferred")
 ```
 
-The first target keys on source contents to support private compilation when needed. The second keys on Compile membership and requires every requested group's closure to pass the inference checks. If a dependency is inactive, its declared `.cs` files can fall outside the evaluated Compile set and cause strict inference to reject the closure. Leave `infer_references` unset for automatic qualification in this case. A native lock or source edit affects the owning group's action and the actions that include it. The SDK, mappings, package inventory, and Sync-level producer and tool bindings are shared inputs for all group actions under a Sync target. Use separate Sync roots for disconnected graphs with separate inventories or bindings.
+The first target keys on source contents to support private compilation when needed. The second keys on Compile membership and requires every requested group's closure to pass the inference checks. If a dependency is inactive, its declared `.cs` files can fall outside the evaluated Compile set and cause strict inference to reject the closure. Leave `qualification` unset for automatic qualification in this case. A native lock or source edit affects the owning group's action and the actions that include it. The SDK, mappings, package inventory, and Sync-level producer and tool bindings are shared inputs for all group actions under a Sync target. Use separate Sync roots for disconnected graphs with separate inventories or bindings.
 
 A package-free closure under a shared inventory can use the same inference and portable Restore. Declare a native lock for every project in the closure. Sync checks that offline Restore resolves no packages for those projects.
 
@@ -175,7 +172,7 @@ Select each group's contract and pass the matching direct group builds through `
 ```starlark
 load("@rules_msbuild//msbuild:defs.bzl",
      "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout",
-     "msbuild_project_group", "msbuild_sync")
+     "msbuild_project_group", "msbuild_contract")
 
 msbuild_project_group(
     name = "core",
@@ -199,8 +196,7 @@ msbuild_project_group(
     deps = [":library"],
 )
 
-msbuild_sync(name = "sync", group = ":application", contract_only = True,
-             package_build = False, compile_membership = True)
+msbuild_contract(name = "sync", group = ":application", qualification = "membership")
 
 msbuild_graph(name = "core_build", contract = ":sync", group = ":core", split_outputs = True)
 msbuild_graph(name = "library_build", contract = ":sync", group = ":library", split_outputs = True,
@@ -244,14 +240,25 @@ Run `bazel run //:sync` to publish `graph.generated.json` and `graph.generated.b
 | --- | --- |
 | `projects` | Workspace-relative `.csproj`/`.vbproj`/`.fsproj`/`.ilproj`/Traversal/NoTargets `.proj` paths, or one `.sln`/`.slnx` |
 | `srcs` | Complete authored workspace snapshot making preparation a cacheable `MSBuildSyncPrepare` action |
-| `contract_only` | Return the build-time JSON contract for `msbuild_graph` with `srcs` or `group` |
-| `group` | Root project group of a scoped Sync target. Requires `contract_only = True` |
+| `group` | Root project group on `msbuild_contract`. Supplies projects and sources |
 | `configuration`, `framework` | Default `Release`; optional entry target framework |
 | `inputs`, `build_inputs` | Single-file or directory-tree producer labels mapped to workspace paths (`build_inputs` supplies empty placeholders to Restore and real bytes to Build; requires `preparedRestore`) |
 | `package_lock`, `package_locks` | Closed NuGet inventories (including package SDKs: Traversal, NoTargets, IL, Arcade) |
-| `package_build`, `package_inputs` | Offline Restore/package evaluation (defaults on with a package lock, `srcs` or `group`); `package_inputs` declares extra task reads |
-| `resolve_references`, `infer_references` | Private qualification Build (default with `package_build`) or [inferred references](#reference-inference) for reviewed locked C# graphs |
+| `qualification` | Evaluation and compiler checks as described below |
+| `package_inputs` | Extra files read by reviewed package tasks |
 | `bindings`, `mappings` | Complete tool layouts bound to MSBuild properties; reviewed JSON contracts |
+
+Both Sync rules accept one `qualification` mode. The default is `"auto"` for contracts and for publishers with a package inventory or `srcs`. Other publishers default to `"none"`.
+
+| Mode | What ProjectSync does |
+| --- | --- |
+| `"none"` | Evaluate projects without offline Restore or compiler qualification |
+| `"restore"` | Run offline Restore without selecting compiler references |
+| `"auto"` | Run offline Restore and qualify references using a private Build or eligible group inference |
+| `"inferred"` | Require [reference inference](#reference-inference) with a default lock and declared sources on POSIX |
+| `"membership"` | Key [package-free C# contracts](#build-time-contracts) on source paths, without Restore. Only available on `msbuild_contract` |
+
+When upgrading, replace `msbuild_sync(contract_only = True)` with `msbuild_contract`. Replace `package_build = False` with `"none"`, Restore with `resolve_references = False` with `"restore"`, and explicit full qualification with `"auto"`. Use `"inferred"` for `infer_references` and `"membership"` for `compile_membership`. Remove the retired qualification and seeding cache options.
 
 **Solutions & globs:** One `.sln`/`.slnx` per target preserves config mappings, exclusions, and solution-only deps (`.slnf` and custom solution hooks unsupported). Flat C# globs stay membership-checked; to add/remove `.cs` files without resync, declare reviewed `compileGlobs` (`*.cs`, `**/*.cs`, `dir/*.cs`, `dir/**/*.cs`) in `mappings.json` (Compile-only; excludes `bin`, `obj`, `bazel-*`, hidden dirs; no symlinks, generated inputs, or nested Bazel packages; root projects need `NuGet.Config` and must exclude `bazel-*/**/*.cs`). Assembly `Reference` items must resolve inside the SDK, restored packages, or declared `inputs`.
 
@@ -325,7 +332,7 @@ For trusted WPF graphs with a managed entry, map each workspace-relative `.vcxpr
 
 Use `RestoreProjectStyle=Unknown` on native owners when NuGet would otherwise restore the owner directly. A project restored both directly and through a helper is ambiguous and fails validation.
 
-The updater runs `CppCliHelper` or `CppHelper` before verifying the digest. Commit `packages.PROJECT.lock.json`, dedicate the helper and assets directories to that project, and reuse the mappings for Sync with `package_build = True`. Only whole-graph `Build` supports these helpers.
+The updater runs `CppCliHelper` or `CppHelper` before verifying the digest. Commit `packages.PROJECT.lock.json`, dedicate the helper and assets directories to that project, and reuse the mappings for Sync with `qualification = "auto"`. Only whole-graph `Build` supports these helpers.
 
 NuGet's reference walk can run native `InitialTargets` even with `RestoreProjectStyle=Unknown`. For graphs with mapped helpers, Restore subprocesses expose `$(_BazelCppRestore)` as `true`. The desktop host sets it for standalone helper Restore requests (`CppHelper` and `CppCliHelper`), not `Build`. Gate reviewed build-only generators on the native owner and this marker. Declare any restore-only imports as inputs. Build clears the inherited marker and still requires empty output directories apart from verified helper files.
 
@@ -350,7 +357,6 @@ For a single-entry Windows x64 graph without temporary directories, bind `Deskto
 | `msbuild_graph_binary`, `msbuild_graph_test` | Run or test a `project` (add `framework` if multi-targeted) |
 | `msbuild_graph_layout`, `msbuild_graph_output` | Export one layout (`project`), merge configured layouts (`projects`), or export an owned file/tree |
 | `msbuild_runtime_layout`, `msbuild_layout`, `msbuild_runtime` | Compose shared frameworks/provenance and declare execution hosts |
-| `msbuild_graph_restore` | Prepared offline Restore for a matching graph contract, runner and SDK |
 | `msbuild_tool` | Bind complete task/native-tool layouts to MSBuild properties |
 | `msbuild_nuget_package`, `msbuild_package_lock` | Validate/extract acquired or Pack-produced packages and inventories |
 
@@ -394,18 +400,13 @@ Set `app_graph(name = "graph", split_outputs = True)` (Build only, unique non-ne
 
 ### External project dependencies
 
-Split plain single-configuration C# Build graphs across targets with `split_outputs = True`, `entry_projects`, and `external_projects`:
-
-```starlark
-app_graph(name = "library", entry_projects = ["Library/Library.csproj"], split_outputs = True)
-app_graph(name = "graph", entry_projects = ["App/App.csproj", "Tests/Tests.csproj"], external_projects = [":library"], split_outputs = True)
-```
+Use [scoped project groups](#scoped-project-groups) with `external_projects` for separate graph targets, or [partitions](#explicit-partitions) on a generated `app_graph`. These replace manual `entry_projects` selection. Regenerate checked-in macros after upgrading.
 
 Producers supply reference assemblies to compilation and implementations/symbols to runtime layouts, so body edits preserving reference bytes skip downstream recompilation. Requires matching contract and SDK; ineligible for solutions, multi-targeting, packages (unless using locked partitions), analyzer refs, or `retain_intermediates`.
 
 ### Explicit partitions
 
-Keep one `:graph` target while splitting compilation into `NAME__GROUP` actions (enables `split_outputs` automatically; omit `entry_projects`/`external_projects`):
+Keep one `:graph` target while splitting compilation into `NAME__GROUP` actions (enables `split_outputs` automatically):
 
 ```starlark
 app_graph(
@@ -414,17 +415,17 @@ app_graph(
 )
 ```
 
-Assign every synchronized project exactly once; Bazel rejects group cycles during analysis. Grouping changes need no resync.
+Use `cache_restore = True` for both package-free and locked partitions. It replaces `share_restore`. Assign every synchronized project exactly once; Bazel rejects group cycles during analysis. Grouping changes need no resync.
 
-- **`share_restore = True`:** Caches portable offline Restore across source edits for plain POSIX package-free graphs (independent groups restore separately; dependent groups share one Restore with per-project `obj` trees). Eligible uniform graphs run owned-only loads (`ownedOnly` in `report.json`).
+- **`cache_restore = True`:** Caches portable offline Restore across source edits for plain POSIX package-free graphs (independent groups restore separately; dependent groups share one Restore with per-project `obj` trees). Eligible uniform graphs run owned-only loads (`ownedOnly` in `report.json`).
 - **Transitive reference pruning:** With `DisableTransitiveProjectReferences=true` and eligible single-consumer closures, producers emit `references/*.json` and consumers report private indirect DLLs via `unused_inputs_list` so body/private API edits only refresh runtime layouts.
 - **Static/batch Restore:** Per-group Restore uses NuGet static graph evaluation on plain single-entry closures of ≥32 projects (opt out via `RestoreUseStaticGraphEvaluation = "false"` in `projectDefaults.properties`) or single-walk batch Restore on multi-root POSIX selections.
 
 ### Direct sandbox inputs
 
-Partitions stage inputs by default so Bazel can schedule them remotely. On a local macOS ARM64 or Linux ARM64/x64 executor, pass `--@rules_msbuild//msbuild:sandbox_inputs=true` to enable direct sandbox reads for eligible synchronized partitions with `share_restore = True` or `cache_restore = True`. Set `sandbox_inputs = True` on an individual graph to require direct local execution or `False` to force staging even when the flag is enabled.
+Partitions stage inputs by default so Bazel can schedule them remotely. On a local macOS ARM64 or Linux ARM64/x64 executor, pass `--@rules_msbuild//msbuild:sandbox_inputs=true` to enable direct sandbox reads for eligible synchronized partitions with `cache_restore = True`. Set `sandbox_inputs = True` on an individual graph to require direct local execution or `False` to force staging even when the flag is enabled.
 
-Direct execution requires a local symlink sandbox, disjoint project folders (including siblings such as `src/App` and `src/Lib`) and standard `bin`/`obj` directories. Custom targets, remote execution and Windows remain outside its scope. With `share_restore = True`, `input_paths` can map a generated `.cs` file to a synchronized compiler input that is neither shared nor used as a definition. The runner creates verified links at mapped paths and groups boundary files when the SDK needs adjacent assemblies. Partitions still exclude directory mappings, authored file remaps and remapped project definitions.
+Direct execution requires a local symlink sandbox, disjoint project folders (including siblings such as `src/App` and `src/Lib`) and standard `bin`/`obj` directories. Custom targets, remote execution and Windows remain outside its scope. For package-free partitions with `cache_restore = True`, `input_paths` can map a generated `.cs` file to a synchronized compiler input that is neither shared nor used as a definition. The runner creates verified links at mapped paths and groups boundary files when the SDK needs adjacent assemblies. Partitions still exclude directory mappings, authored file remaps and remapped project definitions.
 
 The runner verifies input links and post-build digests. It uses one MSBuild node (1 CPU / 1 GiB estimate) and honors `--@rules_msbuild//msbuild:dotnet_processor_count=1`.
 
@@ -437,7 +438,7 @@ Configure defaults in `mappings.json` under `partitioning`: `parallelism` (2, 1�
 
 ### Prepare Restore for a whole graph
 
-Use `msbuild_graph_restore` with a contract that lists all Restore inputs and outputs. Pass its label as `restore` to `msbuild_graph` and use the same runner, SDK and contract for both actions. Build supplies the compiler inputs and expands the workspace and SDK paths in the prepared files. Include every file that Restore reads, even if the compiler also reads it. Use `cache_restore` for locked partitions instead.
+Set `projectDefaults.preparedRestore` to `true` in the Sync mappings and regenerate `app_graph`. The generated graph declares the matching Restore action and passes its outputs to Build. Include every file that Restore reads, even if the compiler also reads it. Use `cache_restore` for locked partitions instead.
 
 When upgrading, remove the old `linux_stable_paths` argument from BUILD files and regenerate checked-in `graph.generated.bzl` files with [Sync](#sync). Linux graph actions use Bazel’s sandbox. SDK and native runtime producers retain their own toolchain requirements.
 
@@ -449,12 +450,12 @@ For partitioned Restore with per-project package lists, give each project a sepa
 
 #### Reference inference
 
-Set `msbuild_sync(..., infer_references = True)` with complete `srcs` or a declared `group`, a default `package_lock`, and `projectDefaults.referenceBoundary = true`. Sync keys `.cs` inputs on their paths. Build still compiles their contents and verifies the selected project references.
+Set `qualification = "inferred"` on `msbuild_sync` or `msbuild_contract` with complete `srcs` or a declared `group`, a default `package_lock`, and `projectDefaults.referenceBoundary = true`. Sync keys `.cs` inputs on their paths. Build still compiles their contents and verifies the selected project references.
 
 - For entry projects with no project references, include each native NuGet lock. Sync runs the SDK's compiler-reference resolution and copy-local targets. Package copy destinations are checked against their restored bytes.
 - For graphs with project references, set `DisableTransitiveProjectReferences = "true"` in the project or mapping properties. Eligible graphs use a single target framework. Single-entry graphs can also set `RestoreUseStaticGraphEvaluation = "true"` in mapping properties.
 
-Both modes require standard C# SDK projects and plain managed NuGet libraries. `Directory.Build.props` can supply unconditional literal settings for `OutputType`, `TargetFramework`, `UseAppHost`, `Nullable`, `ImplicitUsings`, `DisableTransitiveProjectReferences`, `LangVersion`, `NoWarn`, and `TreatWarningsAsErrors`. Leave `infer_references` unset to use full qualification for supported configurations with custom targets or package build assets.
+Both modes require standard C# SDK projects and plain managed NuGet libraries. `Directory.Build.props` can supply unconditional literal settings for `OutputType`, `TargetFramework`, `UseAppHost`, `Nullable`, `ImplicitUsings`, `DisableTransitiveProjectReferences`, `LangVersion`, `NoWarn`, and `TreatWarningsAsErrors`. Use `qualification = "auto"` to use full qualification for supported configurations with custom targets or package build assets.
 
 #### Partitioning a locked graph
 
@@ -613,7 +614,7 @@ platform(name = "restricted", parents = ["@platforms//host"], constraint_values 
 
 ## Graph caching
 
-Bazel owns all action caching (sync preparation, Restore, Build, Pack/Publish, and tests); a miss runs a fresh MSBuild graph. Configure a trusted AC/CAS endpoint with `--remote_cache=http://cache:9090 --remote_download_outputs=all` (add `--remote_upload_local_results=false` for read-only consumers). Windows builds and Sync run with the caller's permissions. Pass `infer_references` on `msbuild_sync` and all `app_graph` parameters after `debug_binlog` by name.
+Bazel owns all action caching (sync preparation, Restore, Build, Pack/Publish, and tests); a miss runs a fresh MSBuild graph. Configure a trusted AC/CAS endpoint with `--remote_cache=http://cache:9090 --remote_download_outputs=all` (add `--remote_upload_local_results=false` for read-only consumers). Windows builds and Sync run with the caller's permissions. Pass `qualification` on Sync targets and all `app_graph` parameters after `debug_binlog` by name.
 
 ## Local Debug source paths and watch
 

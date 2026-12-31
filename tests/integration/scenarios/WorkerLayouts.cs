@@ -90,7 +90,7 @@ internal sealed partial class Scenario
             referenceBoundary = true, documents = WorkerDocs(DirectoryTargets, hooks.Select(h => "Observe" + h).ToArray()) } });
         Write(BuildFile, """
             load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
-            msbuild_sync(name="sync",mappings="mappings.json",projects=["P2/P2.csproj"],srcs=glob(["P*/**","global.json","Directory.Build.*"]),package_build=True,resolve_references=True)
+            msbuild_sync(name="sync",mappings="mappings.json",projects=["P2/P2.csproj"],srcs=glob(["P*/**","global.json","Directory.Build.*"]),qualification="auto")
             """ + "\n");
         WorkerSync();
         Append(BuildFile, """
@@ -132,7 +132,7 @@ internal sealed partial class Scenario
             documents = WorkerDocs(DirectoryTargets, "RestoreWalkProbe", "RestoreRootProbe") } });
         Write(BuildFile, """
             load("@rules_msbuild//msbuild:sync.bzl", "msbuild_sync")
-            msbuild_sync(name="sync", projects=["P2/P2.csproj", "Other/Other.csproj"], mappings="mappings.json", package_build=True, resolve_references=True)
+            msbuild_sync(name="sync", projects=["P2/P2.csproj", "Other/Other.csproj"], mappings="mappings.json", qualification="auto")
             """ + "\n");
         var log = Bazel("run", "//:sync");
         foreach (var message in new[] { "WALK: P0", "WALK: P1", "ROOT: P2", "ROOT: Other" })

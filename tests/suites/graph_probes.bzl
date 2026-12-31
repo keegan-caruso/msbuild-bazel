@@ -1,6 +1,7 @@
 """Build synchronized fixture graphs in this invocation with the pinned SDK."""
 
 load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_graph_test")
+load("//msbuild:graph.bzl", "msbuild_graph_generated")
 load("//msbuild/testing:defs.bzl", "DOTNET_ISOLATED_ENV")
 load(":managed.bzl", "direct_probe")
 
@@ -102,8 +103,8 @@ def _static_restore():
         project_artifacts = {_project(n) + "|net11.0": [n + "/obj/Release/net11.0/ref/" + n + ".dll", _bin(n) + "/" + n + ".pdb"] for n in references},
         runtime_copies = {_bin(n): [_bin(child) + "/" + child + ext for child in children for ext in [".dll", ".pdb"]] for n, children in references.items() if children},
     )
-    msbuild_graph(name = "whole", split_outputs = True, **common)
-    msbuild_graph(
+    msbuild_graph_generated(name = "whole", split_outputs = True, **common)
+    msbuild_graph_generated(
         name = "grouped",
         partitions = {"app": [_project("App"), _project("Right")], "left": [_project("Left")], "libs": [_project(n) for n in leaf]},
         project_inputs = inputs,
