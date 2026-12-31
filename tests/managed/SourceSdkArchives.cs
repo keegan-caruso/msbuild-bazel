@@ -198,7 +198,10 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         foreach (var path in new[] { "compiler/dotnet", "compiler/host/fxr", "compiler/shared/core",
             "compiler/packs/Microsoft.AspNetCore.App.Ref/web", "ref/core", "runtime/core", "source host" })
             Write(path, path);
-        var pack = Run(Dotnet, [ArtifactRunner, "apphost-pack", "source host", "apphost/" + member], Root);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(PathOf("source host"), (UnixFileMode)0x1ed);
+        Write("request.json", JsonSerializer.Serialize(new { output = "apphost" }));
+        Write("params", JsonSerializer.Serialize(new { source = "source host", path = member }) + "\n");
+        var pack = Run(Dotnet, [ArtifactRunner, "layout", "request.json", "@params"], Root);
         Assert.True(pack.Code == 0, pack.Stderr);
         foreach (var kind in new[] { "file", "tree" })
         {

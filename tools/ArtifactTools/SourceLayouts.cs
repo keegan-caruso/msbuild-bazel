@@ -23,7 +23,6 @@ internal static class SourceLayouts
             });
             root.Add(command);
         }
-        Add("apphost-pack", "Install the standalone apphost.", 2, 2, args => Install(args[0], args[1]));
         Add("pack-sdk-layout", "Compose a compiler with standalone application packs.", 7, 8, PackSdk);
         Add("source-runtime-layout", "Stage the two VMR shared frameworks.", 7, 7, Runtime);
         Add("runtime-native-sources", "Prepare native runtime sources and version inputs.", 6, 6, NativeSources);

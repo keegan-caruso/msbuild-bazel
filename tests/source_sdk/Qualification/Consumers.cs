@@ -45,7 +45,8 @@ internal sealed partial class Qualification
             if (reuse)
                 foreach (var action in Actions(log))
                     if (action.mnemonic is "SourceSdkBuild" or "SourceSdkArchive" or "SourceSdkAssemble" or "RuntimeNative" or "SourceRuntimePack"
-                        or "SourceAppHostPack" or "SourcePackSdkLayout" || action.mnemonic.StartsWith("SourceSdkComponent", StringComparison.Ordinal))
+                        or "SourcePackSdkLayout" || (action.mnemonic == "MSBuildLayout" && action.targetLabel?.EndsWith(":Microsoft.NETCore.App.Host.linux-arm64", StringComparison.Ordinal) == true)
+                        || action.mnemonic.StartsWith("SourceSdkComponent", StringComparison.Ordinal))
                         Require(action.cacheHit, $"{name} rebuilt {action.mnemonic} {action.targetLabel}");
             reports.Add(new { @case = name, exitCode = result.Status });
             Console.WriteLine($"{name} {result.Status}");

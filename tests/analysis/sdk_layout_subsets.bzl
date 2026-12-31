@@ -1,10 +1,10 @@
 """Precise pack compiler and runtime subsets for downloaded and tree SDKs."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "MSBuildLayoutInfo")
+load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_layout")
 load("//msbuild/source_runtime:bootstrap.bzl", "bootstrap_product")
 load("//msbuild/source_runtime:native_product.bzl", "runtime_native_sources")
-load("//msbuild/source_runtime:packs.bzl", "apphost_pack", "runtime_pack_sdk")
+load("//msbuild/source_runtime:packs.bzl", "runtime_pack_sdk")
 load("//msbuild/source_sdk:producer.bzl", "source_runtime_layout")
 load("//msbuild/testing:defs.bzl", "MSBuildSdkLayoutInfo", "sdk_files", "sdk_layout_info")
 load(":helpers.bzl", "action", "paths")
@@ -95,9 +95,10 @@ def _apphost_inputs(env, targets):
     env.expect.that_collection(build.argv).contains("11.0.1/runtimes/linux-arm64/native/apphost")
 
 def _apphost(env, target):
-    build = action(target, "SourceAppHostPack")
-    env.expect.that_str(build.argv[2]).equals("apphost-pack")
-    env.expect.that_str(build.argv[-1]).contains("11.0.1/runtimes/linux-arm64/native/apphost")
+    build = action(target, "MSBuildLayout")
+    host = target[MSBuildLayoutInfo].static_files["11.0.1/runtimes/linux-arm64/native/apphost"]
+    env.expect.that_collection(build.inputs.to_list()).contains(host)
+    env.expect.that_collection(build.argv).contains("layout")
 
 def _runtime_layout(env, target):
     build = action(target, "SourceRuntimeLayout")
@@ -112,7 +113,7 @@ def _native_sources(env, target):
     build = action(target, "RuntimeNativeSources")
     env.expect.that_str(build.argv[2]).equals("runtime-native-sources")
     env.expect.that_str(build.argv[3]).equals(build.argv[0])
-    env.expect.that_str(build.argv[4]).contains("sdk_subset_single_host/Task.dll")
+    env.expect.that_str(build.argv[4]).contains("sdk_subset_single_host.layout/Task.dll")
     env.expect.that_collection([file.path for file in build.inputs.to_list()]).contains(build.argv[4].removesuffix("/Task.dll"))
     env.expect.that_collection(build.argv[6:8]).contains_exactly(["rev", "11.0.1"])
 
@@ -161,7 +162,7 @@ def sdk_subset_tests(name):
             layout = typed + ("_replaced" if replaced else "_default")
             runtime_pack_sdk(name = layout, base = native.package_relative_label(":" + typed + "_forwarded"), muxer = ":" + fixture + "_dotnet", references = ":sdk_subset_ref", runtime = ":sdk_subset_runtime", apphost = ":sdk_subset_apphost", aspnet = ":sdk_subset_aspnet" if replaced else None)
             analysis_test(name = name + "_" + kind + ("_replaced" if replaced else "_default"), targets = {"layout": ":" + layout + "_layout", "base": ":" + typed + "_forwarded"}, config_settings = settings, impl = lambda env, targets, tree = kind == "source", replaced = replaced: _subsets(env, targets, tree, replaced))
-    apphost_pack(name = "sdk_subset_single_host", host = "dotnet", tags = ["manual"])
+    msbuild_layout(name = "sdk_subset_single_host", paths = {"dotnet": "11.0.1/runtimes/linux-arm64/native/apphost"}, tags = ["manual"])
     source_runtime_layout(name = "sdk_subset_runtime_layout", controller = ":fake_sdk", sdk = ":sdk_subset_source_forwarded", revision = "rev", tags = ["manual"])
     runtime_native_sources(name = "sdk_subset_native_sources", archive = "dotnet", driver = ":sdk_subset_single_host", revision = "rev", version = "11.0.1", tags = ["manual"])
     analysis_test(name = name + "_runtime_layout", target = ":sdk_subset_runtime_layout", config_settings = settings, impl = _runtime_layout)
