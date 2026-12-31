@@ -1,7 +1,7 @@
 """Execution tools shared by bootstrap, graph and artifact actions."""
 
 load(":defaults.bzl", "ACTION_ENV")
-load(":paths.bzl", "RUNTIME_TOOLCHAIN", "TOOLCHAIN", "runfile")
+load(":paths.bzl", "RUNTIME_TOOLCHAIN", "TOOLCHAIN")
 
 LAUNCH_TOOLCHAINS = [
     config_common.toolchain_type(RUNTIME_TOOLCHAIN, mandatory = False),
@@ -9,7 +9,7 @@ LAUNCH_TOOLCHAINS = [
 OPTIONAL_SDK_TOOLCHAIN = config_common.toolchain_type(TOOLCHAIN, mandatory = False)
 ARTIFACT_TOOLCHAINS = [OPTIONAL_SDK_TOOLCHAIN]
 
-def artifact_action(ctx, arguments, inputs, transitive = [], env = {}, **kwargs):
+def artifact_action(ctx, arguments, inputs, transitive = [], extra_tools = [], env = {}, **kwargs):
     """Run the selected ArtifactTools implementation.
 
     Args:
@@ -17,6 +17,7 @@ def artifact_action(ctx, arguments, inputs, transitive = [], env = {}, **kwargs)
         arguments: ArtifactTools command and parameters.
         inputs: Direct request and data files.
         transitive: Additional input depsets.
+        extra_tools: Additional execution-platform tools invoked by ArtifactTools.
         env: Additional action-specific environment variables.
         **kwargs: Remaining ctx.actions.run options.
     """
@@ -32,10 +33,10 @@ def artifact_action(ctx, arguments, inputs, transitive = [], env = {}, **kwargs)
         executable = executable,
         toolchain = toolchain,
         env = env | ACTION_ENV,
-        tools = runtime,
+        tools = depset(extra_tools, transitive = [runtime]),
         arguments = arguments,
         inputs = depset(inputs, transitive = transitive),
-        **kwargs,
+        **kwargs
     )
 
 _OS_CONSTRAINTS = {

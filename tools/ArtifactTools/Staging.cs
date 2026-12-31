@@ -135,7 +135,7 @@ internal static class Staging
     }
 
     // Follow sandbox links into declared trees, but never publish links back to inputs.
-    private static void CopyDirectory(string source, string output, HashSet<string> ancestors)
+    internal static void CopyDirectory(string source, string output, HashSet<string> ancestors)
     {
         var directory = new DirectoryInfo(source);
         var physical = directory.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? directory.FullName;
