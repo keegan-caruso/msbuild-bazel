@@ -352,7 +352,7 @@ def _declare_sync(target, name, projects, srcs, qualification, group = None, gro
         if not ((srcs or groups) and package_lock) or package_inputs:
             fail("inferred qualification requires declared sources and a locked graph without custom package inputs")
     for project in projects:
-        if not safe_relative_path(project) or not (project.endswith(".csproj") or project.endswith(".vbproj") or project.endswith(".fsproj") or project.endswith(".proj") or project.endswith(".ilproj") or project.endswith(".sln") or project.endswith(".slnx")):
+        if not safe_relative_path(project) or not project.lower().endswith((".csproj", ".vbproj", ".fsproj", ".proj", ".ilproj", ".sln", ".slnx")):
             fail("Expected a workspace-relative .csproj, .vbproj, .fsproj, .proj, .ilproj, .sln or .slnx path: " + project)
 
     # Keep apparent external labels portable across Bazel canonical-name changes.

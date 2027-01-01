@@ -120,7 +120,7 @@ func planRules(r report, o options) (*workspace, error) {
 		if p.TargetFrameworks != "" && !o.perProject {
 			return nil, fmt.Errorf("%s: multiple target frameworks require # gazelle:msbuild_layout per_project", p.Path)
 		}
-		ext := path.Ext(p.Path)
+		ext := strings.ToLower(path.Ext(p.Path))
 		groupable := ext == ".csproj" || o.perProject && (ext == ".fsproj" || ext == ".vbproj")
 		if !o.whole && (p.RequiresWholeGraph || p.PublishAot || p.TargetFramework == "" && p.TargetFrameworks == "" || !groupable) {
 			return nil, fmt.Errorf("%s requires # gazelle:msbuild_mode whole in the root layout", p.Path)
