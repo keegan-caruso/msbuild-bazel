@@ -14,7 +14,7 @@ The `dotnet_toolchains` repository automatically registers compiler and runtime 
 | `version` / `global_json` | — | Specify exactly one: exact SDK version or `//:global.json` label (supports `disable`, `patch`, `latestPatch`, `latestFeature`, `allowPrerelease`) |
 | `platforms` | `["auto"]` | Downloaded: `linux-arm64`, `linux-x64`, `osx-arm64`, `osx-x64` (add `win-x64`/`win-arm64` for Windows). Source or standalone: one of `["linux-x64"]` or `["linux-arm64"]` (default) |
 | `source` | `False` | Build SDK 11.0.101 from signed VMR source on a [matching Debian 13 worker](advanced.md#source-built-sdks-and-standalone-runtimes) |
-| `components`, `split_fsharp` | `False` | With `source = True`, split VMR build into separate runtime, compiler, F#, and assembly actions |
+| `components`, `split_fsharp` | `False` | With `source = True`, `components` separates runtime, compiler, ASP.NET Core, and SDK assembly. Set `split_fsharp` to cache F# separately from the compiler |
 | `runtime` | `"bundled"` | `"bundled"` or `"standalone"` (pairs compiler with source-built CoreCLR 11.0.1 packs) |
 | `metadata_urls` | `[]` | Optional `releases.json` mirrors for downloaded SDKs |
 | `releases_json` | — | Label of a checked-in .NET release manifest containing archive URLs and SHA-512 hashes. Use with a downloaded SDK and bundled runtime. Omit `metadata_urls` and [update the manifest](advanced.md#testing-and-distributing-an-sdk-candidate) to change the pin. |

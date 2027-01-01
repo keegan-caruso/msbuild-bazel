@@ -106,14 +106,22 @@ def _zstd_tools(env, targets):
         env.expect.that_collection([file.path for file in step.inputs.to_list()]).contains(tool)
 
 def _vmr_args(env, targets):
-    for sdk, expected in [
-        (targets.sdk, {"Runtime": ["runtime.tar"], "Compiler": ["compiler.tar"], "Fsharp": ["fsharp.tar"]}),
-        (targets.combined, {"Runtime": ["runtime.tar"], "Compiler": ["compiler.tar", "fsharp.tar"]}),
-    ]:
-        for mnemonic, parts in [("SourceSdkComponent" + k, v) for k, v in expected.items()] + [("SourceSdkAssemble", [])]:
+    for sdk, split in [(targets.sdk, True), (targets.combined, False)]:
+        components = ["runtime", "compiler", "sdkdeps", "aspnetcore"] + (["fsharp"] if split else [])
+        expected = {
+            "SourceSdkComponentRuntime": (["runtime.tar"], []),
+            "SourceSdkComponentCompiler": (["compiler.tar"] if split else ["compiler.tar", "fsharp.tar"], ["runtime"]),
+            "SourceSdkComponentAspnetcore": (["aspnetcore.tar"], ["runtime", "compiler"]),
+            "SourceSdkAssemble": ([], components),
+        }
+        if split:
+            expected["SourceSdkComponentFsharp"] = (["fsharp.tar"], ["runtime"])
+        for mnemonic, (parts, previous) in expected.items():
             step = action(sdk, mnemonic)
             files = [f for f in step.inputs.to_list() if f.basename.endswith(".tar")]
             env.expect.that_collection([f.basename for f in files]).contains_exactly(parts)
+            trees = [f.basename for f in step.inputs.to_list() if f.is_directory]
+            env.expect.that_collection(trees).contains_exactly(previous)
             paths = [step.argv[i + 1] for i, arg in enumerate(step.argv) if arg == "--source-part"]
             env.expect.that_collection(paths).contains_exactly([f.path for f in files])
 
@@ -182,7 +190,7 @@ def deferred_command_tests(name):
 
     native.genrule(
         name = "command_parts",
-        outs = ["command_parts/" + part + ".tar" for part in ["runtime", "compiler", "fsharp"]],
+        outs = ["command_parts/" + part + ".tar" for part in ["runtime", "compiler", "fsharp", "aspnetcore"]],
         cmd = "touch $(OUTS)",
         tags = ["manual"],
     )

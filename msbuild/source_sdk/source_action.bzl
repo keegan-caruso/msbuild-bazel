@@ -12,41 +12,48 @@ def _source_sdk(ctx):
     products += [ctx.actions.declare_directory(root + directory) for directory in ["host", "shared", "sdk", "packs", "sdk-manifests", "templates", "library-packs", "metadata"]]
     modes = ctx.actions.declare_file(ctx.label.name + ".generated/sdk.modes")
     outputs = products + [modes]
-    previous = []
+    previous = {}
     reports = []
-    if ctx.files.stages and len(ctx.files.stages) != 2:
-        fail("The staged SDK requires runtime and compiler scripts")
-    stages = [(f.basename.removesuffix(".sh"), f) for f in ctx.files.stages]
-    assemble = ctx.files.stages[-1] if stages else None
-    if ctx.attr.split_fsharp:
-        if len(stages) != 2:
-            fail("split_fsharp requires the staged SDK")
-        stages = stages[:1]
-        for name in ["compiler", "fsharp"]:
+    stages = []
+    assemble = None
+    if ctx.files.stages:
+        if len(ctx.files.stages) != 2:
+            fail("The staged SDK requires runtime and compiler scripts")
+        runtime, assemble = ctx.files.stages
+        stages.append(("runtime", runtime))
+        for name in ["compiler", "aspnetcore"] + (["fsharp"] if ctx.attr.split_fsharp else []):
             script = ctx.actions.declare_file(ctx.label.name + ".stages/" + name + ".sh")
-            ctx.actions.expand_template(template = assemble, output = script, substitutions = {"component=all": "component=" + name})
+            component = "combined" if name == "compiler" and not ctx.attr.split_fsharp else name
+            ctx.actions.expand_template(template = assemble, output = script, substitutions = {"component=assemble": "component=" + component})
             stages.append((name, script))
+    elif ctx.attr.split_fsharp:
+        fail("split_fsharp requires the staged SDK")
 
     for name, stage in stages:
-        # Without a separate F# action the compiler stage builds both branches.
         parts = [name, "fsharp"] if name == "compiler" and not ctx.attr.split_fsharp else [name]
+        inputs = [] if name == "runtime" else [previous["runtime"]]
+        if name == "aspnetcore":
+            inputs.append(previous["compiler"])
         root = ctx.label.name + ".stages/" + name + "/"
-        component = ctx.actions.declare_directory(root + name)
+
+        # The VMR's evaluated ASP.NET references partition compiler products.
+        # SDK-only packages stay off the ASP.NET action's input list.
+        products_for_stage = [name, "sdkdeps"] if name == "compiler" else [name]
+        trees = {part: ctx.actions.declare_directory(root + part) for part in products_for_stage}
         report = ctx.actions.declare_file(root + "report.tar")
         worker_action(
             ctx,
             ctx.file.sources,
             report,
-            [component],
+            trees.values(),
             "SourceSdkComponent" + name.capitalize(),
             "Building VMR " + name + " dependencies",
             bootstrap = ctx.file.bootstrap,
             stage = stage,
             source_parts = [f for f in ctx.files.component_sources if f.basename.removesuffix(".tar") in parts],
-            # Both compiler branches require the runtime handoff only.
-            previous = previous[:1],
+            previous = inputs,
         )
-        previous.append(component)
+        previous.update(trees)
         reports.append(report)
     evidence = ctx.actions.declare_file(ctx.label.name + ".generated/result.tar")
     worker_action(
@@ -58,11 +65,11 @@ def _source_sdk(ctx):
         "Building the SDK from VMR components" if previous else "Building the .NET SDK and runtime from source on the Debian worker",
         bootstrap = ctx.file.bootstrap,
         stage = assemble,
-        previous = previous,
+        previous = previous.values(),
     )
     groups = {"evidence": depset([evidence])}
     if previous:
-        groups.update(components = depset(previous), profile = depset(reports + [evidence]))
+        groups.update(components = depset(previous.values()), profile = depset(reports + [evidence]))
     groups.update(dotnet = depset([products[0]]), modes = depset([modes]))
     return [DefaultInfo(files = depset(products)), OutputGroupInfo(**groups), sdk_layout_info(products[0], products)]
 
