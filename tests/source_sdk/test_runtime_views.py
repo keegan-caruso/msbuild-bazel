@@ -17,12 +17,11 @@ RUNFILES = {
 
 def trace(phase, runner):
     edited = phase == "edit"
-    kinds = ["SourceSdkNativeEdit", "SourceRuntimeLayout"]
+    kinds = ["SourceRuntimeFramework"] * 2
     if edited:
         kinds += ["RuntimeNativeCompile"] * 2 + ["RuntimeNativeLink", "RuntimeNativeArchive"]
-        kinds += ["SourceRuntimeFramework"] * 2
     else:
-        kinds += ["MSBuildGraph", "SourceRuntimeJit"]
+        kinds += ["MSBuildGraph", "SourceRuntimeParts"]
     fields = dict(runner=runner, cacheHit=phase == "recover")
     reference = {"path": "sdk/packs/Microsoft.NETCore.App.Ref/ref/net11.0/System.Runtime.dll"}
     return ([dict(fields, mnemonic=kind, inputs=[reference], targetLabel="//native_probe:graph") for kind in kinds] +
@@ -74,7 +73,7 @@ class RuntimeViewsTests(unittest.TestCase):
         rows = trace("edit", "linux-sandbox")
         check_spawns(rows, "edit", remote=False)
         check_spawns([], "noop", remote=False)
-        for kind in ["SourceRuntimeLibrary", "SourceRuntimeJit", "MSBuildGraph", "RuntimeNativeCompile", "RuntimeNative", "SourceSdkBuild", "TestRunner"]:
+        for kind in ["SourceRuntimeLayout", "SourceSdkNativeEdit", "SourceRuntimeLibrary", "SourceRuntimeParts", "MSBuildGraph", "RuntimeNativeCompile", "RuntimeNative", "SourceSdkBuild", "TestRunner"]:
             extra = rows[0] | dict(mnemonic=kind, targetLabel="//native_probe:control",
                                    inputs=[{"path": RUNFILES["control"][0]}])
             with self.assertRaises(ValueError):

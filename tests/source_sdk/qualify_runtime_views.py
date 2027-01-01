@@ -79,15 +79,14 @@ def check_spawns(rows, phase, remote, *, verbose=True):
         raise ValueError(f"{phase}: unexpected test counts {tested}")
     if counts["MSBuildGraph"] != (0 if edited else 1):
         raise ValueError(f"{phase}: unexpected managed compilation")
-    if counts["SourceRuntimeLibrary"] or counts["SourceRuntimeJit"] != (0 if edited else 1):
+    if counts["SourceRuntimeLibrary"] or counts["SourceRuntimeParts"] != (0 if edited else 1):
         raise ValueError(f"{phase}: expected direct libraries and a stable JIT")
-    if counts["SourceSdkNativeEdit"] != 1 or counts["SourceRuntimeLayout"] != 1:
-        raise ValueError(f"{phase}: missing reassembly")
+    if counts["SourceSdkNativeEdit"] or counts["SourceRuntimeLayout"] or counts["SourceRuntimeFramework"] != 2:
+        raise ValueError(f"{phase}: expected only the two framework views")
     if edited:
         # TestRunner can also include separate XML generation spawns.
         del counts["TestRunner"]
         expected = Counter(RuntimeNativeCompile=2, RuntimeNativeArchive=1, RuntimeNativeLink=1,
-                           SourceSdkNativeEdit=1, SourceRuntimeLayout=1,
                            SourceRuntimeFramework=2)
         if counts != expected:
             raise ValueError(f"Unexpected edit actions: {counts}")
@@ -151,8 +150,8 @@ def run(args, base, phase):
             if f"runtime-probe {mode} {shared}" not in text:
                 raise ValueError(f"{phase}: {mode} did not use {shared}")
         if phase in ("clean", "recover"):
-            jit, = (output["digest"]["hash"] for row in records(trace) if row["mnemonic"] == "SourceRuntimeJit"
-                    for output in row["actualOutputs"])
+            jit, = (output["digest"]["hash"] for row in records(trace) if row["mnemonic"] == "SourceRuntimeParts"
+                    for output in row["actualOutputs"] if output["path"].endswith("/libclrjit.so"))
             if f"runtime-probe jit {jit}" not in text:
                 raise ValueError(f"{phase}: control did not load the baseline JIT {jit}")
         print(phase, shared, static, flush=True)
