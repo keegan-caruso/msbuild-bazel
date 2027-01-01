@@ -33,12 +33,16 @@ def _objects(env, targets, name):
         stage = action(targets.diagnostic, "SourceSdkNativeBase" if kind == "clean" else "SourceSdkNativeEdit")
         env.expect.that_collection([p for p in paths(stage.inputs) if p.startswith(root)]).contains_exactly([root + shared, root + static])
 
-    runtime = paths(action(targets.runtime, "SourceRuntimeLayout").outputs)
-    env.expect.that_collection(paths(action(targets.core, "SourceRuntimeFramework").inputs)).contains_exactly(runtime)
-    jit = action(targets.diagnostic, "SourceRuntimeJit")
-    env.expect.that_collection(paths(jit.inputs)).contains_exactly([f.short_path for f in targets.sdk[DefaultInfo].files.to_list() if f.basename == "shared"])
-    env.expect.that_collection(paths(action(targets.library, "Symlink").inputs)).contains_exactly([root + "edit/libSystem.Native.so"])
-    env.expect.that_collection(paths(action(targets.jit, "Symlink").inputs)).contains_exactly(paths(jit.outputs))
+    parts = action(targets.diagnostic, "SourceRuntimeParts")
+    env.expect.that_collection(paths(parts.inputs)).contains_exactly([f.short_path for f in targets.sdk[DefaultInfo].files.to_list() if f.basename == "shared"])
+    files = {f.basename: f for f in parts.outputs.to_list()}
+    base = {f.basename: f for f in action(targets.diagnostic, "SourceSdkNativeBase").outputs.to_list()}
+    edited = targets.edit[OutputGroupInfo].system_native.to_list()[0]
+    core = [base["dotnet"], base["host"], files["core"], files["libclrjit.so"], edited]
+    for target, expected in [(targets.core, core), (targets.web, core + [files["web"]])]:
+        env.expect.that_collection(action(target, "SourceRuntimeFramework").inputs.to_list()).contains_exactly(expected)
+    env.expect.that_collection(action(targets.library, "Symlink").inputs.to_list()).contains_exactly([edited])
+    env.expect.that_collection(action(targets.jit, "Symlink").inputs.to_list()).contains_exactly([files["libclrjit.so"]])
 
 def native_object_tests(name):
     """Use the same verified-source fixtures as the coarse native producer.
@@ -79,7 +83,7 @@ def native_object_tests(name):
                 "clean": ":" + test + "_clean",
                 "edit": ":" + test + "_edit",
                 "diagnostic": ":" + test + "_runtime_diagnostic",
-                "runtime": ":" + test + "_runtime",
+                "web": ":" + test + "_aspnetcore_layout",
                 "core": ":" + test + "_core_layout",
                 "sdk": ":sdk_native" + suffix + "_vmr",
                 "jit": ":" + test + "_libclrjit.so",

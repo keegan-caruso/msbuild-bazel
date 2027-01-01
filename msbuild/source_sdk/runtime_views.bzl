@@ -8,7 +8,13 @@ load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 
 NativeRuntimeInfo = provider(
     "Native files available independently of the reassembled runtime tree.",
-    fields = {"libraries": "Runtime-relative path to declared library File."},
+    fields = {
+        "libraries": "Runtime-relative path to declared library File.",
+        "dotnet": "Verified muxer.",
+        "host": "Host resolver tree.",
+        "core": "Core framework without the individual libraries.",
+        "web": "ASP.NET Core framework.",
+    },
 )
 
 _CORE = "Microsoft.NETCore.App"
@@ -18,6 +24,8 @@ _VERSION = "11.0.1"
 def _project(ctx):
     layout = ctx.attr.layout[MSBuildLayoutInfo]
     source = layout.directory
+    inputs = [source]
+    parts = ctx.attr.layout[NativeRuntimeInfo] if NativeRuntimeInfo in ctx.attr.layout else None
     library = ctx.attr.library
     if library:
         # Project a single file for tests loading this component explicitly.
@@ -26,13 +34,45 @@ def _project(ctx):
         output = ctx.actions.declare_file(ctx.label.name + "/" + library)
         path = prefix + "/" + _VERSION + "/" + library
         member = getattr(layout, "static_files", {}).get(path)
-        if NativeRuntimeInfo in ctx.attr.layout:
-            member = ctx.attr.layout[NativeRuntimeInfo].libraries.get(path, member)
+        if parts:
+            member = parts.libraries.get(path, member)
         if member:
             ctx.actions.symlink(output = output, target_file = member)
             return [DefaultInfo(files = depset([output]))]
         arguments = [source.path, path, output.path]
         command = 'cp -L "$1/$2" "$3"'
+    elif parts:
+        output = ctx.actions.declare_directory(ctx.label.name)
+        # Stage the selected files under one physical root for muxer discovery.
+        # Copy the individual libraries first, before the immutable directories.
+        members = dict(parts.libraries)
+        members["dotnet"] = parts.dotnet
+        members["host/fxr/" + _VERSION] = parts.host
+        members["shared/" + _CORE + "/" + _VERSION] = parts.core
+        if _WEB in ctx.attr.frameworks:
+            members["shared/" + _WEB + "/" + _VERSION] = parts.web
+        inputs = members.values()
+        arguments = [output.path, _VERSION]
+        for path, member in members.items():
+            src = member.path + "/fxr/" + _VERSION if member == parts.host else member.path
+            arguments.extend([src, path])
+        command = """set -eu
+out=$1 version=$2
+shift 2
+while (( $# )); do
+    dst=$out/$2
+    if [[ -d $1 ]]; then
+        mkdir -p "$dst"
+        cp -RL "$1/." "$dst/"
+    else
+        mkdir -p "${dst%/*}"
+        cp -L "$1" "$dst"
+    fi
+    shift 2
+done
+test -x "$out/dotnet"
+test -f "$out/host/fxr/$version/libhostfxr.so"
+"""
     else:
         # The muxer resolves its physical path before probing adjacent frameworks.
         # Separate trees prevent an undeclared framework leaking through a sibling
@@ -52,7 +92,7 @@ done
 """
     ctx.actions.run_shell(
         toolchain = SHELL_TOOLCHAIN,
-        inputs = [source],
+        inputs = inputs,
         outputs = [output],
         arguments = arguments,
         command = command,

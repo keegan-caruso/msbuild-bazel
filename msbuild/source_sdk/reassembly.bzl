@@ -10,6 +10,8 @@ load(":producer.bzl", "source_runtime_layout")
 load(":runtime_views.bzl", "NativeRuntimeInfo")
 load(":source_action.bzl", "declare_sdk_products")
 
+_REVISION = "d203efbcc95e6e682202de9bfe890a1bfd20a3f9"
+
 def _baseline(ctx):
     sha = ctx.attr.sha256
     if len(sha) != 64 or sha.strip("0123456789abcdef"):
@@ -151,24 +153,49 @@ def _libraries(target, names):
         result.append(files[0])
     return result
 
-def _native_files(ctx, shared, edited):
-    # The installer exposes shared/ as a tree. Select the control from the
-    # clean tree once so that changing pal_time.c cannot invalidate it.
-    jit = ctx.actions.declare_file(ctx.label.name + ".generated/libclrjit.so")
-    core = "Microsoft.NETCore.App/11.0.1/"
+def _native_files(ctx, shared, products, edited):
+    # Split the immutable SDK tree once. Each projection requests just its
+    # frameworks and never stages the old System.Native before replacing it.
+    root = ctx.label.name + ".generated/"
+    jit = ctx.actions.declare_file(root + "libclrjit.so")
+    core = ctx.actions.declare_directory(root + "core")
+    web = ctx.actions.declare_directory(root + "web")
     ctx.actions.run_shell(
         toolchain = SHELL_TOOLCHAIN,
         inputs = [shared],
-        outputs = [jit],
-        arguments = [shared.path + "/" + core + jit.basename, jit.path],
-        command = 'cp -L "$1" "$2"',
-        mnemonic = "SourceRuntimeJit",
+        outputs = [jit, core, web],
+        arguments = [shared.path, jit.path, core.path, web.path, _REVISION],
+        command = """set -eu
+core=$1/Microsoft.NETCore.App/11.0.1
+web=$1/Microsoft.AspNetCore.App/11.0.1
+for dir in "$core" "$web"; do
+    test "$(head -n1 "$dir/.version")" = "$5"
+    test "$(sed -n 2p "$dir/.version")" = 11.0.1
+done
+cp -L "$core/libclrjit.so" "$2"
+shopt -s dotglob
+files=()
+for file in "$core"/*; do
+    case "${file##*/}" in
+        libSystem.Native.so|libclrjit.so) continue ;;
+    esac
+    files+=("$file")
+done
+mkdir -p "$3" "$4"
+cp -RL "${files[@]}" "$3/"
+cp -RL "$web/." "$4/"
+""",
+        mnemonic = "SourceRuntimeParts",
         execution_requirements = {"block-network": "1"},
     )
-    return NativeRuntimeInfo(libraries = {
-        "shared/" + core + "libSystem.Native.so": edited,
-        "shared/" + core + jit.basename: jit,
-    })
+    prefix = "shared/Microsoft.NETCore.App/11.0.1/"
+    return NativeRuntimeInfo(
+        dotnet = products["dotnet"],
+        host = products["host"],
+        core = core,
+        web = web,
+        libraries = {prefix + "libSystem.Native.so": edited, prefix + jit.basename: jit},
+    )
 
 def _reassemble(ctx):
     sdk = ctx.attr.sdk
@@ -236,7 +263,7 @@ def _reassemble(ctx):
         sdk_layout_info(dotnet, runtime.to_list()),
     ]
     if component == "system_native":
-        result.append(_native_files(ctx, layout.runtime_roots["shared"], edit[0]))
+        result.append(_native_files(ctx, layout.runtime_roots["shared"], products, edit[0]))
     return result
 
 _native_layout = rule(
@@ -344,7 +371,7 @@ def native_runtime_candidate(name, sdk, controller, rid, component, baseline, ed
         name = name,
         sdk = ":" + name + "_diagnostic",
         controller = controller,
-        revision = "d203efbcc95e6e682202de9bfe890a1bfd20a3f9",
+        revision = _REVISION,
         exec_compatible_with = SDK_PLATFORMS[rid],
         **kwargs,
     )
