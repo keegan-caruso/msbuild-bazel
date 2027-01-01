@@ -1,7 +1,6 @@
 """MSBuild traversal graph actions with explicit project contracts."""
 
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
-load("//msbuild/private:closure.bzl", "visit_closure")
 load("//msbuild/private:coverage.bzl", "merge_coverage_sources")
 load(
     "//msbuild/private:defaults.bzl",
@@ -137,19 +136,7 @@ def _sync_contract(ctx, tc):
     if ctx.attr.source_root:
         fail(kind + " graphs use workspace-relative sources from Sync")
     if not ctx.attr.srcs_from_contract:
-        # Legacy callers may repeat the closure explicitly. Check their files
-        # against local declarations without flattening the shared source set.
-        supplied = {file: False for file in ctx.files.srcs}
-
-        def check_sources(_node, files):
-            for file in files:
-                if file not in supplied:
-                    fail(kind + " graph srcs must match the selected closure")
-                supplied[file] = True
-
-        visit_closure([contract.source_node], check_sources)
-        if not all(supplied.values()):
-            fail(kind + " graph srcs must match the selected closure")
+        fail(kind + " graph inherits srcs from Sync; remove srcs from msbuild_graph")
     if ctx.attr.package_lock and (not contract.package_lock or ctx.attr.package_lock.label != contract.package_lock.label):
         fail(kind + " Build and Restore require the package lock selected by Sync")
     return contract, group
@@ -167,7 +154,6 @@ def _group_contract(ctx):
         managed_sdk = selected.extensions.keys() == ["csproj"],
         restore_mode = "inline" if selected.multiple_frameworks or selected.custom_outputs else sync.restore_mode,
         srcs = selected.closure_srcs,
-        source_node = selected.source_node,
         source_set = selected.source_set,
         contract_file = sync.contracts[selected.label],
         selection_error = sync.selection_errors.get(selected.label),

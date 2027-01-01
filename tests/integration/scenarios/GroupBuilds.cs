@@ -56,7 +56,7 @@ internal sealed partial class Scenario
         }
         build.Add($$"""
             msbuild_contract(name = "whole_contract", projects = {{apps}}, srcs = SOURCES, {{settings}})
-            msbuild_graph(name = "whole", contract = ":whole_contract", srcs = SOURCES{{controlRestore}}, project_outputs = {{JsonSerializer.Serialize(outputs)}})
+            msbuild_graph(name = "whole", contract = ":whole_contract"{{controlRestore}}, project_outputs = {{JsonSerializer.Serialize(outputs)}})
             msbuild_graph_layout(name = "control", graph = ":whole", project = "App/App.csproj")
             msbuild_graph_layout(name = "delivery", graph = ":app_build", project = "App/App.csproj")
             msbuild_graph_binary(name = "program", graph = ":app_build", project = "App/App.csproj")

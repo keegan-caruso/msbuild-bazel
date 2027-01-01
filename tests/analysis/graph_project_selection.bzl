@@ -4,9 +4,6 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "MSBuildGraphInfo", "msbuild_graph", "msbuild_graph_binary", "msbuild_graph_layout", "msbuild_graph_output")
 
 # buildifier: disable=bzl-visibility
-load("//msbuild/private:closure.bzl", "closure_node")
-
-# buildifier: disable=bzl-visibility
 load("//msbuild/private:group_metadata.bzl", "source_sets")
 
 # buildifier: disable=bzl-visibility
@@ -24,7 +21,6 @@ def _contract_impl(ctx):
             projects = ["App.csproj"],
             srcs = depset(files),
             source_set = source_sets(files),
-            source_node = closure_node(ctx.file.contract, files, []),
             configuration = "Release",
             framework = "",
             dotnet = tc.dotnet,
@@ -72,6 +68,8 @@ def graph_project_selection_tests(name):
         name: Analysis test prefix.
     """
     _contract(name = name + "_contract", tags = ["manual"])
+    msbuild_graph(name = name + "_repeated", contract = ":" + name + "_contract", srcs = ["App.csproj", "Source.cs"], tags = ["manual"])
+    failure_test(name + "_repeated_test", ":" + name + "_repeated", "Contract graph inherits srcs from Sync")
     targets = {"raw": ":graph", "grouped": ":publication_application"}
     for target in ["Build", "Publish", "Pack"]:
         label = name + "_" + target.lower()

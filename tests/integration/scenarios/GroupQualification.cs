@@ -69,10 +69,10 @@ internal sealed partial class Scenario
             msbuild_contract(name="full_use", projects=["Use/Use.csproj"], srcs=USE+GENERATOR+LIBRARY+COMMON,
                 mappings="mappings.json", package_lock=LOCK)
 
-            [msbuild_graph(name=name, contract=contract, srcs=srcs, package_lock=LOCK, cache_restore=False)
-                for name, contract, srcs in [
-                    ("app_graph", ":qualified", APP+LIBRARY+COMMON), ("app_control", ":full_app", APP+LIBRARY+COMMON),
-                    ("use_graph", ":with_analyzer", USE+GENERATOR+LIBRARY+COMMON), ("use_control", ":full_use", USE+GENERATOR+LIBRARY+COMMON),
+            [msbuild_graph(name=name, contract=contract, package_lock=LOCK, cache_restore=False)
+                for name, contract in [
+                    ("app_graph", ":qualified"), ("app_control", ":full_app"),
+                    ("use_graph", ":with_analyzer"), ("use_control", ":full_use"),
                 ]]
 
             """);

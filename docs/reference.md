@@ -119,7 +119,7 @@ Package-free C# contracts (`Microsoft.NET.Sdk` / `.Web`) containing only `.cspro
 | `cache_restore` | Separate cached Restore for eligible locked graphs, groups, and partitions on POSIX |
 | `split_outputs` | Individual outputs on eligible plain C# groups and generated builds; locked groups require a reviewed reference boundary + explicit `True` |
 
-Set `False` to disable; explicit `True` requires compatible inputs. Build-time contracts supply their own `srcs` and default `package_lock`. Use `external_projects = [":lib_build"]` (and optional `output_layouts`) on split grouped builds; use a whole graph (raw JSON or ordinary `msbuild_contract`) for `bindings` and `input_paths`.
+Set `False` to disable; explicit `True` requires compatible inputs. Build-time contracts supply their own `srcs` and default `package_lock`. Pass `srcs` to `msbuild_graph` only with raw JSON contracts. Use `external_projects = [":lib_build"]` (and optional `output_layouts`) on split grouped builds; use a whole graph (raw JSON or ordinary `msbuild_contract`) for `bindings` and `input_paths`.
 
 ```starlark
 msbuild_graph(
