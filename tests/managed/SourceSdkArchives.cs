@@ -61,6 +61,28 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         Assert.Null(nested.GetNextEntry());
     }
 
+    [Fact]
+    public void PreparedSdkInputsHaveTheSamePermissionsForRootAndNonRootWorkers()
+    {
+        using (var gzip = new GZipStream(File.Create(PathOf("vmr.gz")), CompressionLevel.Fastest))
+        using (var writer = new TarWriter(gzip))
+        {
+            writer.WriteEntry(new PaxTarEntry(TarEntryType.Directory, "vmr/src/") { Mode = (UnixFileMode)0x1fd });
+            writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "vmr/src/LICENSE.txt") { Mode = (UnixFileMode)0x1b4 });
+            writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, "vmr/build.sh") { Mode = (UnixFileMode)0x1ff });
+            writer.WriteEntry(new PaxTarEntry(TarEntryType.SymbolicLink, "vmr/build") { Mode = (UnixFileMode)0x1ff, LinkName = "build.sh" });
+        }
+
+        Prepare().Check();
+        using var source = new TarReader(File.OpenRead(PathOf("source.tar")));
+        Assert.Equal((UnixFileMode)0x1ed, source.GetNextEntry()!.Mode);
+        Assert.Equal((UnixFileMode)0x1a4, source.GetNextEntry()!.Mode);
+        Assert.Equal((UnixFileMode)0x1ed, source.GetNextEntry()!.Mode);
+        Assert.Equal((UnixFileMode)0x1ff, source.GetNextEntry()!.Mode);
+        using var bootstrap = new TarReader(File.OpenRead(PathOf("bootstrap.tar")));
+        Assert.Equal(UnixFileMode.UserExecute | UnixFileMode.UserRead, bootstrap.GetNextEntry()!.Mode);
+    }
+
     [Theory]
     [InlineData("runtime")]
     [InlineData("compiler")]

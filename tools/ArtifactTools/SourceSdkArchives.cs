@@ -141,7 +141,9 @@ internal static class SourceSdkArchives
                 throw new InvalidDataException("Unsupported SDK member: " + name);
             }
             var entry = Entry(name, item.DataStream, type);
-            entry.Mode = item.Mode & (UnixFileMode)0x1ff;
+            // GNU tar applies the worker's 022 umask only for non-root users.
+            // Apply it before extraction so copied VMR files keep identical modes.
+            entry.Mode = item.Mode & (UnixFileMode)(type == TarEntryType.SymbolicLink ? 0x1ff : 0x1ed);
             if (type == TarEntryType.SymbolicLink)
             {
                 var target = Path.GetFullPath(item.LinkName, Path.Combine("/archive", Path.GetDirectoryName(name)!));
