@@ -76,17 +76,22 @@ internal sealed partial class Scenario
         var worker = new Dictionary<string, string>
         {
             ["block-network"] = "1",
-            ["rules-msbuild-worker"] = "source_build_worker",
+            ["rules-msbuild-worker"] = "native_runtime_worker",
             ["rules-msbuild-arch"] = "arm64",
             ["rules-msbuild-lock"] = Read(Rules + "/msbuild/debian-trixie.sha256").Trim(),
         };
+        var sdkWorker = new Dictionary<string, string>(worker)
+        {
+            ["rules-msbuild-worker"] = "source_build_worker_v2",
+            ["cpu_count"] = "1",
+        };
         var expectedInfo = new Dictionary<string, Dictionary<string, string>>
         {
-            ["//:full"] = worker,
-            ["//:split"] = worker,
-            ["//:full_x64"] = new(worker) { ["rules-msbuild-arch"] = "amd64" },
-            ["//:native_x64"] = new(worker) { ["rules-msbuild-arch"] = "amd64", ["rules-msbuild-worker"] = "native_runtime_worker" },
-            ["//:native"] = new(worker) { ["rules-msbuild-worker"] = "native_runtime_worker" },
+            ["//:full"] = sdkWorker,
+            ["//:split"] = sdkWorker,
+            ["//:full_x64"] = new(sdkWorker) { ["rules-msbuild-arch"] = "amd64" },
+            ["//:native_x64"] = new(worker) { ["rules-msbuild-arch"] = "amd64" },
+            ["//:native"] = worker,
             ["//:tool_layout"] = [],
             ["//:bootstrap"] = new() { ["block-network"] = "1" },
             ["//:restore"] = new() { ["block-network"] = "1" },
@@ -106,7 +111,10 @@ internal sealed partial class Scenario
             if (want.TryGetValue("rules-msbuild-worker", out var tier))
             {
                 var suffix = want["rules-msbuild-arch"] == "amd64" ? "_x64" : "";
-                Contains(action["executionPlatform"]!.ToString(), $"//msbuild/source_native:{tier.Replace("_worker", "")}{suffix}_platform");
+                var platform = tier == "native_runtime_worker" ? "native_runtime" : "source_build";
+                Contains(action["executionPlatform"]!.ToString(), $"//msbuild/source_native:{platform}{suffix}_platform");
+                var temp = action["environmentVariables"]!.AsArray().SingleOrDefault(row => row!["key"]!.ToString() == "TMPDIR");
+                Check(temp?["value"]?.ToString() == (tier == "native_runtime_worker" ? null : "/tmp"), $"Unexpected TMPDIR for {label}");
                 var args = action["arguments"]!.AsArray().Select(item => item!.GetValue<string>()).ToArray();
                 var index = Array.FindIndex(args, a => a.EndsWith("/msbuild/source_native/build.sh", StringComparison.Ordinal));
                 Check(index >= 0 && args[index + 1].EndsWith("/msbuild/debian-trixie.sha256", StringComparison.Ordinal)

@@ -9,8 +9,8 @@ load(":worker.bzl", "DEBIAN_ARCHES", "WORKER_TIERS", "worker_constraints")
         exec_properties = {
             "rules-msbuild-arch": arch,
             "rules-msbuild-lock": LOCK_SHA256,
-            "rules-msbuild-worker": tier + "_worker",
-        },
+            "rules-msbuild-worker": "source_build_worker_v2" if tier == "source_build" else tier + "_worker",
+        } | ({"cpu_count": "1"} if tier == "source_build" else {}),
         visibility = ["//visibility:public"],
     )
     for rid, arch in DEBIAN_ARCHES.items()

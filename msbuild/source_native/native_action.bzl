@@ -45,7 +45,7 @@ def worker_action(ctx, sources, report, outputs, mnemonic, message, *, bootstrap
         mnemonic = mnemonic,
         progress_message = message,
         execution_requirements = {"block-network": "1"},
-        env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TZ": "UTC"},
+        env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TZ": "UTC"} | ({"TMPDIR": "/tmp"} if bootstrap else {}),
     )
 
 def _native_runtime(ctx):
