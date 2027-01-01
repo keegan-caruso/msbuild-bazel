@@ -17,11 +17,45 @@ a `pal_time.c` edit. It requires zero no-op actions and only two compilations,
 one archive and one shared link for each edit and revert. It does not build the
 installed SDK or test remote cache recovery.
 
-To use these libraries in your own probe, load
-`system_native_objects` from `@rules_msbuild//msbuild/source_native:system_native.bzl`
-with `name`, `prepare`, `pal_time` and `rid` as in the
-[runtime example](README.md#experimental-systemnative-runtime).
-The `<name>_clean` and `<name>_edit` targets expose `system_native` and
-`system_native_static` output groups. Keep replacements within the original
-header closure. The projection is specific to this VMR's System.Native targets
-and the pinned worker tools.
+## Run tests against the edited library
+
+Use the same RID as the source SDK producer. This example uses Linux x64.
+For ARM64, set `RID` to `"linux-arm64"`. Supply the pinned VMR's
+`pal_time.c` with edits that use the same headers as the original.
+
+```starlark
+load("@rules_msbuild//msbuild/source_native:system_native.bzl", "system_native_objects")
+load("@rules_msbuild//msbuild/source_sdk:reassembly.bzl", "native_runtime_candidate")
+load("@rules_msbuild//msbuild/source_sdk:runtime_views.bzl", "source_runtime_views")
+
+RID = "linux-x64"
+
+system_native_objects(
+    name = "native",
+    prepare = "@producer//:prepare",
+    pal_time = "pal_time.c",
+    rid = RID,
+)
+
+native_runtime_candidate(
+    name = "candidate_runtime",
+    sdk = "@producer//:layout",
+    controller = "@producer//:controller",
+    rid = RID,
+    component = "system_native",
+    baseline = ":native_clean",
+    edit = ":native_edit",
+)
+
+source_runtime_views(
+    name = "edited",
+    layout = ":candidate_runtime",
+    rid = RID,
+    native_libraries = ["libSystem.Native.so"],
+)
+```
+
+Keep the compiler SDK fixed and set `runtime_host = ":edited_core"` on the
+framework-dependent test. See [runtime test inputs](../../docs/advanced.md#testing-a-runtime-edit-with-a-stable-sdk)
+for web and component tests. The [installer limitations](README.md#experimental-systemnative-runtime)
+also apply to this runtime.

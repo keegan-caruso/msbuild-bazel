@@ -3,6 +3,8 @@
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild/source_native:system_native.bzl", "system_native_objects")
+load("//msbuild/source_sdk:reassembly.bzl", "native_runtime_candidate")
+load("//msbuild/source_sdk:runtime_views.bzl", "source_runtime_views")
 load(":helpers.bzl", "action", "paths", "platform_config")
 
 def _objects(env, targets, name):
@@ -28,6 +30,13 @@ def _objects(env, targets, name):
         env.expect.that_collection(paths(target[OutputGroupInfo].system_native)).contains_exactly([root + shared])
         env.expect.that_collection(paths(target[OutputGroupInfo].system_native_static)).contains_exactly([root + static])
 
+        stage = action(targets.diagnostic, "SourceSdkNativeBase" if kind == "clean" else "SourceSdkNativeEdit")
+        env.expect.that_collection([p for p in paths(stage.inputs) if p.startswith(root)]).contains_exactly([root + shared, root + static])
+
+    runtime = paths(action(targets.runtime, "SourceRuntimeLayout").outputs)
+    for target, mnemonic in [(targets.core, "SourceRuntimeFramework"), (targets.library, "SourceRuntimeLibrary")]:
+        env.expect.that_collection(paths(action(target, mnemonic).inputs)).contains_exactly(runtime)
+
 def native_object_tests(name):
     """Use the same verified-source fixtures as the coarse native producer.
 
@@ -43,9 +52,34 @@ def native_object_tests(name):
             rid = "linux-" + arch,
             tags = ["manual"],
         )
+        native_runtime_candidate(
+            name = test + "_runtime",
+            sdk = ":sdk_native" + suffix + "_vmr",
+            controller = ":fake_sdk",
+            rid = "linux-" + arch,
+            component = "system_native",
+            baseline = ":" + test + "_clean",
+            edit = ":" + test + "_edit",
+            tags = ["manual"],
+        )
+        source_runtime_views(
+            name = test,
+            layout = ":" + test + "_runtime",
+            rid = "linux-" + arch,
+            native_libraries = ["libSystem.Native.so"],
+            tags = ["manual"],
+        )
         analysis_test(
             name = test,
-            targets = {key: ":" + test + "_" + key for key in ["objects", "clean", "edit"]},
+            targets = {
+                "objects": ":" + test + "_objects",
+                "clean": ":" + test + "_clean",
+                "edit": ":" + test + "_edit",
+                "diagnostic": ":" + test + "_runtime_diagnostic",
+                "runtime": ":" + test + "_runtime",
+                "core": ":" + test + "_core_layout",
+                "library": ":" + test + "_libSystem.Native.so",
+            },
             config_settings = platform_config(":sdk_subset_linux" + suffix, "//msbuild/source_native:native_runtime" + suffix + "_platform"),
             impl = lambda env, targets, test = test: _objects(env, targets, test),
         )
