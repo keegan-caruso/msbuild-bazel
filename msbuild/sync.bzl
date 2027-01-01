@@ -8,7 +8,7 @@ load("//msbuild/private:paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
 load("//msbuild/private:shell_launcher.bzl", _bash_dotnet_host_prelude = "bash_dotnet_host_prelude", _resolve_host_inputs = "resolve_host_inputs", _shell_default_info = "shell_default_info", _shell_launcher_attrs = "shell_launcher_attrs", _write_shell_script = "write_shell_script")
-load("//msbuild/private:sync_preparation.bzl", "QUALIFICATION_FLAGS", "prepare_sync", "sync_launcher")
+load("//msbuild/private:sync_preparation.bzl", "QUALIFICATION_FLAGS", "grouped_contract_impl", "live_sync_impl", "nuget_update_impl", "prepared_contract_impl", "prepared_sync_impl", "workspace_command_impl")
 
 def _source_globs_impl(ctx):
     if ctx.attr.package_crossings:
@@ -159,125 +159,83 @@ msbuild_inspect = rule(
     },
 )
 
-def _sync_impl(ctx):
-    if ctx.label.package and ctx.attr._publish:
-        fail("Declare Sync in the workspace root BUILD file")
-    if ctx.attr.nuget_update and ctx.attr.srcs:
-        fail("NuGet updates resolve packages explicitly; srcs caching is only for msbuild_sync")
-    tc = ctx.toolchains[_TOOLCHAIN]
-    payload = ctx.file._nuget_runner if (ctx.attr.nuget_update and tc.reuse_sdk_assemblies) else ctx.file._runner
-    if ctx.attr.nuget_update or ctx.attr.command:
-        return sync_launcher(ctx, tc, payload)
-    if any([target in ctx.attr.inputs for target in ctx.attr.build_inputs]):
-        fail("A producer cannot be both inputs and build_inputs")
-    bound = []
-    input_files = []
-    producer_trees = {}
-    for target, path in (ctx.attr.inputs | ctx.attr.build_inputs).items():
-        files = target[DefaultInfo].files.to_list()
-        if len(files) != 1:
-            fail("sync inputs require exactly one file or directory tree per label")
-        bound.append({"path": path, "label": str(target.label), "runfile": _runfile(ctx, files[0]), "directory": files[0].is_directory, "buildOnly": target in ctx.attr.build_inputs})
-        input_files.extend(files)
-        if files[0].is_directory:
-            producer_trees[files[0]] = True
-    locks = {str(target.label): target for target in ctx.attr.package_locks + ([ctx.attr.package_lock] if ctx.attr.package_lock else [])}
+_RUNNER_ATTRS = {
+    "_runner": attr.label(default = Label("//tools/ProjectSync:runner"), cfg = "exec", allow_single_file = True),
+    "_single_node_setting": attr.label(default = Label("//msbuild:single_node"), providers = [SingleNodeSettingInfo]),
+}
 
-    # Disposable Restore already expands these archives in a private package root.
-    restore = "--package-build" in QUALIFICATION_FLAGS[ctx.attr.qualification]
-    inventory = ctx.attr.package_lock[MSBuildPackageLockInfo] if restore and ctx.attr.package_lock and not ctx.attr.package_locks else None
-    archives = getattr(inventory, "archive_by_directory", None)
-    validations = inventory.validations if archives else depset()
-    if archives:
-        package_files = inventory.archives
-    else:
-        package_files = depset(transitive = [target[MSBuildPackageLockInfo].files for target in locks.values()])
-    identities = {}
-    package_locks = []
-    default_lock_label = (ctx.attr.package_lock_name or str(ctx.attr.package_lock.label)) if ctx.attr.package_lock else None
-    for label, target in locks.items():
-        if ctx.attr.package_lock and target.label == ctx.attr.package_lock.label:
-            label = default_lock_label
-        members = []
-        for row in target[MSBuildPackageLockInfo].rows:
-            identity = row["id"].lower() + "/" + row["version"].lower()
-            if identity in identities and identities[identity] != row:
-                fail("Conflicting sync package source: " + identity)
-            identities[identity] = row
-            members.append(identity)
-        package_locks.append({"label": label, "packages": members})
-    packages = [{"id": row["id"], "version": row["version"], "runfile": _runfile(ctx, row["archive"] if archives else row["file"]), "archive": bool(archives)} for row in identities.values()]
-    evaluation_bindings = []
-    binding_files = []
-    for target in ctx.attr.bindings:
-        binding = target[MSBuildBindingInfo]
-        tool = binding.tool
-        closure = binding.tool.directory
-        evaluation_bindings.append({"label": str(target.label), "property": binding.property_name, "runfiles": [_runfile(ctx, closure)], "entry": tool.entry_point, "closure": True})
-        binding_files.append(closure)
-    manifest = ctx.actions.declare_file(ctx.label.name + ".sync-inputs.json")
-    ctx.actions.write(manifest, json.encode({"inputs": bound, "packages": packages, "packageLock": default_lock_label, "bindings": evaluation_bindings, "packageLocks": package_locks}))
-    files = depset(input_files + binding_files, transitive = [package_files]) if input_files or binding_files or identities else None
-    if ctx.attr.srcs or ctx.attr.groups:
-        return prepare_sync(ctx, tc, payload, manifest, files, validations, producer_trees)
-    return sync_launcher(ctx, tc, payload, manifest = manifest, files = files, validations = validations)
-
-_SYNC_ATTRS = {
-    "projects": attr.string_list(mandatory = True),
-    "groups": attr.label_list(providers = [ProjectGroupInfo]),
-    "srcs": attr.label_list(allow_files = True),
-    "output": attr.string(default = "nuget.lock.json"),
-    "nuget_update": attr.bool(),
-    "command": attr.string(values = ["", "init", "update"]),
+_EVALUATION_ATTRS = _RUNNER_ATTRS | {
     "configuration": attr.string(default = "Release"),
     "framework": attr.string(),
-    "qualification": attr.string(default = "none", values = QUALIFICATION_FLAGS.keys()),
-    "infer_membership": attr.bool(),
+    "mappings": attr.label(allow_single_file = [".json"]),
+}
+
+_SYNC_ATTRS = _EVALUATION_ATTRS | {
+    "qualification_mode": attr.string(mandatory = True, values = ["auto"] + QUALIFICATION_FLAGS.keys()),
     "package_inputs": attr.string_list(),
     "bindings": attr.label_list(providers = [MSBuildBindingInfo], cfg = "exec"),
     "inputs": attr.label_keyed_string_dict(allow_files = True),
     "build_inputs": attr.label_keyed_string_dict(allow_files = True),
-    "package_lock": attr.label(providers = [MSBuildPackageLockInfo]),
-    "package_lock_name": attr.string(),
+    "default_package_lock": attr.string(),
     "package_locks": attr.label_list(providers = [MSBuildPackageLockInfo]),
-    "mappings": attr.label(allow_single_file = [".json"]),
-    "_runner": attr.label(default = Label("//tools/ProjectSync:runner"), cfg = "exec", allow_single_file = True),
-    "_nuget_runner": attr.label(default = Label("//tools/ProjectSync:nuget_runner"), cfg = "exec", allow_single_file = True),
-    "_single_node_setting": attr.label(default = Label("//msbuild:single_node"), providers = [SingleNodeSettingInfo]),
 }
 
-_sync = rule(
-    implementation = _sync_impl,
-    executable = True,
-    toolchains = LAUNCH_TOOLCHAINS + EXECUTION_TOOLCHAINS,
-    attrs = _SYNC_ATTRS | _shell_launcher_attrs() | {"_publish": attr.bool(default = True)},
+_PROJECT_ATTRS = {"projects": attr.string_list(mandatory = True, allow_empty = False)}
+_SNAPSHOT_ATTRS = _SYNC_ATTRS | _PROJECT_ATTRS | {"srcs": attr.label_list(allow_files = True, mandatory = True, allow_empty = False)}
+
+def _runnable(implementation, attrs):
+    return rule(
+        implementation = implementation,
+        executable = True,
+        toolchains = LAUNCH_TOOLCHAINS + EXECUTION_TOOLCHAINS,
+        attrs = attrs | _shell_launcher_attrs(),
+    )
+
+_workspace_command = _runnable(workspace_command_impl, _RUNNER_ATTRS | {
+    "command": attr.string(mandatory = True, values = ["init", "update"]),
+    "arguments": attr.string_list(),
+})
+
+_nuget_update = _runnable(nuget_update_impl, _EVALUATION_ATTRS | _PROJECT_ATTRS | {
+    "output": attr.string(mandatory = True),
+    "_nuget_runner": attr.label(default = Label("//tools/ProjectSync:nuget_runner"), cfg = "exec", allow_single_file = True),
+})
+
+_live_sync = _runnable(live_sync_impl, _SYNC_ATTRS | _PROJECT_ATTRS)
+_prepared_sync = _runnable(prepared_sync_impl, _SNAPSHOT_ATTRS)
+
+_prepared_contract = rule(
+    implementation = prepared_contract_impl,
+    toolchains = [_TOOLCHAIN] + EXECUTION_TOOLCHAINS,
+    attrs = _SNAPSHOT_ATTRS,
 )
 
-_contract = rule(
-    implementation = _sync_impl,
+_grouped_contract = rule(
+    implementation = grouped_contract_impl,
     toolchains = [_TOOLCHAIN] + EXECUTION_TOOLCHAINS,
-    attrs = _SYNC_ATTRS | {"_publish": attr.bool(default = False)},
+    attrs = _SYNC_ATTRS | {"groups": attr.label_list(providers = [ProjectGroupInfo], mandatory = True, allow_empty = False)},
 )
 
 def msbuild_init(name, **kwargs):
     """Expose ProjectSync's create-only workspace initializer."""
-    _sync(name = name, projects = [], command = "init", **kwargs)
+    _workspace_command(name = name, command = "init", **kwargs)
 
-def msbuild_sync(name, projects = None, *, srcs = None, **kwargs):
+def msbuild_sync(name, projects = None, *, srcs = None, qualification_mode = "auto", **kwargs):
     """Publish graph.generated.json and graph.generated.bzl with bazel run.
 
     Args:
         name: Runnable target name, conventionally sync.
         projects: Workspace-relative project paths or a single .sln/.slnx.
         srcs: Optional complete authored workspace snapshot for cacheable preparation.
+        qualification_mode: auto, full, restore, none, or inferred (requires srcs and package_lock).
         **kwargs: Optional mappings, inputs, build_inputs, bindings, package_lock,
             package_locks, package_inputs, configuration, framework and common Bazel attributes.
     """
-    if "qualification" in kwargs:
-        fail("msbuild_sync selects qualification automatically. Remove qualification.")
-    _declare_sync(_sync, name, projects, srcs, None, **kwargs)
+    if "group" in kwargs or "groups" in kwargs:
+        fail("group or groups supplies projects and srcs on msbuild_contract only")
+    _declare_sync(name, projects, srcs, qualification_mode, publish = True, **kwargs)
 
-def msbuild_contract(name, projects = None, *, srcs = None, group = None, groups = None, full_sync = False, **kwargs):
+def msbuild_contract(name, projects = None, *, srcs = None, group = None, groups = None, qualification_mode = "auto", full_sync = False, **kwargs):
     """Build a JSON contract for msbuild_graph without publishing workspace files.
 
     Args:
@@ -286,90 +244,95 @@ def msbuild_contract(name, projects = None, *, srcs = None, group = None, groups
         srcs: Complete authored workspace snapshot. Exclude generated declarations and outputs.
         group: Root msbuild_project_group supplying projects and sources instead.
         groups: Nonempty list of root groups sharing one contract per reachable group.
-        full_sync: Read all source contents during Sync, even for a plain C# snapshot.
+        qualification_mode: auto, full, restore, none, membership or inferred.
+        full_sync: Shorthand for qualification_mode = "full".
         **kwargs: Same optional bindings, configuration and Bazel attributes as msbuild_sync.
     """
-    if "qualification" in kwargs:
-        fail("msbuild_contract selects qualification automatically. Remove qualification.")
     if type(full_sync) != "bool":
         fail("full_sync must be a boolean")
-    _declare_sync(_contract, name, projects, srcs, "auto" if full_sync else None, group = group, groups = groups, **kwargs)
-
-def sync_for_testing(name, projects = None, *, srcs = None, qualification = None, **kwargs):
-    """Exercise a specific Sync mode in repository tests."""
-    _declare_sync(_sync, name, projects, srcs, qualification, **kwargs)
-
-def contract_for_testing(name, projects = None, *, srcs = None, group = None, groups = None, qualification = None, **kwargs):
-    """Exercise a specific contract qualification mode in repository tests."""
-    _declare_sync(_contract, name, projects, srcs, qualification, group = group, groups = groups, **kwargs)
-
-def _declare_sync(target, name, projects, srcs, qualification, group = None, groups = None, package_lock = None, package_locks = [], package_inputs = [], **kwargs):
-    for option in ["contract_only", "package_build", "resolve_references", "infer_references", "compile_membership", "qualification_cache", "seed_build_cache"]:
-        if option in kwargs:
-            fail("%s was retired. Use msbuild_contract for build-time JSON." % option)
-    require_static(projects = projects, group = group, groups = groups, srcs = srcs, qualification = qualification, package_lock = package_lock)
-    if "command" in kwargs or "nuget_update" in kwargs:
-        fail("Use msbuild_init, msbuild_update or msbuild_nuget_update for workspace commands")
+    if full_sync:
+        if qualification_mode != "auto":
+            fail("Specify only one of full_sync or qualification_mode")
+        qualification_mode = "full"
+    require_static(group = group, groups = groups)
     if group != None:
         if groups != None:
             fail("Specify only one of group or groups")
         groups = [group]
     if groups != None:
-        if target != _contract or projects != None or srcs != None:
+        if projects != None or srcs != None:
             fail("group or groups supplies projects and srcs on msbuild_contract only")
         if type(groups) not in ["list", "tuple"] or not groups:
             fail("groups must be a nonempty list of root project groups")
-    if target == _contract and not (srcs or groups):
+    _declare_sync(name, projects, srcs, qualification_mode, publish = False, groups = groups, **kwargs)
+
+def _declare_sync(name, projects, srcs, qualification_mode, *, publish, groups = None, package_lock = None, package_locks = [], package_inputs = [], **kwargs):
+    for option in ["contract_only", "package_build", "resolve_references", "infer_references", "compile_membership", "qualification_cache", "seed_build_cache"]:
+        if option in kwargs:
+            fail("%s was retired. Use msbuild_contract for build-time JSON." % option)
+    if "qualification" in kwargs:
+        fail("Use qualification_mode instead of qualification")
+    if "command" in kwargs or "nuget_update" in kwargs:
+        fail("Use msbuild_init, msbuild_update or msbuild_nuget_update for workspace commands")
+    require_static(projects = projects, srcs = srcs, qualification_mode = qualification_mode, package_lock = package_lock, package_locks = package_locks)
+    if not publish and not (srcs or groups):
         fail("msbuild_contract requires a complete srcs workspace snapshot or a project group")
     if srcs != None and not srcs:
         fail("Cached sync requires a nonempty srcs workspace snapshot")
     if not (projects or groups):
         fail("Sync requires at least one entry project or a project group")
     projects = projects or []
-    infer_membership = False
-    if qualification == None:
-        require_static(package_locks = package_locks)
-
-        # Membership is safe only for a closed C# snapshot. ProjectSync verifies
-        # the authored documents before accepting placeholder source files.
-        plain = target == _contract and not (package_lock or package_locks or package_inputs or
-                                             kwargs.get("mappings") or kwargs.get("inputs") or
-                                             kwargs.get("build_inputs") or kwargs.get("bindings"))
-        qualification = "auto" if package_lock or package_locks or srcs or groups else "none"
-        infer_membership = plain and all([project.lower().endswith(".csproj") for project in projects])
-    if qualification not in QUALIFICATION_FLAGS:
-        fail("qualification must be one of: " + ", ".join(QUALIFICATION_FLAGS.keys()))
-    if qualification == "membership":
-        require_static(package_locks = package_locks, package_inputs = package_inputs)
-        for key in ["inputs", "build_inputs", "bindings", "mappings"]:
-            require_static(**{key: kwargs.get(key)})
-            if kwargs.get(key):
-                fail("membership qualification does not allow " + key)
-        if target != _contract or package_lock or package_locks or package_inputs or any([not project.lower().endswith(".csproj") for project in projects]):
-            fail("membership qualification requires a package-free C# msbuild_contract")
-    if qualification == "inferred":
-        require_static(package_inputs = package_inputs)
-        if not ((srcs or groups) and package_lock) or package_inputs:
-            fail("inferred qualification requires declared sources and a locked graph without custom package inputs")
     for project in projects:
         if not safe_relative_path(project) or not project.lower().endswith((".csproj", ".vbproj", ".fsproj", ".proj", ".ilproj", ".sln", ".slnx")):
             fail("Expected a workspace-relative .csproj, .vbproj, .fsproj, .proj, .ilproj, .sln or .slnx path: " + project)
 
-    # Keep apparent external labels portable across Bazel canonical-name changes.
-    lock_name = package_lock if type(package_lock) == "string" and package_lock.startswith("@") and not package_lock.startswith("@@") else ""
-    target(
+    if type(package_locks) not in ["list", "tuple"]:
+        fail("package_locks must be a list of inventory labels")
+    locks = ([package_lock] if package_lock != None else []) + list(package_locks)
+    if qualification_mode == "auto":
+        plain = not (publish or locks or package_inputs or kwargs.get("mappings") or kwargs.get("inputs") or
+                     kwargs.get("build_inputs") or kwargs.get("bindings"))
+        if not plain or not all([project.lower().endswith(".csproj") for project in projects]):
+            qualification_mode = "full" if locks or srcs or groups else "none"
+    elif qualification_mode not in QUALIFICATION_FLAGS:
+        fail("qualification_mode must be auto or one of: " + ", ".join(QUALIFICATION_FLAGS.keys()))
+    elif qualification_mode == "membership":
+        require_static(package_inputs = package_inputs)
+        for key in ["inputs", "build_inputs", "bindings", "mappings"]:
+            require_static(**{key: kwargs.get(key)})
+            if kwargs.get(key):
+                fail("membership qualification does not allow " + key)
+        if publish or locks or package_inputs or any([not project.lower().endswith(".csproj") for project in projects]):
+            fail("membership qualification requires a package-free C# msbuild_contract")
+    elif qualification_mode == "inferred":
+        require_static(package_inputs = package_inputs)
+        if not ((srcs or groups) and package_lock) or package_inputs:
+            fail("inferred qualification requires declared sources and a locked graph without custom package inputs")
+
+    # The first inventory is the default only when explicitly named. Preserve
+    # apparent external labels across Bazel canonical-name changes.
+    labels = [native.package_relative_label(lock) for lock in locks]
+    if len({label: True for label in labels}) != len(labels):
+        fail("Declare each package lock only once across package_lock and package_locks")
+    default_lock = ""
+    if package_lock != None:
+        default_lock = package_lock if type(package_lock) == "string" and package_lock.startswith("@") and not package_lock.startswith("@@") else str(labels[0])
+    common = dict(
         name = name,
-        projects = projects,
-        srcs = srcs or [],
-        groups = groups or [],
-        qualification = qualification,
-        infer_membership = infer_membership,
-        package_lock_name = lock_name,
-        package_lock = package_lock,
-        package_locks = package_locks,
+        qualification_mode = qualification_mode,
+        default_package_lock = default_lock,
+        package_locks = labels,
         package_inputs = package_inputs,
         **kwargs,
     )
+    if groups:
+        _grouped_contract(groups = groups, **common)
+    elif not publish:
+        _prepared_contract(projects = projects, srcs = srcs, **common)
+    elif srcs:
+        _prepared_sync(projects = projects, srcs = srcs, **common)
+    else:
+        _live_sync(projects = projects, **common)
 
 def msbuild_nuget_update(name, projects, output = "nuget.lock.json", configuration = "Release", framework = "", mappings = None, **kwargs):
     """Resolve with the declared SDK's NuGet; commit native locks and archive manifest.
@@ -386,7 +349,7 @@ def msbuild_nuget_update(name, projects, output = "nuget.lock.json", configurati
     require_static(projects = projects)
     if not projects:
         fail("msbuild_nuget_update requires entry projects")
-    _sync(name = name, projects = projects, output = output, configuration = configuration, framework = framework, mappings = mappings, nuget_update = True, **kwargs)
+    _nuget_update(name = name, projects = projects, output = output, configuration = configuration, framework = framework, mappings = mappings, **kwargs)
 
 def _explain_impl(ctx):
     target = ctx.attr.target
@@ -443,4 +406,4 @@ def msbuild_update(name, packages, **kwargs):
     require_static(packages = packages)
     upgrade = "upgrade" if name == "update" else name + "_upgrade"
     for target, mode in [(name, "update"), (upgrade, "upgrade")]:
-        _sync(name = target, projects = ["packages" if packages else "graph", mode], command = "update", **kwargs)
+        _workspace_command(name = target, arguments = ["packages" if packages else "graph", mode], command = "update", **kwargs)

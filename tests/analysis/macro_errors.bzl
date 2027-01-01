@@ -8,15 +8,24 @@ def _cases():
     project = dict(project = "App.csproj", framework = "net11.0")
     contract = "contract.json"
     cases = {
-        "contract_qualification": (msbuild_contract, dict(qualification = "membership"), "selects qualification automatically"),
+        "contract_qualification": (msbuild_contract, dict(qualification = "membership"), "Use qualification_mode instead of qualification"),
         "graph_runner": (msbuild_graph, dict(contract = contract, runner = None), "selects the graph runner automatically"),
         "graph_sandbox_inputs": (msbuild_graph, dict(contract = contract, sandbox_inputs = False), "sandbox_inputs build flag"),
-        "sync_qualification": (msbuild_sync, dict(qualification = "auto"), "selects qualification automatically"),
+        "sync_qualification": (msbuild_sync, dict(qualification = "auto"), "Use qualification_mode instead of qualification"),
+        "bad_mode": (msbuild_sync, dict(projects = projects, qualification_mode = "typo"), "qualification_mode must be"),
+        "sync_membership": (msbuild_sync, dict(projects = projects, qualification_mode = "membership"), "requires a package-free C# msbuild_contract"),
+        "contract_inference": (msbuild_contract, dict(group = ":group", qualification_mode = "inferred"), "requires declared sources and a locked graph"),
+        "contract_mixed": (msbuild_contract, dict(group = ":group", projects = projects), "group or groups supplies projects and srcs"),
+        "contract_full": (msbuild_contract, dict(group = ":group", full_sync = True, qualification_mode = "membership"), "Specify only one of full_sync or qualification_mode"),
+        "membership_inputs": (msbuild_contract, dict(group = ":group", mappings = "map.json", qualification_mode = "membership"), "membership qualification does not allow mappings"),
+        "locks_type": (msbuild_sync, dict(projects = projects, package_locks = ":lock"), "package_locks must be a list"),
         "missing_srcs": (msbuild_contract, dict(projects = projects), "msbuild_contract requires a complete srcs workspace snapshot"),
         "binary_library": (msbuild_binary, project | dict(output_type = "Library"), "msbuild_binary requires output_type Exe or WinExe"),
         "mtp_library": (msbuild_test, project | dict(test_protocol = "mtp", output_type = "Library"), "Library for vstest"),
     }
     for option, macro, value, attrs in [
+        ("qualification_mode", msbuild_sync, "full", dict(projects = projects)),
+        ("package_locks", msbuild_sync, [], dict(projects = projects)),
         ("cache_restore", msbuild_graph, False, dict(contract = contract)),
         ("deps", msbuild_library, [], project),
         ("tests", msbuild_workspace, {}, dict(apps = {"app": "App.csproj"})),

@@ -1,13 +1,19 @@
 """Test-only entry points for runner and qualification controls in fixture workspaces."""
 
 load("//msbuild:graph.bzl", _graph = "graph_for_testing")
-load("//msbuild:sync.bzl", _contract = "contract_for_testing", _sync = "sync_for_testing")
+load("//msbuild:sync.bzl", _contract = "msbuild_contract", _sync = "msbuild_sync")
 load("//msbuild/private:sdk_components.bzl", "sdk_components_target")
 load("//msbuild/private:sdk_layout_files.bzl", "sdk_file_layout")
 
-msbuild_contract = _contract
 msbuild_graph = _graph
-msbuild_sync = _sync
+
+def msbuild_contract(name, qualification = None, **kwargs):
+    """Exercise the requested qualification in repository fixtures."""
+    _contract(name = name, qualification_mode = "full" if qualification == "auto" else qualification or "auto", **kwargs)
+
+def msbuild_sync(name, qualification = None, **kwargs):
+    """Exercise the requested qualification in repository fixtures."""
+    _sync(name = name, qualification_mode = "full" if qualification == "auto" else qualification or "auto", **kwargs)
 
 def sdk_fixture(name, dotnet, srcs):
     """Expose a synthetic SDK layout and its classified compiler inputs.

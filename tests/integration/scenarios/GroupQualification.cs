@@ -38,8 +38,7 @@ internal sealed partial class Scenario
         UpdatePackages(roots);
         DeclarePackageSync(roots);
         Append(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_project_group")
-            load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_project_group", "msbuild_contract")
 
             COMMON = ["global.json", "NuGet.Config"]
             LIBRARY = glob(["Library/*"])
@@ -58,11 +57,11 @@ internal sealed partial class Scenario
                 srcs=USE, shared_srcs=COMMON, deps=[":library", ":generator"], executable_projects=["Use/Use.csproj"])
 
             [msbuild_contract(name=name, group=group, mappings="mappings.json", package_lock=LOCK,
-                qualification="inferred" if infer else "auto") for name, group, infer in [
+                qualification_mode="inferred" if infer else "full") for name, group, infer in [
                     ("qualified", ":app", False), ("with_analyzer", ":use", False),
                     ("strict", ":app", True), ("strict_analyzer", ":use", True),
                 ]]
-            msbuild_graph(name="app_prepared", contract=":qualified", cache_restore=True)
+            msbuild_graph(name="app_prepared", contract=":strict", cache_restore=True)
 
             msbuild_contract(name="full_app", projects=["App/App.csproj"], srcs=APP+LIBRARY+COMMON,
                 mappings="mappings.json", package_lock=LOCK)
@@ -131,6 +130,12 @@ internal sealed partial class Scenario
         QualifyGroups(["//:qualified", "--output_groups=+group_contract_library"], "app", "library");
         QualifyGroups(["//:with_analyzer", "//:independent_sync"], "independent", "use");
 
+        QualifyGroups(["//:strict"], "app");
+        Append("App/Program.cs", "\n#error Strict inference must not compile source bodies\n");
+        QualifyGroups(["//:strict"]);
+        Contains(Fails("build", "//:qualified", "--jobs=1"), "qualification Build failed");
+        Write("App/Program.cs", "System.Console.WriteLine(Hello.Message.Text());");
+
         QualifyEmptyLockedGroups();
     }
 
@@ -159,7 +164,7 @@ internal sealed partial class Scenario
                 srcs=APP, shared_srcs=COMMON, deps=[":library", ":plain"], executable_projects=["App/App.csproj"])
             msbuild_contract(name="mixed_auto", group=":mixed", mappings="mappings.json", package_lock=LOCK)
             msbuild_contract(name="mixed_strict", group=":mixed", mappings="mappings.json", package_lock=LOCK,
-                qualification="inferred")
+                qualification_mode="inferred")
             """);
         QualifyGroups(["//:mixed_auto", "--output_groups=+group_contract_plain"], "mixed", "plain");
         QualifyGroups(["//:mixed_strict", "--output_groups=+group_contract_plain,+group_contract_empty"],

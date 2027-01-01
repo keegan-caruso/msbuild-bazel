@@ -70,7 +70,7 @@ For the first `bazel run //:sync`, omit the `graph.generated.bzl` load and `grap
 
 | Rule | Purpose |
 | --- | --- |
-| `msbuild_contract` | Build-time JSON contract (`projects` + `srcs`, `group`, or `groups`). Common attrs: `configuration` (`"Release"`), `framework`, `package_lock`, `package_locks`, `package_inputs`, `mappings`, `inputs`, `build_inputs`, `bindings`, `full_sync`. |
+| `msbuild_contract` | Build-time JSON contract (`projects` + `srcs`, `group`, or `groups`). Common attrs: `configuration` (`"Release"`), `framework`, `package_lock`, `package_locks`, `package_inputs`, `mappings`, `inputs`, `build_inputs`, `bindings`, `qualification_mode`, `full_sync`. |
 | `msbuild_sync` | Runnable publisher (`bazel run //:sync`) writing `graph.generated.json` and `graph.generated.bzl`. |
 | `msbuild_project_group` | Declares C#/F#/VB `projects`, `framework`/`frameworks`/`project_frameworks`, `srcs`, `shared_srcs`, direct `deps`, `assembly_names`, `output_paths` (workspace-relative final dir matching `TargetPath`), `executable_projects`, `winexe_projects`. |
 | `msbuild_nuget_update` | Online NuGet lock updater (`bazel run //:update_packages`) writing `packages.lock.json` and `nuget.lock.json`. |
@@ -110,6 +110,17 @@ msbuild_library(name = "lib", contract = ":lib_contract", project = "Library.csp
 ```
 
 ### Automatic qualification
+
+Both `msbuild_sync` and `msbuild_contract` accept `qualification_mode`. Declare a default inventory with `package_lock` and any additional inventories in `package_locks`. Each label must occur once. Supplemental locks never select the default.
+
+| Mode | Behavior |
+| --- | --- |
+| `"auto"` (default) | Live Sync without locks uses `none`. Plain package-free C# contracts use `membership`. Other snapshots and locked graphs use `full`. |
+| `"full"` | Read source contents and run offline Restore and compiler input qualification. Equivalent to `full_sync = True` on a contract. |
+| `"restore"` | Run offline Restore without compiler input qualification. |
+| `"none"` | Evaluate without offline Restore or compiler input qualification. |
+| `"membership"` | Track Compile paths on package-free C# contracts only. |
+| `"inferred"` | Infer references for declared, locked POSIX snapshots with reviewed SDK projects and a reference boundary. Requires isolated projects or supported single-framework direct references. Unsupported scopes fail. |
 
 Package-free C# contracts (`Microsoft.NET.Sdk` / `.Web`) containing only `.csproj`, `.cs`, and optional `global.json` (literal properties and simple `Compile`/`ProjectReference` items, no conditions/expressions/imports/tasks) track `.cs` paths without reading source contents during Sync. Including imports (e.g. `Directory.Build.props`) or setting `full_sync = True` runs full source qualification and offline Restore. NativeAOT also requires `managed_sdk = False` on `msbuild_graph`.
 

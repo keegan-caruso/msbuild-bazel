@@ -80,6 +80,15 @@ internal sealed partial class Scenario
         Append(BuildFile, "\nmsbuild_graph(name=\"force_split\", contract=\":tests_sync\", split_outputs=True)\n");
         Contains(Fails("build", "//:force_split", "--jobs=1"), "Project requires a standard reference boundary");
 
+        string valid = Read(BuildFile);
+        Append(BuildFile, """
+
+            msbuild_contract(name="duplicate_lock", group=":application",
+                package_lock=":lock_app", package_locks=["//:lock_app"])
+            """);
+        Contains(Fails("build", "//:duplicate_lock", "--nobuild"), "Declare each package lock only once");
+        Write(BuildFile, valid);
+
         // The ordinary contract supplies both source bytes and the package inventory.
         Append(BuildFile, """
 
