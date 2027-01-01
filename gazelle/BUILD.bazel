@@ -8,6 +8,7 @@ go_library(
     srcs = [
         "generate.go",
         "language.go",
+        "layout.go",
     ],
     importpath = "github.com/keegan-caruso/msbuild-bazel/gazelle",
     visibility = ["//visibility:public"],
