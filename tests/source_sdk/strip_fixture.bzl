@@ -28,12 +28,14 @@ def _debug_runtime(ctx):
         arguments = [cc.compiler_executable, root, ctx.file.source.path],
         command = """set -eu
 mkdir -p "$2/shared"
-"$1" -c -g -fdebug-prefix-map="$PWD"=. "$3" -o "$2/dotnet"
+# Clang can record the output path in DWARF and change the linker's build ID.
+"$1" -g -gno-record-gcc-switches -Wl,--build-id=sha1 -fdebug-prefix-map="$PWD"=/fixture/source "$3" -o "$2/dotnet"
 cp "$2/dotnet" "$2/shared/runtime.so"
 printf MZdebug > "$2/shared/managed.dll"
 printf debug > "$2/shared/managed.pdb"
 printf MZ > "$2/shared/not elf.so"
-cp "$2/dotnet" "$2/shared/native helper"
+# A same-size DWARF-only edit without relinking or changing the build ID.
+LC_ALL=C sed 's|/fixture/source|/fixture/edited|g' "$2/dotnet" > "$2/shared/native helper"
 chmod 555 "$2/dotnet"
 chmod 444 "$2"/shared/*
 """ + ('touch "$2/unrelated"' if direct else ""),
@@ -80,14 +82,16 @@ def runtime_strip_test(name):
             tags = ["manual"],
         )
         stripped_runtime(name = "strip_" + source, runtime = ":debug_" + source, tags = ["manual"], testonly = True)
+        native.filegroup(name = "symbols_" + source, srcs = [":strip_" + source], output_group = "sidecars", tags = ["manual"], testonly = True)
 
     # Compare against the very same exec-configured input the strip action read.
     native.filegroup(name = "strip_input", srcs = [":strip_tree"], output_group = "debug", tags = ["manual"], testonly = True)
+    inputs = [":strip_input", ":strip_tree", ":symbols_tree", ":strip_direct", ":symbols_direct"]
     sh_test(
         name = name,
         srcs = ["//tests/source_sdk:runtime_strip_test.sh"],
-        args = ["$(rootpath :strip_input)", "$(rootpath :strip_tree)", "$(rootpath :strip_direct)"],
-        data = [":strip_input", ":strip_tree", ":strip_direct"],
+        args = ["$(rootpath %s)" % label for label in inputs],
+        data = inputs,
         target_compatible_with = ["@platforms//os:linux"] + select({
             "@platforms//cpu:aarch64": [],
             "@platforms//cpu:x86_64": [],
