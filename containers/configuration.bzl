@@ -3,7 +3,29 @@
 load("@rules_distroless//distroless:defs.bzl", "cacerts")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("@rules_python//python:defs.bzl", "py_binary")
+
+# Container helpers share the repository's pinned source-tool bootstrap.
+# buildifier: disable=bzl-visibility
+load("//msbuild/private:source_tools.bzl", "controller_action")
+
+def _glibc_overlay_impl(ctx):
+    output = ctx.actions.declare_file(ctx.label.name + ".tar")
+    controller_action(
+        ctx,
+        arguments = ["glibc-overlay", ctx.file.src.path, output.path],
+        inputs = [ctx.file.src],
+        outputs = [output],
+        mnemonic = "GlibcOverlay",
+    )
+    return [DefaultInfo(files = depset([output]))]
+
+_glibc_overlay = rule(
+    implementation = _glibc_overlay_impl,
+    attrs = {
+        "src": attr.label(allow_single_file = True, mandatory = True),
+        "controller": attr.label(default = "@test_dotnet//:sdk_toolchain", cfg = "exec", providers = [platform_common.ToolchainInfo]),
+    },
+)
 
 _MANAGED_DIRECTORIES = {
     "tmp": "1777",
@@ -139,18 +161,9 @@ def worker_configuration(name = "configuration"):
     )
 
 def _native_configuration(name):
-    py_binary(
-        name = "glibc",
-        srcs = ["glibc.py"],
-        legacy_create_init = False,
-    )
-
-    native.genrule(
+    _glibc_overlay(
         name = "linker_scripts",
-        srcs = ["@debian_trixie//libc6-dev:data"],
-        outs = ["linker_scripts.tar"],
-        cmd = "$(execpath :glibc) $(SRCS) $@",
-        tools = [":glibc"],
+        src = "@debian_trixie//libc6-dev:data",
         tags = ["manual"],
     )
 

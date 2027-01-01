@@ -29,7 +29,6 @@ _INPUTS = {
     "source_sdk/native_metrics": [_SDK + "native_metrics.py", _SDK + "qualify_native_objects.py", _SDK + "qualify_runtime_views.py", _SDK + "test_runtime_views.py"],
     "source_sdk/native_plan": ["//msbuild/source_native:native_plan.py"],
     "source_sdk/runtime_views": ["//tests/source_sdk:qualify_native_objects.py", "//tests/source_sdk:qualify_runtime_views.py"],
-    "source_sdk/worker_layer": ["//containers:glibc.py", "//containers:worker_layer.py"],
 }
 
 _PREPARATION = [".bazelversion", "//:runtime_preparation_fixtures", "//tests/runtime:subset_slices.json", "//tests/graph_build:runtime_fixtures"]
