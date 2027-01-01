@@ -37,7 +37,7 @@ func (*extension) Configure(context.Context, config.ConfigureArgs) error { retur
 
 var generatedAttrs = map[string]bool{
 	"project": true, "projects": true, "srcs": true, "shared_srcs": true,
-	"framework": true, "deps": true, "groups": true, "output_path": true,
+	"framework": true, "frameworks": true, "deps": true, "groups": true, "output_path": true,
 	"output_type": true, "assembly_name": true, "package_lock": true,
 	"contract": true, "graph": true, "target": true, "test_protocol": true,
 	"test_coverage": true, "full_sync": true, "managed_sdk": true, "configuration": true,
@@ -305,6 +305,13 @@ func reconcile(gen []*rule.Rule, f *rule.File, subpackage bool) (language.Genera
 			result.Empty = append(result.Empty, rule.NewRule(old.Kind(), old.Name()))
 			continue
 		}
+		if next.Attr("frameworks") == nil && kept(old, "frameworks") {
+			return none, fmt.Errorf("cannot remove protected frameworks on %s", old.Name())
+		}
+		if next.Attr("frameworks") != nil && (kept(old, "output_path") ||
+			kept(old, "framework") && !slices.Contains(next.AttrStrings("frameworks"), old.AttrString("framework"))) {
+			return none, fmt.Errorf("protected output_path or framework on %s conflicts with TargetFrameworks", old.Name())
+		}
 		if next.Kind() != old.Kind() {
 			for _, key := range old.AttrKeys() {
 				if generatedAttrs[key] || key == collector {
@@ -323,6 +330,12 @@ func reconcile(gen []*rule.Rule, f *rule.File, subpackage bool) (language.Genera
 		next := byName[old.Name()]
 		if old.Kind() != next.Kind() {
 			old.SetKind(next.Kind())
+		}
+		// The normal list merger keeps the previous order, which can change
+		// the framework selected by a binary or test after regeneration.
+		if next.Attr("frameworks") != nil && old.Attr("frameworks") != nil && !kept(old, "frameworks") &&
+			!slices.Equal(old.AttrStrings("frameworks"), next.AttrStrings("frameworks")) {
+			old.SetAttr("frameworks", next.Attr("frameworks"))
 		}
 		// Gazelle's default dictionary merger expects lists, not string values.
 		if old.Attr(collector) != nil && !kept(old, collector) {
