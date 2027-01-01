@@ -1,4 +1,4 @@
-"""Opt-in reassembly of the installed VMR SDK after a System.Native edit."""
+"""Verify and stage native products for framework-dependent VMR execution."""
 
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "controller_action", "controller_attrs")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_layout_info")
@@ -7,6 +7,18 @@ load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/source_native:native_action.bzl", "native_runtime")
 load("//msbuild/source_native:worker.bzl", "worker_constraints")
 load(":producer.bzl", "source_runtime_layout")
+
+# Output group names match native_runtime. A runtime-pack symlink to a shared
+# object does not make the packs tree mutable unless it has real copies too.
+_PRODUCTS = {
+    "system_native": (["system_native", "system_native_static"], ["shared", "packs"]),
+    "jit": (["jit"], ["shared"]),
+    "coreclr": (["coreclr"], ["shared"]),
+    "fxr": (["fxr"], ["host"]),
+    "policy": (["policy"], ["shared"]),
+    "muxer": (["muxer"], ["dotnet"]),
+    "host": (["muxer", "fxr", "policy"], ["dotnet", "host", "shared"]),
+}
 
 def _project(ctx):
     # Consume the signature-checked tar(s) in the same configuration as
@@ -57,10 +69,10 @@ _project_sources = rule(
     toolchains = [SHELL_TOOLCHAIN],
 )
 
-def _libraries(target):
+def _libraries(target, names):
     groups = target[OutputGroupInfo]
     result = []
-    for name in ["system_native", "system_native_static"]:
+    for name in names:
         files = getattr(groups, name, depset()).to_list()
         if len(files) != 1 or files[0].is_directory:
             fail("Expected one %s file from %s" % (name, target.label))
@@ -74,9 +86,11 @@ def _reassemble(ctx):
     roots = sdk[DefaultInfo].files.to_list()
     if any([file.dirname != original for file in roots]):
         fail("Expected a VMR SDK with top-level products")
-    mutable = [file for file in roots if file.basename in ["packs", "shared"]]
-    if len(mutable) != 2 or not all([file.is_directory for file in mutable]):
-        fail("Expected VMR shared and packs trees")
+    component = ctx.attr.component
+    names, changed = _PRODUCTS[component]
+    mutable = [file for file in roots if file.basename in changed]
+    if len(mutable) != len(changed) or any([file.is_directory == (file.basename == "dotnet") for file in mutable]):
+        fail("Expected VMR top-level products for " + component)
     manifest = sdk[OutputGroupInfo].modes.to_list()
     if len(manifest) != 1:
         fail("Expected the VMR installer modes manifest")
@@ -89,21 +103,21 @@ def _reassemble(ctx):
         products[file.basename] = ctx.actions.declare_directory(path) if file.is_directory else ctx.actions.declare_file(path)
     dotnet = products["dotnet"]
     modes = ctx.actions.declare_file(ctx.label.name + ".generated/sdk.modes")
-    baseline = _libraries(ctx.attr.baseline)
+    baseline = _libraries(ctx.attr.baseline, names)
     controller_action(
         ctx,
         inputs = roots + manifest + baseline,
         outputs = [products[file.basename] for file in roots if file not in mutable] + [modes],
-        arguments = ["sdk-native-base", original, manifest[0].path, dotnet.dirname, ctx.attr.rid, baseline[0].path, baseline[1].path, modes.path],
+        arguments = ["sdk-native-base", original, manifest[0].path, dotnet.dirname, ctx.attr.rid, component] + [f.path for f in baseline] + [modes.path],
         mnemonic = "SourceSdkNativeBase",
         execution_requirements = {"block-network": "1"},
     )
-    edit = _libraries(ctx.attr.edit)
+    edit = _libraries(ctx.attr.edit, names)
     controller_action(
         ctx,
         inputs = mutable + [modes] + edit,
         outputs = [products[file.basename] for file in mutable],
-        arguments = ["sdk-native-edit", original, modes.path, dotnet.dirname, ctx.attr.rid, edit[0].path, edit[1].path],
+        arguments = ["sdk-native-edit", original, modes.path, dotnet.dirname, ctx.attr.rid, component] + [f.path for f in edit],
         mnemonic = "SourceSdkNativeEdit",
         execution_requirements = {"block-network": "1"},
     )
@@ -117,12 +131,13 @@ def _reassemble(ctx):
         sdk_layout_info(dotnet, runtime.to_list()),
     ]
 
-_system_native_sdk = rule(
+_native_layout = rule(
     implementation = _reassemble,
     attrs = controller_attrs() | {
         "sdk": attr.label(providers = [MSBuildSdkLayoutInfo, OutputGroupInfo], mandatory = True),
         "baseline": attr.label(providers = [OutputGroupInfo], mandatory = True),
         "edit": attr.label(providers = [OutputGroupInfo], mandatory = True),
+        "component": attr.string(values = _PRODUCTS.keys(), mandatory = True),
         "rid": attr.string(values = ["linux-arm64", "linux-x64"], mandatory = True),
     },
     toolchains = [NATIVE_TOOLS],
@@ -166,11 +181,36 @@ def system_native_sdk(name, sdk, prepare, controller, pal_time, rid, **kwargs):
             },
             tags = ["manual"],
         )
-    _system_native_sdk(
-        name = name + "_diagnostic",
+    native_runtime_candidate(
+        name = name,
         sdk = sdk,
+        controller = controller,
+        rid = rid,
+        component = "system_native",
         baseline = ":" + name + "_clean",
         edit = ":" + name + "_edit",
+        **kwargs,
+    )
+
+def native_runtime_candidate(name, sdk, controller, rid, component, baseline, edit, **kwargs):
+    """Stage a runtime edit from paired native_runtime output groups.
+
+    Args:
+        name: Framework-dependent runtime layout target.
+        sdk: Clean VMR SDK layout.
+        controller: Independent managed helper toolchain.
+        rid: Linux SDK runtime identifier.
+        component: system_native, jit, coreclr, muxer, fxr, policy or host.
+        baseline: Clean native build, verified against the installed files.
+        edit: Edited build of the same component.
+        **kwargs: Common attributes for the runtime layout.
+    """
+    _native_layout(
+        name = name + "_diagnostic",
+        sdk = sdk,
+        component = component,
+        baseline = baseline,
+        edit = edit,
         controller = controller,
         rid = rid,
         exec_compatible_with = SDK_PLATFORMS[rid],

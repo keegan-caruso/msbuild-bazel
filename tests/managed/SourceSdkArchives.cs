@@ -172,6 +172,112 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         Assert.Equal((TarEntryType.SymbolicLink, 0x1ff, "../empty"), members["bin/link"]);
     }
 
+    private void Elf(string path, string arch, string marker)
+    {
+        Write(path, "");
+        byte[] header = [0x7f, 69, 76, 70, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, (byte)(arch == "x64" ? 62 : 183), 0];
+        File.WriteAllBytes(PathOf(path), [.. header, .. Encoding.UTF8.GetBytes(marker)]);
+    }
+
+    [Theory]
+    [InlineData("x64")]
+    [InlineData("arm64")]
+    public void NativeParityReadsOnlyStaticConsumersFromTheRelink(string arch)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var rid = "debian.13-" + arch;
+        string[] tools = [
+            $"packs/Microsoft.NETCore.App.Host.{rid}/11.0.1/runtimes/{rid}/native/singlefilehost",
+            $"packs/runtime.{rid}.Microsoft.DotNet.ILCompiler/11.0.1/tools/ilc",
+            $"sdk/11.0.101/DotnetTools/aspnetcoretools/11.0.1-servicing.26569.104/tools/any/{rid}/libaspnetcoretools.so",
+            "sdk/11.0.101/libdotnet-aot.so",
+        ];
+        var rows = new HashSet<string> { "alias\t777\tdotnet\tl" };
+        foreach (var path in tools.Append("dotnet").Append("shared/managed.dll"))
+        {
+            for (var parent = Path.GetDirectoryName(path); parent?.Length > 0; parent = Path.GetDirectoryName(parent))
+                rows.Add($"{parent}\t755\t\td");
+            rows.Add($"{path}\t755\t\tf");
+            Write("candidate/" + path, tools.Contains(path) ? "stale" : "expected");
+            Write("relinked/" + path, tools.Contains(path) ? "expected" : "unused");
+            Write("fresh/" + path, "expected");
+        }
+        File.WriteAllLines(PathOf("modes"), rows);
+        File.WriteAllLines(PathOf("reference"), rows.Reverse());
+        ToolResult Verify(string root = "fresh") => Artifact("sdk-native-parity", "linux-" + arch,
+            "candidate", "modes", "relinked", "modes", root, "reference", "results");
+        Verify().Check();
+        Assert.Contains("4 static consumers", Read("results"));
+        Verify("relinked").Reject("independent installer roots");
+        foreach (var tool in tools)
+        {
+            Write("relinked/" + tool, "stale");
+            Verify().Reject(tool);
+            Write("relinked/" + tool, "expected");
+        }
+        Write("candidate/shared/managed.dll", "changed");
+        Verify().Reject("shared/managed.dll");
+        File.WriteAllLines(PathOf("reference"), rows.Select(row => row.Replace("alias\t777\tdotnet", "alias\t777\tshared")));
+        Verify().Reject("link targets or modes");
+        File.WriteAllLines(PathOf("reference"), rows.Select(row => row.Replace("dotnet\t755", "dotnet\t644")));
+        Verify().Reject("link targets or modes");
+    }
+
+    [Theory]
+    [InlineData("x64")]
+    [InlineData("arm64")]
+    public void RuntimeEditsValidateEachLibraryAndRetainThePackLinks(string arch)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        const string shared = "shared/Microsoft.NETCore.App/11.0.1/";
+        var aliases = $"packs/Microsoft.NETCore.App.Runtime.debian.13-{arch}/11.0.1/runtimes/debian.13-{arch}/native/";
+        var placements = new Dictionary<string, string>
+        {
+            ["jit"] = shared + "libclrjit.so",
+            ["coreclr"] = shared + "libcoreclr.so",
+            ["fxr"] = "host/fxr/11.0.1/libhostfxr.so",
+            ["muxer"] = "dotnet",
+            ["policy"] = shared + "libhostpolicy.so",
+        };
+        var rows = new HashSet<string>();
+        void Add(string path, string link = "")
+        {
+            for (var parent = Path.GetDirectoryName(path); parent?.Length > 0; parent = Path.GetDirectoryName(parent))
+                rows.Add($"{parent}\t755\t\td");
+            rows.Add(link == "" ? $"{path}\t755\t\tf" : $"{path}\t777\t{link}\tl");
+        }
+        foreach (var (name, path) in placements)
+        {
+            Add(path);
+            Elf("vmr/" + path, arch, name);
+            Elf("before." + name, arch, name);
+            Elf("after." + name, arch, name + "-edit");
+            if (name != "muxer") Add(aliases + Path.GetFileName(path), "../../../../../../" + path);
+        }
+        Add("sdk/dotnet/info.txt");
+        Write("vmr/sdk/dotnet/info.txt", "unrelated");
+        Add(shared + "System.Private.CoreLib.dll");
+        Write("vmr/" + shared + "System.Private.CoreLib.dll", "unchanged");
+        File.WriteAllLines(PathOf("modes"), rows);
+        foreach (var component in placements.Keys.Append("host"))
+        {
+            string[] groups = component == "host" ? ["muxer", "fxr", "policy"] : [component];
+            string[] common = ["vmr", "modes", component, "linux-" + arch, component];
+            Package(["sdk-native-base", .. common, .. groups.Select(name => "before." + name), component + ".modes"]);
+            Package(["sdk-native-edit", .. common, .. groups.Select(name => "after." + name)]);
+            foreach (var (name, path) in placements)
+            {
+                var expected = Bytes((groups.Contains(name) ? "after." : "before.") + name);
+                Assert.Equal(expected, Bytes(component + "/" + path));
+                if (name != "muxer") Assert.Equal(expected, Bytes(component + "/" + aliases + Path.GetFileName(path)));
+            }
+            Assert.Equal("unchanged", Read(component + "/" + shared + "System.Private.CoreLib.dll"));
+        }
+        Elf("foreign", arch == "x64" ? "arm64" : "x64", "jit");
+        Artifact("sdk-native-edit", "vmr", "modes", "foreign-sdk", "linux-" + arch, "jit", "foreign").Reject("ELF binary");
+        Artifact("sdk-native-base", "vmr", "modes", "bad-sdk", "linux-" + arch, "jit", "before.coreclr", "bad.modes").Reject("differs from the VMR SDK");
+    }
+
     [Theory]
     [InlineData("x64")]
     [InlineData("arm64")]
@@ -187,7 +293,7 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         var files = new Dictionary<string, string>
         {
             ["dotnet"] = "host", ["sdk/csc.dll"] = "compiler", [reference] = "reference",
-            [shared] = "old", [aot + ".so"] = "old", [aot + ".a"] = "old-static",
+            [shared] = "old", [aot + ".so"] = "old", [aot + ".a"] = "!<arch>\nold-static",
         };
         var entries = new HashSet<string> { $"{link}\t777\t{target}\tl", "packs/empty\t755\t\td" };
         foreach (var path in files.Keys.Append(link))
@@ -196,30 +302,31 @@ public sealed class SourceSdkArchiveTests : ToolFixture
                 entries.Add($"{parent}\t755\t\td");
             if (path == link) continue;
             entries.Add($"{path}\t755\t\tf");
-            Write("sdk/" + path, files[path]);
+            if (path.EndsWith(".so")) Elf("sdk/" + path, arch, "old");
+            else Write("sdk/" + path, files[path]);
         }
         File.WriteAllLines(PathOf("modes"), entries);
-        Write("clean.so", "old");
-        Write("clean.a", "old-static");
-        Write("edit.so", "new");
-        Write("edit.a", "new-static");
+        Elf("clean.so", arch, "old");
+        Write("clean.a", "!<arch>\nold-static");
+        Elf("edit.so", arch, "new");
+        Write("edit.a", "!<arch>\nnew-static");
         ToolResult Project(string root) =>
-            Artifact("sdk-native-base", "sdk", "modes", root, "linux-" + arch, "clean.so", "clean.a", root + ".modes");
+            Artifact("sdk-native-base", "sdk", "modes", root, "linux-" + arch, "system_native", "clean.so", "clean.a", root + ".modes");
         Package("sdk-archive", "sdk", "original.tar.gz", "modes");
         foreach (var (root, input) in new[] { ("noop", "clean"), ("change", "edit"), ("revert", "clean") })
         {
             Project(root).Check();
             Assert.False(File.Exists(PathOf(root, shared)));
             Assert.Equal(Bytes("modes"), Bytes(root + ".modes"));
-            Package("sdk-native-edit", "sdk", root + ".modes", root, "linux-" + arch, input + ".so", input + ".a");
+            Package("sdk-native-edit", "sdk", root + ".modes", root, "linux-" + arch, "system_native", input + ".so", input + ".a");
             Assert.Equal(target, new FileInfo(PathOf(root, link)).LinkTarget);
-            Assert.Equal(Read(input + ".so"), Read(root + "/" + link));
+            Assert.Equal(Bytes(input + ".so"), Bytes(root + "/" + link));
             Assert.True(Directory.Exists(PathOf(root, "packs/empty")));
-            foreach (var (path, content) in files)
+            foreach (var path in files.Keys)
             {
-                var expected = path == aot + ".a" ? Read(input + ".a") :
-                    path == shared || path == aot + ".so" ? Read(input + ".so") : content;
-                Assert.Equal(expected, Read(root + "/" + path));
+                var expected = path == aot + ".a" ? input + ".a" :
+                    path == shared || path == aot + ".so" ? input + ".so" : "sdk/" + path;
+                Assert.Equal(Bytes(expected), Bytes(root + "/" + path));
                 Assert.Equal((UnixFileMode)0x1ed, File.GetUnixFileMode(PathOf(root, path)));
             }
             Package("sdk-archive", root, root + ".tar.gz", root + ".modes");
@@ -227,11 +334,11 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         }
         Write("sdk/" + aot + ".a", "stale");
         Project("stale-static").Reject("differs from the VMR SDK");
-        Write("sdk/" + aot + ".a", "old-static");
+        Write("sdk/" + aot + ".a", "!<arch>\nold-static");
         Write("sdk/" + aot + ".so", "stale");
         Project("stale-copy").Reject("differs from the VMR SDK");
         File.AppendAllText(PathOf("modes"), "sdk/libSystem.Native.so\t755\t\tf\n");
-        Project("drift").Reject("Unexpected System.Native SDK layout");
+        Project("drift").Reject("Unexpected SDK layout for system_native");
     }
 
     [Theory]

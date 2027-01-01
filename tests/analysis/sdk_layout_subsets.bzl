@@ -5,8 +5,9 @@ load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_layout")
 load("//msbuild/source_runtime:bootstrap.bzl", "bootstrap_product")
 load("//msbuild/source_runtime:native_product.bzl", "runtime_native_sources")
 load("//msbuild/source_runtime:packs.bzl", "runtime_pack_sdk")
+load("//msbuild/source_sdk:native_parity.bzl", "system_native_parity")
 load("//msbuild/source_sdk:producer.bzl", "source_runtime_layout")
-load("//msbuild/source_sdk:reassembly.bzl", "system_native_sdk")
+load("//msbuild/source_sdk:reassembly.bzl", "native_runtime_candidate", "system_native_sdk")
 load("//msbuild/testing:internal.bzl", "MSBuildSdkLayoutInfo", "sdk_files", "sdk_layout_info")
 load(":helpers.bzl", "action", "expose_output_groups", "fixture_files", "paths", "platform_config")
 
@@ -56,17 +57,47 @@ def _vmr(ctx):
 _vmr_rule = rule(implementation = _vmr)
 
 def _prepared(ctx):
-    files = fixture_files(ctx, ["sources.tar", "compiler.tar", "runtime.tar", "pal_time.c"])
+    parts = ["runtime.tar", "compiler.tar", "aspnetcore.tar", "fsharp.tar"]
+    files = fixture_files(ctx, ["sources.tar", "bootstrap.tar", "pal_time.c"] + parts)
     return [OutputGroupInfo(
         sources = depset([files["sources.tar"]]),
-        component_sources = depset([files["runtime.tar"], files["compiler.tar"]]),
+        component_sources = depset([files[name] for name in parts]),
+        bootstrap = depset([files["bootstrap.tar"]]),
         pal_time = depset([files["pal_time.c"]]),
     )]
 
 _prepared_rule = rule(implementation = _prepared)
 
-def _native_edit(env, targets):
-    prefix = "tests/analysis/sdk_native_"
+def _native_products(ctx):
+    groups = ["jit", "coreclr", "muxer", "fxr", "policy"]
+    files = fixture_files(ctx, groups)
+    return [OutputGroupInfo(**{name: depset([files[name]]) for name in groups})]
+
+_products = rule(implementation = _native_products)
+
+def _component_edit(env, target, label, component, names, roots):
+    step = action(target, "SourceSdkNativeEdit")
+    prefix = "tests/analysis/" + label
+    required = ["vmr/" + path for path in roots] + ["after/" + path for path in names] + [component + "_diagnostic.generated/sdk.modes"]
+    env.expect.that_collection([path.removeprefix(prefix) for path in paths(step.inputs) if path.startswith(prefix)]).contains_exactly(required)
+    env.expect.that_collection(paths(step.outputs)).contains_exactly([prefix + component + "_diagnostic/" + root for root in roots])
+
+def _parity(env, targets, label):
+    reference = action(targets.fresh, "SourceSdkBuild")
+    inputs = paths(reference.inputs)
+    env.expect.that_collection([path.split("/")[-1] for path in inputs if path.endswith(".tar")]).contains_exactly(["reference.tar", "bootstrap.tar"])
+    relink = action(targets.relinked, "SourceSdkComponentRuntime")
+    env.expect.that_collection(paths(relink.inputs)).contains("tests/analysis/" + label + "parity_inputs/runtime.tar")
+    compare = action(targets.check, "SourceSdkNativeParity")
+    env.expect.that_collection(paths(compare.outputs)).contains_exactly(["tests/analysis/" + label + "parity.txt"])
+    env.expect.that_collection([file.dirname.split("/")[-1] for file in compare.inputs.to_list() if file.basename == "sdk.modes"]).contains_exactly([
+        label + "candidate_diagnostic.generated",
+        label + "parity_relinked.generated",
+        label + "parity_fresh.generated",
+    ])
+
+def _native_edit(env, targets, label):
+    prefix = "tests/analysis/" + label
     source = action(targets.sources, "SourceSdkNativeSources")
     overlay = action(targets.sources, "SourceSdkNativeOverlay")
     env.expect.that_collection(paths(source.inputs)).contains_exactly([prefix + "prepare/sources.tar", prefix + "prepare/runtime.tar"])
@@ -161,6 +192,78 @@ def _root_base(env, _target):
     env.expect.that_collection([file.path for file in subset.pack_compiler.to_list()]).contains_exactly(["dotnet", "host/fxr/core.so", "sdk/compiler.dll"])
     env.expect.that_collection([file.path for file in subset.aspnet_ref.to_list()]).contains_exactly(["packs/Microsoft.AspNetCore.App.Ref/ref.dll"])
 
+def _reassembly_tests(name, suffix, rid, platform):
+    prefix = "sdk_native" + suffix + "_"
+    settings = platform_config(platform, platform)
+    _vmr_rule(name = prefix + "vmr", tags = ["manual"])
+    _products(name = prefix + "before", tags = ["manual"])
+    _products(name = prefix + "after", tags = ["manual"])
+    for component, groups, roots in [
+        ("jit", ["jit"], ["shared"]),
+        ("coreclr", ["coreclr"], ["shared"]),
+        ("muxer", ["muxer"], ["dotnet"]),
+        ("fxr", ["fxr"], ["host"]),
+        ("policy", ["policy"], ["shared"]),
+        ("host", ["muxer", "fxr", "policy"], ["dotnet", "host", "shared"]),
+    ]:
+        native_runtime_candidate(
+            name = prefix + component,
+            sdk = ":" + prefix + "vmr",
+            controller = ":fake_sdk",
+            baseline = ":" + prefix + "before",
+            edit = ":" + prefix + "after",
+            component = component,
+            rid = rid,
+            tags = ["manual"],
+        )
+        analysis_test(
+            name = name + "_native_" + component + suffix,
+            target = ":" + prefix + component + "_diagnostic",
+            config_settings = settings,
+            impl = lambda env, target, c = component, g = groups, r = roots: _component_edit(env, target, prefix, c, g, r),
+        )
+    _prepared_rule(name = prefix + "prepare", tags = ["manual"])
+    expose_output_groups(prefix + "prepare", ["pal_time"])
+    system_native_sdk(
+        name = prefix + "candidate",
+        sdk = ":" + prefix + "vmr",
+        prepare = ":" + prefix + "prepare",
+        pal_time = ":" + prefix + "prepare_pal_time",
+        controller = ":fake_sdk",
+        rid = rid,
+        tags = ["manual"],
+    )
+    analysis_test(
+        name = name + "_native_edit" + suffix,
+        targets = {
+            "layout": ":" + prefix + "candidate",
+            "diagnostic": ":" + prefix + "candidate_diagnostic",
+            "sources": ":" + prefix + "candidate_sources",
+            "clean": ":" + prefix + "candidate_clean",
+            "edit": ":" + prefix + "candidate_edit",
+        },
+        config_settings = platform_config(platform, "//msbuild/source_native:native_runtime" + suffix + "_platform"),
+        impl = lambda env, targets: _native_edit(env, targets, prefix),
+    )
+    system_native_parity(
+        name = prefix + "parity",
+        diagnostic = ":" + prefix + "candidate_diagnostic",
+        prepare = ":" + prefix + "prepare",
+        controller = ":fake_sdk",
+        pal_time = ":" + prefix + "prepare_pal_time",
+        rid = rid,
+    )
+    analysis_test(
+        name = name + "_native_parity" + suffix,
+        targets = {
+            "fresh": ":" + prefix + "parity_fresh",
+            "relinked": ":" + prefix + "parity_relinked",
+            "check": ":" + prefix + "parity",
+        },
+        config_settings = platform_config(platform, "//msbuild/source_native:source_build" + suffix + "_platform"),
+        impl = lambda env, targets: _parity(env, targets, prefix),
+    )
+
 def sdk_subset_tests(name):
     """Register tree and individual-file SDK composition input controls.
 
@@ -196,33 +299,10 @@ def sdk_subset_tests(name):
     runtime_native_sources(name = "sdk_subset_native_sources", archive = "dotnet", revision = "rev", version = "11.0.1", tags = ["manual"])
     analysis_test(name = name + "_runtime_layout", target = ":sdk_subset_runtime_layout", config_settings = settings, impl = _runtime_layout)
     analysis_test(name = name + "_native_sources", target = ":sdk_subset_native_sources", config_settings = settings, impl = _native_sources)
-    _vmr_rule(name = "sdk_native_vmr", tags = ["manual"])
-    _prepared_rule(name = "sdk_native_prepare", tags = ["manual"])
-    expose_output_groups("sdk_native_prepare", ["pal_time"])
-    system_native_sdk(
-        name = "sdk_native_candidate",
-        sdk = ":sdk_native_vmr",
-        prepare = ":sdk_native_prepare",
-        pal_time = ":sdk_native_prepare_pal_time",
-        controller = ":fake_sdk",
-        rid = "linux-arm64",
-        tags = ["manual"],
-    )
-    analysis_test(
-        name = name + "_native_edit",
-        targets = {
-            "layout": ":sdk_native_candidate",
-            "diagnostic": ":sdk_native_candidate_diagnostic",
-            "sources": ":sdk_native_candidate_sources",
-            "clean": ":sdk_native_candidate_clean",
-            "edit": ":sdk_native_candidate_edit",
-        },
-        config_settings = platform_config(":sdk_subset_linux", "//msbuild/source_native:native_runtime_platform"),
-        impl = _native_edit,
-    )
     native.platform(name = "sdk_subset_linux_x64", constraint_values = ["@platforms//os:linux", "@platforms//cpu:x86_64"])
     for suffix, rid in [("", "linux-arm64"), ("_x64", "linux-x64")]:
         platform = ":sdk_subset_linux" + suffix
+        _reassembly_tests(name, suffix, rid, platform)
         config = platform_config(platform, platform)
         pack = "sdk_subset_single_host" + suffix
         view = "sdk_subset_host_view" + suffix
