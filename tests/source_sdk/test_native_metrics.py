@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from native_metrics import compare, measure
+from native_metrics import compare, measure, summarize
 from test_runtime_views import trace
 
 
@@ -69,6 +69,75 @@ class NativeMetricsTests(unittest.TestCase):
             self.phase(self.root, "recover", digest, hit=hit)
             with self.assertRaisesRegex(ValueError, "cache-only|unexpected"):
                 measure(self.root)
+
+    def test_file_and_spawn_metrics(self):
+        log = self.root / "edit.json"
+        rows = [json.loads(line) for line in log.read_text().splitlines()]
+        for row in rows:
+            for item in row["inputs"]:
+                item["digest"] = {"hash": "f" * 64, "sizeBytes": "23"}
+        for row in rows[:2]:
+            row["metrics"] = {"inputBytes": "54", "queueTime": "1.001s", "setupTime": "0.020s",
+                              "executionWallTime": "0.300s"}
+        log.write_text("\n".join(map(json.dumps, rows)))
+        result = summarize(self.root, "edit")
+        self.assertEqual(result["unique_file_bytes"], 23)
+        self.assertEqual(result["spawn_totals"], {
+            "declared_file_bytes": 23 * sum(len(row["inputs"]) for row in rows),
+            "bazel_input_bytes": 108, "queue_ms": 2002, "setup_ms": 40, "execution_wall_ms": 600,
+        })
+        self.assertEqual(result["spawns_by_mnemonic"]["TestRunner"]["declared_file_bytes"], 92)
+        self.assertEqual(summarize(self.root, "recover")["spawn_totals"], {})
+        log.write_text(log.read_text().replace('"sizeBytes": "23"', '"sizeBytes": "21"', 1))
+        with self.assertRaisesRegex(ValueError, "digest size"):
+            summarize(self.root, "edit")
+
+    def trial(self, path, placement, compression, *, jobs=2, action="b", received=800):
+        path.mkdir(exist_ok=True)
+        self.seed(path)
+        sample = {
+            "placement": placement, "compression": compression,
+            "before": {"50051-rx": 100, "50051-tx": 11, "worker_cpu_usec": 60, "server_cpu_usec": 80},
+            "after": {"50051-rx": received, "50051-tx": 31, "worker_cpu_usec": 70, "server_cpu_usec": 100},
+        }
+        (path / "worker-edit.json").write_text(json.dumps(sample))
+        log = path / "edit.json"
+        rows = [json.loads(line) for line in log.read_text().splitlines()]
+        for index, row in enumerate(rows):
+            row["executorHostname"] = f"worker-{index}"
+            row["digest"] = {"hash": action * 64}
+            row.setdefault("commandArgs", ["test-setup.sh"])
+            for item in row["inputs"]:
+                item["digest"] = {"hash": "d" * 64, "sizeBytes": "14"}
+        log.write_text("\n".join(map(json.dumps, rows)))
+        opts = [{"optionName": "jobs", "combinedForm": f"--jobs={jobs}"},
+                {"optionName": "remote_download_outputs", "combinedForm": "--remote_download_outputs=toplevel"}]
+        command = {"commandLineLabel": "canonical", "sections": [{"optionList": {"option": opts}}]}
+        with (path / "edit.bep").open("a") as stream:
+            stream.write("\n" + json.dumps({"structuredCommandLine": command}))
+
+    def test_independent_worker_trials(self):
+        other = self.root / "other"
+        cases = [("base", 1, self.root), ("variant", 1, other)]
+        self.trial(self.root, "near", "none")
+        self.trial(other, "far", "none")
+        result = compare(cases, "placement")["variant"]["worker_edit"]
+        self.assertEqual(result, {"placement": "far", "compression": "none", "combined_bytes": 720,
+                                  "received_bytes": 700, "sent_bytes": 20,
+                                  "worker_cpu_usec": 10, "server_cpu_usec": 20})
+        self.trial(other, "near", "zstd")
+        self.assertEqual(compare(cases, "compression")["variant"]["worker_edit"]["compression"], "zstd")
+        with self.assertRaisesRegex(ValueError, "controls"):
+            compare([cases[0], ("variant", 2, other)], "compression")
+        log = other / "edit.json"
+        log.write_text(log.read_text().replace('"worker-1"', '"worker-0"'))
+        with self.assertRaisesRegex(ValueError, "distinct executor"):
+            compare(cases, "compression")
+        for change in [dict(placement="far"), dict(jobs=3), dict(action="c"), dict(received=50),
+                       dict(compression="none")]:
+            self.trial(other, **({"placement": "near", "compression": "zstd"} | change))
+            with self.assertRaises(ValueError):
+                compare(cases, "compression")
 
     def test_failed_build(self):
         (self.root / "edit.bep").write_text('{"finished":{"overallSuccess":false}}')
