@@ -2,7 +2,7 @@
 
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/private:source_tools.bzl", "controller_attrs", "controller_tool")
-load(":vmr.bzl", "NATIVE_ENV", "OFFLINE", "runtime_sources")
+load(":vmr.bzl", "NATIVE_ENV", "OFFLINE", "VmrSourcesInfo", "runtime_sources")
 load(":worker.bzl", "DEBIAN_ARCHES", "worker_constraints")
 
 _COMPONENTS = {
@@ -119,7 +119,7 @@ def _objects(ctx):
 _native_objects = rule(
     implementation = _objects,
     attrs = {
-        "prepare": attr.label(cfg = "exec", providers = [OutputGroupInfo], mandatory = True),
+        "prepare": attr.label(cfg = "exec", providers = [OutputGroupInfo, VmrSourcesInfo], mandatory = True),
         "replacement": attr.label(allow_single_file = [".cpp"], mandatory = True),
         "component": attr.string(values = _COMPONENTS.keys(), mandatory = True),
         "rid": attr.string(values = DEBIAN_ARCHES.keys(), mandatory = True),

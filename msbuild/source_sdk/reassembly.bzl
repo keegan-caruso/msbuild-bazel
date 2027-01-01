@@ -6,7 +6,7 @@ load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/private:source_tools.bzl", "controller_action", "controller_attrs")
 load("//msbuild/source_native:native_action.bzl", "native_runtime")
-load("//msbuild/source_native:vmr.bzl", "runtime_sources")
+load("//msbuild/source_native:vmr.bzl", "VmrSourcesInfo", "runtime_sources")
 load("//msbuild/source_native:worker.bzl", "worker_constraints")
 load(":producer.bzl", "source_runtime_layout")
 load(":runtime_views.bzl", "NativeRuntimeInfo")
@@ -94,6 +94,8 @@ def _project(ctx):
     sources = runtime_sources(ctx.attr.prepare)
     baseline = ctx.actions.declare_file(ctx.label.name + "/clean.tar")
     edit = ctx.actions.declare_file(ctx.label.name + "/edit.tar")
+    if (ctx.attr.overlay_name == "trace.c") != bool(ctx.file.versions):
+        fail("Only a trace.c overlay requires the versions script")
     versions = ctx.files.versions
     ctx.actions.run_shell(
         toolchain = SHELL_TOOLCHAIN,
@@ -120,7 +122,7 @@ tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf "$1" -C "$tmp
         toolchain = SHELL_TOOLCHAIN,
         inputs = [baseline, ctx.file.replacement],
         outputs = [edit],
-        arguments = [baseline.path, edit.path, ctx.file.replacement.path, "trace.c" if versions else "pal_time.c"],
+        arguments = [baseline.path, edit.path, ctx.file.replacement.path, ctx.attr.overlay_name],
         command = """set -euo pipefail
 umask 022
 cp --reflink=auto "$1" "$2"
@@ -135,7 +137,8 @@ tar --append --file="$2" --dereference --mtime=@0 --mode=0644 --owner=0 --group=
 _project_sources = rule(
     implementation = _project,
     attrs = {
-        "prepare": attr.label(cfg = "exec", providers = [OutputGroupInfo], mandatory = True),
+        "prepare": attr.label(cfg = "exec", providers = [OutputGroupInfo, VmrSourcesInfo], mandatory = True),
+        "overlay_name": attr.string(mandatory = True, values = ["trace.c", "pal_time.c"]),
         "replacement": attr.label(allow_single_file = [".c"], mandatory = True),
         "versions": attr.label(allow_single_file = [".sh"]),
     },
@@ -319,6 +322,7 @@ def _replay(name, prepare, rid, replacement, component):
         name = sources,
         prepare = prepare,
         replacement = replacement,
+        overlay_name = "trace.c" if host else "pal_time.c",
         versions = Label("@msbuild_vmr_versions//:system-native.sh") if host else None,
         exec_compatible_with = worker_constraints("native_runtime", rid),
         tags = ["manual"],

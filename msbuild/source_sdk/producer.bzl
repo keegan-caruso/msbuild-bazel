@@ -1,6 +1,7 @@
 """Source SDK actions run with a separate controller to avoid toolchain cycles."""
 
 load("@msbuild_vmr_versions//:versions.bzl", "RUNTIME_VERSION", "SDK_VERSION")
+load("@rules_msbuild//msbuild/source_native:vmr.bzl", "VmrSourcesInfo")
 load("@rules_msbuild//msbuild/source_native:worker.bzl", "worker_constraints")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
@@ -51,6 +52,7 @@ host="$3"; tool="$4"; shift 4
     )
     return [
         DefaultInfo(files = depset(outputs)),
+        VmrSourcesInfo(split_sources = ctx.attr.components),
         OutputGroupInfo(sources = depset([sources]), bootstrap = depset([bootstrap]), component_sources = depset(components)),
     ]
 
