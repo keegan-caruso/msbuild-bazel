@@ -50,12 +50,11 @@ internal static class OfflineRestore
     }
 
     internal static Dictionary<string, string> EntryProperties(
-        string root,
         string entry,
         Dictionary<string, string> defaults,
         Dictionary<string, Dictionary<string, string>> entryOverrides,
         string? bundledVersionsProps,
-        Func<bool> hasWorkspaceLocks)
+        bool locked)
     {
         var selected = GraphEntryProperties.For(entry, defaults, entryOverrides);
         selected.Remove("TargetFramework");
@@ -63,8 +62,7 @@ internal static class OfflineRestore
         {
             selected["NETCoreSdkBundledVersionsProps"] = bundledVersionsProps;
         }
-        if (File.Exists(NuGetLocks.ForProject(Path.Combine(root, entry))) ||
-            (GraphSolutions.IsSolution(entry) && hasWorkspaceLocks()))
+        if (locked)
         {
             selected["RestoreLockedMode"] = "true";
         }

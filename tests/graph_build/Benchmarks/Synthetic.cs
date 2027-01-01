@@ -39,6 +39,7 @@ internal sealed partial class Qualification
         Write(Combine(root, "contract.json"), new
         {
             Version = 1, Entry = Project($"P{count - 1}"), SdkVersion = EditSdk,
+            RestorePlan = "ProjectOnly", RestoreLockedMode = Array.Empty<string>(), ExecutionEngine = "InProcess",
             Properties = new { Configuration = "Release" }, SharedInputs = new[] { "global.json" }, Projects = projects
         });
         File.WriteAllText(Combine(root, "BUILD.bazel"), $"""

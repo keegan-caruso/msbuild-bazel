@@ -140,6 +140,10 @@ internal static class GraphGenerator
             GeneratedBy: "ProjectSync",
             GroupRestoreEligible: qualified.GroupRestoreEligible)
         {
+            RestorePlan = qualified.RestorePlan,
+            RestoreLockedMode = qualified.RestoreLockedMode,
+            ExecutionEngine = view?.GraphToolProperties.Keys.Contains("DesktopGraphHost", StringComparer.OrdinalIgnoreCase) == true
+                ? GraphEngine.DesktopGraphHost : GraphEngine.InProcess,
             NativeAot = evaluated.Graph.ProjectNodes.Any(node =>
                 node.ProjectInstance.GetPropertyValue("PublishAot").Equals("true", StringComparison.OrdinalIgnoreCase))
         };

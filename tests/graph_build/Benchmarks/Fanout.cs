@@ -88,6 +88,7 @@ internal sealed partial class Qualification
         Write(Combine(root, "contract.json"), new
         {
             Version = 1, Entry, SdkVersion = sdkVersion, Properties = new { Configuration = "Release", DisableTransitiveProjectReferences = "true" },
+            RestorePlan = "ProjectOnly", RestoreLockedMode = Array.Empty<string>(), ExecutionEngine = "InProcess",
             SharedInputs = new[] { "global.json" }, Projects = projects
         });
         var extra = split ? $"split_outputs=True,project_outputs={Literal(outputs)},project_artifacts={Literal(artifacts)},runtime_copies={Literal(copies)}," : "";

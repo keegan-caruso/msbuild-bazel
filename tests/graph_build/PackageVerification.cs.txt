@@ -89,6 +89,7 @@ var childRoot = Path.Combine(control, "workspace");
 Directory.CreateDirectory(childRoot);
 File.WriteAllText(Path.Combine(childRoot, "project.csproj"), "<Project />");
 var childContract = JsonSerializer.Deserialize(JsonSerializer.Serialize(new { Version = 1, Entry = "project.csproj", SdkVersion = (string)contractType.GetProperty("SdkVersion")!.GetValue(contract)!, Properties = new Dictionary<string, string>(), SharedInputs = Array.Empty<string>(),
+    RestorePlan = "ProjectOnly", RestoreLockedMode = Array.Empty<string>(), ExecutionEngine = "InProcess",
     Projects = new Dictionary<string, object> { ["project.csproj"] = new { Inputs = new[] { "project.csproj" }, OutputDirectories = Array.Empty<string>() } },
     Restore = new { Inputs = new[] { "project.csproj" }, Outputs = new[] { "assets.json" } } }), contractType)!;
 var childFiles = Activator.CreateInstance(fileType, [childRoot, args[3], null])!;

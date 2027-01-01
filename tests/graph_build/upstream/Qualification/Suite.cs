@@ -40,6 +40,7 @@ internal static partial class Program
         Write(Combine(tool, "contract.json"), new
         {
             Version = 1, Entry = entry, SdkVersion, Properties = new { Configuration = "Release" }, SharedInputs = Array.Empty<string>(),
+            RestorePlan = "ProjectOnly", RestoreLockedMode = Array.Empty<string>(), ExecutionEngine = "InProcess",
             Projects = new Dictionary<string, object>
             {
                 [entry] = new { Inputs = new[] { entry, program }, OutputDirectories = new[] { "bin/Release/net10.0", "obj/Release/net10.0" } },

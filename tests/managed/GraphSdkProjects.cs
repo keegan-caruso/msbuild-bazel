@@ -80,6 +80,7 @@ public sealed class GraphConfigurations : GraphFixture
         Command("restore", PathOf("Library.csproj"), "--source", Root, "-p:NuGetAudit=false");
         Contract = new JsonObject
         {
+            ["RestorePlan"] = "ProjectOnly", ["RestoreLockedMode"] = new JsonArray(), ["ExecutionEngine"] = "InProcess",
             ["Version"] = 2,
             ["Entry"] = "Library.csproj",
             ["SdkVersion"] = SdkVersion,
@@ -143,7 +144,7 @@ public sealed class GraphPackages : GraphFixture
             File.WriteAllText(package.At("Code.cs"), $"public static class PackageApi {{ public static int Value => {value}; }}");
             Command("pack", package.At("Fixture.Tools.csproj"), "-c", "Release", "-o", package.At("archives"), $"-p:Version={version}", "-p:RestoreSources=" + package.At("empty"), "-p:NuGetAudit=false", "-p:UseSharedCompilation=false");
         }
-        Contract = JsonNode.Parse("""{"Version":1,"Entry":"App.csproj","SdkVersion":"11.0.101","Properties":{"Configuration":"Release"},"SharedInputs":[],"Projects":{"App.csproj":{"Inputs":["App.csproj","Program.cs"],"OutputDirectories":["bin/Release/net11.0","obj/Release/net11.0"]}}}""")!;
+        Contract = JsonNode.Parse("""{"Version":1,"Entry":"App.csproj","SdkVersion":"11.0.101","Properties":{"Configuration":"Release"},"RestorePlan":"PackageStore","RestoreLockedMode":[],"ExecutionEngine":"InProcess","SharedInputs":[],"Projects":{"App.csproj":{"Inputs":["App.csproj","Program.cs"],"OutputDirectories":["bin/Release/net11.0","obj/Release/net11.0"]}}}""")!;
         Dictionary<string, string> Check(string version, int value)
         {
             foreach (string directory in Directory.EnumerateDirectories(Root)) Directory.Delete(directory, true);

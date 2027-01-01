@@ -16,6 +16,7 @@ public sealed class GraphTemporaryOutputs : ToolFixture
         var project = new JsonObject { ["Inputs"] = new JsonArray("Library.csproj", "Code.cs"), ["OutputDirectories"] = new JsonArray("bin/Release/net11.0", "obj/Release/net11.0") };
         var contract = new JsonObject
         {
+            ["RestorePlan"] = "ProjectOnly", ["RestoreLockedMode"] = new JsonArray(), ["ExecutionEngine"] = "InProcess",
             ["Version"] = 5, ["Entry"] = "Library.csproj", ["SdkVersion"] = SdkVersion, ["Properties"] = new JsonObject { ["Configuration"] = "Release" },
             ["SharedInputs"] = new JsonArray(), ["TemporaryDirectories"] = new JsonArray(scratch), ["InputDirectories"] = new JsonArray("empty-input"),
             ["Projects"] = new JsonObject { ["Library.csproj"] = project }

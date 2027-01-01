@@ -35,6 +35,7 @@ internal static class GraphChain
             };
         return new JsonObject
         {
+            ["RestorePlan"] = "ProjectOnly", ["RestoreLockedMode"] = new JsonArray(), ["ExecutionEngine"] = "InProcess",
             ["Version"] = 1,
             ["Entry"] = $"P{count - 1}/P{count - 1}.csproj",
             ["SdkVersion"] = sdkVersion,

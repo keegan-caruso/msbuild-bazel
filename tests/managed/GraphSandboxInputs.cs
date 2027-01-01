@@ -25,6 +25,7 @@ public sealed class GraphSandboxInputs : ToolFixture
         var inputs = projects[path]!["Configurations"]![0]!["Inputs"]!.AsArray();
         var contract = new JsonObject
         {
+            ["RestorePlan"] = "ProjectOnly", ["RestoreLockedMode"] = new JsonArray(), ["ExecutionEngine"] = "InProcess",
             ["Version"] = 3, ["Entry"] = path, ["Entries"] = new JsonArray(path), ["Properties"] = new JsonObject(),
             ["SdkVersion"] = SdkVersion, ["SharedInputs"] = new JsonArray(), ["ExternalProjects"] = new JsonObject(),
             ["BatchRestoreEligible"] = true, ["Projects"] = projects
