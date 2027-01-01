@@ -92,6 +92,9 @@ def graph_tests(name):
         ("input_escape", {"input_paths": {"payload.txt": "../outside"}}, "Graph input_paths requires safe"),
     ])
     graph_restore_rule(name = "safe_restore", **common)
+    msbuild_graph(name = "implicit_whole", **common)
+    msbuild_graph_generated(name = "invalid_inline", restore = ":implicit_whole_restore", **common)
+    failure_test(name + "_explicit_inline", ":invalid_inline", "An explicit restore label requires a prepared Restore producer")
     _missing_restore(name = "missing_restore_tree", tags = ["manual"])
     msbuild_graph_generated(name = "invalid_prepared", restore = ":missing_restore_tree", **common)
     failure_test(name + "_missing_restore_tree", ":invalid_prepared", "prepared requires a Restore action with declared outputs")
