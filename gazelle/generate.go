@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/bazel-contrib/bazel-gazelle/v2/language"
 	"github.com/bazel-contrib/bazel-gazelle/v2/rule"
 )
 
@@ -84,43 +83,59 @@ func target(file string) string {
 	return strings.Trim(punctuation.ReplaceAllString(strings.ToLower(strings.TrimSuffix(path.Base(file), path.Ext(file))), "_"), "_")
 }
 
-func generate(r report, o options, existing *rule.File) (language.GenerateResult, error) {
-	var none language.GenerateResult
+func planRules(r report, o options) (*workspace, error) {
 	if len(r.Diagnostics) > 0 {
 		var messages []string
 		for _, d := range r.Diagnostics {
 			messages = append(messages, fmt.Sprintf("%s [%s] %s", d.Path, d.Code, d.Message))
 		}
-		return none, fmt.Errorf("ProjectSync inspection failed:\n%s", strings.Join(messages, "\n"))
+		return nil, fmt.Errorf("ProjectSync inspection failed:\n%s", strings.Join(messages, "\n"))
 	}
 	projects, err := r.selectProjects(o.entry)
 	if err != nil {
-		return none, err
+		return nil, err
 	}
 	if len(projects) == 0 {
-		return none, fmt.Errorf("no buildable projects selected")
+		return nil, fmt.Errorf("no buildable projects selected")
+	}
+	w, err := newWorkspace(projects, o)
+	if err != nil {
+		return nil, err
 	}
 	names := map[string]string{}
+	referenced := map[string]bool{}
 	var fullSync, nativeAOT bool
 	var groups, entries, files, apps []string
 	for _, p := range projects {
 		name := target(p.Path)
-		if name == "" || names[name] != "" {
-			return none, fmt.Errorf("ambiguous target %q for %s and %s", name, names[name], p.Path)
+		pkg := w.pkg(p.Path)
+		key := pkg + ":" + name
+		if name == "" || names[key] != "" {
+			return nil, fmt.Errorf("ambiguous target %q for %s and %s", name, names[key], p.Path)
 		}
-		names[name] = p.Path
+		names[key] = p.Path
 		nativeAOT = nativeAOT || p.PublishAot
 		fullSync = fullSync || p.RequiresFullSync || p.PublishAot
 		if p.TargetFrameworks != "" {
-			return none, fmt.Errorf("%s: inspection only covers the outer build of a multi-targeted project", p.Path)
+			return nil, fmt.Errorf("%s: inspection only covers the outer build of a multi-targeted project", p.Path)
 		}
 		if !o.whole && (p.RequiresWholeGraph || p.PublishAot || p.TargetFramework == "" || !strings.HasSuffix(p.Path, ".csproj")) {
-			return none, fmt.Errorf("%s requires # gazelle:msbuild_mode whole", p.Path)
+			return nil, fmt.Errorf("%s requires # gazelle:msbuild_mode whole in the root layout", p.Path)
 		}
 		if p.HasPackages && o.lock == "" {
 			o.lock = "@nuget//:packages"
 		}
-		groups = append(groups, ":"+name+"_group")
+		if pkg == "" {
+			groups = append(groups, ":"+name+"_group")
+		}
+		if o.perProject {
+			for _, ref := range p.ProjectReferences {
+				if w.pkg(ref) != pkg {
+					referenced[ref] = true
+				}
+			}
+			continue
+		}
 		entries = append(entries, p.Path)
 		if p.kind() == "binary" {
 			apps = append(apps, p.Path)
@@ -129,6 +144,14 @@ func generate(r report, o options, existing *rule.File) (language.GenerateResult
 		files = append(files, p.SharedSources...)
 	}
 
+	// Configuration is read back from the root contract on every run.
+	// Without a root project, only the default survives regeneration.
+	if len(groups) == 0 {
+		if o.configuration != "" && o.configuration != "Release" {
+			return nil, fmt.Errorf("per_project has no root project to retain contract configuration %q", o.configuration)
+		}
+		o.configuration = ""
+	}
 	slices.Sort(files)
 	files = slices.Compact(files)
 	configuration := o.configuration
@@ -157,7 +180,10 @@ func generate(r report, o options, existing *rule.File) (language.GenerateResult
 		return g
 	}
 	contract := newContract("contract")
-	gen := []*rule.Rule{contract}
+	var gen []*rule.Rule
+	if len(groups) > 0 {
+		gen = append(gen, contract)
+	}
 	if o.whole {
 		contract.SetAttr("projects", entries)
 		contract.SetAttr("srcs", files)
@@ -179,7 +205,9 @@ func generate(r report, o options, existing *rule.File) (language.GenerateResult
 		publish.SetAttr("target", "Publish")
 		gen = append(gen, publish)
 	}
+	w.rules[""] = gen
 	for _, p := range projects {
+		pkg := w.pkg(p.Path)
 		name := target(p.Path)
 		kind := p.kind()
 		var out *rule.Rule
@@ -193,24 +221,16 @@ func generate(r report, o options, existing *rule.File) (language.GenerateResult
 		} else {
 			out = rule.NewRule("msbuild_"+kind, name)
 			out.SetAttr("framework", p.TargetFramework)
-			var sources, deps []string
-			for _, f := range p.OwnedSources {
-				if f != p.Path {
-					sources = append(sources, f)
-				}
+			if referenced[p.Path] {
+				out.SetAttr("visibility", []string{"//:__subpackages__"})
 			}
-			for _, ref := range p.ProjectReferences {
-				deps = append(deps, ":"+target(ref))
+			if pkg != "" && (fullSync || o.lock != "" || o.configuration != "") {
+				c := newContract(name + "_contract")
+				c.SetAttr("groups", []string{":" + name + "_group"})
+				out.SetAttr("contract", ":"+c.Name())
+				w.rules[pkg] = append(w.rules[pkg], c)
 			}
-			if len(sources) > 0 {
-				out.SetAttr("srcs", sources)
-			}
-			if len(deps) > 0 {
-				out.SetAttr("deps", deps)
-			}
-			if len(p.SharedSources) > 0 {
-				out.SetAttr("shared_srcs", p.SharedSources)
-			}
+			w.setInputs(out, pkg, p)
 			if p.OutputType == "WinExe" || (p.TestProtocol == "vstest" && p.OutputType == "Exe") {
 				out.SetAttr("output_type", p.OutputType)
 			}
@@ -221,7 +241,7 @@ func generate(r report, o options, existing *rule.File) (language.GenerateResult
 				out.SetAttr("assembly_name", p.AssemblyName)
 			}
 		}
-		out.SetAttr("project", p.Path)
+		out.SetAttr("project", relative(pkg, p.Path))
 		if p.TestProtocol != "" && p.TestProtocol != "executable" {
 			out.SetAttr("test_protocol", p.TestProtocol)
 		}
@@ -231,20 +251,20 @@ func generate(r report, o options, existing *rule.File) (language.GenerateResult
 		if p.TestCoverageCollector != "" {
 			pkg, _, ok := strings.Cut(o.lock, ":")
 			if !ok {
-				return none, fmt.Errorf("coverage requires a package lock label with an explicit target")
+				return nil, fmt.Errorf("coverage requires a package lock label with an explicit target")
 			}
 			label := pkg + ":" + strings.TrimPrefix(p.TestCoverageCollector, "@nuget//:")
 			out.SetAttr("test_coverage_collector", map[string]string{label: "build/netstandard2.0"})
 		}
-		gen = append(gen, out)
+		w.rules[pkg] = append(w.rules[pkg], out)
 		if o.publish && kind == "binary" {
 			layout := rule.NewRule("msbuild_graph_layout", name+"_publish")
 			layout.SetAttr("graph", ":publish_graph")
 			layout.SetAttr("project", p.Path)
-			gen = append(gen, layout)
+			w.rules[pkg] = append(w.rules[pkg], layout)
 		}
 	}
-	return reconcile(gen, existing)
+	return w, nil
 }
 
 func (p project) kind() string {

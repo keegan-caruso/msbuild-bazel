@@ -9,6 +9,14 @@ import (
 	"github.com/bazel-contrib/bazel-gazelle/v2/rule"
 )
 
+func generate(r report, o options, f *rule.File) (language.GenerateResult, error) {
+	w, err := planRules(r, o)
+	if err != nil {
+		return language.GenerateResult{}, err
+	}
+	return w.emit("", f)
+}
+
 func fixture() report {
 	return report{Directories: map[string][]project{
 		"": {{Path: "dirs.proj", IsTraversal: true, ProjectReferences: []string{"App/dirs.proj", "Tests.csproj"}}},
@@ -122,7 +130,7 @@ func TestReservedNames(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"host_group", "host_graph", "host_graph_restore"} {
-		if _, err := reconcile([]*rule.Rule{rule.NewRule("msbuild_binary", "host"), rule.NewRule("msbuild_library", name)}, nil); err == nil {
+		if _, err := reconcile([]*rule.Rule{rule.NewRule("msbuild_binary", "host"), rule.NewRule("msbuild_library", name)}, nil, false); err == nil {
 			t.Errorf("accepted %s", name)
 		}
 	}
@@ -227,7 +235,7 @@ func TestLauncherOptionsOnLibraryConversion(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := reconcile([]*rule.Rule{rule.NewRule(kind, "app")}, f); err == nil || !strings.Contains(err.Error(), "args") {
+		if _, err := reconcile([]*rule.Rule{rule.NewRule(kind, "app")}, f, false); err == nil || !strings.Contains(err.Error(), "args") {
 			t.Fatalf("invalid conversion to %s: %v", kind, err)
 		}
 	}
@@ -265,5 +273,176 @@ msbuild_contract(name = "contract", configuration = "Debug")
 	tests.Insert(f)
 	if !strings.Contains(string(f.Format()), "@deps//:coverlet.collector__10.1.1") {
 		t.Fatalf("wrong package repository: %s", f.Format())
+	}
+}
+
+func TestProjectPackages(t *testing.T) {
+	f, err := rule.LoadData("BUILD.bazel", "", []byte("# gazelle:msbuild_layout per_project\n# gazelle:msbuild_package_lock @deps//:packages\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := settings(f)
+	if err != nil || !o.perProject {
+		t.Fatalf("settings: %+v, %v", o, err)
+	}
+	r := fixture()
+	r.Directories["App"][1].RequiresFullSync = true
+	w, err := planRules(r, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := w.emit("", f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(find(t, root, "tests", "msbuild_test").AttrStrings("deps"), []string{"//App:host"}) ||
+		!slices.Equal(find(t, root, "contract", "msbuild_contract").AttrStrings("groups"), []string{":tests_group"}) {
+		t.Fatal("expected only the root project on the root contract")
+	}
+	if got := string(f.Format()); !strings.Contains(got, "exports_files(") || strings.Count(got, "Custom.props") != 1 {
+		t.Fatal(got)
+	}
+	sub, err := w.emit("App", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := find(t, sub, "host", "msbuild_binary")
+	if app.AttrString("project") != "Host.csproj" || !slices.Equal(app.AttrStrings("srcs"), []string{"Main.cs"}) ||
+		!slices.Equal(app.AttrStrings("shared_srcs"), []string{"//:Custom.props", "//:Custom.tag"}) ||
+		app.AttrString("output_path") != "out/app" || len(app.AttrStrings("visibility")) == 0 {
+		t.Fatal("lost package-relative inputs, workspace-relative output or visibility")
+	}
+	c := find(t, sub, "host_contract", "msbuild_contract")
+	if app.AttrString("contract") != ":host_contract" || c.AttrString("package_lock") != "@deps//:packages" || !c.AttrBool("full_sync") {
+		t.Fatal("missing scoped contract settings")
+	}
+}
+
+func TestPackageBoundaries(t *testing.T) {
+	r := report{Directories: map[string][]project{"src": {
+		{Path: "src/A/Core.csproj", TargetFramework: "net11.0", OwnedSources: []string{"src/A/sub/One.cs"}, SharedSources: []string{"src/Directory.Build.props", "global.json"}},
+		{Path: "src/B/Core.csproj", TargetFramework: "net11.0", ProjectReferences: []string{"src/A/Core.csproj"}, SharedSources: []string{"src/Directory.Build.props", "global.json"}},
+		{Path: "src/B/Other.csproj", TargetFramework: "net11.0", ProjectReferences: []string{"src/B/Core.csproj"}},
+	}}}
+	if _, err := planRules(r, options{}); err == nil {
+		t.Fatal("root layout accepted duplicate names")
+	}
+	if _, err := planRules(r, options{perProject: true, configuration: "Debug"}); err == nil {
+		t.Fatal("discarded non-default root contract configuration")
+	}
+	w, err := planRules(r, options{perProject: true, configuration: "Release"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := w.emit("src/A", nil)
+	if err != nil || len(a.Gen) != 1 || !slices.Equal(find(t, a, "core", "msbuild_library").AttrStrings("srcs"), []string{"sub/One.cs"}) {
+		t.Fatalf("local subdirectory: %v", err)
+	}
+	b, err := w.emit("src/B", nil)
+	if err != nil || !slices.Equal(find(t, b, "core", "msbuild_library").AttrStrings("deps"), []string{"//src/A:core"}) ||
+		!slices.Equal(find(t, b, "other", "msbuild_library").AttrStrings("deps"), []string{":core"}) {
+		t.Fatalf("cross-package or local dependency: %v", err)
+	}
+	for pkg, name := range map[string]string{"": "global.json", "src": "Directory.Build.props"} {
+		out, err := w.emit(pkg, nil)
+		if err != nil || len(out.Gen) != 1 {
+			t.Fatalf("expected one export in %q: %v", pkg, err)
+		}
+		f := rule.EmptyFile("BUILD.bazel", pkg)
+		find(t, out, "", "exports_files").Insert(f)
+		if got := string(f.Format()); strings.Count(got, name) != 1 {
+			t.Fatal(got)
+		}
+	}
+	f, err := rule.LoadData("BUILD.bazel", "src/B", []byte("filegroup(name = \"core_contract\")"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.emit("src/B", f); err == nil {
+		t.Fatal("accepted collision with implicit contract")
+	}
+}
+
+func TestMergeExports(t *testing.T) {
+	f, err := rule.LoadData("BUILD.bazel", "", []byte(`exports_files(["manual"])
+# keep
+# Generated by rules_msbuild_gazelle
+exports_files(["fixed"])
+
+# Generated by rules_msbuild_gazelle
+exports_files([
+    "obsolete",
+    "custom",  # keep
+])
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := mergeExports(&language.GenerateResult{}, f, []string{"manual", "fixed", "new", "new"}); err != nil {
+			t.Fatal(err)
+		}
+		got := string(f.Format())
+		for _, want := range []string{"manual", "fixed", "custom", "new"} {
+			if strings.Count(got, want) != 1 || strings.Contains(got, "obsolete") {
+				t.Fatal(got)
+			}
+		}
+	}
+}
+
+func TestInvalidLayout(t *testing.T) {
+	for _, value := range []string{"other", "per_project\n# gazelle:msbuild_mode whole", "per_project\n# gazelle:msbuild_publish true"} {
+		f, err := rule.LoadData("BUILD.bazel", "", []byte("# gazelle:msbuild_layout "+value+"\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := settings(f); err == nil {
+			t.Errorf("accepted layout %q", value)
+		}
+	}
+}
+
+func TestExistingPackageAndRootLock(t *testing.T) {
+	f, err := rule.LoadData("BUILD.bazel", "", []byte("# gazelle:msbuild_layout per_project\n# gazelle:msbuild_package_lock :packages\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := settings(f)
+	if err != nil || o.lock != "//:packages" {
+		t.Fatalf("relative lock: %+v, %v", o, err)
+	}
+	o.hasPackage = func(dir string) (bool, error) { return dir == "App/Extra", nil }
+	r := fixture()
+	r.Directories["App"][1].OwnedSources = []string{"App/Host.csproj", "App/Extra/sub/File.cs"}
+	w, err := planRules(r, o)
+	if err != nil || !slices.Equal(w.exports["App/Extra"], []string{"sub/File.cs"}) {
+		t.Fatalf("nested package: %v, %v", w, err)
+	}
+	o.perProject = false
+	if _, err := planRules(r, o); err == nil || !strings.Contains(err.Error(), "App/Extra") {
+		t.Fatal("root layout accepted a nested BUILD file")
+	}
+}
+
+func TestKeptContractTransitions(t *testing.T) {
+	for _, tc := range []struct {
+		old      string
+		explicit bool
+	}{
+		{"# keep\nmsbuild_binary(name = \"app\")", true},
+		{"msbuild_binary(\n    name = \"app\",\n    contract = \":app_contract\",  # keep\n)", false},
+	} {
+		f, err := rule.LoadData("BUILD.bazel", "App", []byte(marker+"\n"+tc.old+"\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := rule.NewRule("msbuild_binary", "app")
+		if tc.explicit {
+			next.SetAttr("contract", ":app_contract")
+		}
+		if _, err := reconcile([]*rule.Rule{next}, f, true); err == nil {
+			t.Errorf("accepted protected contract change for %s", tc.old)
+		}
 	}
 }
