@@ -34,7 +34,12 @@ internal sealed class PseudoTerminal : IDisposable
         terminal = new FileStream(new SafeFileHandle(master, true), FileAccess.ReadWrite, 1);
         try
         {
-            Check(fcntl(master, 2, 1)); // F_SETFD, FD_CLOEXEC
+            // Darwin ARM64 passes fcntl's variadic flag on the stack. FIOCLEX takes no flag.
+            if (OperatingSystem.IsMacOS()) Check(ioctl(master, 0x20006601u, 0)); // FIOCLEX
+            else Check(fcntl(master, 2, 1)); // F_SETFD, FD_CLOEXEC
+            int flags = fcntl(master, 1, 0); // F_GETFD
+            Check(flags);
+            if ((flags & 1) == 0) throw new IOException("PTY master must be close-on-exec");
             string[] args = [typeof(PseudoTerminal).Assembly.Location, "--pty", slave.ToString(), log ?? "", command.FileName, .. command.ArgumentList];
             command.FileName = Environment.ProcessPath!;
             command.ArgumentList.Clear();
