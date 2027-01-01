@@ -17,7 +17,7 @@ load(
 load("//msbuild/private:external_projects.bzl", "PartitionContractsInfo", "ProjectReferencesInfo", "declare_project_references", "partition_contracts", "project_boundary", "select_projects")
 load("//msbuild/private:graph_artifacts.bzl", "compose_workspace", "declare_artifacts", "merge_artifacts")
 load("//msbuild/private:graph_execution.bzl", "graph_environment", "run_direct_graph", "run_staged_graph")
-load("//msbuild/private:graph_outputs.bzl", _graph_test_rule = "graph_test_rule", _msbuild_graph_binary = "msbuild_graph_binary", _msbuild_graph_layout = "msbuild_graph_layout", _msbuild_graph_output = "msbuild_graph_output", _msbuild_graph_test = "msbuild_graph_test")
+load("//msbuild/private:graph_outputs.bzl", _graph_test_rule = "graph_test_rule", _msbuild_graph_binary = "msbuild_graph_binary", _msbuild_graph_layout = "msbuild_graph_layout", _msbuild_graph_output = "msbuild_graph_output", _msbuild_graph_test = "msbuild_graph_test", _msbuild_restore_output = "msbuild_restore_output")
 load("//msbuild/private:macro.bzl", "require_static")
 load("//msbuild/private:packages.bzl", "package_archive_staging")
 load("//msbuild/private:partitions.bzl", "partition_targets")
@@ -32,6 +32,7 @@ MSBuildGraphInfo = _MSBuildGraphInfo
 graph_test_rule = _graph_test_rule
 msbuild_graph_layout = _msbuild_graph_layout
 msbuild_graph_output = _msbuild_graph_output
+msbuild_restore_output = _msbuild_restore_output
 
 def msbuild_graph_test(name, native_runfiles = None, **kwargs):
     """Run a graph test, automatically using qualified read-only runfiles."""

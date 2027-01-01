@@ -258,29 +258,63 @@ msbuild_graph_layout = rule(
     },
 )
 
-def _output(ctx):
-    restore = MSBuildGraphRestoreInfo in ctx.attr.graph
-    graph = ctx.attr.graph[MSBuildGraphRestoreInfo] if restore else ctx.attr.graph[MSBuildGraphInfo]
-    tree = graph.directory
-    if ctx.attr.intermediate:
-        if restore or not graph.intermediates:
-            fail("Intermediate exports require retain_intermediates = True on a Build, Pack or Publish graph")
-        tree = graph.intermediates
+def _declare_output(ctx):
     path = ctx.attr.path
-    artifacts = graph.artifacts if not restore and not ctx.attr.intermediate else None
+    if not safe_relative_path(path):
+        fail("Graph output requires a safe workspace-relative path")
+    name = ctx.label.name + "/" + path.rsplit("/", 1)[-1]
+    return ctx.actions.declare_directory(name) if ctx.attr.directory else ctx.actions.declare_file(name)
+
+def _workspace_output(ctx, output, contract, target, tree, workspace):
+    request = ctx.actions.declare_file(ctx.label.name + ".output.json")
+    ctx.actions.write(request, json.encode({
+        "contract": contract.path,
+        "workspace": workspace,
+        "path": ctx.attr.path,
+        "output": output.path,
+        "directory": ctx.attr.directory,
+        "bazelInputs": True,
+        "restore": target == "Restore",
+        "target": target,
+    }))
+    artifact_action(
+        ctx,
+        arguments = ["graph-output", request.path],
+        inputs = [tree, contract, request],
+        outputs = [output],
+        mnemonic = "MSBuildGraphOutput",
+    )
+    return [DefaultInfo(files = depset([output]))]
+
+def _restore_output(ctx):
+    restore = ctx.attr.graph[MSBuildGraphRestoreInfo]
+    if restore.directory == None:
+        fail("This Restore target does not expose a single output tree")
+    return _workspace_output(ctx, _declare_output(ctx), restore.contract, "Restore", restore.directory, restore.directory.path + "/prepared")
+
+def _output(ctx):
+    graph = ctx.attr.graph[MSBuildGraphInfo]
     if ctx.attr.project:
-        if path or ctx.attr.directory or not artifacts:
+        if ctx.attr.path or ctx.attr.directory or ctx.attr.intermediate or not graph.artifacts:
             fail("Project artifact selection requires split_outputs and no path, directory or intermediate")
         key = _project_key(graph, ctx.attr.project, ctx.attr.framework)
-        file = getattr(artifacts.projects[key], ctx.attr.artifact or "implementation")
+        file = getattr(graph.artifacts.projects[key], ctx.attr.artifact or "implementation")
         if not file:
             fail("Missing " + ctx.attr.artifact + " for " + key)
         return [DefaultInfo(files = depset([file]))]
     if ctx.attr.artifact or ctx.attr.framework:
         fail("Specify project to select an assembly artifact")
-    if not safe_relative_path(path):
-        fail("Graph output requires a safe workspace-relative path")
-    output = ctx.actions.declare_directory(ctx.label.name + "/" + path.rsplit("/", 1)[-1]) if ctx.attr.directory else ctx.actions.declare_file(ctx.label.name + "/" + path.rsplit("/", 1)[-1])
+    output = _declare_output(ctx)
+    if ctx.attr.intermediate:
+        if not graph.intermediates:
+            fail("Intermediate exports require retain_intermediates = True on a Build, Pack or Publish graph")
+        return _workspace_output(ctx, output, graph.contract, graph.target, graph.intermediates, graph.intermediates.path)
+    return _published_output(ctx, graph, output)
+
+def _published_output(ctx, graph, output):
+    artifacts = graph.artifacts
+    path = ctx.attr.path
+    tree = graph.directory
     if artifacts and not ctx.attr.directory and path in artifacts.files:
         # Publication already validated ownership. Preserve the path export's
         # public name while depending only on the exact declared product.
@@ -314,32 +348,32 @@ def _output(ctx):
                 compose_artifacts(ctx, tree, [(extras, directory, None)] + selected, "MSBuildGraphOutputLayout")
             break
     if tree == None:
-        if restore:
-            fail("This Restore target does not expose a single output tree")
         if artifacts and artifacts.omitted_directories:
             fail("No complete workspace output for " + path + "; select a declared product or a path inside a retained output layout, or enable all output layouts on its producer")
         fail("This partition has no workspace. Select a declared product or export the path from the aggregate graph.")
-    workspace = workspace or tree.path + ("/prepared" if restore else "")
-    request = ctx.actions.declare_file(ctx.label.name + ".output.json")
-    ctx.actions.write(request, json.encode({"contract": graph.contract.path, "workspace": workspace, "path": path, "output": output.path, "directory": ctx.attr.directory, "bazelInputs": True, "restore": restore, "target": "Restore" if restore else graph.target}))
-    artifact_action(
-        ctx,
-        arguments = ["graph-output", request.path],
-        inputs = [tree, graph.contract, request],
-        outputs = [output],
-        mnemonic = "MSBuildGraphOutput",
-    )
-    return [DefaultInfo(files = depset([output]))]
+    return _workspace_output(ctx, output, graph.contract, graph.target, tree, workspace or tree.path)
+
+_PATH_ATTRS = {
+    "directory": attr.bool(default = False, doc = "Export a complete owned directory as a Bazel tree artifact."),
+}
+
+msbuild_restore_output = rule(
+    implementation = _restore_output,
+    attrs = _PATH_ATTRS | {
+        "graph": attr.label(providers = [MSBuildGraphRestoreInfo], mandatory = True),
+        "path": attr.string(mandatory = True, doc = "File or tree under the prepared Restore workspace."),
+    },
+    toolchains = ARTIFACT_TOOLCHAINS,
+)
 
 msbuild_graph_output = rule(
     implementation = _output,
-    attrs = {
-        "graph": attr.label(providers = [[MSBuildGraphInfo], [MSBuildGraphRestoreInfo]], mandatory = True),
+    attrs = _PATH_ATTRS | {
+        "graph": attr.label(providers = [MSBuildGraphInfo], mandatory = True),
         "path": attr.string(doc = "File or tree covered by contract-declared output ownership."),
         "project": attr.string(doc = "Select an individual configured Build product directly."),
         "framework": attr.string(),
         "artifact": attr.string(values = ["", "implementation", "reference", "symbols"]),
-        "directory": attr.bool(default = False, doc = "Export a complete owned directory as a Bazel tree artifact."),
         "intermediate": attr.bool(default = False, doc = "Read SDK intermediate files instead of published products."),
     },
     toolchains = ARTIFACT_TOOLCHAINS,
