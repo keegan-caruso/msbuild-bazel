@@ -42,29 +42,37 @@ internal sealed class Runfiles
         return new Runfiles(context);
     }
 
-    internal static bool TryResolveLaunchRequest(out string requestPath, out Runfiles files, out string context, string? processPath = null)
+    internal static bool TryResolveLaunchRequest(string? executable, out string requestPath, out Runfiles files, out string context)
     {
-        if (Environment.GetEnvironmentVariable("RULES_MSBUILD_LAUNCH_REQUEST") is { Length: > 0 } request)
-        {
-            files = ForLauncher(out context, processPath);
-            requestPath = files.Resolve(request);
-            return true;
-        }
-        var executable = processPath ?? Environment.ProcessPath;
-        if (!string.IsNullOrEmpty(executable))
-        {
-            var sibling = Path.ChangeExtension(executable, ".launch.json");
-            if (File.Exists(sibling))
-            {
-                files = ForLauncher(out context, executable);
-                requestPath = sibling;
-                return true;
-            }
-        }
         requestPath = "";
         files = null!;
         context = "";
-        return false;
+        // Only a renamed Windows apphost is a launcher. Never let a stale
+        // environment or adjacent file divert a normal ArtifactTools command.
+        if (executable is null || !executable.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        var name = Path.GetFileNameWithoutExtension(executable);
+        if (name.Equals("ArtifactTools", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        if (Environment.GetEnvironmentVariable("RULES_MSBUILD_LAUNCH_REQUEST") is { Length: > 0 } request)
+        {
+            files = ForLauncher(out context, executable);
+            requestPath = files.Resolve(request);
+            return true;
+        }
+        var sibling = Path.ChangeExtension(executable, ".launch.json");
+        if (!File.Exists(sibling))
+        {
+            return false;
+        }
+        files = ForLauncher(out context, executable);
+        requestPath = sibling;
+        return true;
     }
 
     internal Runfiles(string rootOrManifest)

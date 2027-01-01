@@ -57,7 +57,8 @@ internal static class Program
             {
                 return DiscoveryGroup.Run(discoveryHost, discoveryArgs);
             }
-            if (Runfiles.TryResolveLaunchRequest(out var requestPath, out var files, out var context))
+            if (OperatingSystem.IsWindows() &&
+                Runfiles.TryResolveLaunchRequest(Environment.ProcessPath, out var requestPath, out var files, out var context))
             {
                 using var input = File.OpenRead(requestPath);
                 using var doc = JsonDocument.Parse(input);
