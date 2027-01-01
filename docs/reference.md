@@ -17,8 +17,10 @@ The `dotnet_toolchains` repository automatically registers compiler and runtime 
 | `components`, `split_fsharp` | `False` | With `source = True`, split VMR build into separate runtime, compiler, F#, and assembly actions |
 | `runtime` | `"bundled"` | `"bundled"` or `"standalone"` (pairs compiler with source-built CoreCLR 11.0.1 packs) |
 | `metadata_urls` | `[]` | Optional `releases.json` mirrors for downloaded SDKs |
+| `releases_json` | — | Label of a checked-in .NET release manifest containing archive URLs and SHA-512 hashes. Use with a downloaded SDK and bundled runtime. Omit `metadata_urls` and [update the manifest](advanced.md#testing-and-distributing-an-sdk-candidate) to change the pin. |
+| `register` | `True` | Set to `False` to keep this SDK and its runtime out of the automatic toolchain registrations. Explicit registrations and `--extra_toolchains` still work. |
 
-Add `use_repo(dotnet, "<name>")` for direct access to `@<name>//:doctor` (environment & `--storage` check) and, for `global_json` roll-forward pins in the root module, `@<name>//:update`.
+Add `use_repo(dotnet, "<name>")` for direct access to `@<name>//:doctor` (environment & `--storage` check) and, for root `global_json` roll-forward pins using remote metadata, `@<name>//:update`.
 
 ### `dotnet.runtime`
 
