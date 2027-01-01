@@ -61,6 +61,10 @@ public sealed class GraphSandboxInputs : ToolFixture
         Reject("Unexpected sandbox reference", references: ["bazel-out/unexpected", ".graph-refs/App.dll"]);
         contract["BatchRestoreEligible"] = false;
         Reject("requires a plain synchronized SDK selection");
+        contract["GroupRestoreEligible"] = false;
+        Reject("requires a plain synchronized SDK selection", prepared: true);
+        contract["GroupRestoreEligible"] = true;
+        Reject("requires a plain synchronized SDK selection");
         contract["PackageDigests"] = new JsonArray(new string('0', 64));
         contract["SharedInputs"] = new JsonArray("App/packages.lock.json");
         Reject("requires a plain synchronized SDK selection", prepared: true);
@@ -77,6 +81,7 @@ public sealed class GraphSandboxInputs : ToolFixture
         Reject("Sandbox input link changed", references: ["bazel-out/Lib.dll", ".graph-refs/Lib/Lib.dll"], prepared: true);
         contract.Remove("PartitionReferences");
         contract.Remove("PackageDigests");
+        contract.Remove("GroupRestoreEligible");
         contract["BatchRestoreEligible"] = true;
         Reject("Sandbox input link changed", references: ["bazel-out/Lib.dll", ".graph-refs/Lib/Lib.dll"]);
         contract["ExternalProjects"] = new JsonObject();

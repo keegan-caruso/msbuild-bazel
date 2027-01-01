@@ -46,6 +46,25 @@ internal sealed partial class Scenario
         Contains(BazelStdout("run", "//:service", "--jobs=1"), Greeting);
         Bazel("test", "//:unit", "--jobs=1", "--test_output=errors");
 
+        if (Rid is "osx-arm64" or "linux-arm64" or "linux-x64")
+        {
+            Append(BuildFile, """
+
+                msbuild_graph(name = "direct_lib", contract = ":scoped", group = ":lib", cache_restore = True)
+                msbuild_graph(name = "direct_tests", contract = ":scoped", group = ":tests", cache_restore = True,
+                    external_projects = [":direct_lib"])
+                msbuild_graph_layout(name = "direct_delivery", graph = ":direct_tests", project = "Tests/Tests.csproj")
+                """);
+            Bazel("build", "//:direct_delivery", "//:delivery", "--jobs=1", "--@rules_msbuild//msbuild:sandbox_inputs");
+            VerifyGroupLayout("direct cached groups", "direct_delivery", "delivery");
+            foreach (var name in new[] { "direct_lib", "direct_tests", "lib_build", "tests_build" })
+            {
+                var report = Json($"bazel-bin/{name}.graph/report.json");
+                Check((bool?)report["partitionRestore"] == true && ((int?)report["sandboxInputCount"] > 0) ==
+                    name.StartsWith("direct_", StringComparison.Ordinal), name + " Restore and sandbox selection");
+            }
+        }
+
         // The application is now both a root and a reference dependency.
         Replace("Tests/Tests.csproj", "../Library/Library.csproj", "../App/App.csproj");
         Replace(BuildFile, """deps = [":lib"], executable_projects = ["Tests/Tests.csproj"]""",

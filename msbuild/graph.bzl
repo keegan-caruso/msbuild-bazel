@@ -186,6 +186,7 @@ def _group_contract(ctx):
         package_lock = sync.package_lock,
         restore_sources_only = sync.restore_sources_only,
         compile_placeholders = sync.compile_placeholders,
+        sandbox_layout = sync.sandbox_layout,
     )
 
 def _resolve_restore_plan(ctx, tc, runner, prepare, sync, group, package_lock):
@@ -386,7 +387,14 @@ def _register_graph(ctx, prepare):
     if selection and _RunnerSdkInfo in ctx.attr.runner:
         sdk = ctx.attr.runner[_RunnerSdkInfo]
         matching_sdk = sdk.dotnet == tc.dotnet and same_sdk(sdk, tc)
-    direct_build = not prepare and (ctx.attr.sandbox_inputs or (automatic and matching_sdk and (not cached or getattr(plan.prepared, "scope", None) != None)))
+    direct_restore = not cached or getattr(plan.prepared, "scope", None) != None or (
+        # Inferred group Restore may instead produce a fallback receipt.
+        # Only explicit cache_restore guarantees an actual portable tree.
+        group and not ctx.attr.infer_restore and not package_lock and group.sandbox_layout
+    )
+    direct_build = not prepare and (ctx.attr.sandbox_inputs or (automatic and matching_sdk and direct_restore))
+    if direct_build and not direct_restore:
+        fail("sandbox_inputs with cache_restore requires synchronized per-project Restore outputs")
     coverage_sources = {}
     coverage_dependencies = [dep[MSBuildGraphInfo].coverage_sources for dep in ctx.attr.external_projects]
     prefix = ctx.attr.source_root + "/" if ctx.attr.source_root else ""

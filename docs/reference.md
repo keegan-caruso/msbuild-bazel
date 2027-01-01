@@ -301,7 +301,7 @@ For Traversal, pass `--sdk-archive /absolute/path/to/microsoft.build.traversal.4
 
 | Flag | Type / Default | Purpose |
 | --- | --- | --- |
-| `--@rules_msbuild//msbuild:sandbox_inputs` | `bool` (`false`) | Enable direct local Bazel symlink-sandbox reads for eligible partitioned builds. |
+| `--@rules_msbuild//msbuild:sandbox_inputs` | `bool` (`false`) | Enable direct local Bazel symlink-sandbox reads for eligible partitioned builds. Package-free C# groups with disjoint project folders and compile membership can also use direct reads with explicit `cache_restore = True`. Inferred group Restore keeps staging to allow fallback. |
 | `--@rules_msbuild//msbuild:single_node` | `bool` (`false`) | Restrict MSBuild to one in-process node (`-m:1`); also auto-enabled by platform constraint `@rules_msbuild//msbuild:restricted_ipc`. |
 | `--@rules_msbuild//msbuild:env` | repeatable `K=V` | Pass environment variables to graph Build and Restore actions (rejects reserved isolation/determinism keys such as `DOTNET_ROOT`, `TZ`, `LANG`, `Deterministic`). |
 | `--@rules_msbuild//msbuild:args` | repeatable string | Pass MSBuild property arguments (e.g. `-p:Foo=Bar`) to graph Build and Restore actions. |
