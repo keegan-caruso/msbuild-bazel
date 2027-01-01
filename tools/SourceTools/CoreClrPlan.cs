@@ -172,7 +172,7 @@ internal sealed class CoreClrPlan(NativePlan plan)
             throw new InvalidDataException("No local headers for " + pch);
         }
 
-        plan.Execute(["tar", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner", "-cf", output, "-C", root,
+        plan.Execute(["tar", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner", "-cf", Path.GetFullPath(output), "-C", root,
             .. inputs.Order(StringComparer.Ordinal).Select(path => NativePlan.Relative(root, path))], cwd);
         return inputs;
     }
@@ -272,7 +272,7 @@ internal sealed class CoreClrPlan(NativePlan plan)
             args = data.Args.Select(word => word.Replace(NativePlan.Root, data.VirtualRoot ?? root, StringComparison.Ordinal)).ToArray();
             if (Pch(args) != null)
             {
-                plan.Execute(["tar", "--no-same-owner", "-xf", inputs[1], "-C", root], cwd);
+                plan.Execute(["tar", "--no-same-owner", "-xf", Path.GetFullPath(inputs[1]), "-C", root], cwd);
             }
 
             NativePlan.StageIncludes(data.Args, args, root);

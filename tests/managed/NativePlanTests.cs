@@ -264,7 +264,7 @@ public sealed class NativePlanTests : ToolFixture
             Assert.Equal(root, overlay["roots"]![0]!["external-contents"]!.GetValue<string>());
             File.WriteAllText(NativePlan.Value(args, "-o"), "compiled");
             return "";
-        })).Run("compile", At("plan"), At("unit.o"), pch ? [replacement, archive] : [replacement], root);
+        })).Run("compile", At("plan"), At("unit.o"), pch ? [replacement, Path.GetRelativePath(Environment.CurrentDirectory, archive)] : [replacement], root);
         Assert.Equal("compiled", Read("unit.o"));
     }
 
@@ -280,7 +280,7 @@ public sealed class NativePlanTests : ToolFixture
             if (args[0] == "ninja") return "header.pch: #deps 2, deps mtime 1 (VALID)\n    " + root + "/inc/header.h\n    /usr/include/stdio.h\n";
             Assert.Equal(["tar", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner", "-cf", At("pch.tar"), "-C", root, "inc/header.h", "obj/header.pch"], args);
             return "";
-        })).PackPch(root, cwd, "header.pch", At("pch.tar"));
+        })).PackPch(root, cwd, "header.pch", Path.GetRelativePath(Environment.CurrentDirectory, At("pch.tar")));
     }
 
     [Fact]
