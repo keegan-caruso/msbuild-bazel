@@ -53,7 +53,7 @@ def source_sets(srcs, shared = [], dependencies = []):
     local_staging = depset([(file, file.short_path) for file in local])
     local_content_staging = depset([(file, file.short_path) for file in local if file.extension != "cs"])
     return struct(
-        plain_cs = all([file.extension in ["cs", "csproj"] or file.short_path == "global.json" for file in local]) and
+        plain_cs = all([file.extension == "cs" or file.extension.lower() == "csproj" or file.short_path == "global.json" for file in local]) and
                    all([dep.source_set.plain_cs for dep in dependencies]),
         content = depset(transitive = [non_compile] + [dep.source_set.content for dep in dependencies]),
         staging = depset(transitive = [local_staging] + [dep.source_set.staging for dep in dependencies]),

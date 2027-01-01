@@ -39,6 +39,7 @@ public sealed class WorkspaceInspection : ToolFixture
         Assert.Empty(report["diagnostics"]!.AsArray());
         var app = Assert.Single(report["directories"]!["App"]!.AsArray())!;
         Assert.Equal("App/App.CsProj", app["path"]!.GetValue<string>());
+        Assert.False(app["requiresFullSync"]!.GetValue<bool>());
         EqualJson("""["Keys/App.snk"]""", app["sharedSources"]);
     }
 

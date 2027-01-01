@@ -151,8 +151,8 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
                 srcs = srcs,
                 source_set = sources,
                 source_node = closure_node(prepared, files, []),
-                managed_sdk = all([path.endswith((".csproj", ".proj")) for path in ctx.attr.projects]) and
-                              any([file.extension == "csproj" for file in files]) and
+                managed_sdk = all([path.lower().endswith((".csproj", ".proj")) for path in ctx.attr.projects]) and
+                              any([file.extension.lower() == "csproj" for file in files]) and
                               not any([file.extension.lower() in ["fsproj", "vbproj", "ilproj", "vcxproj"] for file in files]),
                 **metadata,
             ),
