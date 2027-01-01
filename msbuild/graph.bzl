@@ -19,7 +19,6 @@ load("//msbuild/private:graph_artifacts.bzl", "compose_workspace", "declare_arti
 load("//msbuild/private:graph_execution.bzl", "graph_environment", "run_direct_graph", "run_staged_graph")
 load("//msbuild/private:graph_outputs.bzl", _graph_test_rule = "graph_test_rule", _msbuild_graph_binary = "msbuild_graph_binary", _msbuild_graph_layout = "msbuild_graph_layout", _msbuild_graph_output = "msbuild_graph_output", _msbuild_graph_test = "msbuild_graph_test")
 load("//msbuild/private:macro.bzl", "require_static")
-
 load("//msbuild/private:packages.bzl", "package_archive_staging")
 load("//msbuild/private:partitions.bzl", "partition_targets")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _TOOLCHAIN = "TOOLCHAIN")
@@ -378,9 +377,10 @@ def _register_graph(ctx, prepare):
     # Direct Builds require a matching runner SDK; Bazel keys the actual SDK inputs.
     automatic = (ctx.attr.automatic_sandbox_inputs and
                  ctx.attr._sandbox_inputs_setting[SandboxInputsSettingInfo].enabled and
-                 selection and not ctx.attr.restore and
-                 # Direct sandbox reads require one standard configuration per project.
-                 not (group and (group.group.custom_outputs or group.group.multiple_frameworks)) and
+                 ctx.attr.target == "Build" and selection and not ctx.attr.restore and
+                 # Groups need portable Restore and one standard configuration per project.
+                 (group == None or (cached and group.sandbox_layout and
+                                    not group.group.custom_outputs and not group.group.multiple_frameworks)) and
                  tc.runtime_identifier in ["osx-arm64", "linux-arm64", "linux-x64"] and not ctx.attr.source_root and
                  not ctx.attr.debug_source_root and (group != None or all([file.is_source and not file.is_directory and file.path == file.short_path for file in authored])))
     matching_sdk = False
