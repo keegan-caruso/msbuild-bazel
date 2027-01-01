@@ -82,18 +82,33 @@ func TestBridgeHalfClose(t *testing.T) {
 }
 
 // Run the real fixed-port proxy in a child process so its listeners and goroutines
-// are disposed even if a test fails. This exercises both worker endpoints.
+// are disposed even if a test fails. This exercises the direct and host-cache configurations.
 func TestProxyProcess(t *testing.T) {
 	if dir := os.Getenv("RBE_PROXY_TEST_CHILD"); dir != "" {
 		t.Chdir(dir)
-		if err := proxy("."); err != nil {
+		args := []string{"proxy", "."}
+		if os.Getenv("RBE_PROXY_TEST_HOST_CAS") == "1" {
+			args = append(args, "--host-cas")
+		}
+		if err := run(args, strings.NewReader(""), io.Discard); err != nil {
 			os.Exit(2)
 		}
 		return
 	}
+	t.Run("direct", func(t *testing.T) { testProxy(t, false) })
+	t.Run("host-cas", func(t *testing.T) { testProxy(t, true) })
+}
+
+func testProxy(t *testing.T, hostCAS bool) {
+	ports := []string{"50051", "50061"}
+	args := []string{"ready"}
+	if hostCAS {
+		ports = append(ports, "50052")
+		args = append(args, "--host-cas")
+	}
 	dir := t.TempDir()
 	t.Chdir(dir)
-	for _, port := range []string{"50051", "50061"} {
+	for _, port := range ports {
 		l, err := net.Listen("unix", port)
 		if err != nil {
 			t.Fatal(err)
@@ -119,15 +134,18 @@ func TestProxyProcess(t *testing.T) {
 	}
 	cmd := exec.Command(exe, "-test.run=^TestProxyProcess$")
 	cmd.Env = append(os.Environ(), "RBE_PROXY_TEST_CHILD="+dir)
+	if hostCAS {
+		cmd.Env = append(cmd.Env, "RBE_PROXY_TEST_HOST_CAS=1")
+	}
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	defer func() { cmd.Process.Kill(); cmd.Wait() }()
-	if err := run([]string{"ready"}, strings.NewReader(""), io.Discard); err != nil {
+	if err := run(args, strings.NewReader(""), io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	for _, port := range []string{"50051", "50061"} {
+	for _, port := range ports {
 		c, e := net.DialTimeout("tcp4", "127.0.0.1:"+port, time.Second)
 		if e != nil {
 			t.Fatal(e)

@@ -18,7 +18,7 @@ func TestWorkerWrapper(t *testing.T) {
 	}
 	root = filepath.Join(root, os.Getenv("TEST_WORKSPACE"))
 	script := filepath.Join(root, "infra/azure/rbe/sdk-worker.sh")
-	for _, scenario := range []string{"ready", "failed"} {
+	for _, scenario := range []string{"ready", "host", "failed"} {
 		t.Run(scenario, func(t *testing.T) {
 			dir := t.TempDir()
 			t.Chdir(dir)
@@ -38,6 +38,11 @@ func TestWorkerWrapper(t *testing.T) {
 			}
 			helper := write("helper", `#!/bin/bash
 set -euo pipefail
+if [[ $scenario == host ]]; then
+    [[ ${!#} == --host-cas ]]
+else
+    [[ ${!#} != --host-cas ]]
+fi
 case "$1" in
 proxy) echo "$$" > "$fixture/proxy.pid"; exec sleep 60 ;;
 ready)
@@ -47,7 +52,7 @@ ready)
     done
     [[ -s $fixture/proxy.pid ]]
     echo ready >> "$fixture/events"
-    [[ $scenario == ready ]]
+    [[ $scenario != failed ]]
     ;;
 esac
 `)
@@ -68,16 +73,21 @@ echo native >> "$fixture/events"
     local body=$2
     body=${body//\/rbe-helper/$helper}
     body=${body//\/nativelink/$native}
-    bash -ec "$body" worker "$4"
+    bash -ec "$body" "${@:3}"
 }
+curl() { [[ $scenario == host && $* == *"$fixture/50052"* ]]; }
 jq() { echo '{}'; }
 sha256sum() { cat > /dev/null; }
-export -f docker jq sha256sum
+export -f docker curl jq sha256sum
 `)
 			cmd := exec.Command("bash", script, "fixture-image", native, dir, helper)
-			cmd.Env = append(os.Environ(), "BASH_ENV="+environment, "fixture="+dir, "helper="+helper, "native="+native, "scenario="+scenario)
+			cache := "0"
+			if scenario == "host" {
+				cache = "1"
+			}
+			cmd.Env = append(os.Environ(), "SDK_HOST_CAS="+cache, "BASH_ENV="+environment, "fixture="+dir, "helper="+helper, "native="+native, "scenario="+scenario)
 			output, err := cmd.CombinedOutput()
-			if (err == nil) != (scenario == "ready") {
+			if (err == nil) != (scenario != "failed") {
 				t.Fatalf("%s: %v\n%s", scenario, err, output)
 			}
 			events, e := os.ReadFile(filepath.Join(dir, "events"))
@@ -85,7 +95,7 @@ export -f docker jq sha256sum
 				t.Fatal(e)
 			}
 			want := "ready\n"
-			if scenario == "ready" {
+			if scenario != "failed" {
 				want += "native\n"
 			}
 			if string(events) != want {
