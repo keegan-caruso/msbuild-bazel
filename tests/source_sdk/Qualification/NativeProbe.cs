@@ -103,7 +103,9 @@ internal sealed partial class NativeProbe(string package, string[] options) : Ba
             flags = ["--remote_timeout=7200", .. flags, "--spawn_strategy=remote", "--noremote_local_fallback",
                 "--noremote_accept_cached", "--remote_cache_async=false", "--remote_download_outputs=" + downloads];
         }
-        return ["--batch", "--ignore_all_rc_files", "build", .. flags, "--execution_log_json_file=" + log + ".json",
+        bool tests = phase.StartsWith("tests-", StringComparison.Ordinal);
+        if (tests) flags = [.. flags, "--test_output=all", .. Remote ? Array.Empty<string>() : ["--local_test_jobs=1"]];
+        return ["--batch", "--ignore_all_rc_files", tests ? "test" : "build", .. flags, "--execution_log_json_file=" + log + ".json",
             .. core ? new[] { "--build_event_json_file=" + log + ".bep" } : [],
             .. targets.Select(t => $"//{package}:{t}")];
     }
@@ -184,7 +186,10 @@ internal sealed partial class NativeProbe(string package, string[] options) : Ba
     {
         Validate(producer);
         bool system = component == null;
-        var probe = new NativeProbe((component ?? "native") + "_probe", flags);
+        List<string> options = [.. flags];
+        string? layout = system ? null : Option(options, "--test-layout");
+        if (layout != null) options.Add("--extra_toolchains=@stable//:all");
+        var probe = new NativeProbe((component ?? "native") + "_probe", [.. options]);
         string unit = component == null ? "pal_time.c" : Unit(component);
         string selected = Combine(probe.Package, unit);
         byte[] original, changed;
@@ -212,6 +217,7 @@ internal sealed partial class NativeProbe(string package, string[] options) : Ba
                     visibility = ["//visibility:public"],
                 )
                 """);
+            if (layout != null) Qualification.DeclareRuntimeTests(producer, layout, component, Library(component));
             File.WriteAllBytes(selected, []);
             probe.Build("original", component + "_original");
             original = File.ReadAllBytes(Combine(probe.Bin, component + "_objects", "original", unit));
@@ -236,6 +242,14 @@ internal sealed partial class NativeProbe(string package, string[] options) : Ba
             Require(Products("clean").SequenceEqual(clean) && actual.SequenceEqual(expected), "Failed parity for " + phase);
             if (phase == "edit" && !system) Write(Combine(probe.Evidence, "edited.sha256.json"), actual);
             Console.WriteLine(phase + " " + Literal(actual));
+            if (layout != null && phase != "revert")
+            {
+                // Keep the object measurements independent of runtime staging and tests.
+                string step = "tests-" + phase;
+                var start = Command(Rules, Environment.CurrentDirectory, probe.Arguments(step, Qualification.RuntimeTests));
+                StreamLog(start, Combine(probe.Evidence, step + ".log"), timeout: 7200);
+                Qualification.CheckRuntimeTests(component!, phase, actual[0], probe.Remote);
+            }
         }
     }
 }

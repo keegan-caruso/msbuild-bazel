@@ -2,7 +2,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
-string mode = args.Single();
+string mode = args[0];
 if (mode == "stable") return 0;
 if (mode is "native" or "jit")
 {
@@ -28,7 +28,7 @@ if (mode == "web")
 // Force a real framework P/Invoke and inspect the mapped implementation.
 if (Environment.ProcessId <= 0) throw new Exception("Missing process id");
 string loaded = File.ReadLines("/proc/self/maps")
-    .Where(line => line.EndsWith("/libSystem.Native.so", StringComparison.Ordinal))
+    .Where(line => line.EndsWith("/" + args[1], StringComparison.Ordinal))
     .Select(line => line[line.IndexOf('/')..]).Distinct().Single();
 Report(loaded);
 return 0;

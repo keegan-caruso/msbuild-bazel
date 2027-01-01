@@ -110,6 +110,58 @@ internal sealed partial class Qualification
 
     }
 
+    private static void ComponentTestEvidence(string component)
+    {
+        string package = component + "_probe";
+        string library = component == "jit" ? "libclrjit.so" : "libcoreclr.so";
+        string directory = Combine(package, "evidence");
+        Directory.CreateDirectory(directory);
+        DeclareRuntimeTests("producer", "//:baseline", component, library);
+        string build = File.ReadAllText(Combine(package, "BUILD.bazel"));
+        Require(!build.Contains('$') && build.Contains($"component = \"{component}\"") && build.Contains($":{component}_edit") &&
+            build.Contains($"{package}/RuntimeProbe.csproj") && build.Contains(library) && build.Contains("//:baseline"),
+            "Incomplete object test layout");
+        var probe = new NativeProbe(package, ["--remote_executor=grpc://worker"]);
+        var args = probe.Arguments("tests-edit", RuntimeTests);
+        Require(args.Contains("test") && args.Contains("--test_output=all") && args.Contains($"//{package}:control"), "Missing test command");
+
+        string digest = new string('a', 64);
+        string prefix = Combine(directory, "tests-edit");
+        var affected = component == "jit" ? new[] { "core", "web", "control" } : ["core", "web"];
+        var rows = RuntimeTrace("clean", "remote").Select(row => JsonNode.Parse(row.ToJsonString().Replace("native_probe", package))!.AsObject()).ToArray();
+        var tests = rows.Where(row => (string?)row["mnemonic"] == "TestRunner");
+        var edited = rows.Take(2).Concat(new[] { "SourceSdkNativeEdit", "SourceRuntimeLayout" }
+            .Select(kind => RuntimeMerge(rows[0], new() { ["mnemonic"] = kind })))
+            .Concat(tests.Where(row => affected.Contains(row["targetLabel"]!.ToString().Split(':')[1]))).ToArray();
+        foreach (var row in tests.Where(row => row["targetLabel"]!.ToString().Split(':')[^1] is "core" or "web"))
+            row["inputs"]!.AsArray().Add(new JsonObject { ["path"] = $"app.runfiles/{package}/view_core_layout/shared/Microsoft.NETCore.App/11.0.1/{library}",
+                ["digest"] = new JsonObject { ["hash"] = digest, ["sizeBytes"] = "42" } });
+        NativeWriteRows(prefix + ".json", edited);
+        NativePhase(directory, "edit", new string('a', 64));
+        var events = ExecutionLogs.Records(Combine(directory, "edit.bep")).ToArray();
+        foreach (var row in events.Where(row => row.ContainsKey("testSummary")))
+        {
+            var summary = row["id"]!["testSummary"]!;
+            string test = summary["label"]!.ToString().Split(':')[1];
+            summary["label"] = $"//{package}:{test}";
+            row["testSummary"]!["totalNumCached"] = affected.Contains(test) ? 0 : 1;
+        }
+        NativeWriteRows(prefix + ".bep", events);
+        File.WriteAllLines(prefix + ".log", affected.Select(test => $"runtime-probe {(test == "control" ? "jit" : test)} {digest}"));
+        CheckRuntimeTests(component, "edit", digest, true);
+        Reject(() => CheckRuntimeTests(component, "edit", "wrong", true), "digest in runfiles");
+        string log = File.ReadAllText(prefix + ".log");
+        File.WriteAllText(prefix + ".log", "");
+        Reject(() => CheckRuntimeTests(component, "edit", digest, true), "did not load");
+        File.WriteAllText(prefix + ".log", log);
+        Reject(() => RuntimeCheckSpawns(edited.SkipLast(1), "edit", true, edit: new(component, digest)), "unexpected test counts");
+        Reject(() => RuntimeCheckSpawns(edited.Append(tests.Single(row => row["targetLabel"]!.ToString().EndsWith(":stable"))),
+            "edit", true, edit: new(component, digest)), "unexpected test counts");
+        Reject(() => RuntimeCheckSpawns(edited.Append(rows[2]), "edit", true, edit: new(component, digest)), "unexpected managed compilation");
+        NativeWriteRows(prefix + ".bep", events.Skip(1));
+        Reject(() => CheckRuntimeTests(component, "edit", digest, true), "unexpected test cache results");
+    }
+
     private static void RuntimeRunnerTests(string root)
     {
         string workspace = Combine(root, "runtime-command");
@@ -119,6 +171,11 @@ internal sealed partial class Qualification
         try
         {
             Environment.CurrentDirectory = workspace;
+            ComponentTestEvidence("jit");
+            ComponentTestEvidence("coreclr");
+            DeclareRuntimeTests("producer", "//:baseline", "system_native", NativeProbe.Libraries[0], strip: true);
+            string build = File.ReadAllText("native_probe/BUILD.bazel");
+            Require(!build.Contains('$') && build.Contains(":native_edit") && build.Contains("layout = \":stripped\""), "Missing stripped runtime");
             Environment.SetEnvironmentVariable("USE_BAZEL_VERSION", "fixture-version");
             foreach (string phase in new[] { "sources", "noop", "missing" })
             {
