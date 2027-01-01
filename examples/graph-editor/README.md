@@ -1,13 +1,6 @@
 # Open graph design-time state in Zed
 
-Exports a C# `DesignTimeBuild` report into a fresh, writable snapshot so Zed's C# extension runs **csharp-ls 0.30.0** against static project descriptors without loading authored SDK projects.
-
-## Prerequisites
-
-- Matching SDK **11.0.101** (`RULES_MSBUILD_DOTNET_ROOT`), Bash, Zed + its [C# extension](https://zed.dev/docs/languages/csharp) (tested on macOS ARM64).
-- Extracted `csharp-ls` archive matching [client-pin.json](client-pin.json) (`tools/net11.0/any/CSharpLanguageServer.dll`).
-
-## Export and open
+Exports a single-configuration C# `DesignTimeBuild` report into a fresh snapshot for Zed's C# extension (**csharp-ls 0.30.0** matching [client-pin.json](client-pin.json)) with SDK **11.0.101** (`RULES_MSBUILD_DOTNET_ROOT`, tested on macOS ARM64).
 
 Declare `app_graph(name = "editor", target = "DesignTimeBuild")`, build `//:editor`, then run from the rules checkout:
 
@@ -25,8 +18,4 @@ apps=(bash scripts/managed.sh tests/graph_build/Applications/Applications.csproj
 zed --new /tmp/fresh-editor-snapshot
 ```
 
-## Notes
-
-- The output directory must be new and outside the source workspace; **edits inside the snapshot do not write back to authored sources**.
-- Single-configuration C# graphs only. Refresh manually by rebuilding `//:editor` and exporting to a fresh directory.
-- For live edits on authored sources, see [local Debug watch](../../docs/advanced.md#editor-snapshots-debug-watch-and-profiling).
+Output must be a new directory outside the workspace (**edits do not write back**). For live edits, see [local Debug watch](../../docs/advanced.md#editor-snapshots-debug-watch-profiling-and-rbe).

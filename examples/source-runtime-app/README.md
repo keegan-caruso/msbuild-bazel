@@ -1,13 +1,6 @@
 # App on a source-built .NET 10 runtime
 
-Downloads SDK **11.0.101** to compile a `net10.0` app and builds CoreCLR, CoreLib, host, and libraries from pinned [dotnet/runtime 10.0.16](../../msbuild/source_runtime/10.0.16/source.json).
-
-## Prerequisites
-
-- [Debian 13 ARM64 developer image](../../CONTRIBUTING.md#linux-on-apple-silicon) (`linux-sandbox`, Clang 22.1.8)
-- 4 CPUs, 12 GiB RAM (`RULES_MSBUILD_CONTAINER_MEMORY=12G` on Apple silicon), ≥32 GiB free disk
-
-## Run
+Compiles a `net10.0` app with downloaded SDK **11.0.101** and runs on CoreCLR/libraries built from [dotnet/runtime 10.0.16](../../msbuild/source_runtime/10.0.16/source.json). Requires the [Debian 13 ARM64 worker](../../docs/support.md#debian-13-arm64-worker-images) (4 CPUs, 12 GiB RAM, ≥32 GiB disk).
 
 ```sh
 cd examples/source-runtime-app
@@ -16,7 +9,7 @@ bazel test //:smoke @dotnet//:package_test --jobs=1 --nocache_test_results
 bazel build @dotnet//:runtime_package --jobs=1
 ```
 
-## Optional Apple Container launcher
+Optional Apple Container launcher (`--resume`, `--cache-url=URL`, `--bazel-cache-read-only` supported):
 
 ```sh
 container system start
@@ -25,4 +18,4 @@ bash "$HOME/source-runtime/run.sh" --describe-runtime --verify-product
 bash scripts/setup-source-runtime.sh "$HOME/source-runtime" --test
 ```
 
-Pass `--resume` to reuse an existing setup directory, or `--cache-url=http://CACHE:8080` (`--bazel-cache-read-only` for read-only) for remote cache reuse. See [Advanced workflows](../../docs/advanced.md#standalone-coreclr-and-aspnet-core-runtimes) and [Support](../../docs/support.md).
+See [Advanced workflows](../../docs/advanced.md#standalone-coreclr-and-aspnet-core-runtimes).

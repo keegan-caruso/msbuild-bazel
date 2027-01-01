@@ -1,37 +1,37 @@
 # API reference
 
-Load all BUILD rules and providers from `@rules_msbuild//msbuild:defs.bzl`, and all Bzlmod extensions from `@rules_msbuild//msbuild:extensions.bzl`.
+Load BUILD rules and providers from `@rules_msbuild//msbuild:defs.bzl`; load Bzlmod extensions from `@rules_msbuild//msbuild:extensions.bzl`.
 
 ## Bzlmod extensions (`extensions.bzl`)
 
 ### `dotnet.sdk`
 
-The `dotnet_toolchains` repository automatically registers compiler and runtime toolchains. Bazel tries the root module’s SDKs in declaration order before those of dependencies. Give each SDK a unique repository name. Explicit root registrations still take priority.
+Automatically registers compiler and runtime toolchains (root module declarations first, in order; explicit root registrations win). Give each SDK a unique `name`.
 
 | Attribute | Default | Description |
 | --- | --- | --- |
 | `name` | `"dotnet"` | SDK repository name |
-| `version` / `global_json` | — | Specify exactly one: exact SDK version or `//:global.json` label (supports `disable`, `patch`, `latestPatch`, `latestFeature`, `allowPrerelease`) |
-| `platforms` | `["auto"]` | Downloaded: `linux-arm64`, `linux-x64`, `osx-arm64`, `osx-x64` (add `win-x64`/`win-arm64` for Windows). Source or standalone: one of `["linux-x64"]` or `["linux-arm64"]` (default) |
-| `source` | `False` | Build SDK 11.0.101 from signed VMR source on a [matching Debian 13 worker](advanced.md#source-built-sdks-and-standalone-runtimes) |
-| `components`, `split_fsharp` | `False` | With `source = True`, `components` separates runtime, compiler, ASP.NET Core, and SDK assembly. Set `split_fsharp` to cache F# separately from the compiler |
-| `runtime` | `"bundled"` | `"bundled"` or `"standalone"` (pairs compiler with source-built CoreCLR 11.0.1 packs) |
+| `version` / `global_json` | — | Specify one: exact version or `//:global.json` label (supports `disable`, `patch`, `latestPatch`, `latestFeature`, `allowPrerelease`) |
+| `platforms` | `["auto"]` | Downloaded: `linux-{arm64,x64}`, `osx-{arm64,x64}`, `win-{x64,arm64}`. Source/standalone: `["linux-x64"]` or `["linux-arm64"]` |
+| `source` | `False` | Build SDK 11.0.101 from signed VMR source on a [Debian 13 worker](advanced.md#source-built-sdks-and-standalone-runtimes) |
+| `components`, `split_fsharp` | `False` | With `source = True`, split runtime/compiler/ASP.NET Core/SDK assembly (`split_fsharp` caches F# separately) |
+| `runtime` | `"bundled"` | `"bundled"` or `"standalone"` (source-built CoreCLR 11.0.1 packs) |
 | `metadata_urls` | `[]` | Optional `releases.json` mirrors for downloaded SDKs |
-| `releases_json` | — | Label of a checked-in .NET release manifest containing archive URLs and SHA-512 hashes. Use with a downloaded SDK and bundled runtime. Omit `metadata_urls` and [update the manifest](advanced.md#testing-and-distributing-an-sdk-candidate) to change the pin. |
-| `register` | `True` | Set to `False` to keep this SDK and its runtime out of the automatic toolchain registrations. Explicit registrations and `--extra_toolchains` still work. |
+| `releases_json` | — | Checked-in release manifest label (URLs + SHA-512; downloaded + bundled runtime; omit `metadata_urls`) |
+| `register` | `True` | `False` skips automatic toolchain registration (`--extra_toolchains` and explicit registration still work) |
 
-Add `use_repo(dotnet, "<name>")` for direct access to `@<name>//:doctor` (environment & `--storage` check) and, for root `global_json` roll-forward pins using remote metadata, `@<name>//:update`.
+Use `use_repo(dotnet, "<name>")` for `@<name>//:doctor` and (with remote `global_json` roll-forward) `@<name>//:update`.
 
 ### `dotnet.runtime`
 
-Registers an execution runtime host independently of the compiler SDK (pass as `runtime_host = "@<name>//:runtime"` to binaries and tests).
+Declares an execution host independent of the compiler SDK (`runtime_host = "@<name>//:runtime"`).
 
 | Attribute | Default | Description |
 | --- | --- | --- |
-| `name`, `version` | *(required)* | Repository name and runtime version |
+| `name`, `version` | *(required)* | Repository name and runtime version (`10.0.16` or `11.0.1` for `source = True`) |
 | `kind` | `""` | `"coreclr"`, `"aspnetcore"`, or (with `source = True`) `"aspnetcore-standalone"` |
-| `source` | `False` | Build runtime from source on a [matching Debian 13 worker](advanced.md#source-built-sdks-and-standalone-runtimes) (`10.0.16` or `11.0.1`) |
-| `platforms` | `["auto"]` | For source builds choose `["linux-x64"]` or `["linux-arm64"]` (default) |
+| `source` | `False` | Build from source on a [Debian 13 worker](advanced.md#source-built-sdks-and-standalone-runtimes) |
+| `platforms` | `["auto"]` | Source builds: `["linux-x64"]` or `["linux-arm64"]` |
 | `metadata_urls` | `[]` | Optional mirrors for downloaded runtimes |
 
 ### `nuget.lock`
@@ -42,13 +42,11 @@ nuget.lock(name = "nuget", lockfile = "//:nuget.lock.json", extract = {"my_asset
 use_repo(nuget, "nuget", "my_assets")
 ```
 
-- `@nuget//:packages` provides `MSBuildPackageLockInfo` for `msbuild_contract` / `msbuild_sync` / `msbuild_graph`; `@nuget//:archives` exposes `.nupkg` files.
+`@nuget//:packages` provides `MSBuildPackageLockInfo`; `@nuget//:archives` exposes `.nupkg` files.
 
 ## Workspace shortcut (`msbuild_workspace`)
 
-In the root `BUILD.bazel`, map target names to distinct project paths, even for a single project. Key `test_options` by project path. Keep target names distinct from generated labels, including `graph_sources`, `graph_partition_restore`, `publish_graph_sources` (with apps) and the `graph__` prefix reserved for partitions.
-
-This example uses the [quickstart projects](../examples/quickstart/README.md).
+Map target names to distinct project paths in the root `BUILD.bazel`, keying `test_options` by project path. Avoid reserved names: `graph_sources`, `graph_partition_restore`, `publish_graph_sources`, and the `graph__` prefix.
 
 ```starlark
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_workspace")
@@ -66,122 +64,45 @@ msbuild_workspace(
 )
 ```
 
-For the first `bazel run //:sync`, omit both the generated file load and `graph`. Add them back to build `//:workspace` (an alias for `//:graph`), run `//:app`, build the `//:lib` and `//:app_publish` layouts, or test `//:unit`. Each app gets its own `<name>_publish` target. Use `//:tests` to run all tests.
-
-The macro also declares `update`, `upgrade` and `explain`. Add `package_lock = "@nuget//:packages"` for locked packages and the `update_packages` target. Use `mappings = "mappings.json"` for custom inputs.
-
-Use `entry = "dirs.proj"` for [Traversal](getting-started.md#initialize-a-traversal-workspace) or `entry = "Example.slnx"` for a solution. Init sets this automatically with `--traversal` or `--solution`. Sync and NuGet update start from that single entry. The dictionaries expose targets for projects in the evaluated graph. Without `entry`, each listed project is a graph root.
-
-Traversal preserves `TraversalGlobalProperties` and per-reference `AdditionalProperties`. Use a condition on `ProjectReference` to select projects at evaluation time. Set `IsPackable` or `IsPublishable` to `false` in a leaf project to exclude it from Pack or Publish. Traversal's execution-time switches on individual references (`Build`, `Pack`, `Publish`, `Targets`) are unsupported by static graph builds.
-
-When migrating to dictionaries, give the aggregate build a separate name, move `project` into `apps` or `libraries`, drop `library`, and name each test. Replace `//:publish` with the app’s publish target. To maintain an older generated `BUILD.bazel` manually, remove its `# ProjectSync selection` comment before editing.
+For the first `bazel run //:sync`, omit the `graph.generated.bzl` load and `graph`. Adds `//:workspace` (alias for `//:graph`), `//:tests` (all tests), `<app>_publish`, `update`, `upgrade`, and `explain`. Optional: `package_lock = "@nuget//:packages"` (adds `update_packages`), `mappings = "mappings.json"`, and `entry = "dirs.proj"` / `"Example.slnx"` (Traversal preserves `TraversalGlobalProperties` and `AdditionalProperties`, uses `ProjectReference` conditions and `IsPackable`/`IsPublishable`, and does not support per-reference execution switches).
 
 ## Contracts, Sync, and Project Groups
 
 | Rule | Purpose |
 | --- | --- |
-| `msbuild_contract` | Build-time JSON contract (`projects` + `srcs`, `group`, or `groups`). Non-executable. |
-| `msbuild_sync` | Runnable workspace publisher (`bazel run //:sync`) emitting `graph.generated.json` and `graph.generated.bzl`. |
-| `msbuild_project_group` | Declares C#, F# and Visual Basic `projects`, target frameworks, `srcs`, `shared_srcs`, direct `deps`, optional `assembly_names`, `output_paths`, `executable_projects`, and `winexe_projects`. |
-| `msbuild_nuget_update` | Runnable online NuGet lock updater (`bazel run //:update_packages`), writing native `packages.lock.json` and `nuget.lock.json`. |
+| `msbuild_contract` | Build-time JSON contract (`projects` + `srcs`, `group`, or `groups`). Common attrs: `configuration` (`"Release"`), `framework`, `package_lock`, `package_locks`, `package_inputs`, `mappings`, `inputs`, `build_inputs`, `bindings`, `full_sync`. |
+| `msbuild_sync` | Runnable publisher (`bazel run //:sync`) writing `graph.generated.json` and `graph.generated.bzl`. |
+| `msbuild_project_group` | Declares C#/F#/VB `projects`, `framework`/`frameworks`/`project_frameworks`, `srcs`, `shared_srcs`, direct `deps`, `assembly_names`, `output_paths` (workspace-relative final dir matching `TargetPath`), `executable_projects`, `winexe_projects`. |
+| `msbuild_nuget_update` | Online NuGet lock updater (`bazel run //:update_packages`) writing `packages.lock.json` and `nuget.lock.json`. |
 | `msbuild_init` / `msbuild_update` / `msbuild_explain` | Workspace initialization, disposable refresh, and incremental input diffing. |
 
-For custom `OutputPath` or `BaseOutputPath`, set `output_paths = {"App/App.csproj": "artifacts/App/Release/net11.0"}` on the group. Use the final workspace-relative directory containing the assembly. Sync checks it against MSBuild’s evaluated `TargetPath`. Each split project needs a distinct directory.
-
-Declare files tested by `Exists(...)` or found by `$([MSBuild]::GetPathOfFileAbove(...))` in the probing group’s `srcs` or `shared_srcs`. Use a separate marker file for probes because split builds omit dependency `.cs` files. Missing files, wildcard paths, and other filesystem functions are unsupported. Use `full_sync = True` for conditions or expressions in otherwise plain C# snapshots.
+For multi-root contracts (`groups = [":app", ":tests"]`), use `--output_groups=group_contract_<name>` or `+group_contracts` and set `group` on each `msbuild_graph`. Declare files probed by `Exists(...)` or `GetPathOfFileAbove(...)` in `srcs`/`shared_srcs` (use a dedicated marker file; missing/wildcard probes are unsupported).
 
 ### One target per managed project
 
-You can declare the projects and one shared contract in the root `BUILD.bazel`. Each macro adds its `.csproj`, `.fsproj` or `.vbproj` to `srcs` and derives both Sync and Build edges from `deps`.
+`msbuild_library`, `msbuild_binary`, and `msbuild_test` each add their `.csproj`/`.fsproj`/`.vbproj` to `srcs`, create `<name>_group` and `<name>_graph`, and derive Sync/Build edges from `deps`.
 
 ```starlark
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_binary", "msbuild_contract", "msbuild_library", "msbuild_test")
 
-msbuild_library(
-    name = "lib",
-    project = "Library/Library.csproj",
-    framework = "net11.0",
-    srcs = glob(["Library/*.cs"]),
-)
-
-msbuild_binary(
-    name = "app",
-    project = "App/App.csproj",
-    framework = "net11.0",
-    srcs = glob(["App/*.cs"]),
-    deps = [":lib"],
-)
-
-msbuild_test(
-    name = "tests",
-    project = "Tests/Tests.csproj",
-    framework = "net11.0",
-    srcs = glob(["Tests/*.cs"]),
-    deps = [":lib"],
-)
+msbuild_library(name = "lib", project = "Library/Library.csproj", framework = "net11.0", srcs = glob(["Library/*.cs"]))
+msbuild_binary(name = "app", project = "App/App.csproj", framework = "net11.0", srcs = glob(["App/*.cs"]), deps = [":lib"])
+msbuild_test(name = "tests", project = "Tests/Tests.csproj", framework = "net11.0", srcs = glob(["Tests/*.cs"]), deps = [":lib"])
 
 msbuild_contract(name = "contract", groups = [":app_group", ":tests_group"])
 ```
 
-Build `//:lib` for the library layout, run `//:app`, or test `//:tests`. If Tests references App instead of Library, change its `deps` to `[":app"]`. Each macro creates `<name>_group` for the contract and `<name>_graph` for the build. List the root groups in the contract. To use a different contract name, set `contract` on every project in that graph.
+Optional attrs: `contract`, `shared_srcs`, `assembly_name`, `output_path`, `output_type` (`"Exe"` default for binaries/executable tests, `"WinExe"`, or `"Library"` default for `vstest`), plus `msbuild_graph_test` options on `msbuild_test`. F#/VB groups use the full SDK (F# requires implicit `FSharp.Core` in `package_lock`); F# groups and locked VB/multi-TFM groups build dependencies together.
 
-Use `shared_srcs` for shared inputs, `assembly_name` for a custom assembly basename and `output_path` for its final directory. Binaries and executable tests default to `output_type = "Exe"` and also accept `"WinExe"`. Pass test options directly to `msbuild_test`. With `test_protocol = "vstest"`, the default output type is `"Library"`.
-
-Visual Basic and F# groups automatically use the full SDK. For F#, include the SDK's implicit `FSharp.Core` package in the contract's `package_lock`. Groups containing F# build their dependencies together so the compiler can use implementation assemblies for inlining. Groups with a package lock also build their dependencies together when they contain Visual Basic or multi-targeted projects.
-
-#### Multiple target frameworks
-
-For a project with `TargetFrameworks`, pass `frameworks = ["net11.0", "net10.0"]` to `msbuild_library`, `msbuild_binary` or `msbuild_test`. The graph builds every listed framework. The layout, launcher or test selects the first by default. Set `framework = "net10.0"` on the macro to select a different output. Leave the contract's framework override unset.
-
-On `msbuild_project_group`, use either `framework` or `frameworks` as the default. To override it for individual projects, set `project_frameworks = {"Library/Library.csproj": ["net11.0", "net10.0"]}`. You can omit the default if the mapping covers every project.
-
-Declare sources and direct dependencies for all inner builds. Each multi-targeted project needs the same assembly name and output type across frameworks, with the default output directories. A multi-targeted dependency in a separate split build must provide a matching framework for its consumer.
+- **Multiple target frameworks:** Pass `frameworks = ["net11.0", "net10.0"]` (select a non-default output with `framework = "net10.0"`). Inner builds must share assembly name, output type, and default output dirs; split dependencies must provide matching frameworks.
 
 #### Separate Bazel packages
 
-In a subpackage, each project macro creates a private `<name>_contract` by default. Use package-relative paths for `project`, file labels for sources and target labels for direct project dependencies. Export shared files from their owning package, for example `exports_files(["global.json"])` at the root.
-
-```starlark
-# Library/BUILD.bazel
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_library")
-
-msbuild_library(
-    name = "library",
-    srcs = ["Message.cs"],
-    framework = "net11.0",
-    project = "Library.csproj",
-    shared_srcs = ["//:global.json"],
-    visibility = ["//App:__pkg__"],
-)
-
-# App/BUILD.bazel
-load("@rules_msbuild//msbuild:defs.bzl", "msbuild_binary")
-
-msbuild_binary(
-    name = "app",
-    srcs = ["Program.cs"],
-    framework = "net11.0",
-    project = "App.csproj",
-    shared_srcs = ["//:global.json"],
-    deps = ["//Library:library"],
-)
-```
-
-Run `//App:app`. To allow a test project in `//Tests` to depend on the app, give the app `visibility = ["//Tests:__pkg__"]`. Each project's visibility also applies to its group and graph. As in the root package, `testonly` applies to the exposed target only. To customize Sync, pass `contract` explicitly and declare an `msbuild_contract` that includes the project's group.
-
-Lower-level `msbuild_project_group` and `msbuild_contract` declarations use workspace-relative project paths, such as `Library/Library.csproj`. Commands that publish generated files still require the root package.
+In subpackages, each project macro creates a private `<name>_contract` by default, uses package-relative `project` and `srcs`, target-label `deps` (e.g. `//Library:library`), and exported `shared_srcs` (e.g. `//:global.json`). Visibility propagates to `<name>_group` and `<name>_graph`; `testonly` applies to the exposed target only. Lower-level `msbuild_project_group`/`msbuild_contract` still take workspace-relative paths.
 
 ### Automatic qualification
 
-For package-free C# projects using `Microsoft.NET.Sdk` or `Microsoft.NET.Sdk.Web`, an ordinary `msbuild_contract` tracks `.cs` paths without reading source contents during Sync. Build, Pack and Publish still read the contents. This optimization applies to snapshots containing only `.csproj`, `.cs` and optional `global.json` files. Project files may declare literal properties of any name and simple `Compile` and `ProjectReference` items. Conditions, expressions, authored imports, tasks and targets are excluded.
-
-Declaring imports such as `Directory.Build.props` in the snapshot triggers full qualification. Set `full_sync = True` on `msbuild_contract` to read source contents and run offline Restore and reference qualification for other project shapes. NativeAOT also requires `managed_sdk = False` on `msbuild_graph` and any required packages in the lock. Custom build logic still requires explicit `mappings`.
-
-Other contracts and Sync targets with a source snapshot or package inventory run offline Restore and qualify references. Without either input, `msbuild_sync` evaluates the projects only.
-
-Common sync/contract attributes: `configuration` (default `"Release"`), `framework`, `package_lock`, `package_locks`, `package_inputs`, `mappings`, `inputs`, `build_inputs`, `bindings`.
-
-Use `msbuild_contract(name = "contract", groups = [":app", ":tests"])` to share a dependency such as `:lib` across roots. Building `//:contract` prepares both roots. Use `--output_groups=group_contract_<name>` for one group or `--output_groups=+group_contracts` for all reachable groups. Each group has its own JSON file and sees only its declared dependencies. Set `group` on each `msbuild_graph` when the contract has multiple roots. For a single root, `group = ":app"` on the contract remains shorthand for `groups = [":app"]`.
+Package-free C# contracts (`Microsoft.NET.Sdk` / `.Web`) containing only `.csproj`, `.cs`, and optional `global.json` (literal properties and simple `Compile`/`ProjectReference` items, no conditions/expressions/imports/tasks) track `.cs` paths without reading source contents during Sync. Including imports (e.g. `Directory.Build.props`) or setting `full_sync = True` runs full source qualification and offline Restore. NativeAOT also requires `managed_sdk = False` on `msbuild_graph`.
 
 ## Graph builds, launchers, tests, and outputs
 
@@ -189,68 +110,32 @@ Use `msbuild_contract(name = "contract", groups = [":app", ":tests"])` to share 
 
 | Option | Default behavior |
 | --- | --- |
-| `managed_sdk` | Use managed SDK components for C# contracts. Raw JSON uses the full SDK. NativeAOT requires the full SDK. |
-| `cache_restore` | Cache offline Restore for eligible locked graphs, groups and partitions on POSIX. |
-| `split_outputs` | Publish individual outputs on eligible plain C# groups and generated builds. Ordinary contracts and locked groups publish one workspace. Splitting a locked group requires a reviewed reference boundary and explicit `True`. |
+| `managed_sdk` | Managed SDK components for C# contracts; full SDK for raw JSON and NativeAOT |
+| `cache_restore` | Separate cached Restore for eligible locked graphs, groups, and partitions on POSIX |
+| `split_outputs` | Individual outputs on eligible plain C# groups and generated builds; locked groups require a reviewed reference boundary + explicit `True` |
 
-Set an option to `False` to disable it. Explicit `True` requires compatible inputs. Supply `srcs` for raw JSON. A [build-time contract](getting-started.md#option-b-build-time-contracts-no-checked-in-generated-files) already supplies its source files and default package lock. If repeated, both must match the contract.
-
-For a synchronized Traversal graph, use `app_graph(name = "pack", target = "Pack", partitions = "auto", split_outputs = True)`. The same options work with `Build` and `Publish`. Eligible C# projects own their outputs. Nested `dirs.proj` files and multi-target outer builds add no separate output partitions. When a reference changes global properties or a dependency needs multiple configurations across partitions, the planner keeps the graph together. Request `--output_groups=workspace` to materialize the combined tree.
-
-For a split Build, list direct dependency builds in `external_projects`. Groups can share a contract or use separate contracts with the same declared dependency groups, SDK, configuration, framework override, package lock and Sync evaluation inputs. The groups supply their sources. Use `executable_projects` for `Exe` and `winexe_projects` for `WinExe`. Tests can reference an executable group that produces a reference assembly and standard symbols.
-
-```starlark
-msbuild_graph(
-    name = "lib_build",
-    contract = ":contract",
-    group = ":lib",
-    split_outputs = True,
-)
-
-msbuild_graph(
-    name = "app_build",
-    contract = ":contract",
-    group = ":app",
-    external_projects = [":lib_build"],
-    split_outputs = True,
-    output_layouts = ["App/App.csproj"],  # optional subset on split grouped builds
-)
-```
-
-Use a whole graph for tool bindings and mapped inputs. Supply a JSON file or an ordinary `msbuild_contract` target.
+Set `False` to disable; explicit `True` requires compatible inputs. Build-time contracts supply their own `srcs` and default `package_lock`. Use `external_projects = [":lib_build"]` (and optional `output_layouts`) on split grouped builds; use a whole graph (raw JSON or ordinary `msbuild_contract`) for `bindings` and `input_paths`.
 
 ```starlark
 msbuild_graph(
     name = "custom_build",
-    contract = "graph.generated.json",
+    contract = "graph.generated.json",  # or ":contract"
     srcs = SOURCES,
-    target = "Build",             # "Build" | "Pack" | "Publish" | "DesignTimeBuild"
+    target = "Build",                   # "Build" | "Pack" | "Publish" | "DesignTimeBuild"
     bindings = [":my_tool"],
     input_paths = {":gen": "App/Generated.cs"},
-    env = {"MY_VAR": "1"},        # supports select()
-    args = ["-p:MyProp=1"],       # MSBuild property args; supports select()
+    env = {"MY_VAR": "1"},              # supports select()
+    args = ["-p:MyProp=1"],             # supports select()
 )
 ```
 
-For a whole-graph Build with a synchronized package lock on POSIX, omit `bindings` and `input_paths` to enable [Restore caching](concepts.md#restore-caching-cache_restore).
+For synchronized Traversal graphs, `app_graph(target = "Pack"|"Build"|"Publish", partitions = "auto", split_outputs = True)` splits eligible C# projects automatically (falling back to a whole graph when references vary global properties).
 
-```starlark
-msbuild_graph(
-    name = "locked_build",
-    contract = "graph.generated.json",
-    srcs = SOURCES,
-    package_lock = "@nuget//:packages",
-    cache_restore = True,
-)
-```
-
-Output groups: `+diagnostics` (`report.json`, plus `report.binlog` when `debug_binlog = True`), `+intermediates` (with `retain_intermediates = True`), `+workspace` (on split graphs), `+runner`.
+Output groups: `+diagnostics` (`report.json`, plus `report.binlog` with `debug_binlog = True`), `+intermediates` (`retain_intermediates = True`), `+workspace` (on split graphs), `+runner`.
 
 ### `msbuild_graph_binary` and `msbuild_graph_test`
 
-Select a `project` from a `Build` or `Publish` graph. Set `framework` when the project targets multiple frameworks. For an ordinary `msbuild_contract`, binaries, tests and single-project layouts read the evaluated assembly name and directory from the contract at execution time.
-
-Generated and split group graphs validate configured projects during analysis. Use split Build outputs for `native_runfiles` and `msbuild_graph_output(project = ...)`. For graphs without project metadata, binaries and tests also accept an explicit workspace-relative `assembly` path instead of `project`.
+Select `project` (plus `framework` if multi-targeted) from a `Build` or `Publish` graph, or pass a workspace-relative `assembly` path when metadata is absent.
 
 ```starlark
 msbuild_graph_binary(name = "app", graph = ":graph", project = "App/App.csproj")
@@ -267,48 +152,41 @@ msbuild_graph_test(
 )
 ```
 
-- **NuGet labels:** use `@nuget//:<id>__<version>` with the lowercase package ID and version from `nuget.lock.json`.
-- **VSTest runner:** omit `test_runner` to use the registered SDK's `vstest.console.dll` automatically, or pass `{package_label: "relative/path/vstest.console.dll"}`.
-- **Test options:** `expected_exit_code` (0–255, `executable` only), `test_settings` / `test_settings_output`, `test_working_directory`, `test_output_dirs`, `test_filter_argument` (MTP), `allow_empty_tests`, `data_paths`, `env`, `runtime_host`, `native_runfiles` (`True`/`False`, default automatic read-only runfiles on eligible POSIX binaries/executable tests).
-- **Coverage:** run `bazel coverage //:tests --combined_report=lcov` (`bazel-out/_coverage/_coverage_report.dat`).
+- **NuGet labels:** `@nuget//:<lowercase_id>__<version>` from `nuget.lock.json`.
+- **VSTest runner:** omit `test_runner` for the SDK's `vstest.console.dll`, or pass `{pkg_label: "rel/path/vstest.console.dll"}`.
+- **Options:** `expected_exit_code` (0–255, `executable` only), `test_settings` / `test_settings_output`, `test_working_directory`, `test_output_dirs`, `test_filter_argument` (MTP), `allow_empty_tests`, `data_paths`, `env`, `runtime_host`, `native_runfiles`.
+- **Coverage:** `bazel coverage //:tests --combined_report=lcov` (`bazel-out/_coverage/_coverage_report.dat`).
 
 ### Layouts, outputs, packages, and tools
 
 | Rule | Purpose |
 | --- | --- |
-| `msbuild_graph_layout` | Export one project's runtime directory (`project` + optional `framework`) or merge multiple (`projects = {"App/App.csproj|net11.0": "."}`). |
-| `msbuild_graph_output` | Export a single file/directory by `path` (or `project` + `artifact = "implementation" \| "reference" \| "symbols"`, or `intermediate = True`). |
-| `msbuild_nuget_package` | Validate/extract a source `.nupkg` (requires `archive_sha256` & `content_hash`) or Pack-generated `.nupkg` (auto-detected). |
+| `msbuild_graph_layout` | Export one project's runtime dir (`project`, optional `framework`) or merge multiple (`projects = {"P|tfm": "."}`). |
+| `msbuild_graph_output` | Export one file/dir by `path`, or `project` + `artifact = "implementation"\|"reference"\|"symbols"`, or `intermediate = True`. |
+| `msbuild_nuget_package` | Validate/extract a source `.nupkg` (`archive_sha256`, `content_hash`) or Pack `.nupkg`. |
 | `msbuild_package_lock` | Assemble a closed `MSBuildPackageLockInfo` from `msbuild_nuget_package` targets. |
-| `msbuild_tool` | Bind a `layout` + `entry_point` directly to an MSBuild `property_name` (`MSBuildBindingInfo`) for `bindings = [...]`. |
-| `msbuild_layout`, `msbuild_runtime`, `msbuild_runtime_layout` | Compose custom file/runtime layouts and declare execution hosts (`runtime_host`). |
-| `msbuild_sdk` | Wrap custom SDK layouts as Bazel toolchains. |
+| `msbuild_tool` | Bind `layout` + `entry_point` to an MSBuild `property_name` (`MSBuildBindingInfo`). |
+| `msbuild_layout`, `msbuild_runtime`, `msbuild_runtime_layout`, `msbuild_sdk` | Compose custom layouts, execution hosts (`runtime_host`), and SDK toolchains. |
 
 ### Providers
 
-See [Starlark provider compatibility](providers.md) for the supported fields, optional values and a downstream rule example.
+See [Starlark provider compatibility](providers.md).
 
 ## Inspect a workspace (`msbuild_inspect`)
 
-Run the inspector once per trusted workspace. It evaluates projects with MSBuild in a temporary workspace without Restore or target execution. Only the requested report is written to the workspace.
+Evaluates projects offline in a temporary workspace (no Restore/target execution) and writes a JSON report (`directories`, `projectReferences`, `ownedSources`, `sharedSources`, `diagnostics`, `requiresFullSync`, `requiresWholeGraph`):
 
 ```sh
 bazel run @rules_msbuild//tools/ProjectSync:inspect -- --output inspection.json --exclude vendor
 ```
 
-A generator can invoke the same executable with `<workspace> --output <file>` using its Bazel runfiles. Relative output paths use the workspace root. Repeat `--exclude` for workspace-relative paths or MSBuild globs. The default configuration is `Release`.
-
-The JSON `directories` map groups projects by workspace-relative directory (`""` for the root). Entries include evaluated direct `projectReferences`, `ownedSources`, `sharedSources`, output metadata and locked test adapter labels. If any selected project reports `requiresFullSync`, set `full_sync = True` on its contract. Check `diagnostics` before generating rules. Individual project errors leave other entries available. Evaluation covers the outer build of multi-targeted projects.
-
-The source lists include files found by supported `Exists` and `GetPathOfFileAbove` probes in projects and imported files. An `unsupported-probe` diagnostic identifies a probe that cannot be represented as a group input, including a missing or excluded marker file. Use a whole graph when a selected project reports `requiresWholeGraph`, for example for NativeAOT or wildcard project references.
-
-For Traversal, pass `--sdk-archive /absolute/path/to/microsoft.build.traversal.4.1.82.nupkg` or load `msbuild_inspect` from `@rules_msbuild//msbuild:defs.bzl` and set `sdk_packages = ["@nuget//:microsoft.build.traversal__4.1.82"]` to supply the locked SDK offline. Traversal entries report the references selected by MSBuild, including conditions and exclusions.
+For Traversal offline, pass `--sdk-archive /abs/path/microsoft.build.traversal.4.1.82.nupkg` or use `msbuild_inspect(sdk_packages = [...])`.
 
 ## Build flags
 
-| Flag | Type / Default | Purpose |
+| Flag | Default | Purpose |
 | --- | --- | --- |
-| `--@rules_msbuild//msbuild:sandbox_inputs` | `bool` (`false`) | Enable direct local Bazel symlink-sandbox reads for eligible partitioned builds. Package-free C# groups with disjoint project folders and compile membership can also use direct reads with explicit `cache_restore = True`. Inferred group Restore keeps staging to allow fallback. |
-| `--@rules_msbuild//msbuild:single_node` | `bool` (`false`) | Restrict MSBuild to one in-process node (`-m:1`); also auto-enabled by platform constraint `@rules_msbuild//msbuild:restricted_ipc`. |
-| `--@rules_msbuild//msbuild:env` | repeatable `K=V` | Pass environment variables to graph Build and Restore actions (rejects reserved isolation/determinism keys such as `DOTNET_ROOT`, `TZ`, `LANG`, `Deterministic`). |
-| `--@rules_msbuild//msbuild:args` | repeatable string | Pass MSBuild property arguments (e.g. `-p:Foo=Bar`) to graph Build and Restore actions. |
+| `--@rules_msbuild//msbuild:sandbox_inputs` | `false` | Direct local Bazel symlink-sandbox reads for eligible partitioned builds (and disjoint package-free C# groups with explicit `cache_restore = True`). |
+| `--@rules_msbuild//msbuild:single_node` | `false` | Restrict MSBuild to `-m:1` (auto-enabled by `@rules_msbuild//msbuild:restricted_ipc`). |
+| `--@rules_msbuild//msbuild:env` | `[]` | Repeatable `K=V` env vars for Build/Restore (rejects reserved keys like `DOTNET_ROOT`, `TZ`, `LANG`, `Deterministic`). |
+| `--@rules_msbuild//msbuild:args` | `[]` | Repeatable MSBuild property args (e.g. `-p:Foo=Bar`) for Build/Restore. |
