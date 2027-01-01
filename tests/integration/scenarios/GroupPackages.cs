@@ -33,7 +33,8 @@ internal sealed partial class Scenario
         Contains(Fails("build", "//App:publish", "--nobuild"), "workspace root BUILD file");
 
         Write("Library/BUILD.bazel", """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_library")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_library", "msbuild_contract")
+            msbuild_contract(name = "contract", group = ":library_group")
             msbuild_library(
                 name = "library", project = "Library.csproj", framework = "net11.0",
                 srcs = ["Message.cs"], shared_srcs = ["//:global.json"],
@@ -41,17 +42,19 @@ internal sealed partial class Scenario
             )
             """);
         Write("App/BUILD.bazel", """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_binary")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_binary", "msbuild_contract")
+            msbuild_contract(name = "contract", group = ":app_group")
             msbuild_binary(
-                name = "app", project = "App.csproj", framework = "net11.0", testonly = True,
+                name = "app", contract = ":contract", project = "App.csproj", framework = "net11.0", testonly = True,
                 srcs = ["Program.cs"], shared_srcs = ["//:global.json"],
                 deps = ["//Library:library"], visibility = ["//Tests:__pkg__"],
             )
             """);
         Write("Tests/BUILD.bazel", """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_test")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_test", "msbuild_contract")
+            msbuild_contract(name = "contract", group = ":tests_group")
             msbuild_test(
-                name = "tests", project = "Tests.csproj", framework = "net11.0",
+                name = "tests", contract = ":contract", project = "Tests.csproj", framework = "net11.0",
                 srcs = ["Program.cs"], shared_srcs = ["//:global.json"],
                 deps = ["//App:app"],
             )
@@ -60,6 +63,8 @@ internal sealed partial class Scenario
         Append("App/Program.cs", "\npublic static class Api { public static string Read() => Message.Text(); }\n");
         Write("Tests/Program.cs", "return Api.Read() == args[0] ? 0 : 1;");
 
+        Contains(Fails("build", "//Library:library", "--nobuild"), "Specify contract on library in a subpackage");
+        Replace("Library/BUILD.bazel", "project =", "contract = \":contract\", project =");
         Contains(Fails("build", "//Tests:tests", "--nobuild"), "not visible");
         Replace("Library/BUILD.bazel", "//visibility:private", "//App:__pkg__");
         Bazel("test", "//Tests:tests", "--jobs=1", "--test_output=errors", "--test_arg=" + Greeting);

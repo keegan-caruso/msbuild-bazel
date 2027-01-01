@@ -39,7 +39,7 @@ Targets use the lowercased project basename (punctuation → `_`). Keep generate
 
 Add `# gazelle:msbuild_layout per_project` to root `BUILD.bazel` and run from the root to emit [per-package targets](../docs/reference.md#separate-bazel-packages) (`//src/Library:library`, `//App:app`, `//Tests:tests`). Supports C#, F# (requires `FSharp.Core` in `package_lock`), VB, and `TargetFrameworks` (`frameworks = [...]`; add `framework = "...", # keep` to select a non-default TFM). Gazelle adds literal `exports_files` for shared inputs. Default `root` layout requires single-TFM C# for groups; whole-graph mode and Publish require `root` layout.
 
-In `per_project` mode a project uses full Sync if it or a transitive dependency requires it. Projects connected by references or a shared root contract use the same package lock when any of them needs packages.
+In `per_project` mode Gazelle generates an explicit contract for each subpackage project. A project uses full Sync if it or a transitive dependency requires it. Projects connected by references or a shared root contract use the same package lock when any of them needs packages.
 
 ## Root directives
 

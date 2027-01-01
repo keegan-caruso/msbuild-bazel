@@ -396,8 +396,13 @@ func TestIndependentProjectContracts(t *testing.T) {
 			if c.AttrString("package_lock") != want || c.AttrBool("full_sync") != tc.fullSync {
 				t.Errorf("incorrect settings on %s", tc.name)
 			}
-			if tc.pkg == "Lib" && find(t, out, "independent", "msbuild_library").Attr("contract") != nil {
-				t.Error("unrelated project in same package received explicit contract")
+			if tc.pkg == "Lib" {
+				independent := find(t, out, "independent_contract", "msbuild_contract")
+				if find(t, out, "independent", "msbuild_library").AttrString("contract") != ":independent_contract" ||
+					!slices.Equal(independent.AttrStrings("groups"), []string{":independent_group"}) ||
+					independent.Attr("package_lock") != nil || independent.AttrBool("full_sync") {
+					t.Error("independent project needs its own package-free contract")
+				}
 			}
 		}
 		out, err := w.emit("", nil)
@@ -543,7 +548,7 @@ func TestPackageBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, err := w.emit("src/A", nil)
-	if err != nil || len(a.Gen) != 1 || !slices.Equal(find(t, a, "core", "msbuild_library").AttrStrings("srcs"), []string{"sub/One.cs"}) {
+	if err != nil || len(a.Gen) != 2 || !slices.Equal(find(t, a, "core", "msbuild_library").AttrStrings("srcs"), []string{"sub/One.cs"}) {
 		t.Fatalf("local subdirectory: %v", err)
 	}
 	b, err := w.emit("src/B", nil)
@@ -567,7 +572,7 @@ func TestPackageBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := w.emit("src/B", f); err == nil {
-		t.Fatal("accepted collision with implicit contract")
+		t.Fatal("accepted collision with generated contract")
 	}
 }
 

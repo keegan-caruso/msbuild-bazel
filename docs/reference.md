@@ -92,13 +92,22 @@ msbuild_test(name = "tests", project = "Tests/Tests.csproj", framework = "net11.
 msbuild_contract(name = "contract", groups = [":app_group", ":tests_group"])
 ```
 
-Optional attrs: `contract`, `shared_srcs`, `assembly_name`, `output_path`, `output_type` (`"Exe"` default for binaries/executable tests, `"WinExe"`, or `"Library"` default for `vstest`), plus `msbuild_graph_test` options on `msbuild_test`. F#/VB groups use the full SDK (F# requires implicit `FSharp.Core` in `package_lock`); F# groups and locked VB/multi-TFM groups build dependencies together.
+Optional attrs: `shared_srcs`, `assembly_name`, `output_path`, `output_type` (`"Exe"` default for binaries/executable tests, `"WinExe"`, or `"Library"` default for `vstest`), plus `msbuild_graph_test` options on `msbuild_test`. F#/VB groups use the full SDK (F# requires implicit `FSharp.Core` in `package_lock`); F# groups and locked VB/multi-TFM groups build dependencies together.
 
 - **Multiple target frameworks:** Pass `frameworks = ["net11.0", "net10.0"]` (select a non-default output with `framework = "net10.0"`). Inner builds must share assembly name, output type, and default output dirs; split dependencies must provide matching frameworks.
 
 #### Separate Bazel packages
 
-In subpackages, each project macro creates a private `<name>_contract` by default, uses package-relative `project` and `srcs`, target-label `deps` (e.g. `//Library:library`), and exported `shared_srcs` (e.g. `//:global.json`). Visibility propagates to `<name>_group` and `<name>_graph`; `testonly` applies to the exposed target only. Lower-level `msbuild_project_group`/`msbuild_contract` still take workspace-relative paths.
+Project macros default to `contract = ":contract"` at the workspace root. In subpackages, specify `contract` explicitly and use package-relative `project` and `srcs`, target-label `deps` (e.g. `//Library:library`), and exported `shared_srcs` (e.g. `//:global.json`). Visibility propagates to `<name>_group` and `<name>_graph`; `testonly` applies to the exposed target only. Lower-level `msbuild_project_group`/`msbuild_contract` still take workspace-relative paths.
+
+For example, in `Library/BUILD.bazel`:
+
+```starlark
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract", "msbuild_library")
+
+msbuild_contract(name = "lib_contract", group = ":lib_group")
+msbuild_library(name = "lib", contract = ":lib_contract", project = "Library.csproj", framework = "net11.0", srcs = glob(["*.cs"]))
+```
 
 ### Automatic qualification
 
