@@ -38,7 +38,7 @@ bazelisk run //:app
 bazelisk test //:tests
 ```
 
-Each target uses the lowercased project basename with punctuation replaced by underscores. The [project macros](../docs/reference.md#one-target-per-c-project) share a contract. Rerun Gazelle after changing the project graph, inputs or file membership. Keep the generated comments so Gazelle knows which rules it owns. Use `# keep` on a rule or attribute to preserve it. Extra attributes such as `tags` and `visibility` survive regeneration.
+Each target uses the lowercased project basename with punctuation replaced by underscores. The [project macros](../docs/reference.md#one-target-per-managed-project) share a contract. Rerun Gazelle after changing the project graph, inputs or file membership. Keep the generated comments so Gazelle knows which rules it owns. Use `# keep` on a rule or attribute to preserve it. Extra attributes such as `tags` and `visibility` survive regeneration.
 
 ## One package per project directory
 

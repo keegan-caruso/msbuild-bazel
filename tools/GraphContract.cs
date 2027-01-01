@@ -106,8 +106,11 @@ internal sealed record ExternalProject(
     string Symbols,
     bool ResolveDependencies = false,
     bool ReferenceOnly = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Packaging = false)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Packaging = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ExternalProject[]? AdditionalFrameworks = null)
 {
+    internal IEnumerable<ExternalProject> Configurations() => [this, .. AdditionalFrameworks ?? []];
+
     internal string InputPath => ".graph-refs/" + Implementation;
     internal string ReferenceInput => (ResolveDependencies || Packaging) && !ReferenceOnly && Reference.Length > 0 ? ".graph-refs/" + Reference : InputPath;
     internal string DependenciesPath => InputPath + ".references.json";

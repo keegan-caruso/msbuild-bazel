@@ -113,25 +113,15 @@ internal static class ContractSelection
                 !(path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ||
                     grouped && path.EndsWith(".vbproj", StringComparison.OrdinalIgnoreCase)) ||
                 sourceProject["Configurations"] is not JsonArray configurations ||
-                configurations.Count != 1 ||
-                configurations[0] is not JsonObject sourceConfiguration ||
+                configurations.Count == 0 || (!grouped && configurations.Count != 1) ||
                 !definitionKeys.Contains(path))
             {
                 throw new InvalidDataException("Expected one synchronized project configuration: " + path);
             }
 
-            if (sourceConfiguration["ReferenceBoundary"]?.GetValue<bool>() != true ||
-                NonEmptyArray(sourceConfiguration, "ImplementationDependencies") ||
-                NonEmptyArray(sourceConfiguration, "OutputFiles") ||
-                NonEmptyArray(sourceConfiguration, "CompileGlobs") ||
-                NonEmptyArray(sourceProject, "CompileGlobs"))
-            {
-                throw new InvalidDataException("Project requires a standard reference boundary: " + path);
-            }
-
             var project = (JsonObject)sourceProject.DeepClone();
-            var configuration = (JsonObject)project["Configurations"]![0]!;
-            if (externalProjects[path] is JsonObject external)
+            var external = externalProjects[path] as JsonObject;
+            if (external is not null)
             {
                 var projInputs = (project["Inputs"] as JsonArray ?? [])
                     .Select(item => item!.GetValue<string>())
@@ -139,23 +129,43 @@ internal static class ContractSelection
                     .Select(value => (JsonNode)JsonValue.Create(value)!)
                     .ToArray();
                 project["Inputs"] = new JsonArray(projInputs);
-
-                var cfgInputs = (configuration["Inputs"] as JsonArray ?? [])
-                    .Select(item => item!.GetValue<string>())
-                    .Where(IsExternalInput)
-                    .Concat(ExternalInputs(external))
-                    .Select(value => (JsonNode)JsonValue.Create(value)!)
-                    .ToArray();
-                configuration["Inputs"] = new JsonArray(cfgInputs);
             }
 
             foreach (var item in project["Inputs"] as JsonArray ?? [])
             {
                 inputs.Add(item!.GetValue<string>());
             }
-            foreach (var item in configuration["Inputs"] as JsonArray ?? [])
+            foreach (var configuration in project["Configurations"]!.AsArray().Cast<JsonObject>())
             {
-                inputs.Add(item!.GetValue<string>());
+                var framework = configuration["Properties"]?["TargetFramework"]?.GetValue<string>();
+                // SDK outer builds coordinate the inner nodes and own no products.
+                var outer = grouped && configurations.Count > 1 && framework == "" && !NonEmptyArray(configuration, "OutputDirectories");
+                if ((!outer && configuration["ReferenceBoundary"]?.GetValue<bool>() != true) ||
+                    NonEmptyArray(configuration, "ImplementationDependencies") ||
+                    NonEmptyArray(configuration, "OutputFiles") ||
+                    NonEmptyArray(configuration, "CompileGlobs") ||
+                    NonEmptyArray(sourceProject, "CompileGlobs"))
+                {
+                    throw new InvalidDataException("Project requires a standard reference boundary: " + path);
+                }
+                if (external is not null)
+                {
+                    var cfgInputs = (configuration["Inputs"] as JsonArray ?? [])
+                        .Select(item => item!.GetValue<string>()).Where(IsExternalInput);
+                    if (!outer)
+                    {
+                        var binding = framework is null || external["Framework"]?.GetValue<string>() == framework ? external :
+                            (external["AdditionalFrameworks"] as JsonArray ?? []).Cast<JsonObject>()
+                                .SingleOrDefault(candidate => candidate["Framework"]?.GetValue<string>() == framework)
+                            ?? throw new InvalidDataException($"Missing external project configuration: {path} ({framework})");
+                        cfgInputs = cfgInputs.Concat(ExternalInputs(binding));
+                    }
+                    configuration["Inputs"] = new JsonArray(cfgInputs.Select(value => (JsonNode)JsonValue.Create(value)!).ToArray());
+                }
+                foreach (var item in configuration["Inputs"] as JsonArray ?? [])
+                {
+                    inputs.Add(item!.GetValue<string>());
+                }
             }
 
             projects[path] = project;

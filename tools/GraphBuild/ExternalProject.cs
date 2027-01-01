@@ -38,10 +38,11 @@ internal static class ExternalProjects
 
     internal static void Stage(GraphInputs inputs, Dictionary<string, ExternalProject> external)
     {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<(string Path, string Framework)>();
         var resolve = inputs.Graph.ProjectNodes.Any(node =>
             node.ProjectInstance.GetPropertyValue("DisableTransitiveProjectReferences").Equals("true", StringComparison.OrdinalIgnoreCase));
-        var byPath = external.Values.ToDictionary(binding => binding.Implementation, StringComparer.Ordinal);
+        var byPath = external.Values.SelectMany(project => project.Configurations())
+            .ToDictionary(binding => binding.Implementation, StringComparer.Ordinal);
         foreach (var node in inputs.Graph.ProjectNodes)
         {
             var relative = inputs.Relative(node);
@@ -53,11 +54,13 @@ internal static class ExternalProjects
             {
                 throw new InvalidDataException("Unsupported external ProjectReference metadata: " + relative);
             }
-            if (!external.TryGetValue(relative, out var binding))
+            if (!external.TryGetValue(relative, out var producer) || project.GetPropertyValue("IsCrossTargetingBuild") == "true")
             {
                 continue;
             }
-            if (!seen.Add(relative) || binding.Framework != project.GetPropertyValue("TargetFramework") ||
+            var framework = project.GetPropertyValue("TargetFramework");
+            var binding = producer.Configurations().SingleOrDefault(candidate => candidate.Framework == framework);
+            if (binding is null || !seen.Add((relative, framework)) ||
                 !project.GetPropertyValue("OutputType").Equals("Library", StringComparison.OrdinalIgnoreCase) &&
                 !GraphProjectKind.IsReferenceExecutable(project))
             {
@@ -114,7 +117,7 @@ internal static class ExternalProjects
                     errorPrefix: "Unexpected external dependency copy: ");
             }
         }
-        if (!seen.SetEquals(external.Keys))
+        if (!seen.Select(configuration => configuration.Path).ToHashSet(StringComparer.Ordinal).SetEquals(external.Keys))
         {
             throw new InvalidDataException("Unused external projects");
         }

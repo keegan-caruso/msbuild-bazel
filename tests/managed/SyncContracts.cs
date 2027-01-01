@@ -238,7 +238,7 @@ public sealed class SyncContracts : ContractFixture
         Write("marker.tag", "");
         Write("group.json", """
             {"root":"//:app","groups":{"//:app":{
-              "projects":{"App.csproj":{"framework":"net11.0","assembly":"App.dll","kind":"Exe"}},
+              "projects":{"App.csproj":{"frameworks":["net11.0"],"assembly":"App.dll","kind":"Exe"}},
               "sources":["App.csproj","Program.cs","marker.tag"],"deps":[]}}}
             """);
         ToolResult Probe(string directory, string marker, string before = "</PropertyGroup>")
@@ -277,7 +277,7 @@ public sealed class SyncContracts : ContractFixture
         {
             Write("group.json", """
                 {"root":"//:app","groups":{"//:app":{
-                  "projects":{"App.csproj":{"framework":"net11.0","assembly":"App.dll","kind":"Exe","output":"DIRECTORY"}},
+                  "projects":{"App.csproj":{"frameworks":["net11.0"],"assembly":"App.dll","kind":"Exe","output":"DIRECTORY"}},
                   "sources":["App.csproj","Program.cs"],"deps":[]}}}
                 """.Replace("DIRECTORY", output));
             return Prepare([App, "Program.cs"], PathOf("custom-output"), flags: ["--group-plan", PathOf("group.json"), "--contract-only"]);

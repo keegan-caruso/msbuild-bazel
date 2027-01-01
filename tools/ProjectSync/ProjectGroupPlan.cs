@@ -7,7 +7,7 @@ namespace RulesMSBuild.ProjectSync;
 internal sealed class ProjectGroupPlan
 {
     private sealed record Plan(string Root, Dictionary<string, Group> Groups);
-    private sealed record Product(string Framework, string Assembly, string Kind, string? Output = null);
+    private sealed record Product(string[] Frameworks, string Assembly, string Kind, string? Output = null);
     private sealed record Group(Dictionary<string, Product> Projects, string[] Sources, string[] Deps)
     {
         internal HashSet<string> SourcePaths { get; } = Sources.ToHashSet(StringComparer.Ordinal);
@@ -75,7 +75,7 @@ internal sealed class ProjectGroupPlan
 
     internal void ValidateGraph(EvaluatedGraph evaluated, SyncOptions options)
     {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<(string Path, string Framework)>();
         foreach (var node in evaluated.Graph.ProjectNodes)
         {
             var project = node.ProjectInstance;
@@ -89,6 +89,13 @@ internal sealed class ProjectGroupPlan
             }
 
             var expected = new Dictionary<string, string>(evaluated.EvaluationProperties, StringComparer.OrdinalIgnoreCase);
+            var framework = project.GetPropertyValue("TargetFramework");
+            var outer = project.GetPropertyValue("IsCrossTargetingBuild") == "true";
+            if (framework.Length != 0 && project.GetPropertyValue("TargetFrameworks").Length != 0)
+            {
+                // The SDK dispatches each inner build by setting just this global.
+                expected.TryAdd("TargetFramework", framework);
+            }
             foreach (var (name, value) in project.GlobalProperties)
             {
                 if (name.Equals("IsGraphBuild", StringComparison.OrdinalIgnoreCase) && value == "true")
@@ -105,19 +112,29 @@ internal sealed class ProjectGroupPlan
                 throw new InvalidDataException($"Project group edge removes global properties from {path}: {string.Join(", ", expected.Keys.Order(StringComparer.Ordinal))}");
             }
 
-            if (!seen.Add(path))
+            if (!seen.Add((path, framework)))
             {
-                throw new InvalidDataException("Project groups require one standard SDK configuration per project: " + path);
+                throw new InvalidDataException($"Duplicate project group configuration: {path} ({framework})");
             }
 
-            var directory = product.Output ?? path[..(path.LastIndexOf('/') + 1)] + $"bin/{options.Configuration}/{product.Framework}";
-            var output = $"{directory}/{product.Assembly}";
-            if (!GraphProjectKind.HasAssembly(project) ||
-                project.GetPropertyValue("TargetFramework") != product.Framework ||
-                project.GetPropertyValue("OutputType") != product.Kind ||
-                evaluated.Relative(project.GetPropertyValue("TargetPath")) != output)
+            if (outer)
             {
-                throw new InvalidDataException($"Project group output metadata differs from MSBuild for {path}; expected {product.Kind} at {output}. Declare custom output directories in output_paths.");
+                if (framework.Length != 0 || GraphProjectKind.HasAssembly(project))
+                {
+                    throw new InvalidDataException("Invalid project group outer build: " + path);
+                }
+            }
+            else
+            {
+                var directory = product.Output ?? path[..(path.LastIndexOf('/') + 1)] + $"bin/{options.Configuration}/{framework}";
+                var output = $"{directory}/{product.Assembly}";
+                if (!GraphProjectKind.HasAssembly(project) ||
+                    !product.Frameworks.Contains(framework, StringComparer.Ordinal) ||
+                    project.GetPropertyValue("OutputType") != product.Kind ||
+                    evaluated.Relative(project.GetPropertyValue("TargetPath")) != output)
+                {
+                    throw new InvalidDataException($"Project group output metadata differs from MSBuild for {path}; expected {product.Kind} at {output}. Check frameworks and declare custom output directories in output_paths.");
+                }
             }
 
             foreach (var input in evaluated.Inputs[evaluated.Key(node)])
@@ -125,6 +142,16 @@ internal sealed class ProjectGroupPlan
                 if (!group.SourcePaths.Contains(input) && options.View?.Labels.ContainsKey(input) != true)
                 {
                     throw new InvalidDataException($"Missing input in project group {owner} for {path}: {input}; add it to srcs or shared_srcs");
+                }
+            }
+        }
+        foreach (var (path, product) in plan.Groups[plan.Root].Projects)
+        {
+            foreach (var framework in product.Frameworks)
+            {
+                if (!seen.Contains((path, framework)))
+                {
+                    throw new InvalidDataException($"Missing declared project group configuration: {path} ({framework})");
                 }
             }
         }

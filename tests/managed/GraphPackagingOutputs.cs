@@ -328,6 +328,47 @@ public sealed class GraphPackagingOutputs : ToolFixture
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GroupedCopiesSelectMatchingInnerBuilds(bool mismatched)
+    {
+        var outputs = new Dictionary<string, string[]>();
+        var owners = new Dictionary<string, string[]>();
+        var copies = new Dictionary<string, string>();
+        foreach (var framework in new[] { "net10.0", "net11.0" })
+        {
+            foreach (var project in new[] { "App", "Library" })
+            {
+                var directory = $"{project}/{framework}";
+                owners[directory] = [project + ".csproj", framework];
+                outputs[directory] = [$"{directory}/{project}.dll", $"{directory}/{project}.pdb"];
+                Populate("staging", outputs[directory]);
+            }
+            var source = $"Library/{framework}/Library.dll";
+            var destination = $"App/{framework}/Library.dll";
+            Write("staging/workspace/" + destination, source);
+            copies[destination] = mismatched ? "Library/net11.0/Library.dll" : source;
+        }
+        Json("staging/report.json", new { });
+        Manifest(Project(["App/net10.0", "App/net11.0"], copies: copies), library: Project(["Library/net10.0", "Library/net11.0"]));
+        var result = PublishPlan(new
+        {
+            Files = outputs.Values.SelectMany(pair => pair), Directories = outputs.Keys,
+            Grouped = true, GroupedOutputs = outputs, GroupedOwners = owners
+        }, success: !mismatched);
+        if (mismatched)
+        {
+            Assert.Contains("matching target framework", result);
+            return;
+        }
+        foreach (var framework in new[] { "net10.0", "net11.0" })
+        {
+            EqualJson("""["Library.dll"]""", ReadJson($"output/copies/App/{framework}.json"));
+            Assert.False(File.Exists(PathOf($"output/extras/App/{framework}/Library.dll")));
+        }
+    }
+
+    [Theory]
     [InlineData("all")]
     [InlineData("mixed")]
     [InlineData("none")]
