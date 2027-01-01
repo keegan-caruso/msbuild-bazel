@@ -33,6 +33,8 @@ on:
       - 'msbuild/**/*.bzl'
       - 'tests/analysis/BUILD.bazel'
       - 'tests/analysis/*.bzl'
+      - 'tests/integration/BUILD.bazel'
+      - 'tests/integration/integration.bzl'
       - 'tests/suites/BUILD.bazel'
       - 'tests/suites/*.bzl'
       - 'tests/tooling/BUILD.bazel'
