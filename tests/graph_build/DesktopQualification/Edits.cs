@@ -156,7 +156,7 @@ internal static partial class Desktop
     static void Matrix(string producer, string work, string app, bool wpf)
     {
         var flags = Flags(Combine(work, "cache"), wpf ? Parent(producer) : null);
-        string[] targets = wpf ? WpfTargets : ["//:graph", "//:manifest.json"];
+        string[] targets = wpf ? WpfTargets : [.. FormsTargets, "//:manifest.json"];
         var report = new Dictionary<string, object>();
         Map? baseline = null;
         void Phase(Workspace ws, string name)
