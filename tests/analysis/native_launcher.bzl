@@ -83,6 +83,11 @@ def native_launcher_tests(name):
     mtp = prefix + "mtp_target_runtime"
     explain = prefix + "explain"
     tests = []
+    for reserved in ["DotNet", "sub/ARTIFACTTOOLS"]:
+        msbuild_graph_binary(name = reserved, graph = ":selected", project = "App.csproj", tags = ["manual"])
+        test = name + "_reserved_" + reserved.rsplit("/", 1)[-1].lower() + "_test"
+        failure_test(test, ":" + reserved, "Windows launcher basename is reserved", windows)
+        tests.append(test)
     for suffix, target, config, check in [
         ("layout_managed_tools", ":tool_layout", FAKE_SDK_PLATFORM, _layout_uses_managed_artifact_tools),
         ("unused_inputs_managed", ":deep__app", platform_config(win, arm), _unused_inputs_uses_managed_helper),
