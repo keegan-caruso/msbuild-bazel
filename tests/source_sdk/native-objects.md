@@ -75,11 +75,13 @@ register_toolchains("@stable//:all")
 ```
 
 Run from the example root with an isolated writable action cache. The default
-uses `@dotnet//:layout` and builds the VMR. To reuse a verified VMR installer
-layout, pass `--layout //:baseline` to `seed`. Give that target visibility to
-`//native_probe`. Use `--executor "$executor"` on `seed` to require remote
-execution instead of Linux sandboxing. Both commands accept
-`--repository-cache DIR` for downloaded dependencies.
+uses `@dotnet//:layout` and builds the VMR. To reuse a
+[verified installer](README.md#qualify-native-component-edits), pass
+`--layout //:baseline` to `seed`. Give that target visibility to `//native_probe`.
+Use `--executor "$executor"` on `seed` to require remote
+execution. Both commands accept `--jobs N` (default 2), `--repository-cache DIR`
+for downloaded dependencies and `--lockfile-mode update` to populate a module
+lockfile in the disposable workspace. Lockfile use defaults to `off`.
 
 ```sh
 probe=../../tests/source_sdk/qualify_runtime_views.py

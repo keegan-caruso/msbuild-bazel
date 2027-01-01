@@ -91,7 +91,8 @@ def check_spawns(rows, phase, remote):
 
 
 def options(args, phase):
-    flags = ["--disk_cache=", "--remote_max_connections=4", "--remote_cache_async=false",
+    flags = [f"--jobs={args.jobs}", "--lockfile_mode=" + args.lockfile_mode,
+             "--disk_cache=", "--remote_max_connections=4", "--remote_cache_async=false",
              "--remote_download_outputs=toplevel", "--remote_timeout=7200",
              "--remote_cache=" + args.cache, "--noremote_local_fallback"]
     if args.repository_cache:
@@ -118,11 +119,13 @@ def run(args, base, phase):
     trace = prefix.with_suffix(".json")
     command = [os.environ.get("RULES_MSBUILD_BAZELISK", "bazelisk"), "--batch", "--ignore_all_rc_files",
                "--host_jvm_args=-Xmx1400m", "--output_base=" + base, "build" if source else "test",
-               "--jobs=2", "--lockfile_mode=off", "--extra_toolchains=@stable//:all",
+               "--extra_toolchains=@stable//:all",
                "--execution_log_json_file=" + str(trace), "--profile=" + str(prefix) + ".profile.gz",
                "--build_event_json_file=" + str(prefix) + ".bep", *options(args, phase)]
     if not source:
-        command += ["--local_test_jobs=1", "--test_output=all"]
+        command.append("--test_output=all")
+        if not args.executor:
+            command.append("--local_test_jobs=1")
     log = prefix.with_suffix(".log")
     with log.open("w") as stream:
         result = subprocess.run(command + [f"//{PACKAGE}:{name}" for name in targets],
@@ -154,7 +157,11 @@ def main():
     parser.add_argument("--cache", required=True)
     parser.add_argument("--repository-cache")
     parser.add_argument("--executor")
+    parser.add_argument("--jobs", type=int, default=2)
+    parser.add_argument("--lockfile-mode", "--lockfile_mode", choices=["off", "update", "error"], default="off")
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("Expected a positive job limit")
     if args.phase == "recover" and args.executor:
         parser.error("Recovery requires the cache alone")
     selected = PACKAGE / "pal_time.c"
