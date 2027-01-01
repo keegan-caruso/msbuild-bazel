@@ -4,6 +4,11 @@ load("@rules_img//img:image.bzl", "image_index", "image_manifest")
 load("@rules_img//img:load.bzl", "image_load")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 
+WORKER_ARCH = select({
+    "@platforms//cpu:aarch64": "arm64",
+    "@platforms//cpu:x86_64": "amd64",
+})
+
 def apple_container_tools():
     """Declare the shared Bazelisk layer."""
     pkg_tar(
@@ -14,6 +19,7 @@ def apple_container_tools():
         }),
         mode = "0755",
         package_dir = "/usr/local/bin",
+        visibility = ["//visibility:public"],
         tags = ["manual"],
     )
 
@@ -37,7 +43,7 @@ def apple_container_dev(name, base, tag, tars = []):
         tags = ["manual"],
         layers = tars + [
             "@debian_trixie//libarchive-tools:data",
-            ":bazelisk",
+            Label(":bazelisk"),
         ],
         visibility = ["//visibility:public"],
     )

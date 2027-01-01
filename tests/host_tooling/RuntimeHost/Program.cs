@@ -41,7 +41,7 @@ internal sealed class RuntimeHost
             ["RULES_MSBUILD_TEST_ROOT"] = FileAt("repo")
         };
         Directory.CreateDirectory(FileAt("repo/.git"));
-        foreach (var name in new[] { ".bazelversion", "global.json", "msbuild/source_native/debian-trixie.sha256", "containers/worker-manifest.json",
+        foreach (var name in new[] { ".bazelversion", "global.json", "msbuild/source_native/debian-trixie.sha256", "msbuild/source_native/containers/worker-manifest.json",
             "examples/source-runtime-app/source.json", "scripts/setup-source-runtime.sh", "scripts/source_runtime/bazel-options.sh",
             "scripts/source_runtime/relay.sh", "scripts/source_runtime/extract-rules.sh" })
         {

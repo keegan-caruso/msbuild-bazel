@@ -1,0 +1,117 @@
+# The managed base and native tiers use a single snapshot and disjoint package layers.
+LLVM_VERSION = "22.1.8"
+
+llvm_pin = use_repo_rule("//msbuild/source_native/containers:llvm.bzl", "llvm_pin")
+
+llvm_pin(
+    name = "worker_llvm_pin",
+    dev_dependency = True,
+    version = LLVM_VERSION,
+)
+
+bazel_dep(name = "toolchains_llvm", version = "1.15.0", dev_dependency = True)
+
+# Image assembly runs on macOS too. Always fetch the Linux worker distribution.
+llvm = use_extension("@toolchains_llvm//toolchain/extensions:llvm.bzl", "llvm", dev_dependency = True)
+llvm.toolchain(
+    name = "worker",
+    exec_arch = "aarch64",
+    exec_os = "linux",
+    llvm_version = LLVM_VERSION,
+)
+llvm.toolchain(
+    name = "worker_amd64",
+    exec_arch = "x86_64",
+    exec_os = "linux",
+    llvm_version = LLVM_VERSION,
+)
+use_repo(llvm, "worker_amd64_llvm", "worker_llvm")
+
+distributions = use_extension("@toolchains_llvm//toolchain/extensions:distributions.bzl", "llvm_distributions", dev_dependency = True)
+use_repo(distributions, "llvm_distributions_data")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+http_file(
+    name = "llvm_license",
+    dev_dependency = True,
+    downloaded_file_path = "LICENSE.TXT",
+    sha256 = "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee",
+    urls = ["https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-%s/llvm/LICENSE.TXT" % LLVM_VERSION],
+)
+
+# Debian 13 archive key 04B54C3CDCA79751B16BC6B5225629DF75B188BD
+http_file(
+    name = "debian_key",
+    dev_dependency = True,
+    downloaded_file_path = "trixie.asc",
+    sha256 = "6f1d277429dd7ffedcc6f8688a7ad9a458859b1139ffa026d1eeaadcbffb0da7",
+    urls = ["https://ftp-master.debian.org/keys/archive-key-13.asc"],
+)
+
+apt = use_extension("@rules_distroless//apt:extensions.bzl", "apt", dev_dependency = True)
+apt.sources_list(
+    architectures = [
+        "amd64",
+        "arm64",
+    ],
+    components = ["main"],
+    gpg_keys = ["@debian_key//file:trixie.asc"],
+    suites = ["trixie"],
+    types = ["deb"],
+    uris = ["https://snapshot.debian.org/archive/debian/20261215T000000Z"],
+)
+apt.install(
+    dependency_set = "debian_trixie",
+    packages = [
+        "base-files",
+        "bash",
+        "binutils",
+        "ca-certificates",
+        "cmake",
+        "coreutils",
+        "curl",
+        "diffutils",
+        "findutils",
+        "git",
+        "gpg (>= 2.4)",
+        "gpgv (>= 2.4)",
+        "grep",
+        "gzip",
+        "libarchive-tools",
+        "libbrotli-dev",
+        "libc-bin",
+        "libc6-dev",
+        "libcom-err2",
+        "libgssapi-krb5-2",
+        "libicu-dev",
+        "libicu76",
+        "libk5crypto3",
+        "libkeyutils1",
+        "libkrb5-3",
+        "libkrb5-dev",
+        "libkrb5support0",
+        "liblldb-22-dev",
+        "liblttng-ust-dev",
+        "libnuma-dev",
+        "libssl-dev",
+        "libssl3t64",
+        "libstdc++-14-dev",
+        "libstdc++6",
+        "libunwind-dev (>= 1.8)",
+        "libxml2",
+        "libzstd1",
+        "ninja-build",
+        "pigz",
+        "pkgconf",
+        "python-is-python3",
+        "sed",
+        "tar",
+        "tzdata",
+        "xz-utils",
+        "zlib1g",
+        "zlib1g-dev",
+    ],
+    suites = ["trixie"],
+)
+use_repo(apt, "debian_trixie")

@@ -1,10 +1,10 @@
 """Debian image platforms and execution constraints for pinned workers."""
 
-load("@platforms_contrib//os/linux/libc/glibc:glibc.bzl", "glibc_version_constraints")
-load("//msbuild/private:sdk_repositories.bzl", "sdk_constraint_names")
+load("//msbuild:worker.bzl", _DEBIAN_ARCHES = "DEBIAN_ARCHES", _DEBIAN_GLIBC = "DEBIAN_GLIBC", _debian_constraints = "debian_constraints")
 
-DEBIAN_ARCHES = {"linux-arm64": "arm64", "linux-x64": "amd64"}
-DEBIAN_GLIBC = "2.41"
+DEBIAN_ARCHES = _DEBIAN_ARCHES
+DEBIAN_GLIBC = _DEBIAN_GLIBC
+debian_constraints = _debian_constraints
 
 # Each image includes all capabilities of the preceding tiers.
 _CAPABILITIES = {
@@ -14,12 +14,6 @@ _CAPABILITIES = {
     "source_build": Label(":debian13_source_build"),
 }
 WORKER_TIERS = _CAPABILITIES.keys()
-
-def debian_constraints(rid):
-    """Return the OS, CPU and available glibc versions for a Debian image."""
-    if rid not in DEBIAN_ARCHES:
-        fail("Unsupported Debian worker RID: " + rid)
-    return sdk_constraint_names(rid) + [str(label) for label in glibc_version_constraints(DEBIAN_GLIBC)]
 
 def worker_constraints(tier, rid):
     """Require a compatible Debian worker with at least the requested tools.

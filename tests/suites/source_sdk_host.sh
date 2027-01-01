@@ -111,7 +111,7 @@ TARGETS
     clang-22() { :; }
     lld-22() { :; }
     llvm-strings-22() { :; }
-    fixture_manifest="$PWD/containers/worker-manifest.json"
+    fixture_manifest="$PWD/msbuild/source_native/containers/worker-manifest.json"
     sha256sum() {
         [[ $1 == /etc/rules-msbuild-toolchain.json ]] || return 1
         if type -P sha256sum >/dev/null; then

@@ -23,15 +23,17 @@ Current pins: Bazel **9.4.0**, Bazelisk **1.31.0**, .NET SDK **11.0.101**, runti
 
 ## Debian 13 worker images
 
-Build any target in [containers/BUILD.bazel](../containers/BUILD.bazel) with `--platforms=//containers:linux_arm64` or `linux_amd64`. Each tier includes the preceding tiers. Register the matching execution platform from `@rules_msbuild//msbuild/source_native` (see [CONTRIBUTING.md](../CONTRIBUTING.md#linux-on-apple-silicon) for developer images).
+Build [managed images](../containers/BUILD.bazel) or [native and source images](../msbuild/source_native/containers/BUILD.bazel) with `--platforms=//containers:linux_arm64` or `--platforms=//containers:linux_amd64`. Each tier includes the preceding tiers. Register the matching execution platform from `@rules_msbuild//msbuild/source_native` (see [CONTRIBUTING.md](../CONTRIBUTING.md#linux-on-apple-silicon) for developer images).
 
-| Image (`//containers`) | x64 / ARM64 platform (`source_native`) | Role |
+| Image target | x64 / ARM64 platform (`source_native`) | Role |
 | --- | --- | --- |
-| `managed_graph_worker` | `managed_graph_x64_platform` / `managed_graph_platform` | .NET shared libs, CA bundle, time zones (shell-less) |
-| `managed_test_worker` | `managed_test_x64_platform` / `managed_test_platform` | Adds Bash and Bazel Linux test utilities |
-| `native_runtime_worker` | `native_runtime_x64_platform` / `native_runtime_platform` | Adds Clang 22, LLD, CMake, Ninja, Python |
-| `source_build_worker` | `source_build_x64_platform` / `source_build_platform` | Adds VMR build and signature verification tools |
-| `apple_container_{managed,native,}_dev` | — | Developer images adding `bsdtar`, Bazelisk (and LLDB for SOS in `apple_container_dev`) |
+| `//containers:managed_graph_worker` | `managed_graph_x64_platform` / `managed_graph_platform` | .NET shared libs, CA bundle, time zones (shell-less) |
+| `//containers:managed_test_worker` | `managed_test_x64_platform` / `managed_test_platform` | Adds Bash and Bazel Linux test utilities |
+| `//msbuild/source_native/containers:native_runtime_worker` | `native_runtime_x64_platform` / `native_runtime_platform` | Adds Clang 22, LLD, CMake, Ninja, Python |
+| `//msbuild/source_native/containers:source_build_worker` | `source_build_x64_platform` / `source_build_platform` | Adds VMR build and signature verification tools |
+| `//containers:apple_container_managed_dev` | — | Managed test image with `bsdtar` and Bazelisk |
+| `//msbuild/source_native/containers:apple_container_native_dev` | — | Native runtime image with `bsdtar` and Bazelisk |
+| `//msbuild/source_native/containers:apple_container_dev` | — | Source build image with `bsdtar`, Bazelisk and LLDB for SOS |
 
 ## Known limits
 

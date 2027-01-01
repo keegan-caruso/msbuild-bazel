@@ -277,9 +277,9 @@ sh_test(
     srcs = ["source_sdk_host.sh"],
     args = ["$(rootpath @test_dotnet//:dotnet)"],
     data = [
-        "//containers:worker-manifest.json",
         "//msbuild/private:sdk-doctor.sh",
         "//msbuild/source_native:debian-trixie.sha256",
+        "//msbuild/source_native/containers:worker-manifest.json",
         "//msbuild/source_sdk:build-native.sh",
         "//msbuild/source_sdk:preflight.sh",
         "@test_dotnet//:dotnet",
