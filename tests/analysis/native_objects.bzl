@@ -4,8 +4,8 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 load("//msbuild/source_native:system_native.bzl", "system_native_objects")
 load("//msbuild/source_sdk:reassembly.bzl", "native_runtime_candidate")
-load("//msbuild/source_sdk:runtime_views.bzl", "source_runtime_views")
-load(":helpers.bzl", "action", "paths", "platform_config")
+load("//msbuild/source_sdk:runtime_views.bzl", "native_runtime_views")
+load(":helpers.bzl", "action", "failure_test", "paths", "platform_config")
 
 def _objects(env, targets, name):
     root = "tests/analysis/" + name + "_objects/"
@@ -53,6 +53,21 @@ def native_object_tests(name):
     Args:
         name: Test name prefix.
     """
+    native_runtime_views(
+        name = "missing_parts",
+        layout = ":runtime_views_input",
+        rid = "linux-arm64",
+        tags = ["manual"],
+    )
+    failure_test(name + "_require_parts", ":missing_parts_core_layout", "NativeRuntimeInfo", platform_config(":sdk_subset_linux"))
+    native_runtime_views(
+        name = "missing_library",
+        layout = ":native_objects_arm64_runtime",
+        rid = "linux-arm64",
+        native_libraries = ["libhostfxr.so"],
+        tags = ["manual"],
+    )
+    failure_test(name + "_require_library", ":missing_library_libhostfxr.so", "Missing declared native runtime library", platform_config(":sdk_subset_linux", "//msbuild/source_native:native_runtime_platform"))
     for arch, suffix in [("arm64", ""), ("x64", "_x64")]:
         test = name + "_" + arch
         system_native_objects(
@@ -73,7 +88,7 @@ def native_object_tests(name):
             edit = ":" + test + "_edit",
             tags = ["manual"],
         )
-        source_runtime_views(
+        native_runtime_views(
             name = test,
             layout = ":" + test + "_runtime",
             rid = "linux-" + arch,

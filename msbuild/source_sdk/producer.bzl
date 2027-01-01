@@ -127,18 +127,22 @@ def _runtime_layout(ctx):
         mnemonic = "SourceRuntimeLayout",
         progress_message = "Staging the .NET and ASP.NET Core %s runtimes" % RUNTIME_VERSION,
     )
-    result = [DefaultInfo(files = depset([root])), MSBuildLayoutInfo(directory = root)]
-    if NativeRuntimeInfo in ctx.attr.sdk:
-        result.append(ctx.attr.sdk[NativeRuntimeInfo])
-    return result
+    return [DefaultInfo(files = depset([root])), MSBuildLayoutInfo(directory = root)]
 
-source_runtime_layout = rule(
-    implementation = _runtime_layout,
-    attrs = controller_attrs() | {
-        "sdk": attr.label(providers = [MSBuildSdkLayoutInfo], mandatory = True),
-        "revision": attr.string(mandatory = True),
-    },
-)
+def _native_runtime_layout(ctx):
+    return _runtime_layout(ctx) + [ctx.attr.sdk[NativeRuntimeInfo]]
+
+def _layout_rule(implementation, providers):
+    return rule(
+        implementation = implementation,
+        attrs = controller_attrs() | {
+            "sdk": attr.label(providers = providers, mandatory = True),
+            "revision": attr.string(mandatory = True),
+        },
+    )
+
+source_runtime_layout = _layout_rule(_runtime_layout, [MSBuildSdkLayoutInfo])
+native_runtime_layout = _layout_rule(_native_runtime_layout, [MSBuildSdkLayoutInfo, NativeRuntimeInfo])
 
 def source_sdk_toolchain(name, rid, runtime_only, revision, components = False, split_fsharp = False):
     """Bind one VMR build to both the compiler and native execution runtime.

@@ -1,6 +1,6 @@
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract", "msbuild_graph", "msbuild_graph_test")
 load("@rules_msbuild//msbuild/source_sdk:reassembly.bzl", "native_runtime_candidate")
-load("@rules_msbuild//msbuild/source_sdk:runtime_views.bzl", "source_runtime_views")
+load("@rules_msbuild//msbuild/source_sdk:runtime_views.bzl", "$views")
 load("@rules_msbuild//tests/source_sdk:strip_files.bzl", "stripped_candidate")
 
 native_runtime_candidate(
@@ -15,7 +15,7 @@ native_runtime_candidate(
 
 $strip
 
-source_runtime_views(
+$views(
     name = "view",
     layout = ":$runtime",
     rid = "$rid",
