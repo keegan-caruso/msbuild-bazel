@@ -44,21 +44,12 @@ msbuild_graph_layout = _msbuild_graph_layout
 msbuild_graph_output = _msbuild_graph_output
 msbuild_restore_output = _msbuild_restore_output
 
-def _project_contract(name, contract):
-    if contract != None:
-        return contract
-    if not native.package_name():
-        return ":contract"
-    msbuild_contract(
-        name = name + "_contract",
-        group = ":" + name + "_group",
-        tags = ["manual"],
-        visibility = ["//visibility:private"],
-    )
-    return ":" + name + "_contract"
-
 def _project(name, project, framework, output_type, expose, *, frameworks = None, contract = None, cache_restore = None, srcs = [], shared_srcs = [], deps = [], assembly_name = None, output_path = None, **kwargs):
     require_static(project = project, srcs = srcs, deps = deps, output_type = output_type)
+    if contract == None:
+        if native.package_name():
+            fail("Specify contract on " + name + " in a subpackage")
+        contract = ":contract"
     if frameworks != None:
         require_static(frameworks = frameworks, framework = framework)
         if type(frameworks) not in ["list", "tuple"] or not frameworks:
@@ -91,7 +82,7 @@ def _project(name, project, framework, output_type, expose, *, frameworks = None
     )
     msbuild_graph(
         name = name + "_graph",
-        contract = _project_contract(name, contract),
+        contract = contract,
         cache_restore = cache_restore,
         group = ":" + name + "_group",
         external_projects = [dep.same_package_label(dep.name + "_graph") for dep in references],
@@ -110,8 +101,8 @@ def msbuild_library(name, project, framework = None, *, frameworks = None, **kwa
         project: Package-relative .csproj, .fsproj or .vbproj path, automatically included in srcs.
         framework: Single target framework or exposed framework when frameworks is set.
         frameworks: All target frameworks. Exposes the first by default.
-        **kwargs: srcs, shared_srcs, deps (direct project labels), contract (default :contract at the root,
-            a private contract per project in subpackages), cache_restore (graph Restore override),
+        **kwargs: srcs, shared_srcs, deps (direct project labels), contract (required in subpackages,
+            default :contract at the root), cache_restore (graph Restore override),
             assembly_name, output_path and layout attributes.
     """
     _project(name, project, framework, "Library", msbuild_graph_layout, frameworks = frameworks, **kwargs)
