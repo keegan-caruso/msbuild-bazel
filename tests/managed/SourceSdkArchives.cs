@@ -145,6 +145,68 @@ public sealed class SourceSdkArchiveTests : ToolFixture
     }
 
     [Theory]
+    [InlineData("x64")]
+    [InlineData("arm64")]
+    public void NativeEditReassemblesBothCopiesAndPreservesTheInstaller(string arch)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        const string shared = "shared/Microsoft.NETCore.App/11.0.1/libSystem.Native.so";
+        const string reference = "packs/Microsoft.NETCore.App.Ref/11.0.1/ref/net11.0/System.Runtime.dll";
+        var runtime = $"11.0.1/runtimes/debian.13-{arch}/native/libSystem.Native";
+        var aot = $"packs/Microsoft.NETCore.App.Runtime.NativeAOT.debian.13-{arch}/{runtime}";
+        var link = $"packs/Microsoft.NETCore.App.Runtime.debian.13-{arch}/{runtime}.so";
+        const string target = "../../../../../../" + shared;
+        var files = new Dictionary<string, string>
+        {
+            ["dotnet"] = "host", ["sdk/csc.dll"] = "compiler", [reference] = "reference",
+            [shared] = "old", [aot + ".so"] = "old", [aot + ".a"] = "old-static",
+        };
+        var entries = new HashSet<string> { $"{link}\t777\t{target}\tl", "packs/empty\t755\t\td" };
+        foreach (var path in files.Keys.Append(link))
+        {
+            for (var parent = Path.GetDirectoryName(path); parent?.Length > 0; parent = Path.GetDirectoryName(parent))
+                entries.Add($"{parent}\t755\t\td");
+            if (path == link) continue;
+            entries.Add($"{path}\t755\t\tf");
+            Write("sdk/" + path, files[path]);
+        }
+        File.WriteAllLines(PathOf("modes"), entries);
+        Write("clean.so", "old");
+        Write("clean.a", "old-static");
+        Write("edit.so", "new");
+        Write("edit.a", "new-static");
+        ToolResult Project(string root) =>
+            Artifact("sdk-native-base", "sdk", "modes", root, "linux-" + arch, "clean.so", "clean.a", root + ".modes");
+        Package("sdk-archive", "sdk", "original.tar.gz", "modes");
+        foreach (var (root, input) in new[] { ("noop", "clean"), ("change", "edit"), ("revert", "clean") })
+        {
+            Project(root).Check();
+            Assert.False(File.Exists(PathOf(root, shared)));
+            Assert.Equal(Bytes("modes"), Bytes(root + ".modes"));
+            Package("sdk-native-edit", "sdk", root + ".modes", root, "linux-" + arch, input + ".so", input + ".a");
+            Assert.Equal(target, new FileInfo(PathOf(root, link)).LinkTarget);
+            Assert.Equal(Read(input + ".so"), Read(root + "/" + link));
+            Assert.True(Directory.Exists(PathOf(root, "packs/empty")));
+            foreach (var (path, content) in files)
+            {
+                var expected = path == aot + ".a" ? Read(input + ".a") :
+                    path == shared || path == aot + ".so" ? Read(input + ".so") : content;
+                Assert.Equal(expected, Read(root + "/" + path));
+                Assert.Equal((UnixFileMode)0x1ed, File.GetUnixFileMode(PathOf(root, path)));
+            }
+            Package("sdk-archive", root, root + ".tar.gz", root + ".modes");
+            if (input == "clean") Assert.Equal(Bytes("original.tar.gz"), Bytes(root + ".tar.gz"));
+        }
+        Write("sdk/" + aot + ".a", "stale");
+        Project("stale-static").Reject("differs from the VMR SDK");
+        Write("sdk/" + aot + ".a", "old-static");
+        Write("sdk/" + aot + ".so", "stale");
+        Project("stale-copy").Reject("differs from the VMR SDK");
+        File.AppendAllText(PathOf("modes"), "sdk/libSystem.Native.so\t755\t\tf\n");
+        Project("drift").Reject("Unexpected System.Native SDK layout");
+    }
+
+    [Theory]
     [InlineData("../escape\t755\t\td", "Unsafe logical path")]
     [InlineData("link\t777\t/absolute\tl", "Unsafe SDK link")]
     [InlineData("link\t777\t../sdk/tool\tl", "Unsafe SDK link")]
