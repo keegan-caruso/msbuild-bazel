@@ -37,6 +37,7 @@ public abstract class ArtifactFixture : ToolFixture
         using var process = Process.Start(start)!;
         process.StandardInput.Close();
         var capture = process.ReadAllTextAsync();
+        var waitForRelease = false;
         try
         {
             // Wait only for process exit, independent of inherited stream handles.
@@ -45,27 +46,29 @@ public abstract class ArtifactFixture : ToolFixture
                 process.Kill();
                 Assert.Fail("ArtifactTools exceeded the discovery lifecycle budget.");
             }
-            if (!OperatingSystem.IsWindows())
+            var pid = int.Parse(File.ReadAllText(Path.Combine(directory, "pid")));
+            bool ChildExited()
             {
-                var pid = int.Parse(File.ReadAllText(Path.Combine(directory, "pid")));
-                Assert.True(SpinWait.SpinUntil(() =>
+                try
                 {
-                    try
-                    {
-                        using var child = Process.GetProcessById(pid);
-                        return child.HasExited;
-                    }
-                    catch (ArgumentException)
-                    {
-                        return true;
-                    }
-                }, 2000), "Discovery left a process holding the output pipe.");
+                    using var child = Process.GetProcessById(pid);
+                    return child.HasExited;
+                }
+                catch (ArgumentException)
+                {
+                    return true;
+                }
             }
+            // Tree termination can stop the Windows child before release.
+            if (OperatingSystem.IsWindows())
+                waitForRelease = !ChildExited();
+            else
+                Assert.True(SpinWait.SpinUntil(ChildExited, 2000), "Discovery left a process holding the output pipe.");
         }
         finally
         {
             File.WriteAllText(Path.Combine(directory, "release"), "");
-            if (OperatingSystem.IsWindows())
+            if (waitForRelease)
                 Assert.True(SpinWait.SpinUntil(() => File.Exists(Path.Combine(directory, "done")), 5000),
                     "Fixture child did not acknowledge release.");
         }
