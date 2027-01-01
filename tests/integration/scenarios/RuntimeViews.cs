@@ -83,7 +83,7 @@ internal sealed partial class Scenario
                 "web.txt":"shared/Microsoft.AspNetCore.App/11.0.1/fixture",
                 "sdk.txt":"sdk/fixture",
             })
-            source_runtime_views(name="view", layout=":candidate", rid="{{Rid}}",
+            source_runtime_views(name="view", layout=":candidate", rid="{{Rid}}", testonly=True,
                 native_libraries=["libProbe.{{suffix}}", "libControl.{{suffix}}"])
             [msbuild_graph_test(name=name, graph=":tests_build", project="Tests/Tests.csproj", args=[mode, name],
                 runtime_host=host, data_paths={file:"probe.native"} if file else {}) for name, mode, host, file in [

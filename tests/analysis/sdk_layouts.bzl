@@ -53,6 +53,7 @@ def _runtime_test(name, rid, arch):
     source_runtime_views(
         name = name,
         layout = ":runtime_views_input",
+        testonly = True,
         rid = rid,
         native_libraries = ["libSystem.Native.so", "libhostfxr.so", "libclrjit.so"],
         tags = ["manual"],
@@ -61,6 +62,7 @@ def _runtime_test(name, rid, arch):
         name = name + "_test",
         targets = {
             "source": ":runtime_views_input",
+            "registered": ":" + name + "_core_registered",
             "core": ":" + name + "_core",
             "core_layout": ":" + name + "_core_layout",
             "web": ":" + name + "_aspnetcore",
