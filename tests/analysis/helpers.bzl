@@ -4,6 +4,9 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
 
+VSTEST_RUNNER = {":vstest_cli": "contentFiles/any/net10.0/vstest.console.dll"}
+VSTEST_PATH = "_main/tests/analysis/vstest_cli.package/" + VSTEST_RUNNER[":vstest_cli"]
+
 # The analysis-only SDK has a fixed linux-arm64 runtime identifier.
 FAKE_SDK_PLATFORM = {"//command_line_option:platforms": str(Label(":native_launcher_unix_arm64"))}
 

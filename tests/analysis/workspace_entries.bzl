@@ -56,6 +56,7 @@ def workspace_entry_test(name, entry):
         framework = "net11.0",
         contract = ":scoped",
         test_protocol = "vstest",
+        test_runner = {":microsoft.testplatform.cli__18.13.0": "contentFiles/any/net10.0/vstest.console.dll"},
         deps = [":gui"],
     )
     targets = native.existing_rules()

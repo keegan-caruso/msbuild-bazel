@@ -28,7 +28,7 @@ func fixture() report {
 			{Path: "App/Host.csproj", TargetFramework: "net11.0", OutputType: "WinExe", AssemblyName: "Tool", OutputPath: "out/app", OwnedSources: []string{"App/Host.csproj", "App/Main.cs"}, SharedSources: []string{"Custom.props", "Custom.tag"}},
 		},
 		"unused": {{Path: "unused/Excluded.csproj", TargetFramework: "net11.0"}},
-		"tests":  {{Path: "Tests.csproj", TestProtocol: "vstest", OutputType: "Library", HasPackages: true, TargetFramework: "net11.0", OwnedSources: []string{"Tests.csproj"}, SharedSources: []string{"Custom.props"}, ProjectReferences: []string{"App/Host.csproj"}}},
+		"tests":  {{Path: "Tests.csproj", TestProtocol: "vstest", TestRunner: map[string]string{"@nuget//:microsoft.testplatform.cli__18.13.0": "contentFiles/any/net10.0/vstest.console.dll"}, OutputType: "Library", HasPackages: true, TargetFramework: "net11.0", OwnedSources: []string{"Tests.csproj"}, SharedSources: []string{"Custom.props"}, ProjectReferences: []string{"App/Host.csproj"}}},
 	}}
 }
 
@@ -203,6 +203,27 @@ func TestConditionalGroupAndPublish(t *testing.T) {
 	}
 }
 
+func TestAddRunnerToExistingTest(t *testing.T) {
+	f, err := rule.LoadData("BUILD.bazel", "", []byte(marker+"\nmsbuild_test(name=\"tests\", test_protocol=\"vstest\")\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := generate(fixture(), options{}, f); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(f.Format()), "microsoft.testplatform.cli__18.13.0") {
+		t.Fatalf("missing runner after regeneration: %s", f.Format())
+	}
+}
+
+func TestRejectMissingRunner(t *testing.T) {
+	r := fixture()
+	r.Directories["tests"][0].TestRunner = nil
+	if _, err := generate(r, options{}, nil); err == nil || !strings.Contains(err.Error(), "test_runner") {
+		t.Fatalf("missing VSTest runner: %v", err)
+	}
+}
+
 func TestCollectorUpdateAndKeep(t *testing.T) {
 	for _, keep := range []bool{true, false} {
 		src := marker + "\nmsbuild_test(\n    name=\"tests\",\n    test_coverage_collector={\"@nuget//:old\":\"old\"},"
@@ -293,7 +314,8 @@ msbuild_contract(name = "contract", configuration = "Debug")
 	}
 	tests := find(t, out, "tests", "msbuild_test")
 	tests.Insert(f)
-	if !strings.Contains(string(f.Format()), "@deps//:coverlet.collector__10.1.1") {
+	if !strings.Contains(string(f.Format()), "@deps//:coverlet.collector__10.1.1") ||
+		!strings.Contains(string(f.Format()), "@deps//:microsoft.testplatform.cli__18.13.0") {
 		t.Fatalf("wrong package repository: %s", f.Format())
 	}
 }
@@ -428,7 +450,7 @@ func TestManagedProjectPackages(t *testing.T) {
 
 func TestMixedCaseProjectExtensions(t *testing.T) {
 	for _, ext := range []string{".CsProj", ".FSPROJ", ".VbProj"} {
-		p := project{Path: "Tests" + ext, TargetFramework: "net11.0", TestProtocol: "vstest", HasPackages: true}
+		p := project{Path: "Tests" + ext, TargetFramework: "net11.0", TestProtocol: "vstest", TestRunner: map[string]string{"@nuget//:microsoft.testplatform.cli__18.13.0": "contentFiles/any/net10.0/vstest.console.dll"}, HasPackages: true}
 		r := report{Directories: map[string][]project{"": {p}}}
 		out, err := generate(r, options{perProject: ext != ".CsProj", lock: "@deps//:packages"}, nil)
 		if err != nil {

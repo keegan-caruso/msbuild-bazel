@@ -19,7 +19,7 @@ type report struct {
 
 type project struct {
 	Path, TargetFramework, TargetFrameworks, OutputType, AssemblyName, OutputPath string
-	OutputPaths                                                                   map[string]string
+	OutputPaths, TestRunner                                                       map[string]string
 	TestProtocol, TestCoverage, TestCoverageCollector                             string
 	IsTraversal, PublishAot, HasPackages, RequiresFullSync, RequiresWholeGraph    bool
 	ProjectReferences, OwnedSources, SharedSources                                []string
@@ -294,6 +294,15 @@ func planRules(r report, o options) (*workspace, error) {
 		out.SetAttr("project", relative(pkg, p.Path))
 		if p.TestProtocol != "" && p.TestProtocol != "executable" {
 			out.SetAttr("test_protocol", p.TestProtocol)
+		}
+		if p.TestProtocol == "vstest" {
+			repo, _, ok := strings.Cut(locks[scope], ":")
+			if !ok || len(p.TestRunner) != 1 {
+				return nil, fmt.Errorf("%s: VSTest requires one locked test_runner and an explicit package lock target", p.Path)
+			}
+			for label, dll := range p.TestRunner {
+				out.SetAttr(runner, map[string]string{repo + ":" + strings.TrimPrefix(label, "@nuget//:"): dll})
+			}
 		}
 		if p.TestCoverage != "" {
 			out.SetAttr("test_coverage", p.TestCoverage)

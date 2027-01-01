@@ -329,6 +329,7 @@ public sealed class WorkspaceInspection : ToolFixture
               <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
               <ItemGroup>
                 <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.0" />
+                <PackageReference Include="Microsoft.TestPlatform.CLI" Version="18.13.0" />
                 <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
               </ItemGroup>
             </Project>
@@ -340,11 +341,16 @@ public sealed class WorkspaceInspection : ToolFixture
         Assert.Equal("vstest", tests["testProtocol"]!.GetValue<string>());
         Assert.True(tests["hasPackages"]!.GetValue<bool>());
         Assert.Empty(tests["testAdapters"]!.AsArray());
+        EqualJson("""{"@nuget//:microsoft.testplatform.cli__18.13.0":"contentFiles/any/net10.0/vstest.console.dll"}""", tests["testRunner"]);
 
         Write("Tests.csproj", project.Replace("</ItemGroup>", """<PackageReference Include="coverlet.collector" Version="10.1.1" /></ItemGroup>"""));
         var diagnostic = Assert.Single(Inspect()["diagnostics"]!.AsArray())!;
         Assert.Equal("unlocked-adapter", diagnostic["code"]!.GetValue<string>());
         Assert.Contains("coverlet.collector/10.1.1", diagnostic["message"]!.GetValue<string>());
+
+        Write("Tests.csproj", project);
+        Write("nuget.lock.json", """{"version":2,"packages":[{"id":"xunit.runner.visualstudio","version":"4.0.2"}]}""");
+        Assert.Equal("unlocked-runner", Assert.Single(Inspect()["diagnostics"]!.AsArray())!["code"]!.GetValue<string>());
     }
 
     [Fact]
@@ -354,6 +360,7 @@ public sealed class WorkspaceInspection : ToolFixture
             <Project>
               <PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>
               <ItemGroup>
+                <PackageVersion Include="Microsoft.TestPlatform.CLI" Version="18.13.0" />
                 <PackageVersion Include="Xunit.Runner.VisualStudio" Version="4.0.2" />
                 <PackageVersion Include="coverlet.collector" Version="10.1.1" />
               </ItemGroup>
@@ -364,6 +371,7 @@ public sealed class WorkspaceInspection : ToolFixture
               <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
               <ItemGroup>
                 <PackageReference Include="Microsoft.NET.Test.Sdk" />
+                <PackageReference Include="Microsoft.TestPlatform.CLI" />
                 <PackageReference Include="xunit.runner.visualstudio" />
                 <PackageReference Include="coverlet.collector" />
                 <PackageReference Include="NUnit3TestAdapter" VersionOverride="6.4.0" />
@@ -372,6 +380,7 @@ public sealed class WorkspaceInspection : ToolFixture
             """);
         Write("nuget.lock.json", """
             {"version":2,"packages":[
+              {"id":"Microsoft.TestPlatform.CLI","version":"18.13.0"},
               {"id":"Xunit.Runner.VisualStudio","version":"4.0.2"},
               {"id":"xunit.runner.visualstudio","version":"3.0.0"},
               {"id":"NUnit3TestAdapter","version":"5.0.0"},

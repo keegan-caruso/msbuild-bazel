@@ -294,7 +294,7 @@ internal static class WorkspaceInit
         internal List<string> Apps { get; } = [];
         internal List<string> Libraries { get; } = [];
         internal List<string> Tests { get; } = [];
-        internal Dictionary<string, Dictionary<string, string>> Options { get; } = [];
+        internal Dictionary<string, Dictionary<string, object>> Options { get; } = [];
 
         internal void Add(string path, (bool Executable, string? Protocol) kind, bool? explicitTest)
         {
@@ -311,6 +311,10 @@ internal static class WorkspaceInit
                 {
                     ["test_protocol"] = protocol
                 });
+                if (protocol == "vstest")
+                {
+                    Options[path]["test_runner"] = VstestRunner();
+                }
             }
             else if (test && !executable)
             {
@@ -469,6 +473,16 @@ internal static class WorkspaceInit
         return name == "Tests" || name.EndsWith(".Tests", StringComparison.Ordinal);
     }
 
+    // The runner's path is part of the package layout, not the target framework.
+    // Other layouts can be selected explicitly in a handwritten test_runner.
+    internal const string RunnerId = "Microsoft.TestPlatform.CLI";
+    internal const string RunnerVersion = "18.13.0";
+
+    internal static Dictionary<string, string> VstestRunner() => new()
+    {
+        [$"@nuget//:{RunnerId.ToLowerInvariant()}__{RunnerVersion}"] = "contentFiles/any/net10.0/vstest.console.dll"
+    };
+
     internal static string? TestProtocol(ProjectInstance project, string path)
     {
         bool Enabled(string name) => project.GetPropertyValue(name).Equals("true", StringComparison.OrdinalIgnoreCase);
@@ -481,6 +495,11 @@ internal static class WorkspaceInit
         {
             if (packages.Overlaps(["xunit.runner.visualstudio", "NUnit3TestAdapter", "MSTest.TestAdapter"]))
             {
+                var runner = project.GetItems("PackageReference").SingleOrDefault(item => item.EvaluatedInclude.Equals(RunnerId, StringComparison.OrdinalIgnoreCase));
+                if (runner is null || GraphEvaluation.PackageVersion(project, runner) != RunnerVersion)
+                {
+                    throw new InvalidDataException($"Add a PackageReference for {RunnerId} {RunnerVersion} to {path} or declare test_runner manually.");
+                }
                 return "vstest";
             }
             throw new InvalidDataException($"Add xunit.runner.visualstudio, NUnit3TestAdapter or MSTest.TestAdapter to {path}, or configure an explicit test adapter.");

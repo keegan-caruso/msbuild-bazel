@@ -7,7 +7,7 @@ load("//msbuild:defs.bzl", "MSBuildGraphInfo", "msbuild_graph_test")
 # buildifier: disable=bzl-visibility
 load("//msbuild/private:coverage.bzl", "merge_coverage_sources")
 load("//msbuild/testing:defs.bzl", "msbuild_graph")
-load(":helpers.bzl", "FAKE_SDK_PLATFORM", "request", "runfile_paths")
+load(":helpers.bzl", "FAKE_SDK_PLATFORM", "VSTEST_PATH", "VSTEST_RUNNER", "request", "runfile_paths")
 
 def _coverage_view_impl(ctx):
     base = ctx.attr.graph[MSBuildGraphInfo]
@@ -49,7 +49,7 @@ def _collector(env, target, enabled):
     options = request(target, ".launch.json")["testOptions"]
     package = "tests/analysis/package.package"
     env.expect.that_bool(package in runfile_paths(target)).equals(enabled)
-    env.expect.that_bool(options["runner"].endswith("/vstest.console.dll")).equals(True)
+    env.expect.that_str(options["runner"]).equals(VSTEST_PATH)
     env.expect.that_str(options["coverage"]).equals("coverlet" if enabled else "")
     env.expect.that_bool(bool(options["coverageSources"])).equals(enabled)
     expected = "_main/" + package + "/Runner.dll" if enabled else None
@@ -98,6 +98,7 @@ def coverage_tests(name):
         graph = ":graph",
         project = "App.csproj",
         test_protocol = "vstest",
+        test_runner = VSTEST_RUNNER,
         test_coverage = "coverlet",
         test_coverage_collector = {":package": "Runner.dll"},
         tags = ["manual"],

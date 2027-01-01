@@ -102,6 +102,11 @@ internal sealed partial class Scenario
 
                 """ + ProtocolTargets(mtp, coverage: false));
             Remote(protocol, "build", ["//:tests"], restore, graph);
+            if (!mtp)
+            {
+                var runner = Json("bazel-bin/tests.launch.json")["testOptions"]!["runner"]!.ToString();
+                Contains(runner, "/packages/microsoft.testplatform.cli.package/contentFiles/any/net10.0/vstest.console.dll");
+            }
             var start = Launch(Path.GetFullPath("bazel-bin/tests"));
             string xml = Path.Combine(evidence, protocol + ".xml");
             start.Environment["TEST_UNDECLARED_OUTPUTS_DIR"] = Path.Combine(evidence, protocol);

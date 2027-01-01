@@ -4,7 +4,7 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_test")
 load("//msbuild:graph.bzl", "msbuild_graph_generated")
 load("//msbuild/testing:defs.bzl", "msbuild_graph")
-load(":helpers.bzl", "action_names", "failure_test", "paths", "request", "runfile_paths")
+load(":helpers.bzl", "VSTEST_PATH", "VSTEST_RUNNER", "action_names", "failure_test", "paths", "request", "runfile_paths")
 
 _APP = "App/bin/Release/net11.0"
 _DATA_PATH = "data/space ' $value.txt"
@@ -31,7 +31,7 @@ def _manifests(env, targets, protocols, root):
         env.expect.that_str(launch["assembly"]).equals("App")
         env.expect.that_str(launch["testOptions"]["protocol"]).equals(protocols[name])
         if protocols[name] == "vstest":
-            env.expect.that_str(launch["testOptions"]["runner"]).equals("_main/tests/analysis/package.package/Runner.dll")
+            env.expect.that_str(launch["testOptions"]["runner"]).equals(VSTEST_PATH)
         env.expect.that_collection([
             (entry["source"], entry["path"], entry["directory"], entry.get("copies", ""))
             for entry in launch["runtimeLayout"]
@@ -106,7 +106,7 @@ def deferred_launcher_tests(name, windows, posix, cross):
         targets[key] = ":" + target
         protocols[key] = "mtp"
     target = name + "_vstest"
-    msbuild_graph_test(name = target, test_protocol = "vstest", test_runner = {":package": "Runner.dll"}, **common)
+    msbuild_graph_test(name = target, test_protocol = "vstest", test_runner = VSTEST_RUNNER, **common)
     targets["vstest"] = ":" + target
     protocols["vstest"] = "vstest"
     analysis_test(
@@ -145,7 +145,7 @@ def deferred_launcher_tests(name, windows, posix, cross):
     )
     singleton = name + "_singleton_graph"
     msbuild_graph(name = singleton, contract = ":product_leaf_contract", runner = ":runner_payload", split_outputs = True, output_layouts = ["Leaf/Leaf.csproj"], tags = ["manual"])
-    msbuild_graph_test(name = name + "_singleton", graph = ":" + singleton, project = "Leaf/Leaf.csproj", test_protocol = "vstest", tags = ["manual"])
+    msbuild_graph_test(name = name + "_singleton", graph = ":" + singleton, project = "Leaf/Leaf.csproj", test_protocol = "vstest", test_runner = VSTEST_RUNNER, tags = ["manual"])
     analysis_test(name = name + "_empty_candidates", target = ":" + name + "_singleton", config_settings = cross, impl = _empty_manifest)
     for suffix, data, message in [
         ("conflicting_data", {":payload.txt": "App.dll"}, "Unsafe or conflicting runfile: App.dll"),

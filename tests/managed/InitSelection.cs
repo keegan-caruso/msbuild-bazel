@@ -35,6 +35,21 @@ public sealed class InitSelection : SyncFixture
         }
     }
 
+    [Fact]
+    public void RejectsVstestWithoutDeclaredRunner()
+    {
+        Write(Tests, """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+                <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
+              </ItemGroup>
+            </Project>
+            """);
+        Reject("Microsoft.TestPlatform.CLI 18.13.0", "--workspace");
+    }
+
     private void Reject(string error, params string[] args)
     {
         Init(args).Reject(error);

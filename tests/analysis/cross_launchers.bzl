@@ -2,7 +2,7 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild/testing:internal.bzl", "sdk_apphost", "sdk_runtime", "sdk_runtime_toolchain")
-load(":helpers.bzl", "action", "failure_test", "fixture_files", "paths", "platform_config", "request", "runfile_paths")
+load(":helpers.bzl", "VSTEST_PATH", "action", "failure_test", "fixture_files", "paths", "platform_config", "request", "runfile_paths")
 
 def _target_files_impl(ctx):
     for file in ctx.outputs.outs:
@@ -34,12 +34,13 @@ def _launchers(env, targets, rid):
         env.expect.that_collection(runfiles).not_contains("tests/analysis/sdk.txt")
         if key != "explain" or not windows:
             env.expect.that_collection(runfiles).contains(dotnet)
-        if key in ["sync", "vstest"]:
+        if key == "sync":
             env.expect.that_collection(runfiles).contains(console)
         else:
             env.expect.that_collection(runfiles).not_contains(console)
         if key == "vstest":
-            env.expect.that_str(request(target, ".launch.json")["testOptions"]["runner"]).equals("_main/" + console)
+            env.expect.that_collection(runfiles).contains("tests/analysis/vstest_cli.package")
+            env.expect.that_str(request(target, ".launch.json")["testOptions"]["runner"]).equals(VSTEST_PATH)
         if windows:
             if key == "sync":
                 env.expect.that_bool(request(target, ".launch.json")["portable"]).equals(True)
@@ -110,7 +111,7 @@ def cross_launcher_tests(name):
         "sync": "//:init",
         "explain": ":" + name + "_explain",
         "mtp": ":" + name + "_mtp_target_runtime",
-        "vstest": ":" + name + "_sdk_runner",
+        "vstest": ":" + name + "_locked_runner",
     }
     for rid, os, cpu in [
         ("osx-arm64", "osx", "aarch64"),
