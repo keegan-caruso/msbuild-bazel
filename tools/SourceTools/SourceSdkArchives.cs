@@ -50,7 +50,10 @@ internal static class SourceSdkArchives
         using var tar = new TarReader(zip);
         while (tar.GetNextEntry() is { } item)
         {
-            yield return item;
+            if (item.EntryType != TarEntryType.GlobalExtendedAttributes)
+            {
+                yield return item;
+            }
         }
     }
 
@@ -108,10 +111,6 @@ internal static class SourceSdkArchives
         string? root = null;
         foreach (var item in Read(archive))
         {
-            if (item.EntryType == TarEntryType.GlobalExtendedAttributes)
-            {
-                continue;
-            }
             var name = Member(item);
             if (name.Length == 0)
             {

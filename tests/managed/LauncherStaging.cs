@@ -57,6 +57,32 @@ public sealed class LauncherStaging : ToolFixture
     }
 
     [Fact]
+    public void ScratchCleansReadOnlyDirectoriesWithoutChangingLinkedInputs()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var input = Directory.CreateDirectory(PathOf("input")).FullName;
+        var mode = UnixFileMode.UserRead | UnixFileMode.UserExecute;
+        try
+        {
+            File.SetUnixFileMode(input, mode);
+            using (var scratch = Scratch.ForAction(Root, ".scratch"))
+            {
+                Write(".scratch/.objects/input", "data");
+                var objects = Path.Combine(scratch.Root, ".objects");
+                Directory.CreateSymbolicLink(Path.Combine(objects, "linked"), input);
+                File.SetUnixFileMode(objects, mode);
+                File.SetUnixFileMode(scratch.Root, mode);
+            }
+            Assert.False(Directory.Exists(PathOf(".scratch")));
+            Assert.Equal(mode, File.GetUnixFileMode(input));
+        }
+        finally
+        {
+            File.SetUnixFileMode(input, mode | UnixFileMode.UserWrite);
+        }
+    }
+
+    [Fact]
     public void ActionScratchUsesAFixedPathAndNeverReusesAnExistingDirectory()
     {
         var output = PathOf("output");
