@@ -28,50 +28,59 @@ if [[ ${digest%% *} != "$(< "$pin")" ]]; then
     exit 1
 fi
 
+unpack_sources() {
+    source_dir=$scratch/source
+    mkdir "$source_dir"
+    tar -xkf "$archive" -C "$source_dir"
+}
+
+environment=(PATH=/usr/bin:/bin LANG=C.UTF-8 TZ=UTC SOURCE_DATE_EPOCH=315532800
+             ZERO_AR_DATE=1 EXTRA_LDFLAGS=-Wl,--build-id=sha1)
 case "$mode" in
     runtime)
+        script=$entry
         scratch=${report%/*}/native-scratch
         mkdir -m 700 "$scratch"
         trap 'rm -rf "$scratch"' EXIT
+        unpack_sources
+        temp=$source_dir/.tmp
         ;;
     sdk)
+        bootstrap=$entry
         source "$(dirname "$0")/scratch.sh"
-        scratch=$(claim_scratch "${RULES_MSBUILD_SDK_SCRATCH:-vmr}")
+        scratch=$(claim_scratch "${RULES_MSBUILD_SDK_SCRATCH:?Expected SDK scratch key}")
         trap 'rm -f "${report%/*}/repositories.log"; release_scratch "$scratch"' EXIT
-        ;;
-    *) exit 2 ;;
-esac
-
-source_dir=$scratch/source
-mkdir "$source_dir"
-tar -xkf "$archive" -C "$source_dir"
-environment=(PATH=/usr/bin:/bin LANG=C.UTF-8 TZ=UTC SOURCE_DATE_EPOCH=315532800
-             ZERO_AR_DATE=1 EXTRA_LDFLAGS=-Wl,--build-id=sha1)
-if [[ $mode == sdk ]]; then
-    while [[ ${1:-} == --source-part ]]; do
-        tar -xkf "$2" -C "$source_dir"
-        shift 2
-    done
-    tar -xkf "$entry" -C "$source_dir"
-    script=$source_dir/build-native.sh
-    # Keep the VMR caches outside the signed source tree.
-    temp=$scratch/.tmp
-    environment+=("RULES_MSBUILD_SDK_PROGRESS=${report%/*}/repositories.log")
-    if [[ ${1:-} == --stage ]]; then
-        inputs=$scratch/sdk-inputs
-        mkdir "$inputs"
-        environment+=("RULES_MSBUILD_SDK_STAGE=$(absolute "$2")" "RULES_MSBUILD_SDK_INPUTS=$inputs"
-                     "RULES_MSBUILD_SDK_COMPONENT=${3:?Expected SDK component}")
-        shift 3
-        while [[ ${1:-} == --input ]]; do
-            ln -s "$(absolute "$2")" "$inputs/${2##*/}"
+        unpack_sources
+        while [[ ${1:-} == --source-part ]]; do
+            tar -xkf "$2" -C "$source_dir"
             shift 2
         done
+        tar -xkf "$bootstrap" -C "$source_dir"
+        script=$source_dir/build-native.sh
+        # Keep the VMR caches outside the signed source tree.
+        temp=$scratch/.tmp
+        environment+=("RULES_MSBUILD_SDK_PROGRESS=${report%/*}/repositories.log")
+        if [[ ${1:-} == --stage ]]; then
+            inputs=$scratch/sdk-inputs
+            mkdir "$inputs"
+            environment+=("RULES_MSBUILD_SDK_STAGE=$(absolute "$2")" "RULES_MSBUILD_SDK_INPUTS=$inputs"
+                         "RULES_MSBUILD_SDK_COMPONENT=${3:?Expected SDK component}")
+            shift 3
+            while [[ ${1:-} == --input ]]; do
+                ln -s "$(absolute "$2")" "$inputs/${2##*/}"
+                shift 2
+            done
+        fi
+        ;;
+    *) echo "Expected runtime or sdk worker mode" >&2; exit 2 ;;
+esac
+
+for output in "$@"; do
+    if [[ $output == --* ]]; then
+        echo "Unexpected $mode worker argument: $output" >&2
+        exit 2
     fi
-else
-    script=$entry
-    temp=$source_dir/.tmp
-fi
+done
 mkdir "$temp"
 (cd "$source_dir" && env -i "${environment[@]}" HOME="$temp" TMPDIR="$temp" /bin/bash "$script")
 

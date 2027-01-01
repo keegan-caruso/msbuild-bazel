@@ -195,6 +195,8 @@ def deferred_command_tests(name):
     sdk_layout(name = "command_zstd_layout", controller = ":fake_sdk", archive = ":command_zstd", compressor = ":command_zstd_tool", tags = ["manual"])
     sdk_layout(name = "command_missing_zstd", controller = ":fake_sdk", archive = ":command_zstd", tags = ["manual"])
     failure_test(name + "_missing_zstd", ":command_missing_zstd", "requires a declared compressor")
+    sdk_layout(name = "command_extra_zstd", controller = ":fake_sdk", archive = ":command_archive", compressor = ":command_zstd_tool", tags = ["manual"])
+    failure_test(name + "_extra_zstd", ":command_extra_zstd", "only valid for a .tar.zst SDK")
     analysis_test(name = name + "_zstd_tools", targets = {"archive": ":command_zstd", "layout": ":command_zstd_layout"}, impl = _zstd_tools)
 
     native.genrule(

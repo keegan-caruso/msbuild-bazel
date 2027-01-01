@@ -45,6 +45,8 @@ internal static partial class Preparation
         Build();
         Require(File.ReadAllText(product) == "worker fixture" && File.Exists(report)
             && !Directory.Exists(Combine(output, "native-scratch")), "Missing worker product or unclean scratch");
+        Reject(() => Worker(output, [pin, manifest, sources, report, "runtime", script, "--stage", script, "runtime", product]),
+            "Unexpected runtime worker argument: --stage");
         File.WriteAllText(script, "echo failed-recipe >&2\nexit 17\n");
         Reject(Build, "failed-recipe");
         Require(!Directory.Exists(Combine(output, "native-scratch")), "Failed recipe left native scratch");
@@ -102,6 +104,10 @@ internal static partial class Preparation
             Require(File.ReadAllText(Combine(output, "sdk/product")) == (staged ? "bootstrapruntimecompiler" : "bootstrap")
                 && File.Exists(report) && !Directory.Exists(Combine(output, "native-scratch")), "SDK worker handoff or cleanup failed");
         }
+        var invalid = Combine(root, "invalid.tar");
+        Reject(() => Worker(root, [pin, manifest, sources, invalid, "sdk", bootstrap]), "Expected SDK scratch key");
+        Reject(() => Worker(root, [pin, manifest, sources, invalid, "sdk", bootstrap, "--input", "runtime"], "vmr"),
+            "Unexpected sdk worker argument: --input");
         var other = Directory.CreateDirectory(Combine(root, "rules-msbuild-vmr"));
         var marker = Combine(other.FullName, "other-build");
         File.WriteAllText(marker, "busy");
