@@ -156,6 +156,7 @@ public sealed class WorkspaceInspection : ToolFixture
         Write("First.csproj", "invalid");
         Write("Second.csproj", "invalid");
         Write("NuGet.Config", "authored");
+        Write("App/nuget.config", "nested");
         Write("BUILD.bazel", "# unchanged");
         var before = Directory.GetFiles(Root, "*", SearchOption.AllDirectories).ToDictionary(file => file, Digest);
         DotnetRun([Runner, "inspect", Root, SelectedSdk, "--output", PathOf("report.json"), "--exclude", "../*.cs"])

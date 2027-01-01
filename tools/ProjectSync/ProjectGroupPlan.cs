@@ -19,7 +19,11 @@ internal sealed class ProjectGroupPlan
     private ProjectGroupPlan(Plan plan, string[] entries, IReadOnlySet<string> sources)
     {
         this.plan = plan;
-        if (!plan.Groups[plan.Root].Projects.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(entries) ||
+        if (string.IsNullOrEmpty(plan.Root) || plan.Groups is null || !plan.Groups.TryGetValue(plan.Root, out var root) || root is null)
+        {
+            throw new InvalidDataException("Missing root project group: " + plan.Root);
+        }
+        if (!root.Projects.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(entries) ||
             !sources.SetEquals(plan.Groups.Values.SelectMany(group => group.Sources)))
         {
             throw new InvalidDataException("Group declaration does not match the staged entries and sources: " + plan.Root);
