@@ -1,13 +1,8 @@
-"""Native Windows entry points for generated Bash launchers."""
+"""Bash launchers for POSIX targets and their shell integration probes."""
 
 load(":paths.bzl", "quote", "runfile")
 
 SHELL_TOOLCHAIN = Label("@rules_shell//shell:toolchain_type")
-LAUNCHER_MAKER_TOOLCHAIN = Label("@bazel_tools//tools/launcher:launcher_maker_toolchain_type")
-SHELL_LAUNCHER_TOOLCHAINS = [
-    config_common.toolchain_type(SHELL_TOOLCHAIN, mandatory = False),
-    config_common.toolchain_type(LAUNCHER_MAKER_TOOLCHAIN, mandatory = False),
-]
 
 def shell_launcher_attrs():
     return {
@@ -19,17 +14,16 @@ def shell_launcher_attrs():
         "_shell_runfiles_dep": attr.label(default = Label("@rules_shell//shell/runfiles")),
     }
 
-def resolve_host_inputs(host, allow_direct = True):
+def resolve_host_inputs(host):
     """Select either the in-place runfiles host or the staged runtime directory.
 
     Args:
         host: MSBuildRuntimeInfo provider.
-        allow_direct: Whether to prefer runfiles_host when present.
 
     Returns:
         Struct with direct (or None), input File, and transitive files depset.
     """
-    direct = getattr(host, "runfiles_host", None) if allow_direct else None
+    direct = getattr(host, "runfiles_host", None)
     return struct(
         direct = direct,
         input = direct.dotnet if direct else host.directory,
@@ -67,54 +61,10 @@ def bash_dotnet_host_prelude(ctx, host_input, direct, entry_point, root_var = "h
         lines.append('export DOTNET_ROOT="$%s" DOTNET_MULTILEVEL_LOOKUP=0' % native_root_var)
     return "\n".join(lines)
 
-def shell_launcher(ctx, script):
-    """Return the original script or a Windows PE launcher for its runfile.
-
-    The shell toolchain owns the interpreter and generic launcher template.
-    Bazel's launcher-maker toolchain supplies the executable that assembles it.
-    Callers include the script in their runfiles alongside the returned executable.
-
-    Args:
-        ctx: Rule context with shell launcher attributes and toolchain resolution.
-        script: Declared generated Bash script.
-
-    Returns:
-        The original script or its declared Windows executable launcher.
-    """
-    if not ctx.target_platform_has_constraint(ctx.attr._launcher_windows_constraint[platform_common.ConstraintValueInfo]):
-        return script
-    shell = ctx.toolchains[SHELL_TOOLCHAIN]
-    if not shell or not shell.path or not shell.path.lower().endswith(".exe") or not shell.launcher:
-        fail("Windows MSBuild launchers require a shell toolchain with Windows Bash and launcher; set BAZEL_SH to bash.exe on Windows or register a target native helper")
-    maker = ctx.toolchains[LAUNCHER_MAKER_TOOLCHAIN]
-    if not maker:
-        fail("Windows MSBuild shell launchers require a launcher-maker toolchain")
-    executable = ctx.actions.declare_file(ctx.label.name + ".exe")
-    info = ctx.actions.args()
-    info.use_param_file("%s", use_always = True)
-    info.set_param_file_format("multiline")
-    info.add("binary_type=Bash")
-    info.add(ctx.workspace_name, format = "workspace_name=%s")
-
-    # Prefer the manifest; Bazel's launcher falls back to RUNFILES_DIR when absent.
-    info.add("symlink_runfiles_enabled=0")
-    info.add(shell.path, format = "bash_bin_path=%s")
-    info.add(runfile(ctx, script), format = "bash_file_rlocationpath=%s")
-    ctx.actions.run(
-        executable = maker.binary,
-        inputs = [shell.launcher],
-        outputs = [executable],
-        arguments = [shell.launcher.path, info, executable.path],
-        toolchain = LAUNCHER_MAKER_TOOLCHAIN,
-        mnemonic = "MSBuildShellLauncher",
-    )
-    return executable
-
 def shell_default_info(ctx, script, files, transitive_files = None, outputs = None, symlinks = {}):
-    executable = shell_launcher(ctx, script)
-    runfiles = ctx.runfiles(files = [script, executable] + files, transitive_files = transitive_files, symlinks = symlinks)
+    runfiles = ctx.runfiles(files = [script] + files, transitive_files = transitive_files, symlinks = symlinks)
     return DefaultInfo(
-        executable = executable,
+        executable = script,
         files = outputs,
         runfiles = runfiles.merge(ctx.attr._shell_runfiles_dep[DefaultInfo].default_runfiles),
     )

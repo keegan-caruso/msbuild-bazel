@@ -4,7 +4,7 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "MSBuildPackageInfo", "MSBuildPackageLockInfo", "msbuild_nuget_package", "msbuild_package_lock")
 load("//msbuild:nuget.bzl", "nuget_inventory")
 load("//msbuild/testing:defs.bzl", "msbuild_graph")
-load(":helpers.bzl", "action", "dual_mode_test", "failure_test", "paths", "request")
+load(":helpers.bzl", "action", "failure_test", "paths", "request")
 
 def _closures(env, targets):
     package = targets.package[MSBuildPackageInfo]
@@ -38,7 +38,7 @@ def _canonical(env, targets):
     env.expect.that_str(row["archive"].basename).equals("canonical.1.0.0.nupkg")
     env.expect.that_bool(targets.renamed[MSBuildPackageLockInfo].archive_by_directory == None).equals(True)
 
-def _staging(env, target, unified):
+def _staging(env, target):
     build = action(target, "MSBuildGraph")
     inputs = paths(build.inputs)
     env.expect.that_collection(inputs).contains_at_least([
@@ -46,7 +46,7 @@ def _staging(env, target, unified):
         for name in ["root", "left", "core", "right"]
     ])
     env.expect.that_collection(inputs).not_contains("tests/analysis/packages_root.package")
-    env.expect.that_int(len(build.argv)).equals(3 if unified else 4)
+    env.expect.that_int(len(build.argv)).equals(4)
     entries = request(target, ".graph-request.json")["inputs"]
     staged = {row["destination"]: row["source"] for row in entries}
     for name in ["root", "left", "core", "right"]:
@@ -112,4 +112,4 @@ def packages_tests(name):
         package_lock = ":" + name + "_diamond",
         tags = ["manual"],
     )
-    dual_mode_test(name + "_{mode}_staging", _staging, target = ":" + name + "_graph")
+    analysis_test(name = name + "_staging", target = ":" + name + "_graph", impl = _staging)

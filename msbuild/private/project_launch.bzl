@@ -180,6 +180,23 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
         return windows_launcher(ctx, request, [host_inputs.input] + [row.file for row in runtime_data], depset(transitive = [host_inputs.files, runtime_files]), outputs = runtime_files, environment = ctx.attr.env if test else {})
     if split_inputs != None:
         fail("Split executable inputs require a Windows launcher")
+    return shell_executable(ctx, host, assembly, runtime, runtime_data, test, app_files)
+
+def shell_executable(ctx, host, assembly, runtime, runtime_data, test, app_files = None):
+    """Write a POSIX executable script, also exercised directly by shell probes.
+
+    Args:
+        ctx: Project rule context.
+        host: Validated runtime host.
+        assembly: Entry assembly, or None for contract-time selection.
+        runtime: Application output tree, or None for read-only files.
+        runtime_data: Data files and destination paths.
+        test: Whether to apply executable test options.
+        app_files: Read-only runtime files, keyed by app-relative path.
+
+    Returns:
+        Executable and optional test environment providers.
+    """
     launcher = ctx.actions.declare_file(ctx.label.name)
     outputs = ["output_directory " + _quote(path) for path in ctx.attr.test_output_dirs] if test else []
     collection = ["copy_output " + _quote(path) + " || copy_status=1" for path in ctx.attr.test_output_dirs] if test else []

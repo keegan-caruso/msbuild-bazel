@@ -1,8 +1,8 @@
 """Exercise the production executable writer with a synthetic runtime and application."""
 
-load("//msbuild/private:project_launch.bzl", "create_executable_launcher")
+load("//msbuild/private:project_launch.bzl", "shell_executable")
 load("//msbuild/private:providers.bzl", "MSBuildRuntimeInfo")
-load("//msbuild/private:shell_launcher.bzl", "LAUNCHER_MAKER_TOOLCHAIN", "SHELL_LAUNCHER_TOOLCHAINS", "SHELL_TOOLCHAIN", "shell_launcher_attrs", "write_shell_script")
+load("//msbuild/private:shell_launcher.bzl", "shell_launcher_attrs", "write_shell_script")
 
 visibility(["//tests/analysis", "//tests/integration"])
 
@@ -31,7 +31,6 @@ def _launchers(ctx):
             attr = struct(
                 _launcher_windows_constraint = ctx.attr._launcher_windows_constraint,
                 _shell_runfiles_dep = ctx.attr._shell_runfiles_dep,
-                runtime_host = {MSBuildRuntimeInfo: runtime},
                 env = {},
                 test_settings = None,
                 test_settings_output = "",
@@ -43,19 +42,16 @@ def _launchers(ctx):
             label = struct(name = name),
             runfiles = ctx.runfiles,
             target_platform_has_constraint = ctx.target_platform_has_constraint,
-            toolchains = {Label("//msbuild:target_native_tools_type"): None, Label("//msbuild:native_tools_type"): None, SHELL_TOOLCHAIN: ctx.toolchains[SHELL_TOOLCHAIN], LAUNCHER_MAKER_TOOLCHAIN: ctx.toolchains[LAUNCHER_MAKER_TOOLCHAIN]},
             workspace_name = ctx.workspace_name,
         )
         data = [struct(file = ctx.file._project_launch_template, destination = "App.dll")] if mode == "conflict" else []
-        providers = create_executable_launcher(probe, "App.dll", app, data, mode != "binary")
+        providers = shell_executable(probe, runtime, "App.dll", app, data, mode != "binary")
 
-        # Keep both the script and its Windows wrapper from the production runfiles.
         files = providers[-1].default_runfiles.files.to_list()
-        scripts.extend([f for f in files if f.basename in [name, name + ".exe"]])
+        scripts.extend([f for f in files if f.basename == name])
     return [DefaultInfo(files = depset(scripts))]
 
 launcher_fixtures = rule(
     implementation = _launchers,
     attrs = dict(shell_launcher_attrs(), _project_launch_template = attr.label(default = Label("//msbuild/private:project_launch.sh.tpl"), allow_single_file = True)),
-    toolchains = SHELL_LAUNCHER_TOOLCHAINS,
 )
