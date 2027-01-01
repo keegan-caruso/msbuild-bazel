@@ -165,6 +165,7 @@ def _group_contract(ctx):
         evaluation_inputs = sync.evaluation_inputs,
         group = selected,
         managed_sdk = selected.extensions.keys() == ["csproj"],
+        restore_mode = "inline" if selected.multiple_frameworks or selected.custom_outputs else sync.restore_mode,
         srcs = selected.closure_srcs,
         source_node = selected.source_node,
         source_set = selected.source_set,
@@ -196,7 +197,7 @@ def _default_restore_mode(ctx, tc, sync, group, package_lock, generated):
     if not generated and not (sync and _portable_supported(ctx, tc) and sync.restore_sources_only and
                               sync.managed_sdk and (group or package_lock) and _RunnerSdkInfo in ctx.attr.runner):
         return "inline"
-    return ctx.attr.restore_mode
+    return group.restore_mode if group else ctx.attr.restore_mode
 
 def _resolve_restore_plan(ctx, tc, runner, prepare, sync, group, package_lock, policy):
     base_contract = group.contract_file if group else ctx.files.contract[0]
@@ -218,6 +219,8 @@ def _resolve_restore_plan(ctx, tc, runner, prepare, sync, group, package_lock, p
     if (shared or cached) and sync and not sync.restore_sources_only:
         fail("cache_restore requires a contract with only authored sources and at most one default package lock")
     if cached and group:
+        if group.restore_mode != mode or not group.managed_sdk:
+            fail("cache_restore requires single-framework C# groups with default output paths and a matching Sync package lock")
         if not _portable_supported(ctx, tc):
             fail("cache_restore requires a POSIX group Build without custom inputs or intermediate outputs")
         if _RunnerSdkInfo not in ctx.attr.runner:

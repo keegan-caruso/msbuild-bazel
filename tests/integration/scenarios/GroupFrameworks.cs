@@ -87,8 +87,9 @@ internal sealed partial class Scenario
         // sole inner build can serve a compatible consumer with a different TFM.
         Replace(LibraryProject, multi, "<TargetFrameworks>net11.0</TargetFrameworks>");
         Replace(AppProject, multi, "<TargetFrameworks>net11.0-windows</TargetFrameworks>");
-        Replace(BuildFile, """frameworks = TFMS, framework = "net11.0",""", """frameworks = ["net11.0-windows"],""");
-        Replace(BuildFile, "frameworks = TFMS,", """frameworks = ["net11.0"],""");
+        // A single declared framework does not expose the SDK outer node to analysis.
+        Replace(BuildFile, """frameworks = TFMS, framework = "net11.0",""", """frameworks = ["net11.0-windows"], cache_restore = False,""");
+        Replace(BuildFile, "frameworks = TFMS,", """frameworks = ["net11.0"], cache_restore = False,""");
         Replace("App/Program.cs", "windows library", "portable library");
         Contains(BazelStdout("run", "//:app", "--jobs=1"), "portable library");
     }

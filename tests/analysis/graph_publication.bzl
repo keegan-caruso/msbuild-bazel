@@ -46,6 +46,7 @@ def _group_contract_impl(ctx):
             sdk_version = tc.sdk_version,
             package_lock = ctx.attr.package_lock,
             restore_sources_only = True,
+            restore_mode = "partition_cached",
             compile_placeholders = ctx.attr.compile_placeholders,
             sandbox_layout = False,
         ),
@@ -185,6 +186,8 @@ def _framework_tests(name):
     msbuild_contract(name = "framework_contract", group = ":framework_group", tags = ["manual"])
     msbuild_graph(name = "multi_framework_graph", contract = ":framework_contract", runner = ":runner_payload", split_outputs = True, tags = ["manual"])
     analysis_test(name = name + "_group_frameworks", target = ":multi_framework_graph", impl = _framework_products)
+    msbuild_graph(name = "forced_multi_framework", contract = ":framework_contract", runner = ":osx_runner", cache_restore = True, tags = ["manual"])
+    failure_test(name + "_forced_multi_framework", ":forced_multi_framework", "cache_restore requires single-framework C# groups", platform_config(toolchains = [":osx_toolchain"]))
     for case, attrs, error in [
         ("mixed", dict(framework = "net11.0", frameworks = ["net11.0"]), "Specify only one of framework or frameworks"),
         ("duplicate", dict(frameworks = ["net11.0", "NET11.0"]), "Expected distinct target frameworks"),

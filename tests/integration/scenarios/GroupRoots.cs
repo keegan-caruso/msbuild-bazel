@@ -94,6 +94,9 @@ internal sealed partial class Scenario
         Run(HostDotnet, test);
         Bazel("test", "//:unit", "--jobs=1", "--test_output=errors");
         Replace(AppProject, "</PropertyGroup>", "<ProduceReferenceAssembly>false</ProduceReferenceAssembly></PropertyGroup>");
+        if (!OperatingSystem.IsWindows())
+            Contains(Fails("build", "//:app_build", "--jobs=1"), "Set cache_restore = False");
+        Replace(BuildFile, """name = "app_build",""", """name = "app_build", cache_restore = False,""");
         Contains(Fails("build", "//:app_build", "--jobs=1"), "App/obj/Release/net11.0/ref/App.dll");
     }
 }

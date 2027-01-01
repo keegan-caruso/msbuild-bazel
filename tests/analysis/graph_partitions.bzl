@@ -37,10 +37,12 @@ def _unified_cache_restore_package_free(env, targets):
         env.expect.that_str(request(target, ".graph-request.json")["partitionRestore"]).equals(mode)
 
 def _windows_inline(env, targets):
-    env.expect.that_collection(action_names(targets.restore)).not_contains("MSBuildGraphRestore")
-    for target in [targets.app, targets.lib]:
+    for target in [targets.restore, targets.shared, targets.generated]:
+        env.expect.that_collection(action_names(target)).not_contains("MSBuildGraphRestore")
+    for target in [targets.app, targets.lib, targets.plain, targets.whole]:
         build = request(target, ".graph-request.json")
         env.expect.that_bool(build["prepared"] == None and build["partitionRestore"] == None).equals(True)
+    for target in [targets.app, targets.lib]:
         assert_inputs(env, target, ["tests/analysis/fixture.nupkg"])
 
 def _independent_partition(env, targets):
@@ -210,12 +212,13 @@ def partitions_tests(name, common):
     groups = {"app": ["App.csproj"], "lib": ["Library.csproj"]}
     msbuild_toolchain(name = "restore_windows_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":sdk_files", runtime_identifier = "win-x64", tags = ["manual"])
     native.toolchain(name = "restore_windows_toolchain", toolchain = ":restore_windows_sdk", toolchain_type = "//msbuild:toolchain_type", tags = ["manual"])
+    windows = platform_config(":native_launcher_windows", toolchains = [":restore_windows_toolchain"])
     msbuild_graph(name = "forced_plain", cache_restore = True, **common)
     failure_test(name + "_plain_restore_posix", ":forced_plain_restore", "cache_restore requires a partition plan")
     analysis_test(
         name = name + "_plain_restore_windows",
         target = ":forced_plain_restore",
-        config_settings = {"//command_line_option:extra_toolchains": [str(Label(":restore_windows_toolchain"))]},
+        config_settings = windows,
         expect_failure = True,
         impl = lambda env, subject: env.expect.that_target(subject).failures().contains_predicate(matching.contains("cache_restore requires ordinary POSIX partitions")),
     )
@@ -228,10 +231,21 @@ def partitions_tests(name, common):
     msbuild_graph_generated(name = "missing_sandbox_sdk", sandbox_inputs = True, **partitioned)
     failure_test(name + "_missing_sandbox_sdk", ":missing_sandbox_sdk__lib", "sandbox_inputs requires a graph runner providing RunnerSdkInfo")
     msbuild_graph_generated(name = "windows_locked", cache_restore = None, package_lock = ":package_lock", **partitioned)
+    msbuild_graph_generated(name = "windows_plain", cache_restore = None, **partitioned)
+    msbuild_graph_generated(name = "windows_forced", cache_restore = True, package_lock = ":package_lock", **partitioned)
+    failure_test(name + "_windows_forced", ":windows_forced_restore", "cache_restore requires an ordinary POSIX Build", windows)
     analysis_test(
         name = name + "_windows_inline",
-        targets = {"restore": ":windows_locked_restore", "app": ":windows_locked__app", "lib": ":windows_locked__lib"},
-        config_settings = platform_config(":native_launcher_windows", toolchains = [":restore_windows_toolchain"]),
+        targets = {
+            "restore": ":windows_locked_restore",
+            "app": ":windows_locked__app",
+            "lib": ":windows_locked__lib",
+            "shared": ":windows_plain_partition_restore",
+            "plain": ":windows_plain__app",
+            "generated": ":generated_restore",
+            "whole": ":generated",
+        },
+        config_settings = windows,
         impl = _windows_inline,
     )
     msbuild_graph_generated(name = "auto_sandbox_graph", automatic_sandbox_inputs = True, **dict(cached, runner = ":osx_runner"))
