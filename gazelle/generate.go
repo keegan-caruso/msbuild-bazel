@@ -98,7 +98,7 @@ func planRules(r report, o options) (*workspace, error) {
 	if len(projects) == 0 {
 		return nil, fmt.Errorf("no buildable projects selected")
 	}
-	w, err := newWorkspace(projects, o)
+	w, err := r.newWorkspace(projects, o)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +224,9 @@ func planRules(r report, o options) (*workspace, error) {
 			if referenced[p.Path] {
 				out.SetAttr("visibility", []string{"//:__subpackages__"})
 			}
-			if pkg != "" && (fullSync || o.lock != "" || o.configuration != "") {
+			if custom := w.contracts[pkg+":"+name]; custom != "" {
+				out.SetAttr("contract", custom)
+			} else if pkg != "" && (fullSync || o.lock != "" || o.configuration != "") {
 				c := newContract(name + "_contract")
 				c.SetAttr("groups", []string{":" + name + "_group"})
 				out.SetAttr("contract", ":"+c.Name())

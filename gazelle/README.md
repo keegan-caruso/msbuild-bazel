@@ -52,7 +52,7 @@ bazelisk run //App:app
 bazelisk test //Tests:tests
 ```
 
-Each project uses local source paths and direct dependency labels such as `//src/Library:library`. Projects referenced across packages are visible within the workspace. Gazelle adds `exports_files` for shared inputs in their owning directories, such as `//:global.json` and `//src:Directory.Build.props`. It preserves handwritten exports. Projects in the same directory share a BUILD file.
+Each project uses local source paths and direct dependency labels such as `//src/Library:library`. Projects referenced across packages are visible within the workspace. Gazelle adds `exports_files` for shared inputs in their owning directories, such as `//:global.json` and `//src:Directory.Build.props`. It reuses existing packages and handwritten exports. Use literal lists for `exports_files` when Gazelle also needs to export files in that package. It stops if a dynamic expression could cause duplicate exports. Projects in the same directory share a BUILD file.
 
 Use this layout for single-framework C# groups. Whole-graph builds and Publish require the default `root` layout. When switching back, remove any subpackage boundaries under the root project's inputs first.
 

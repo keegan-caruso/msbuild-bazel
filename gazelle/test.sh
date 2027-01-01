@@ -136,14 +136,16 @@ run build //:skip
 
 # Start with the original runner and put the library below a shared props file.
 mv per-project.in BUILD.bazel
-mkdir src
+mkdir -p src eng/props
+echo '<Project />' >eng/props/Common.props
+echo 'exports_files(srcs = ["props/Common.props"], visibility = ["//:__subpackages__"])' >eng/BUILD.bazel
 mv Library src/
 mkdir src/Library/Extra
 echo 'public class Nested {}' >src/Library/Extra/Nested.cs
 echo 'filegroup(name = "manual")' >src/Library/Extra/BUILD.bazel
 sed 's|/Library/Library.csproj|/src/Library/Library.csproj|' App/App.csproj >changed
 mv changed App/App.csproj
-echo '<Project />' >src/Directory.Build.props
+echo '<Project><Import Project="../eng/props/Common.props" /></Project>' >src/Directory.Build.props
 echo '<Project />' >Directory.Packages.props
 echo 'System.Console.WriteLine(Api.Value);' >Tests/Program.cs
 run run //:gazelle
@@ -157,6 +159,9 @@ grep -Fq 'name = "manual"' src/Library/Extra/BUILD.bazel
 grep -Fq '"//src/Library:library"' App/BUILD.bazel
 grep -Fq '"//App:app"' Tests/BUILD.bazel
 test ! -e Skip/BUILD.bazel
+test ! -e eng/props/BUILD.bazel
+grep -Fq '"//eng:props/Common.props"' src/Library/BUILD.bazel
+test "$(grep -c 'exports_files(' eng/BUILD.bazel)" -eq 1
 run run //:gazelle -- --mode=diff
 run build //src/Library:library
 run run //App:app | grep -x 42
@@ -180,11 +185,37 @@ run run //:gazelle
 grep -Eq 'srcs = \["Program.cs"\], +# keep' App/BUILD.bazel
 run run //:gazelle -- --mode=diff
 
-# Narrow selection and drop imports. Retire generated rules, exports and the
-# explicit contract while keeping the handwritten target and local sources.
-sed 's/ *# keep//' App/BUILD.bazel >changed
+# A kept custom contract replaces the generated one. The kept source label
+# still needs its export after the import is removed.
+sed -e '/^    contract = ":app_contract",/s/:app_contract",/:custom",  # keep/' \
+    -e '/"\/\/:Custom.props",/s/$/  # keep/' App/BUILD.bazel >changed
+mv changed App/BUILD.bazel
+echo 'msbuild_contract(name = "custom", groups = [":app_group"], full_sync = True)' >>App/BUILD.bazel
+sed '/<Import Project=/d' App/App.csproj >changed
+mv changed App/App.csproj
+run run //:gazelle
+grep -Fq 'contract = ":custom"' App/BUILD.bazel
+if grep -Fq 'name = "app_contract"' App/BUILD.bazel; then exit 1; fi
+grep -Fq '"//:Custom.props"' App/BUILD.bazel
+grep -Fq '"Custom.props"' BUILD.bazel
+if grep -Fq '"Custom.tag"' BUILD.bazel; then exit 1; fi
+run run //:gazelle -- --mode=diff
+run run //App:app | grep -x 44
+
+# A kept app still needs its shared export after narrowing the entry.
+sed '/^msbuild_binary(/i\
+# keep
+' App/BUILD.bazel >changed
 mv changed App/BUILD.bazel
 echo '# gazelle:msbuild_entry src/Library/Library.csproj' >>BUILD.bazel
+run run //:gazelle
+grep -Fq '"Custom.props"' BUILD.bazel
+run run //App:app | grep -x 44
+
+# Drop keeps and imports. Retire generated rules, exports and the explicit
+# contract while keeping the handwritten target and local sources.
+sed -e '/^# keep$/d' -e 's/ *# keep//' -e '/^msbuild_contract(/,/^)/d' App/BUILD.bazel >changed
+mv changed App/BUILD.bazel
 mv Directory.Packages.props unused.props
 mv src/Directory.Build.props src/unused.props
 run run //:gazelle

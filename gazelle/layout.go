@@ -14,9 +14,11 @@ import (
 // A workspace is planned before emission so package boundaries and references
 // are independent of the order in which Gazelle visits directories.
 type workspace struct {
-	perProject bool
-	rules      map[string][]*rule.Rule
-	exports    map[string][]string
+	perProject  bool
+	rules       map[string][]*rule.Rule
+	exports     map[string][]string
+	keptSources map[string]bool
+	contracts   map[string]string
 }
 
 func (w *workspace) pkg(file string) string {
@@ -42,46 +44,115 @@ func packageLabel(from, to, name string) string {
 	return "//" + to + ":" + name
 }
 
-func newWorkspace(projects []project, o options) (*workspace, error) {
-	w := &workspace{perProject: o.perProject, rules: map[string][]*rule.Rule{}, exports: map[string][]string{}}
-	// Each project and each directory supplying external inputs becomes a
-	// package. Keep nested sources local unless a BUILD file intervenes.
+func (r report) newWorkspace(projects []project, o options) (*workspace, error) {
+	w := &workspace{
+		perProject: o.perProject, rules: map[string][]*rule.Rule{}, exports: map[string][]string{},
+		keptSources: map[string]bool{}, contracts: map[string]string{},
+	}
+	// Record existing packages before adding any new shared-file packages.
+	// In particular, eng/BUILD may already export props/Common.props.
 	seen := map[string]bool{}
+	var shared []string
+	rootOwnsInputs := false
 	for _, p := range projects {
 		pkg := w.pkg(p.Path)
 		w.rules[pkg] = nil
-		for _, file := range slices.Concat(p.OwnedSources, p.SharedSources) {
-			dir := directory(file)
+		for _, file := range slices.Concat([]string{p.Path}, p.OwnedSources, p.SharedSources) {
 			if pkg != "" && !strings.HasPrefix(file, pkg+"/") {
-				w.rules[dir] = nil
-				continue
+				shared = append(shared, file)
 			}
-			for ; dir != pkg && !seen[dir] && o.hasPackage != nil; dir = directory(dir) {
+			for dir := directory(file); !seen[dir] && o.buildFile != nil; dir = directory(dir) {
 				seen[dir] = true
-				exists, err := o.hasPackage(dir)
+				f, err := o.buildFile(dir)
 				if err != nil {
 					return nil, err
 				}
-				if exists {
-					if !o.perProject {
-						return nil, fmt.Errorf("%s crosses package //%s; use # gazelle:msbuild_layout per_project or move the nested BUILD file", file, dir)
-					}
-					w.rules[dir] = nil
+				if f == nil {
+					continue
 				}
+				if !o.perProject && dir != "" {
+					return nil, fmt.Errorf("%s crosses package //%s; use # gazelle:msbuild_layout per_project or move the nested BUILD file", file, dir)
+				}
+				w.rules[dir] = nil
+				for _, r := range f.Rules {
+					if dir == "" && !slices.Contains(r.Comments(), marker) && r.Kind() != "msbuild_gazelle" && r.Kind() != "msbuild_nuget_package" {
+						rootOwnsInputs = true
+					}
+					w.recordKept(dir, r)
+				}
+			}
+		}
+	}
+	// Whole-rule keeps survive a narrower entry selection. Their labels
+	// still need exports, but they must not create new package boundaries.
+	if o.perProject && o.buildFile != nil {
+		for dir := range r.Directories {
+			if seen[dir] {
+				continue
+			}
+			f, err := o.buildFile(dir)
+			if err != nil {
+				return nil, err
+			}
+			if f != nil {
+				for _, old := range f.Rules {
+					if old.ShouldKeep() {
+						w.recordKept(dir, old)
+					}
+				}
+			}
+		}
+	}
+	// A root with handwritten rules can refer to any of its descendants,
+	// including through globs. Keep its existing package boundaries intact.
+	if !rootOwnsInputs {
+		slices.Sort(shared)
+		for _, file := range slices.Compact(shared) {
+			if w.owner(file) == "" {
+				w.rules[directory(file)] = nil
 			}
 		}
 	}
 	return w, nil
 }
 
-func (w *workspace) source(pkg, file string) string {
-	owner := w.pkg(file)
-	for owner != "" {
-		if _, ok := w.rules[owner]; ok {
-			break
-		}
-		owner = w.pkg(owner)
+func (w *workspace) recordKept(pkg string, r *rule.Rule) {
+	switch r.Kind() {
+	case "msbuild_library", "msbuild_binary", "msbuild_test":
+	default:
+		return
 	}
+	if c := r.AttrString("contract"); pkg != "" && c != "" && (r.ShouldKeep() || kept(r, "contract")) {
+		name := r.Name() + "_contract"
+		if c != ":"+name && c != name && c != "//"+pkg+":"+name {
+			w.contracts[pkg+":"+r.Name()] = c
+		}
+	}
+	for _, key := range []string{"srcs", "shared_srcs"} {
+		list, ok := r.Attr(key).(*bzl.ListExpr)
+		if !ok {
+			continue
+		}
+		all := r.ShouldKeep() || rule.ShouldKeep(list) || rule.ShouldKeep(&bzl.AssignExpr{Comments: *r.AttrComments(key)})
+		for _, item := range list.List {
+			if s, ok := item.(*bzl.StringExpr); ok && (all || rule.ShouldKeep(item)) {
+				w.keptSources[s.Value] = true
+			}
+		}
+	}
+}
+
+func (w *workspace) owner(file string) string {
+	for dir := w.pkg(file); dir != ""; dir = directory(dir) {
+		if _, ok := w.rules[dir]; ok {
+			return dir
+		}
+	}
+	return ""
+}
+
+func (w *workspace) source(pkg, file string) string {
+	owner := w.owner(file)
 	name := relative(owner, file)
 	if owner == pkg {
 		return name
@@ -122,40 +193,56 @@ func (w *workspace) emit(pkg string, f *rule.File) (language.GenerateResult, err
 		return result, err
 	}
 	if w.perProject && (f != nil || len(w.exports[pkg]) > 0) {
-		err = mergeExports(&result, f, w.exports[pkg])
+		err = mergeExports(&result, f, w.exports[pkg], w.keptSources)
 	}
 	return result, err
 }
 
 // exports_files has no name and uses a positional list. Gazelle's normal
 // named-attribute merger cannot distinguish it from a handwritten export.
-func mergeExports(result *language.GenerateResult, f *rule.File, files []string) error {
+func mergeExports(result *language.GenerateResult, f *rule.File, files []string, keptSources map[string]bool) error {
 	var generated *rule.Rule
 	manual := map[string]bool{}
+	dynamic := false
 	if f != nil {
 		for _, r := range f.Rules {
-			if r.Kind() != "exports_files" || len(r.Args()) != 1 {
+			if r.Kind() != "exports_files" {
 				continue
 			}
-			list, ok := r.Args()[0].(*bzl.ListExpr)
+			arg := r.Attr("srcs")
+			if len(r.Args()) > 0 {
+				arg = r.Args()[0]
+			}
+			list, ok := arg.(*bzl.ListExpr)
 			if !ok {
+				dynamic = true
 				continue
 			}
-			if slices.Contains(r.Comments(), marker) && !r.ShouldKeep() && !rule.ShouldKeep(list) {
+			if len(r.Args()) == 1 && slices.Contains(r.Comments(), marker) && !r.ShouldKeep() && !rule.ShouldKeep(list) {
 				if generated != nil {
 					return fmt.Errorf("multiple generated exports_files in %s", f.Path)
 				}
 				generated = r
+				for _, elem := range list.List {
+					if s, ok := elem.(*bzl.StringExpr); ok && keptSources["//"+f.Pkg+":"+s.Value] {
+						files = append(files, s.Value)
+					}
+				}
 				continue
 			}
 			for _, elem := range list.List {
 				if s, ok := elem.(*bzl.StringExpr); ok {
 					manual[s.Value] = true
+				} else {
+					dynamic = true
 				}
 			}
 		}
 	}
 	files = slices.DeleteFunc(slices.Clone(files), func(file string) bool { return manual[file] })
+	if dynamic && len(files) != 0 {
+		return fmt.Errorf("cannot determine which files are already exported by %s; use a literal list in exports_files", f.Path)
+	}
 	slices.Sort(files)
 	value := rule.ExprFromValue(slices.Compact(files))
 	if generated != nil {
