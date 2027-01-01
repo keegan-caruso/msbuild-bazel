@@ -291,7 +291,8 @@ internal static class GraphEvaluation
             project.GetPropertyValue("UsingMicrosoftTraversalSdk").Equals("true", StringComparison.OrdinalIgnoreCase);
         var noTargets = sdkNames.Contains("Microsoft.Build.NoTargets", StringComparer.Ordinal) &&
             project.GetPropertyValue("UsingMicrosoftNoTargetsSdk").Equals("true", StringComparison.OrdinalIgnoreCase);
-        var il = Path.GetExtension(path) == ".ilproj" && sdkNames.Contains("Microsoft.NET.Sdk.IL", StringComparer.Ordinal) &&
+        var extension = Path.GetExtension(path).ToLowerInvariant();
+        var il = extension == ".ilproj" && sdkNames.Contains("Microsoft.NET.Sdk.IL", StringComparer.Ordinal) &&
             project.GetPropertyValue("Language") == "IL";
         var cpp = CppHelperBinding.IsNativeProject(path);
         var cli = cpp && project.GetPropertyValue("CLRSupport") == "NetCore" && project.GetPropertyValue("ConfigurationType") == "DynamicLibrary";
@@ -306,7 +307,8 @@ internal static class GraphEvaluation
         var managed = il || sdkNames.Any(IsManagedSdk);
         var supportedSdks = sdkNames.All(name => IsManagedSdk(name) ||
             name is "Microsoft.Build.Traversal" or "Microsoft.Build.NoTargets" or "Microsoft.NET.Sdk.IL" or "Microsoft.DotNet.Arcade.Sdk");
-        if (!supportedSdks || (Path.GetExtension(path) == ".ilproj" && !il) || (Path.GetExtension(path) == ".proj" && !traversal && !noTargets) || (!traversal && !noTargets && !managed && !cpp) ||
+        if (!supportedSdks || (extension == ".ilproj" && !il) || (extension == ".proj" && !traversal && !noTargets) ||
+            (!traversal && !noTargets && !managed && !cpp) ||
             project.GetItems("Reference").Any(reference =>
             {
                 var value = reference.GetMetadataValue("HintPath");
