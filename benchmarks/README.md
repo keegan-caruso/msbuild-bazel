@@ -2,6 +2,8 @@
 
 Run benchmarks on Linux with fresh output directories. Historical measurements are preserved at [`bf9f3fed`](https://github.com/keegan-caruso/msbuild-bazel/blob/bf9f3fed/docs/performance.md).
 
+For Linux runtime edits, see [Compare native edit loops](../tests/source_sdk/native-metrics.md).
+
 ## Managed graph benchmarks
 
 Build standalone tools or pass `RULES_MSBUILD_GRAPHBUILD` / `RULES_MSBUILD_PROJECTSYNC`:
