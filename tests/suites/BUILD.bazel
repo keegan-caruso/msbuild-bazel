@@ -54,6 +54,7 @@ test_suite(
         ":managed_RuntimeLayouts",
         ":managed_SourceSdkArchiveTests",
         ":managed_ToolChecks",
+        ":managed_WorkerLayers",
         ":managed_WorkspaceInspection",
         ":toolchain_checks",
     ],

@@ -34,14 +34,6 @@ jq(
     visibility = ["//tests/suites:__pkg__"],
 )
 
-exports_files(
-    [
-        "glibc.py",
-        "worker_layer.py",
-    ],
-    visibility = ["//tests/suites:__pkg__"],
-)
-
 worker_packages()
 
 worker_configuration()

@@ -8,6 +8,7 @@ internal static class Program
     {
         var root = CliHost.CreateRoot("Prepare, assemble and verify source-built SDKs and runtimes.");
         SourceLayouts.AddCommands(root);
+        WorkerLayers.AddCommands(root);
         DistributionArchives.AddCommands(root);
 
         var prepareSdk = CliHost.CreateCommand("prepare-sdk", "Prepare source-built SDK archive inputs.", passthrough: true);

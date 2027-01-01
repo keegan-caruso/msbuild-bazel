@@ -11,6 +11,7 @@ _CASES = {
     "RuntimeRecipes": ["ProjectSync"],
     "PackageExtraction": ["ArtifactTools"],
     "SourceSdkArchiveTests": ["ArtifactTools", "SourceTools"],
+    "WorkerLayers": ["SourceTools"],
     "Coverage": ["ArtifactTools"],
     "CodeStyle": [],
     "NuGetUpdate": ["ProjectSync", "GraphBuild"],
