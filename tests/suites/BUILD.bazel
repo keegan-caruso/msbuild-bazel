@@ -278,8 +278,8 @@ sh_test(
     args = ["$(rootpath @test_dotnet//:dotnet)"],
     data = [
         "//containers:worker-manifest.json",
-        "//msbuild:debian-trixie.sha256",
         "//msbuild/private:sdk-doctor.sh",
+        "//msbuild/source_native:debian-trixie.sha256",
         "//msbuild/source_sdk:build-native.sh",
         "//msbuild/source_sdk:preflight.sh",
         "@test_dotnet//:dotnet",

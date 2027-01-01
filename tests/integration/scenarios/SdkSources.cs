@@ -47,7 +47,7 @@ internal sealed partial class Scenario
         Declare("sdk", $"version = \"{sdk}\", platforms = [\"{Rid}\"]");
         // Downloaded SDKs must work without source-worker prerequisites in the rules archive.
         var preflight = Path.Combine(Rules, "msbuild/source_sdk/preflight.sh");
-        var pin = Path.Combine(Rules, "msbuild/debian-trixie.sha256");
+        var pin = Path.Combine(Rules, "msbuild/source_native/debian-trixie.sha256");
         File.Move(preflight, preflight + ".unused");
         File.Move(pin, pin + ".unused");
         var old = Environment.GetEnvironmentVariable("RULES_MSBUILD_BAZEL");

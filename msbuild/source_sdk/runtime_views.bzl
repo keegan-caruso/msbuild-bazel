@@ -1,6 +1,6 @@
 """Framework-dependent execution views of the .NET 11 source runtime."""
 
-load("@msbuild_vmr_versions//:versions.bzl", _VERSION = "RUNTIME_VERSION")
+load("@msbuild_source_pins//:versions.bzl", _VERSION = "RUNTIME_VERSION")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_runtime")
 load("//msbuild/private:paths.bzl", "RUNTIME_TOOLCHAIN", "safe_relative_path")
 load("//msbuild/private:sdk_bootstrap.bzl", "sdk_runtime_toolchain")
@@ -189,7 +189,7 @@ def _views(name, layout, rid, native_libraries, framework_rule, library_rule, kw
                 "LD_LIBRARY_PATH": "",
             },
             target_compatible_with = constraints,
-            **kwargs,
+            **kwargs
         )
         sdk_runtime_toolchain(name = host + "_toolchain", runtime = ":" + host, **kwargs)
         native.toolchain(
@@ -197,7 +197,7 @@ def _views(name, layout, rid, native_libraries, framework_rule, library_rule, kw
             toolchain = ":" + host + "_toolchain",
             toolchain_type = RUNTIME_TOOLCHAIN,
             target_compatible_with = constraints,
-            **kwargs,
+            **kwargs
         )
     extension = ".so" if rid.startswith("linux-") else ".dylib"
     for library in native_libraries:

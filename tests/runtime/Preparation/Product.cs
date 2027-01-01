@@ -6,7 +6,7 @@ internal static partial class Preparation
 {
     const string Shared = "shared/Microsoft.NETCore.App/" + RuntimeVersion;
     const string HostFxr = "host/fxr/" + RuntimeVersion + "/libhostfxr.so";
-    static string WorkerPin => File.ReadAllText(Combine(Root, "msbuild/debian-trixie.sha256")).Trim();
+    static string WorkerPin => File.ReadAllText(Combine(Root, "msbuild/source_native/debian-trixie.sha256")).Trim();
     static string Example => Combine(Root, "examples/source-runtime-app");
 
     static string[] WriteAppGraph(string root, string sdk)

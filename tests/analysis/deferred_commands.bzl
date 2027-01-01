@@ -146,7 +146,7 @@ def _vmr_args(env, targets):
     env.expect.that_collection(inputs).not_contains("tests/analysis/shared/Microsoft.NETCore.App/mock")
     env.expect.that_collection(inputs).not_contains("tests/analysis/sdk.txt")
     workers = [path for path in inputs if path.endswith("msbuild/source_native/build.sh")]
-    pins = [path for path in inputs if path.endswith("msbuild/debian-trixie.sha256")]
+    pins = [path for path in inputs if path.endswith("msbuild/source_native/debian-trixie.sha256")]
     stages = [path for path in inputs if path.endswith("/compiler.sh")]
     for files in [workers, pins, stages]:
         env.expect.that_int(len(files)).equals(1)

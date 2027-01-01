@@ -19,7 +19,7 @@ internal sealed partial class RuntimeSetup
     JsonObject? Saved;
     string Version => Env("USE_BAZEL_VERSION") ?? File.ReadAllText(Combine(Root, ".bazelversion")).Trim();
     string ManifestPath { get; init; } = "/etc/rules-msbuild-toolchain.json";
-    string WorkerPin => File.ReadAllText(Combine(Root, "msbuild/debian-trixie.sha256")).Trim();
+    string WorkerPin => File.ReadAllText(Combine(Root, "msbuild/source_native/debian-trixie.sha256")).Trim();
     string MemoryPath { get; init; } = "/proc/meminfo";
     Func<string, long> FreeSpace { get; init; } = path => new DriveInfo(path).AvailableFreeSpace;
     long MemoryKiB => File.ReadLines(MemoryPath)

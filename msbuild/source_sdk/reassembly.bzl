@@ -1,6 +1,6 @@
 """Verify and stage native products for framework-dependent VMR execution."""
 
-load("@msbuild_vmr_versions//:versions.bzl", "RUNTIME_VERSION", "SDK_VERSION", "VMR_REVISION")
+load("@msbuild_source_pins//:versions.bzl", "RUNTIME_VERSION", "SDK_VERSION", "VMR_REVISION")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_layout_info")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
@@ -73,7 +73,7 @@ def native_sdk_baseline(name, archive, sha256, rid, **kwargs):
         sha256 = sha256,
         rid = rid,
         exec_compatible_with = worker_constraints("source_build", rid),
-        **kwargs,
+        **kwargs
     )
 
 # Output group names match native_runtime. The second list covers runtime roots.
@@ -323,7 +323,7 @@ def _replay(name, prepare, rid, replacement, component):
         prepare = prepare,
         replacement = replacement,
         overlay_name = "trace.c" if host else "pal_time.c",
-        versions = Label("@msbuild_vmr_versions//:system-native.sh") if host else None,
+        versions = Label("@msbuild_source_pins//:system-native.sh") if host else None,
         exec_compatible_with = worker_constraints("native_runtime", rid),
         tags = ["manual"],
     )
@@ -333,7 +333,7 @@ def _replay(name, prepare, rid, replacement, component):
         native_runtime(
             name = name + "_" + kind,
             rid = rid,
-            script = Label(":corehost.sh") if host else Label("@msbuild_vmr_versions//:system-native.sh"),
+            script = Label(":corehost.sh") if host else Label("@msbuild_source_pins//:system-native.sh"),
             source_archive = ":" + archive,
             products = {
                 "muxer": "dotnet",
@@ -378,5 +378,5 @@ def native_runtime_candidate(name, sdk, controller, rid, component, baseline, ed
         controller = controller,
         revision = VMR_REVISION,
         exec_compatible_with = SDK_PLATFORMS[rid],
-        **kwargs,
+        **kwargs
     )

@@ -26,7 +26,7 @@ case ${SDK_HOST_CAS:-0} in
         ;;
     *) echo 'SDK_HOST_CAS must be 0 or 1' >&2; exit 1 ;;
 esac
-lock=$(cat "$dir/../../../msbuild/debian-trixie.sha256")
+lock=$(cat "$dir/../../../msbuild/source_native/debian-trixie.sha256")
 [[ $lock =~ ^[0-9a-f]{64}$ ]]
 id=$(docker image inspect --format '{{.Id}}' "$image")
 arch=$(docker image inspect --format '{{.Architecture}}' "$id")

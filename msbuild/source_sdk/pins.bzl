@@ -1,6 +1,11 @@
-"""Expose the signed source pin to analysis without copying version literals."""
+"""Expose the worker digest and signed source versions to source rules."""
 
-def _versions(ctx):
+def _source_pins(ctx):
+    digest = ctx.read(Label("//msbuild/source_native:debian-trixie.sha256")).strip()
+    if len(digest) != 64 or digest.strip("0123456789abcdef"):
+        fail("Expected a SHA-256 pin for the Debian worker")
+    ctx.file("lock.bzl", "LOCK_SHA256 = %s\n" % repr(digest))
+
     pin = json.decode(ctx.read(Label(":pin-linux-11.json")))
     release = pin["releaseManifest"]
     scripts = ["system-native.sh", "native-smoke.sh"]
@@ -16,4 +21,4 @@ RUNTIME_VERSION = %s
 VMR_REVISION = %s
 """ % (repr(release["sdkVersion"]), repr(release["runtimeVersion"]), repr(pin["sourceRevision"])))
 
-vmr_versions = repository_rule(implementation = _versions)
+source_pins = repository_rule(implementation = _source_pins)
