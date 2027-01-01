@@ -146,6 +146,7 @@ UNIX_CASES = {
     "package_sdks": {},
     "project_groups": {},
     "providers": dict(data = ["fixtures/providers/consumer.bzl"]),
+    "runtime_views": dict(platforms = UNIX),
     "solutions": dict(platforms = UNIX),
     "source_globs": {},
     "source_sdk": dict(data = ["source_sdk_progress.sh", "sdk_doctor_fixture.sh"]),
