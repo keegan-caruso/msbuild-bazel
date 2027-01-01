@@ -6,6 +6,7 @@ internal sealed partial class Qualification
     {
         using var temp = new TemporaryDirectory("sdk-qualification-");
         string root = Resolved(temp.FullName);
+        TestReadOnlyOutputs(root);
         TestLogs(root);
         TestNativeProbes(root);
         TestNativeMetrics(root);
@@ -16,6 +17,30 @@ internal sealed partial class Qualification
         TestRecovery(root);
         TestScenarios(root);
         Console.WriteLine("PASS source SDK qualification controls");
+    }
+
+    private static void TestReadOnlyOutputs(string root)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var external = Directory.CreateDirectory(Combine(root, "outside"));
+        var original = external.UnixFileMode;
+        external.UnixFileMode &= ~UnixFileMode.UserWrite;
+        try
+        {
+            string path;
+            using (var output = new TemporaryDirectory("readonly-"))
+            {
+                path = output.FullName;
+                var tree = Directory.CreateDirectory(Combine(output.Subdirectory("sdk"), "nested"));
+                Directory.CreateSymbolicLink(Combine(tree.FullName, "link"), external.FullName);
+                File.WriteAllText(Combine(tree.FullName, "file"), "data");
+                tree.UnixFileMode &= ~UnixFileMode.UserWrite;
+            }
+            external.Refresh();
+            Require(!Directory.Exists(path) && external.UnixFileMode == (original & ~UnixFileMode.UserWrite),
+                "Output cleanup left files or changed the symlink target");
+        }
+        finally { external.UnixFileMode = original; }
     }
 
     private static void TestNativeProbes(string root)

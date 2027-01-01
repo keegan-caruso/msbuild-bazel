@@ -3,7 +3,27 @@ internal sealed class TemporaryDirectory(string prefix = "") : IDisposable
     readonly DirectoryInfo directory = Directory.CreateTempSubdirectory(prefix);
     public string FullName => directory.FullName;
     public string Subdirectory(string name) => directory.CreateSubdirectory(name).FullName;
-    public void Dispose() => directory.Delete(true);
+    public void Dispose()
+    {
+        try { directory.Delete(true); }
+        catch (UnauthorizedAccessException) when (!OperatingSystem.IsWindows())
+        {
+            // Bazel materializes read-only output trees. Unlinking needs write access
+            // to their directories, never to shared files or symlink destinations.
+            var options = new EnumerationOptions
+            {
+                AttributesToSkip = FileAttributes.ReparsePoint,
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = false,
+            };
+            foreach (var child in directory.EnumerateDirectories("*", options).Prepend(directory))
+            {
+                if ((child.UnixFileMode & UnixFileMode.UserWrite) == 0)
+                    child.UnixFileMode |= UnixFileMode.UserWrite;
+            }
+            directory.Delete(true);
+        }
+    }
 }
 
 internal static class SafePaths
