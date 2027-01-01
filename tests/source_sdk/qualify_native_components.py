@@ -1,6 +1,7 @@
 """Check a paired native component build and its effect on VMR runtime loading."""
 
 import argparse
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,27 @@ import re
 import shutil
 import subprocess
 import tarfile
+
+
+@contextmanager
+def selected_edit(component):
+    # Object qualification finishes with a revert. Temporarily reapply its
+    # recorded edit only to a disposable fixture still matching that revert.
+    unit = {"jit": "abi.cpp", "coreclr": "array.cpp"}[component]
+    package = Path(component + "_probe")
+    selected = package / unit
+    evidence = package / "evidence"
+    expected, = json.loads((evidence / "edited.sha256.json").read_text())
+    original = (Path("bazel-bin") / package / (component + "_objects") / "original" / unit).read_bytes()
+    edited = (evidence / "edited.cpp").read_bytes()
+    if selected.is_symlink() or selected.read_bytes() != original or original == edited:
+        raise ValueError(f"Expected reverted {selected} from the object probe")
+    selected.write_bytes(edited)
+    try:
+        yield expected
+    finally:
+        if selected.read_bytes() == edited:
+            selected.write_bytes(original)
 
 
 def declaration(producer, component, rid, baseline):
@@ -74,7 +96,13 @@ def main():
         if original.count(b"Tracing enabled @") != 1:
             raise ValueError("Missing trace.c probe point")
         change.write_bytes(original.replace(b"Tracing enabled @", b"RBE04 tracing enabled @"))
-    build("check")
+        build("check")
+    else:
+        with selected_edit(args.component) as digest:
+            build("check")
+            library = "libclrjit.so" if args.component == "jit" else "libcoreclr.so"
+            if f"{digest}  shared/Microsoft.NETCore.App/11.0.1/{library}" not in (output / "check.txt").read_text().splitlines():
+                raise ValueError(f"Runtime {library} differs from the independent edit")
     shutil.copyfile(output / "check.txt", evidence / "check.txt")
     print((output / "check.txt").read_text().strip())
 

@@ -63,13 +63,16 @@ types and installer paths before exposing a runtime directory.
 
 | Component | Required native output groups | Reassembled roots |
 | --- | --- | --- |
-| `system_native` | `system_native`, `system_native_static` | shared, packs |
+| `system_native` | `system_native`, `system_native_static` | shared |
 | `jit` | `jit` | shared |
 | `coreclr` | `coreclr` | shared |
 | `fxr` | `fxr` | host |
 | `policy` | `policy` | shared |
 | `muxer` | `muxer` | dotnet |
 | `host` | `muxer`, `fxr`, `policy` | dotnet, host, shared |
+
+The optional diagnostic output group restores the installer packs and links
+after staging the runtime. Framework-dependent tests skip this step.
 
 ```starlark
 load("@rules_msbuild//msbuild/source_sdk:reassembly.bzl", "native_runtime_candidate")
@@ -88,7 +91,57 @@ native_runtime_candidate(
 Use the complete VMR for edits spanning multiple components or requiring
 regenerated managed code, including ReadyToRun images.
 
+### Qualify native component edits
+
+Run these probes in a fresh [source SDK consumer](../../examples/source-sdk-app/README.md)
+with `components = True` and the matching Debian 13 worker. Use
+`linux-x64` with `source_build_x64_platform`, or `linux-arm64` with
+`source_build_platform`. Set `repo` to the rules checkout. The host probe
+rebuilds the muxer, hostfxr and hostpolicy with a controlled change to
+`hostmisc/trace.c`. It runs the original C# compiler with the edited runtime
+and checks the loader trace with ReadyToRun disabled.
+
+```sh
+python3 "$repo/tests/source_sdk/qualify_native_components.py" dotnet host
+```
+
+For `jit` or `coreclr`, first run the matching object qualification in the
+same disposable consumer. Replace `host` above with the component name.
+The probe temporarily reapplies the recorded source edit, checks the loaded
+runtime against the independent edited digest, and restores the original
+source. Logs and checksums are in `verify_<component>/evidence`.
+
+To reuse a verified installer, place its archive beside the consumer's
+`BUILD.bazel` and declare a target there. Pass `--baseline=//:baseline` to
+the component or installer probe. The signed VMR inputs still come from the
+source SDK producer.
+
+```starlark
+load("@rules_msbuild//msbuild/source_sdk:reassembly.bzl", "native_sdk_baseline")
+
+native_sdk_baseline(
+    name = "baseline",
+    archive = "sdk.tar.gz",
+    sha256 = "REPLACE_WITH_VERIFIED_INSTALLER_SHA256",
+    rid = "linux-arm64",
+    visibility = ["//visibility:public"],
+)
+```
+
 ### Compare a System.Native edit against a clean rebuild
+
+For an automated check in the same kind of disposable consumer, run
+
+```sh
+python3 "$repo/tests/source_sdk/qualify_native_installer.py" dotnet
+```
+
+The probe runs `prepare`, `candidate`, `relinked`, `fresh` and `compare`
+sequentially, with a two-hour timeout per Bazel invocation. To run one phase
+at a time, pass `--phase=<name>` in that order. Keep the same output base and
+options across phases. Without a verified baseline, budget for three SDK
+builds, including the original installer. Evidence is in
+`installer_probe/evidence`.
 
 The following manual check requires a component producer. Use the same
 `pal_time.c` edit as the runtime target. It builds the edited VMR twice.
