@@ -20,6 +20,7 @@ def trace(phase, runner):
     kinds = ["SourceSdkNativeEdit", "SourceRuntimeLayout"]
     if edited:
         kinds += ["RuntimeNativeCompile"] * 2 + ["RuntimeNativeLink", "RuntimeNativeArchive"]
+        kinds += ["SourceRuntimeFramework", "SourceRuntimeLibrary"] * 2
     else:
         kinds += ["MSBuildGraph"]
     fields = dict(runner=runner, cacheHit=phase == "recover")
@@ -62,12 +63,15 @@ class RuntimeViewsTests(unittest.TestCase):
         rows = trace("edit", "linux-sandbox")
         check_spawns(rows, "edit", remote=False)
         check_spawns([], "noop", remote=False)
-        for kind in ["MSBuildGraph", "RuntimeNativeCompile", "TestRunner"]:
+        for kind in ["MSBuildGraph", "RuntimeNativeCompile", "RuntimeNative", "SourceSdkBuild", "TestRunner"]:
             extra = rows[0] | dict(mnemonic=kind, targetLabel="//native_probe:control",
                                    inputs=[{"path": RUNFILES["control"][0]}])
             with self.assertRaises(ValueError):
                 check_spawns([*rows, extra], "edit", remote=False)
         with self.assertRaises(ValueError):
             check_spawns(rows[1:], "edit", remote=False)
+        core = next(row for row in rows if row["targetLabel"] == "//native_probe:core")
+        with self.assertRaises(ValueError):
+            check_spawns([*rows, core], "edit", remote=False)
         with self.assertRaises(ValueError):
             check_spawns(rows, "noop", remote=False)

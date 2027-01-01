@@ -37,7 +37,7 @@ def check_spawns(rows, phase, remote):
     recover = phase == "recover"
     runner = "remote cache hit" if recover else "remote" if remote else "linux-sandbox"
     counts = Counter()
-    tested = set()
+    tested = Counter()
     failures = []
     for row in rows:
         kind = row["mnemonic"]
@@ -53,13 +53,14 @@ def check_spawns(rows, phase, remote):
         if kind == "TestRunner":
             name = row["targetLabel"].split(":")[-1]
             paths = [f["path"] for f in row["inputs"] if ".runfiles/" in f["path"]]
-            if paths:  # Exclude Bazel's separate XML generation spawn.
-                if phase != "missing":
-                    check_inputs(name, paths)
-                tested.add(name)
+            if not paths and row.get("commandArgs", [""])[0].endswith("/generate-xml.sh"):
+                continue
+            if phase != "missing":
+                check_inputs(name, paths)
+            tested[name] += 1
     print(phase, runner, dict(counts), sorted(tested), flush=True)
     if phase == "missing":
-        if failures != [("TestRunner", "//native_probe:missing", 1)] or tested != {"missing"}:
+        if failures != [("TestRunner", "//native_probe:missing", 1)] or tested != Counter(missing=1):
             raise ValueError("Expected only the missing-library test to fail")
         return
     if failures:
@@ -73,16 +74,20 @@ def check_spawns(rows, phase, remote):
             raise ValueError("Expected a fresh source projection")
         return
     edited = phase == "edit"
-    if tested != (AFFECTED if edited else TESTS):
-        raise ValueError(f"{phase}: unexpected tests {sorted(tested)}")
+    if tested != Counter(AFFECTED if edited else TESTS):
+        raise ValueError(f"{phase}: unexpected test counts {tested}")
     if counts["MSBuildGraph"] != (0 if edited else 1):
         raise ValueError(f"{phase}: unexpected managed compilation")
     if counts["SourceSdkNativeEdit"] != 1 or counts["SourceRuntimeLayout"] != 1:
         raise ValueError(f"{phase}: missing reassembly")
-    if edited and (counts["SourceSdkNativeBase"] or counts["RuntimeNativeConfigure"] or
-                   counts["RuntimeNativeCompile"] != 2 or counts["RuntimeNativeArchive"] != 1 or
-                   counts["RuntimeNativeLink"] != 1):
-        raise ValueError("Unexpected native rebuild")
+    if edited:
+        # TestRunner can also include separate XML generation spawns.
+        del counts["TestRunner"]
+        expected = Counter(RuntimeNativeCompile=2, RuntimeNativeArchive=1, RuntimeNativeLink=1,
+                           SourceSdkNativeEdit=1, SourceRuntimeLayout=1,
+                           SourceRuntimeFramework=2, SourceRuntimeLibrary=2)
+        if counts != expected:
+            raise ValueError(f"Unexpected edit actions: {counts}")
 
 
 def options(args, phase):
