@@ -1,45 +1,21 @@
-using System.Text.Json;
-
 namespace RulesMSBuild.GraphBuild;
 
 // Transfer the three SDK build inputs and any restored packages. Diagnostic
 // files include machine-local hashes and are never consumed by these builds.
 internal static class PartitionRestore
 {
-    private const string LibraryMarker = "managed-libraries";
-    private const string GroupFallback = "restore-in-build.json";
-    private const string PackageSource = ".package-source";
-
-    internal static void Create(GraphContract contract, string root, string sdk, string output, bool singleNode, bool scopedRestore, bool required)
+    internal static void Create(GraphContract contract, string root, string sdk, string output, bool singleNode, bool scopedRestore)
     {
-        if (contract.GroupRestoreEligible == false)
-        {
-            WriteGroupFallback(root, output, null, required);
-            return;
-        }
-        Validate(contract);
-        var archiveDigests = contract.GroupRestoreEligible == true && contract.PackageDigests is { Length: > 0 }
-            ? SourceArchives(root).ToDictionary(path => path, ContractFiles.Digest, StringComparer.Ordinal)
-            : null;
-        Restore.Run(contract, root, sdk, singleNode, packageContentDigests: archiveDigests);
+        Validate(contract, scopedRestore);
+        Restore.Run(contract, root, sdk, singleNode);
         var paths = new RestorePaths(root, sdk);
-        if (contract.PackageDigests is { Length: > 0 })
+        if (contract.RestorePlan != RestoreAssets.ProjectOnly)
         {
-            var packages = Path.Combine(root, ".nuget");
-            var files = PackageFiles(root, Directory.Exists(packages) ? [packages] : []);
-            var selected = LibraryAssets.Select(contract.Projects.Keys, root, files);
-            if (selected is null && contract.GroupRestoreEligible == true)
+            var files = LibraryAssets.PackageFiles(root).Order(StringComparer.Ordinal).ToArray();
+            if (contract.RestorePlan == RestoreAssets.ManagedLibraries)
             {
-                WriteGroupFallback(root, output, archiveDigests, required);
-                return;
-            }
-            if (scopedRestore && selected is null)
-            {
-                throw new InvalidDataException("Partitioned package builds require plain managed library assets. Use whole-graph Build.");
-            }
-            if (selected is not null)
-            {
-                File.WriteAllBytes(Path.Combine(output, LibraryMarker), []);
+                var selected = LibraryAssets.Select(contract.Projects.Keys, root, files)
+                    ?? throw new InvalidDataException("Restore assets no longer match the managed library plan. Rerun sync.");
                 files = files.Where(relative => LibraryAssets.Keep(relative, selected)).ToArray();
             }
             TransferPackages(files, root, output, paths.Capture);
@@ -50,75 +26,18 @@ internal static class PartitionRestore
         }
     }
 
-    private static string[] SourceArchives(string root)
-    {
-        var source = Path.Combine(root, PackageSource);
-        return Directory.Exists(source) ? Directory.GetFiles(source, "*.nupkg") : [];
-    }
-
-    private static void WriteGroupFallback(string root, string output, IReadOnlyDictionary<string, string>? archiveDigests, bool required)
-    {
-        if (required)
-        {
-            throw new InvalidDataException("cache_restore is not supported for this synchronized graph. Omit cache_restore to restore during Build.");
-        }
-        var verified = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        Directory.CreateDirectory(output);
-        foreach (var source in SourceArchives(root))
-        {
-            var name = Path.GetFileName(source);
-            var directory = Directory.CreateDirectory(Path.Combine(output, PackageSource)).FullName;
-            File.Copy(source, Path.Combine(directory, name));
-            if (archiveDigests?.TryGetValue(source, out var digest) == true)
-            {
-                verified.Add(name, digest);
-            }
-        }
-        File.WriteAllText(Path.Combine(output, GroupFallback), JsonSerializer.Serialize(verified));
-    }
-
-    internal static Dictionary<string, string>? StageGroupFallback(GraphContract contract, string assets, string root)
-    {
-        var receipt = Path.Combine(assets, GroupFallback);
-        if (contract.GroupRestoreEligible is null || !File.Exists(receipt))
-        {
-            return null;
-        }
-        var recorded = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(receipt)) ??
-            throw new InvalidDataException("Missing group Restore fallback receipt");
-        var verified = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var source in SourceArchives(assets))
-        {
-            var name = Path.GetFileName(source);
-            var directory = Directory.CreateDirectory(Path.Combine(root, PackageSource)).FullName;
-            var destination = Path.Combine(directory, name);
-            File.Copy(source, destination);
-            if (recorded.TryGetValue(name, out var digest))
-            {
-                verified.Add(destination, digest);
-            }
-        }
-        return verified;
-    }
-
     internal static GraphContract Apply(GraphContract contract, string root, string sdk, string assets, InputLinks? links)
     {
-        Validate(contract);
+        var scoped = contract.ExternalProjects is not null && contract.PartitionReferences is not null;
+        Validate(contract, scoped);
         var paths = new RestorePaths(root, sdk);
         foreach (var (local, portable) in ProjectAssets(contract, new(root, sdk, links), assets))
         {
             paths.Apply(portable, local);
         }
-        if (contract.PackageDigests is not { Length: > 0 })
+        if (contract.RestorePlan == RestoreAssets.ProjectOnly)
         {
             return contract;
-        }
-        // Coordinated projections use the complete portable package store.
-        // Only scoped package partitions require the library-only index.
-        var scoped = contract.ExternalProjects is not null && contract.PartitionReferences is not null;
-        if (scoped && !File.Exists(Path.Combine(assets, LibraryMarker)))
-        {
-            throw new InvalidDataException("Partitioned package builds require plain managed library assets. Use whole-graph Build.");
         }
         var packageRoot = Path.Combine(assets, ".nuget");
         // Standalone execution may see other groups' files. Read only owned package roots.
@@ -127,29 +46,34 @@ internal static class PartitionRestore
                 .SelectMany(project => NuGetLocks.PackagePaths(Path.Combine(root, project))).Distinct(StringComparer.Ordinal)
                 .Select(path => Path.Combine(packageRoot, path))
             : Directory.Exists(packageRoot) ? [packageRoot] : Array.Empty<string>();
-        var packages = PackageFiles(assets, directories);
-        TransferPackages(packages, assets, root, paths.Apply, File.Exists(Path.Combine(assets, LibraryMarker)) ? links : null);
+        var packages = directories.SelectMany(directory => Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+            .Select(file => RelativePathComponents.LogicalRelative(assets, file)).Order(StringComparer.Ordinal).ToArray();
+        TransferPackages(packages, assets, root, paths.Apply, contract.RestorePlan == RestoreAssets.ManagedLibraries ? links : null);
         return contract with
         {
             SharedInputs = contract.SharedInputs.Concat(packages).ToArray()
         };
     }
 
-    private static void Validate(GraphContract contract)
+    private static void Validate(GraphContract contract, bool scoped)
     {
-        var eligible = contract.GroupRestoreEligible != false && (contract.GroupRestoreEligible == true || contract.PackageDigests is { Length: > 0 }
+        if (contract.GroupRestoreEligible == false)
+        {
+            throw new InvalidDataException("cache_restore is not supported for this synchronized graph. Set cache_restore = False to restore during Build.");
+        }
+        if (contract.RestorePlan == RestoreAssets.PackageStore && (scoped || contract.GroupRestoreEligible == true))
+        {
+            throw new InvalidDataException("Partitioned package builds require plain managed library assets. Use whole-graph Build.");
+        }
+        var eligible = contract.GroupRestoreEligible == true || contract.PackageDigests is { Length: > 0 }
             ? contract.DefinitionDigests is { Count: > 0 }
-            : contract.StaticGraphRestoreEligible);
+            : contract.StaticGraphRestoreEligible;
         if (!eligible || OperatingSystem.IsWindows() || contract.Restore is not null ||
             contract.EntryProperties?.Count > 0 || contract.ToolProperties?.Count > 0)
         {
             throw new InvalidDataException("Portable Restore requires synchronized SDK projects");
         }
     }
-
-    private static string[] PackageFiles(string source, IEnumerable<string> directories) =>
-        directories.SelectMany(directory => Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
-            .Select(file => RelativePathComponents.LogicalRelative(source, file)).Order(StringComparer.Ordinal).ToArray();
 
     private static void TransferPackages(string[] files, string source, string destination,
         Action<string, string> relocate, InputLinks? links = null)

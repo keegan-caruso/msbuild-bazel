@@ -36,6 +36,13 @@ def _unified_cache_restore_package_free(env, targets):
     for target, mode in [(targets.restore, "create"), (targets.app, "apply")]:
         env.expect.that_str(request(target, ".graph-request.json")["partitionRestore"]).equals(mode)
 
+def _windows_inline(env, targets):
+    env.expect.that_collection(action_names(targets.restore)).not_contains("MSBuildGraphRestore")
+    for target in [targets.app, targets.lib]:
+        build = request(target, ".graph-request.json")
+        env.expect.that_bool(build["prepared"] == None and build["partitionRestore"] == None).equals(True)
+        assert_inputs(env, target, ["tests/analysis/fixture.nupkg"])
+
 def _independent_partition(env, targets):
     assert_inputs(env, targets.restore, ["tests/analysis/App.csproj", "tests/analysis/sdk.txt"], ["tests/analysis/Source.cs"], "MSBuildGraphRestore")
     assert_inputs(env, targets.app, ["tests/analysis/Source.cs", "tests/analysis/sdk.txt"])
@@ -55,7 +62,7 @@ def _locked_inputs(env, targets):
     for target, expected in [(targets.app, ["app/obj", ".nuget/fixture/1.0.0"]), (targets.lib, ["lib/obj"])]:
         inputs = paths(action(target).inputs)
         env.expect.that_collection(inputs).not_contains("tests/analysis/fixture.nupkg")
-        env.expect.that_collection([path.removeprefix(prefix) for path in inputs if path.startswith(prefix)]).contains_exactly(expected + ["managed-libraries"])
+        env.expect.that_collection([path.removeprefix(prefix) for path in inputs if path.startswith(prefix)]).contains_exactly(expected)
 
 def _external_projects(env, targets):
     base = "tests/analysis/"
@@ -218,6 +225,15 @@ def partitions_tests(name, common):
     msbuild_graph_runner(name = "osx_runner", tags = ["manual"])
     partitioned = dict(boundary, source_root = "", partitions = groups, split_outputs = False)
     cached = dict(partitioned, cache_restore = True)
+    msbuild_graph_generated(name = "missing_sandbox_sdk", sandbox_inputs = True, **partitioned)
+    failure_test(name + "_missing_sandbox_sdk", ":missing_sandbox_sdk__lib", "sandbox_inputs requires a graph runner providing RunnerSdkInfo")
+    msbuild_graph_generated(name = "windows_locked", cache_restore = None, package_lock = ":package_lock", **partitioned)
+    analysis_test(
+        name = name + "_windows_inline",
+        targets = {"restore": ":windows_locked_restore", "app": ":windows_locked__app", "lib": ":windows_locked__lib"},
+        config_settings = platform_config(":native_launcher_windows", toolchains = [":restore_windows_toolchain"]),
+        impl = _windows_inline,
+    )
     msbuild_graph_generated(name = "auto_sandbox_graph", automatic_sandbox_inputs = True, **dict(cached, runner = ":osx_runner"))
     analysis_test(name = name + "_sandbox_inputs_default_staged", target = ":auto_sandbox_graph__app", impl = lambda env, target: _sandbox_inputs_flag(env, target, False))
 
@@ -312,7 +328,6 @@ def partitions_tests(name, common):
     for case, projects in {
         "duplicate": ["app/App.csproj", "app/Other.csproj"],
         "nested": ["app/obj/generated/Other.csproj", "app/App.csproj"],
-        "marker": ["managed-libraries/App.csproj"],
         "packages": [".nuget/pkg/1/App.csproj"],
     }.items():
         target = "overlap_" + case
@@ -404,6 +419,9 @@ def partitions_tests(name, common):
         "Entry": "App.csproj",
         "Entries": ["App.csproj"],
         "SdkVersion": "11.0.101",
+        "RestorePlan": "ProjectOnly",
+        "RestoreLockedMode": [],
+        "ExecutionEngine": "InProcess",
         "Properties": {"Configuration": "Release"},
         "SharedInputs": [],
         "DefinitionDigests": {"App.csproj": "0" * 64, "Library.csproj": "1" * 64},

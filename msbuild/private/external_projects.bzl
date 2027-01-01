@@ -405,13 +405,14 @@ def _group_selection_contract(ctx, info):
     _select_contract_action(ctx, info.contract_file, plan, [contract])
     return contract
 
-def select_projects(ctx, graphs, tc, group = None):
+def select_projects(ctx, graphs, tc, restore_mode, group = None):
     """Bind reachable producer products and project the synchronized contract.
 
     Args:
       ctx: Graph action context.
       graphs: External MSBuildGraphInfo providers.
       tc: Execution toolchain.
+      restore_mode: Resolved execution-platform Restore strategy.
       group: Optional resolved group contract metadata.
 
     Returns:
@@ -426,10 +427,10 @@ def select_projects(ctx, graphs, tc, group = None):
         return None
     batch = ctx.attr.partition_contracts[PartitionContractsInfo] if ctx.attr.partition_contracts else None
     coordinated = batch and batch.coordinated
-    if not ctx.attr.split_outputs or (ctx.attr.target != "Build" and not coordinated) or ctx.attr.restore or ctx.attr.retain_intermediates:
+    if not ctx.attr.split_outputs or (ctx.attr.target != "Build" and not coordinated) or restore_mode == "prepared" or ctx.attr.retain_intermediates:
         fail("Project selection requires split_outputs on Build with fresh Restore and no intermediate export")
-    mapped_sources = ctx.attr.cache_restore and not ctx.attr.package_lock and not tc.is_windows
-    if ctx.attr.bindings or (ctx.attr.input_paths and not mapped_sources) or ctx.attr.packages or (ctx.attr.package_lock and not ctx.attr.cache_restore and not coordinated):
+    mapped_sources = restore_mode == "partition_shared"
+    if ctx.attr.bindings or (ctx.attr.input_paths and not mapped_sources) or ctx.attr.packages or (ctx.attr.package_lock and restore_mode != "partition_cached" and not coordinated and not (tc.is_windows and batch)):
         fail("Project selection requires plain synchronized SDK projects")
 
     target = (getattr(ctx.attr, "restore_partition", None) or ctx.label.name) if batch else None
