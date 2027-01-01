@@ -18,18 +18,25 @@ Other subcommands: `inventory`, `bootstrap`, `compare`. To run the 73-project `s
 
 ## Experimental native runtime & object probes
 
-Run from a fresh disposable copy of [examples/source-sdk-app](../../examples/source-sdk-app/README.md) on the matching Debian 13 x64 or ARM64 worker with `$repo` pointing to this checkout (pass the SDK repo name without `@`, e.g. `dotnet`; scripts honor `RULES_MSBUILD_BAZELISK` and save logs/digests under `<probe>/evidence`).
+Run from a fresh disposable copy of [examples/source-sdk-app](../../examples/source-sdk-app/README.md) on the matching Debian 13 x64 or ARM64 worker with `$repo` pointing to this checkout (pass the SDK repo name without `@`, e.g. `dotnet`; the driver honors `RULES_MSBUILD_BAZELISK` and saves logs/digests under `<probe>/evidence`).
 
-| Script (`tests/source_sdk/`) | Purpose |
+Pass each command below to the managed driver. For example, to check the JIT from the consumer directory, run
+
+```bash
+driver=(bash "$repo/scripts/managed.sh" tests/source_sdk/Qualification/Qualification.csproj)
+"${driver[@]}" coreclr-objects dotnet jit
+```
+
+| Driver arguments | Purpose |
 | --- | --- |
-| `qualify_native_objects.py dotnet` | Per-TU `System.Native` (`pal_time.c`) edit/revert vs independent CMake builds (zero no-op actions) |
-| `qualify_coreclr_objects.py dotnet jit\|coreclr` | Per-TU `libclrjit.so` (`jit/abi.cpp`) or `libcoreclr.so` (`vm/array.cpp`) edit/revert vs independent Ninja builds |
-| `qualify_native_components.py dotnet host\|jit\|coreclr [--baseline=//:baseline]` | Reassembles native component into runtime via `native_runtime_candidate` and verifies loaded runtime digest |
-| `qualify_runtime_views.py seed\|recover dotnet --cache "$cache" [--layout //:baseline] [--executor "$exec"]` | Verifies selective test reruns (`source_runtime_views`) and read-only cache recovery (stop workers before `recover`; add `--remote-download-regex '.*/baseline/.*'` on remote seeds) |
-| `qualify_native_installer.py dotnet [--baseline=//:baseline] [--phase=...]` | Compares `System.Native` edit against a clean VMR rebuild (`system_native_parity`); four products retain static code (`singlefilehost`, `ilc`, `libaspnetcoretools.so`, `libdotnet-aot.so`) |
-| `native_metrics.py --case LABEL WORKERS EVIDENCE_DIR [...]` | Compares wall time, critical path, action counts, and digests across probe evidence dirs (`WORKERS=0` for local sandbox) |
+| `native-objects dotnet` | Per-TU `System.Native` (`pal_time.c`) edit/revert vs independent CMake builds (zero no-op actions) |
+| `coreclr-objects dotnet jit\|coreclr` | Per-TU `libclrjit.so` (`jit/abi.cpp`) or `libcoreclr.so` (`vm/array.cpp`) edit/revert vs independent Ninja builds |
+| `native-components dotnet host\|jit\|coreclr [--baseline=//:baseline]` | Reassembles native component into runtime via `native_runtime_candidate` and verifies loaded runtime digest |
+| `runtime-views seed\|recover dotnet --cache "$cache" [--layout //:baseline] [--executor "$exec"]` | Verifies selective test reruns (`source_runtime_views`) and read-only cache recovery (stop workers before `recover`; add `--remote-download-regex '.*/baseline/.*'` on remote seeds) |
+| `native-installer dotnet [--baseline=//:baseline] [--phase=...]` | Compares `System.Native` edit against a clean VMR rebuild (`system_native_parity`); four products retain static code (`singlefilehost`, `ilc`, `libaspnetcoretools.so`, `libdotnet-aot.so`) |
+| `native-metrics --case LABEL WORKERS EVIDENCE_DIR [...]` | Compares wall time, critical path, action counts, and digests across probe evidence dirs (`WORKERS=0` for local sandbox) |
 
-Pass `--strip-runtime` to both phases of `qualify_runtime_views.py` to strip ELF execution inputs on the pinned Debian worker. The installer and native link products retain their debug information. Request `//native_probe:stripped --output_groups=sidecars` separately for external symbols and load the matching `.dbg` with LLDB's `target symbols add`. A relink can change the build ID even when only debug information changes.
+Pass `--strip-runtime` to both phases of `runtime-views` to strip ELF execution inputs on the pinned Debian worker. The installer and native link products retain their debug information. Request `//native_probe:stripped --output_groups=sidecars` separately for external symbols and load the matching `.dbg` with LLDB's `target symbols add`. A relink can change the build ID even when only debug information changes.
 
 For remote runtime edits, add `--vary placement` or `--vary compression` to compare one factor at a time. Keep the SDK, toolchain, worker count and download policy fixed. Each case needs `worker-edit.json` alongside its logs.
 
