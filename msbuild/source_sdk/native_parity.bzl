@@ -161,7 +161,7 @@ _runtime_probe = rule(
         "sdk": attr.label(providers = [MSBuildSdkLayoutInfo], mandatory = True),
         "runtime": attr.label(providers = [MSBuildLayoutInfo], mandatory = True),
         "component": attr.string(values = ["jit", "coreclr", "host"], mandatory = True),
-        "_probe": attr.label(default = Label(":native-smoke.sh"), allow_single_file = True),
+        "_probe": attr.label(default = Label("@msbuild_vmr_versions//:native-smoke.sh"), allow_single_file = True),
     },
     toolchains = [SHELL_TOOLCHAIN],
 )

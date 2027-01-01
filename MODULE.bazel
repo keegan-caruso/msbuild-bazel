@@ -39,6 +39,10 @@ worker_lock = use_repo_rule("//msbuild/source_native:worker.bzl", "worker_lock")
 
 worker_lock(name = "msbuild_worker_lock")
 
+vmr_versions = use_repo_rule("//msbuild/source_sdk:pins.bzl", "vmr_versions")
+
+vmr_versions(name = "msbuild_vmr_versions")
+
 dotnet = use_extension("//msbuild:extensions.bzl", "dotnet")
 use_repo(dotnet, "dotnet_toolchains")
 

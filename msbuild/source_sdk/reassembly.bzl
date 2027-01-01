@@ -1,16 +1,16 @@
 """Verify and stage native products for framework-dependent VMR execution."""
 
+load("@msbuild_vmr_versions//:versions.bzl", "RUNTIME_VERSION", "SDK_VERSION", "VMR_REVISION")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_layout_info")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/private:source_tools.bzl", "controller_action", "controller_attrs")
 load("//msbuild/source_native:native_action.bzl", "native_runtime")
+load("//msbuild/source_native:vmr.bzl", "runtime_sources")
 load("//msbuild/source_native:worker.bzl", "worker_constraints")
 load(":producer.bzl", "source_runtime_layout")
 load(":runtime_views.bzl", "NativeRuntimeInfo")
 load(":source_action.bzl", "declare_sdk_products")
-
-_REVISION = "d203efbcc95e6e682202de9bfe890a1bfd20a3f9"
 
 def _baseline(ctx):
     sha = ctx.attr.sha256
@@ -22,7 +22,7 @@ def _baseline(ctx):
         toolchain = SHELL_TOOLCHAIN,
         inputs = [ctx.file.archive],
         outputs = products + [modes],
-        arguments = [ctx.file.archive.path, sha, dotnet.dirname, modes.path, "debian.13-" + ctx.attr.rid.removeprefix("linux-")],
+        arguments = [ctx.file.archive.path, sha, dotnet.dirname, modes.path, "debian.13-" + ctx.attr.rid.removeprefix("linux-"), SDK_VERSION, RUNTIME_VERSION, VMR_REVISION],
         command = """set -euo pipefail
 umask 022
 actual=$(sha256sum < "$1")
@@ -33,9 +33,9 @@ fi
 mkdir -p "$3"
 tar --no-same-owner --same-permissions -xzf "$1" -C "$3"
 test -x "$3/dotnet"
-test -f "$3/sdk/11.0.101/MSBuild.dll"
-test -d "$3/packs/Microsoft.NETCore.App.Runtime.$5/11.0.1"
-test "$(head -n1 "$3/shared/Microsoft.NETCore.App/11.0.1/.version")" = d203efbcc95e6e682202de9bfe890a1bfd20a3f9
+test -f "$3/sdk/$6/MSBuild.dll"
+test -d "$3/packs/Microsoft.NETCore.App.Runtime.$5/$7"
+test "$(head -n1 "$3/shared/Microsoft.NETCore.App/$7/.version")" = "$8"
 (cd "$3" && LC_ALL=C find . -mindepth 1 -printf '%P\\t%m\\t%l\\t%y\\n' | LC_ALL=C sort) > "$4"
 """,
         mnemonic = "SourceSdkNativeBaseline",
@@ -91,19 +91,15 @@ _PRODUCTS = {
 def _project(ctx):
     # Consume the signature-checked tar(s) in the same configuration as
     # :layout. The split VMR puts src/runtime/src in its runtime component.
-    groups = ctx.attr.prepare[OutputGroupInfo]
-    common = groups.sources.to_list()
-    parts = [f for f in groups.component_sources.to_list() if f.basename == "runtime.tar"]
-    if len(common) != 1 or len(parts) > 1:
-        fail("Expected VMR sources and at most one runtime component")
+    sources = runtime_sources(ctx.attr.prepare)
     baseline = ctx.actions.declare_file(ctx.label.name + "/clean.tar")
     edit = ctx.actions.declare_file(ctx.label.name + "/edit.tar")
     versions = ctx.files.versions
     ctx.actions.run_shell(
         toolchain = SHELL_TOOLCHAIN,
-        inputs = common + parts + versions,
+        inputs = sources.inputs + versions,
         outputs = [baseline],
-        arguments = [baseline.path, common[0].path, (parts or common)[0].path] + [f.path for f in versions],
+        arguments = [baseline.path, sources.common.path, sources.runtime.path] + [f.path for f in versions],
         command = """set -euo pipefail
 umask 022
 tmp=$(mktemp -d)
@@ -167,14 +163,14 @@ def _native_files(ctx, shared, products, edited):
         toolchain = SHELL_TOOLCHAIN,
         inputs = [shared],
         outputs = [jit, core, web],
-        arguments = [shared.path, jit.path, core.path, web.path, _REVISION],
+        arguments = [shared.path, jit.path, core.path, web.path, VMR_REVISION, RUNTIME_VERSION],
         command = """set -eu
 umask 022
-core=$1/Microsoft.NETCore.App/11.0.1
-web=$1/Microsoft.AspNetCore.App/11.0.1
+core=$1/Microsoft.NETCore.App/$6
+web=$1/Microsoft.AspNetCore.App/$6
 for dir in "$core" "$web"; do
     test "$(head -n1 "$dir/.version")" = "$5"
-    test "$(sed -n 2p "$dir/.version")" = 11.0.1
+    test "$(sed -n 2p "$dir/.version")" = "$6"
 done
 cp -L "$core/libclrjit.so" "$2"
 shopt -s dotglob
@@ -192,7 +188,7 @@ cp -RL "$web/." "$4/"
         mnemonic = "SourceRuntimeParts",
         execution_requirements = {"block-network": "1"},
     )
-    prefix = "shared/Microsoft.NETCore.App/11.0.1/"
+    prefix = "shared/Microsoft.NETCore.App/%s/" % RUNTIME_VERSION
     return NativeRuntimeInfo(
         dotnet = products["dotnet"],
         host = products["host"],
@@ -323,7 +319,7 @@ def _replay(name, prepare, rid, replacement, component):
         name = sources,
         prepare = prepare,
         replacement = replacement,
-        versions = Label(":system-native.sh") if host else None,
+        versions = Label("@msbuild_vmr_versions//:system-native.sh") if host else None,
         exec_compatible_with = worker_constraints("native_runtime", rid),
         tags = ["manual"],
     )
@@ -333,7 +329,7 @@ def _replay(name, prepare, rid, replacement, component):
         native_runtime(
             name = name + "_" + kind,
             rid = rid,
-            script = Label(":corehost.sh") if host else Label(":system-native.sh"),
+            script = Label(":corehost.sh") if host else Label("@msbuild_vmr_versions//:system-native.sh"),
             source_archive = ":" + archive,
             products = {
                 "muxer": "dotnet",
@@ -375,7 +371,7 @@ def native_runtime_candidate(name, sdk, controller, rid, component, baseline, ed
         name = name,
         sdk = ":" + name + "_diagnostic",
         controller = controller,
-        revision = _REVISION,
+        revision = VMR_REVISION,
         exec_compatible_with = SDK_PLATFORMS[rid],
         **kwargs,
     )

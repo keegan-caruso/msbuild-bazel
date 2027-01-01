@@ -1,4 +1,5 @@
 using System.Formats.Tar;
+using static RulesMSBuild.SourceTools.SourceLayouts;
 
 namespace RulesMSBuild.SourceTools;
 
@@ -11,8 +12,8 @@ internal enum NativeStage
 
 internal static partial class DistributionArchives
 {
-    private const string Core = "shared/Microsoft.NETCore.App/11.0.1/";
-    private const string Fxr = "host/fxr/11.0.1/libhostfxr.so";
+    private const string Core = $"shared/Microsoft.NETCore.App/{RuntimeVersion}/";
+    private const string Fxr = $"host/fxr/{RuntimeVersion}/libhostfxr.so";
 
     private static string DebianRid(string rid) => rid switch
     {
@@ -46,10 +47,10 @@ internal static partial class DistributionArchives
         // fast reassembly. The independent full build supplies no candidate bytes.
         var consumers = new HashSet<string>(StringComparer.Ordinal)
         {
-            $"packs/Microsoft.NETCore.App.Host.{rid}/11.0.1/runtimes/{rid}/native/singlefilehost",
-            $"packs/runtime.{rid}.Microsoft.DotNet.ILCompiler/11.0.1/tools/ilc",
-            $"sdk/11.0.101/DotnetTools/aspnetcoretools/11.0.1-servicing.26569.104/tools/any/{rid}/libaspnetcoretools.so",
-            "sdk/11.0.101/libdotnet-aot.so",
+            $"packs/Microsoft.NETCore.App.Host.{rid}/{RuntimeVersion}/runtimes/{rid}/native/singlefilehost",
+            $"packs/runtime.{rid}.Microsoft.DotNet.ILCompiler/{RuntimeVersion}/tools/ilc",
+            $"sdk/{SdkVersion}/DotnetTools/aspnetcoretools/{RuntimeVersion}-servicing.26569.104/tools/any/{rid}/libaspnetcoretools.so",
+            $"sdk/{SdkVersion}/libdotnet-aot.so",
         };
         if (consumers.Any(name => expected.GetValueOrDefault(name)?.Type != TarEntryType.RegularFile))
         {
@@ -105,7 +106,7 @@ internal static partial class DistributionArchives
         {
             throw new InvalidDataException("Unexpected product count for " + component);
         }
-        var runtime = $"11.0.1/runtimes/{rid}/native/";
+        var runtime = $"{RuntimeVersion}/runtimes/{rid}/native/";
         var files = new Dictionary<string, string>(StringComparer.Ordinal);
         var links = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < paths.Length; i++)

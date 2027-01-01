@@ -1,5 +1,6 @@
 """Framework-dependent execution views of the .NET 11 source runtime."""
 
+load("@msbuild_vmr_versions//:versions.bzl", _VERSION = "RUNTIME_VERSION")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_runtime")
 load("//msbuild/private:paths.bzl", "RUNTIME_TOOLCHAIN", "safe_relative_path")
 load("//msbuild/private:sdk_bootstrap.bzl", "sdk_runtime_toolchain")
@@ -19,7 +20,6 @@ NativeRuntimeInfo = provider(
 
 _CORE = "Microsoft.NETCore.App"
 _WEB = "Microsoft.AspNetCore.App"
-_VERSION = "11.0.1"
 
 def _project(ctx):
     layout = ctx.attr.layout[MSBuildLayoutInfo]

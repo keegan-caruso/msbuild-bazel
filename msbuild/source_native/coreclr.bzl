@@ -2,21 +2,13 @@
 
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/private:source_tools.bzl", "controller_attrs", "controller_tool")
+load(":vmr.bzl", "NATIVE_ENV", "OFFLINE", "runtime_sources")
 load(":worker.bzl", "DEBIAN_ARCHES", "worker_constraints")
 
 _COMPONENTS = {
     "jit": ("libclrjit.so", "jit/abi.cpp"),
     "coreclr": ("libcoreclr.so", "vm/array.cpp"),
 }
-_ENV = {
-    "LANG": "C.UTF-8",
-    "PATH": "/usr/lib/llvm-22/bin:/usr/bin:/bin",
-    "SOURCE_DATE_EPOCH": "315532800",
-    "ZERO_AR_DATE": "1",
-    "EXTRA_LDFLAGS": "-Wl,--build-id=sha1",
-    "TZ": "UTC",
-}
-_OFFLINE = {"block-network": "1"}
 
 def _compile_units(template_ctx, *, input_directories, output_directories, additional_inputs, tools, **_kwargs):
     headers = {file.basename: file for file in input_directories["pch"].children}
@@ -48,8 +40,8 @@ def _compile(ctx, units, pch, prefix, edit = None):
         tools = {"driver": sdk.dotnet, "runner": sdk.runner, "runtime": sdk.runtime, "support": sdk.runner_support},
         implementation = _compile_units,
         mnemonic = "RuntimeNativeCompile",
-        env = _ENV,
-        execution_requirements = _OFFLINE,
+        env = NATIVE_ENV,
+        execution_requirements = OFFLINE,
         toolchain = None,
     )
     return objects
@@ -75,20 +67,16 @@ def _recipe(ctx, mode, outputs, archives, edit = None):
         outputs = outputs,
         mnemonic = "RuntimeNativeConfigure" if mode == "project" else "RuntimeNativeReference",
         progress_message = "Preparing %s %s" % (ctx.attr.component, mode),
-        env = _ENV,
-        execution_requirements = _OFFLINE,
+        env = NATIVE_ENV,
+        execution_requirements = OFFLINE,
         toolchain = SHELL_TOOLCHAIN,
     )
 
 def _objects(ctx):
     sdk = controller_tool(ctx)
-    groups = ctx.attr.prepare[OutputGroupInfo]
-    common = groups.sources.to_list()
-    parts = [file for file in groups.component_sources.to_list() if file.basename == "runtime.tar"]
-    if len(common) != 1 or len(parts) > 1:
-        fail("Expected VMR sources and at most one runtime component")
-    runtime = (parts or common)[0]
-    archives = [common[0], runtime] + (groups.bootstrap.to_list() if ctx.attr.component == "coreclr" else [])
+    sources = runtime_sources(ctx.attr.prepare)
+    runtime = sources.runtime
+    archives = [sources.common, runtime] + (ctx.attr.prepare[OutputGroupInfo].bootstrap.to_list() if ctx.attr.component == "coreclr" else [])
     library, selected = _COMPONENTS[ctx.attr.component]
     base = ctx.label.name + "/"
     source = ctx.actions.declare_file(base + "original/" + selected.split("/")[-1])
@@ -98,8 +86,8 @@ def _objects(ctx):
         inputs = [runtime],
         outputs = [source],
         mnemonic = "RuntimeNativeOriginal",
-        env = _ENV,
-        execution_requirements = _OFFLINE,
+        env = NATIVE_ENV,
+        execution_requirements = OFFLINE,
         toolchain = SHELL_TOOLCHAIN,
     )
     dirs = {key: ctx.actions.declare_directory(base + "plan/" + key) for key in ["common", "selected", "pch", "link"]}
@@ -118,8 +106,8 @@ def _objects(ctx):
             arguments = ["-c", 'umask 022; exec "$@"', "native-plan", sdk.dotnet.path, sdk.runner.path, "coreclr-plan", "link", pin.path, dirs["link"].path, output.path, objects.path, selected_objects.path],
             mnemonic = "RuntimeNativeLink",
             progress_message = "Linking %{output}",
-            env = _ENV,
-            execution_requirements = _OFFLINE,
+            env = NATIVE_ENV,
+            execution_requirements = OFFLINE,
             toolchain = None,
         )
         products[kind] = depset([output])
@@ -137,7 +125,7 @@ _native_objects = rule(
         "rid": attr.string(values = DEBIAN_ARCHES.keys(), mandatory = True),
         "_scratch": attr.label(default = Label(":scratch.sh"), allow_single_file = True),
         "_pin": attr.label(default = Label("//msbuild:debian-trixie.sha256"), allow_single_file = True),
-        "_version": attr.label(default = Label("//msbuild/source_sdk:system-native.sh"), allow_single_file = True),
+        "_version": attr.label(default = Label("@msbuild_vmr_versions//:system-native.sh"), allow_single_file = True),
         "_recipe": attr.label(default = Label(":coreclr.sh"), allow_single_file = True),
     } | controller_attrs(),
     toolchains = [SHELL_TOOLCHAIN],

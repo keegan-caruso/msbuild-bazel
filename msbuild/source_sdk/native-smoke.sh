@@ -13,8 +13,8 @@ cp -RL "$candidate" "$tmp/runtime"
 runtime=$tmp/runtime
 test ! -e "$runtime/sdk"
 test ! -e "$runtime/packs"
-shared=shared/Microsoft.NETCore.App/11.0.1
-products=(dotnet host/fxr/11.0.1/libhostfxr.so "$shared"/{libhostpolicy.so,libclrjit.so,libcoreclr.so})
+shared=shared/Microsoft.NETCore.App/@RUNTIME_VERSION@
+products=(dotnet host/fxr/@RUNTIME_VERSION@/libhostfxr.so "$shared"/{libhostpolicy.so,libclrjit.so,libcoreclr.so})
 for path in "${products[@]}"; do
     case "$path" in
         */libclrjit.so) group=jit ;;
@@ -33,7 +33,7 @@ done
 (cd "$runtime" && sha256sum "${products[@]}") > "$report"
 if ! env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$tmp" DOTNET_ROOT="$runtime" \
         DOTNET_HOST_TRACE=1 DOTNET_ReadyToRun=0 LD_DEBUG=libs \
-        "$runtime/dotnet" "$sdk/sdk/11.0.101/Roslyn/bincore/csc.dll" -version \
+        "$runtime/dotnet" "$sdk/sdk/@SDK_VERSION@/Roslyn/bincore/csc.dll" -version \
         >> "$report" 2>"$tmp/trace"; then
     tail -100 "$tmp/trace" >&2
     exit 1

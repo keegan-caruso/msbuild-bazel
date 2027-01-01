@@ -2,17 +2,9 @@
 
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/private:source_tools.bzl", "controller_attrs", "controller_tool")
+load(":vmr.bzl", "NATIVE_ENV", "OFFLINE", "runtime_sources")
 load(":worker.bzl", "DEBIAN_ARCHES", "worker_constraints")
 
-_ENV = {
-    "LANG": "C.UTF-8",
-    "PATH": "/usr/lib/llvm-22/bin:/usr/bin:/bin",
-    "SOURCE_DATE_EPOCH": "315532800",
-    "ZERO_AR_DATE": "1",
-    "EXTRA_LDFLAGS": "-Wl,--build-id=sha1",
-    "TZ": "UTC",
-}
-_OFFLINE = {"block-network": "1"}
 _LIBRARIES = {"shared": "libSystem.Native.so", "static": "libSystem.Native.a"}
 
 def _compile_units(template_ctx, *, input_directories, output_directories, additional_inputs, tools, **_kwargs):
@@ -50,8 +42,8 @@ def _compile(ctx, plans, prefix, groups, edit = None):
         tools = {"driver": sdk.dotnet, "runner": sdk.runner, "runtime": sdk.runtime, "support": sdk.runner_support},
         implementation = _compile_units,
         mnemonic = "RuntimeNativeCompile",
-        env = _ENV,
-        execution_requirements = _OFFLINE,
+        env = NATIVE_ENV,
+        execution_requirements = OFFLINE,
         toolchain = None,
     )
     return outputs
@@ -68,31 +60,27 @@ def _link(ctx, command, objects, destination):
         arguments = ["-c", 'umask 022; exec "$@"', "native-plan", sdk.dotnet.path, sdk.runner.path, "native-plan", "link", pin.path, command.path, output.path] + [f.path for f in objects],
         mnemonic = "RuntimeNativeLink" if destination.endswith(".so") else "RuntimeNativeArchive",
         progress_message = "Linking %{output}",
-        env = _ENV,
-        execution_requirements = _OFFLINE,
+        env = NATIVE_ENV,
+        execution_requirements = OFFLINE,
         toolchain = None,
     )
     return output
 
 def _objects(ctx):
     sdk = controller_tool(ctx)
-    groups = ctx.attr.prepare[OutputGroupInfo]
-    common = groups.sources.to_list()
-    parts = [f for f in groups.component_sources.to_list() if f.basename == "runtime.tar"]
-    if len(common) != 1 or len(parts) > 1:
-        fail("Expected VMR sources and at most one runtime component")
+    sources = runtime_sources(ctx.attr.prepare)
     base = ctx.label.name + "/"
     dirs = {key: ctx.actions.declare_directory(base + "plan/" + key) for key in ["common", "selected", "shared", "static", "minipal"]}
     ctx.actions.run_shell(
         toolchain = SHELL_TOOLCHAIN,
-        inputs = common + parts + [ctx.file._pin, ctx.file._recipe],
+        inputs = sources.inputs + [ctx.file._pin, ctx.file._recipe],
         tools = depset([sdk.dotnet, sdk.runner], transitive = [sdk.runtime, sdk.runner_support]),
         outputs = dirs.values(),
         arguments = [
             ctx.file._pin.path,
             ctx.attr.rid,
-            common[0].path,
-            (parts or common)[0].path,
+            sources.common.path,
+            sources.runtime.path,
             ctx.file._recipe.path,
             sdk.dotnet.path,
             dirs["common"].dirname,
@@ -115,8 +103,8 @@ source "$recipe" --configure-only
 """,
         mnemonic = "RuntimeNativeConfigure",
         progress_message = "Evaluating System.Native compiler, header and linker inputs",
-        env = _ENV,
-        execution_requirements = _OFFLINE,
+        env = NATIVE_ENV,
+        execution_requirements = OFFLINE,
     )
     objects = _compile(ctx, dirs["common"], base + "objects", ["minipal", "static", "shared"])
     minipal = _link(ctx, dirs["minipal"], [objects["minipal"]], base + "libminipal.a")
@@ -136,7 +124,7 @@ _native_objects = rule(
         "pal_time": attr.label(allow_single_file = [".c"], mandatory = True),
         "rid": attr.string(values = DEBIAN_ARCHES.keys(), mandatory = True),
         "_pin": attr.label(default = Label("//msbuild:debian-trixie.sha256"), allow_single_file = True),
-        "_recipe": attr.label(default = Label("//msbuild/source_sdk:system-native.sh"), allow_single_file = True),
+        "_recipe": attr.label(default = Label("@msbuild_vmr_versions//:system-native.sh"), allow_single_file = True),
     } | controller_attrs(),
     toolchains = [SHELL_TOOLCHAIN],
 )

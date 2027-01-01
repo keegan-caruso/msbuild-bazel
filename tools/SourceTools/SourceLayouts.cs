@@ -6,6 +6,8 @@ namespace RulesMSBuild.SourceTools;
 
 internal static class SourceLayouts
 {
+    internal const string SdkVersion = "11.0.101";
+    internal const string RuntimeVersion = "11.0.1";
     private const UnixFileMode Executable = (UnixFileMode)0x1ed;
 
     internal static void AddCommands(RootCommand root)
@@ -51,7 +53,7 @@ internal static class SourceLayouts
         var compiler = args[0];
         var output = args[1];
         const string hostPack = "Microsoft.NETCore.App.Host.";
-        var props = Path.Combine(compiler, "sdk/11.0.101/Microsoft.NETCoreSdk.BundledVersions.props");
+        var props = Path.Combine(compiler, "sdk", SdkVersion, "Microsoft.NETCoreSdk.BundledVersions.props");
         var identifiers = XDocument.Load(props).Descendants()
             .Where(element => element.Name.LocalName == "NETCoreSdkRuntimeIdentifier").Select(element => element.Value).ToArray();
         if (identifiers is not [var rid] || !Regex.IsMatch(rid, @"\A(linux|[a-z][a-z0-9]*([.][0-9]+)+)-(arm64|x64)\z"))
@@ -59,7 +61,7 @@ internal static class SourceLayouts
             throw new InvalidDataException("Expected a single Linux NETCoreSdkRuntimeIdentifier in " + props);
         }
         var portableRid = "linux-" + rid.Split('-')[1];
-        if (args[2] != $"11.0.1/runtimes/{portableRid}/native/apphost")
+        if (args[2] != $"{RuntimeVersion}/runtimes/{portableRid}/native/apphost")
         {
             throw new InvalidDataException("Apphost pack does not match NETCoreSdkRuntimeIdentifier " + rid);
         }
@@ -90,7 +92,7 @@ internal static class SourceLayouts
         }
         if (rid != portableRid)
         {
-            Install(apphost, Path.Combine(packs, hostPack + rid, "11.0.1/runtimes", rid, "native/apphost"));
+            Install(apphost, Path.Combine(packs, hostPack + rid, RuntimeVersion, "runtimes", rid, "native/apphost"));
         }
     }
 
@@ -102,17 +104,17 @@ internal static class SourceLayouts
         {
             Staging.Input(path, output, Path.GetFileName(path));
         }
-        if (!File.Exists(Path.Combine(output, "host/fxr/11.0.1/libhostfxr.so")) ||
+        if (!File.Exists(Path.Combine(output, "host/fxr", RuntimeVersion, "libhostfxr.so")) ||
             !OperatingSystem.IsWindows() && (File.GetUnixFileMode(Path.Combine(output, "dotnet")) & UnixFileMode.UserExecute) == 0)
         {
             throw new InvalidDataException("Missing VMR host or executable muxer");
         }
         foreach (var framework in new[] { "Microsoft.NETCore.App", "Microsoft.AspNetCore.App" })
         {
-            var stamp = Path.Combine(output, "shared", framework, "11.0.1/.version");
-            if (File.ReadLines(stamp).Take(2).ToArray() is not [var commit, "11.0.1"] || commit != args[1])
+            var stamp = Path.Combine(output, "shared", framework, RuntimeVersion, ".version");
+            if (File.ReadLines(stamp).Take(2).ToArray() is not [var commit, RuntimeVersion] || commit != args[1])
             {
-                throw new InvalidDataException($"Expected {framework} 11.0.1 from VMR commit {args[1]}");
+                throw new InvalidDataException($"Expected {framework} {RuntimeVersion} from VMR commit {args[1]}");
             }
         }
     }

@@ -1,5 +1,6 @@
 """Source SDK actions run with a separate controller to avoid toolchain cycles."""
 
+load("@msbuild_vmr_versions//:versions.bzl", "RUNTIME_VERSION", "SDK_VERSION")
 load("@rules_msbuild//msbuild/source_native:worker.bzl", "worker_constraints")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
@@ -122,7 +123,7 @@ def _runtime_layout(ctx):
         arguments = ["source-runtime-layout", root.path, ctx.attr.revision] + [layout.runtime_roots[name].path for name in names],
         execution_requirements = {"block-network": "1"},
         mnemonic = "SourceRuntimeLayout",
-        progress_message = "Staging the .NET and ASP.NET Core 11.0.1 runtimes",
+        progress_message = "Staging the .NET and ASP.NET Core %s runtimes" % RUNTIME_VERSION,
     )
     result = [DefaultInfo(files = depset([root])), MSBuildLayoutInfo(directory = root)]
     if NativeRuntimeInfo in ctx.attr.sdk:
@@ -194,7 +195,7 @@ def source_sdk_toolchain(name, rid, runtime_only, revision, components = False, 
             layout = ":layout",
             entry_point = "dotnet",
             runtime_identifier = rid,
-            version = "11.0.1",
+            version = RUNTIME_VERSION,
             target_compatible_with = platforms,
         )
         runtime_package(name = "runtime_package", constraints = platforms, controller = controller)
@@ -208,8 +209,8 @@ def source_sdk_toolchain(name, rid, runtime_only, revision, components = False, 
             native.filegroup(name = group, srcs = [":layout"], output_group = group)
     _sdk_archive(name = "archive", layout = ":layout", exec_compatible_with = platforms, **controller_labels(controller))
     native.filegroup(name = "dotnet", srcs = [":layout"], output_group = "dotnet")
-    sdk = "11.0.101"
-    runtime = "11.0.1"
+    sdk = SDK_VERSION
+    runtime = RUNTIME_VERSION
     sh_binary(
         name = "distribution",
         srcs = [Label(":distribution.sh")],
