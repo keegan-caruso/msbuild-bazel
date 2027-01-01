@@ -50,14 +50,13 @@ def assert_env(env, step, expected, absent = []):
     for key in absent:
         env.expect.that_bool(key in step.env).equals(False)
 
-def platform_config(target = None, execution = None, toolchains = None, native_helpers = None):
+def platform_config(target = None, execution = None, toolchains = None):
     """Build transition settings for a launcher or SDK probe.
 
     Args:
         target: Target platform label.
         execution: Extra execution platform label.
         toolchains: Extra toolchain labels in resolution order.
-        native_helpers: Optional native helper flag.
 
     Returns:
         Configuration settings for analysis_test.
@@ -69,22 +68,7 @@ def platform_config(target = None, execution = None, toolchains = None, native_h
         settings["//command_line_option:extra_execution_platforms"] = [str(Label(execution))]
     if toolchains != None:
         settings["//command_line_option:extra_toolchains"] = [str(Label(tool)) for tool in toolchains]
-    if native_helpers != None:
-        settings[str(Label("//msbuild:native_helpers"))] = native_helpers
     return settings
-
-UNIFIED_TOOLS = [":native_launcher_unified_" + rid for rid in ["osx", "linux_arm64", "linux_x64"]]
-
-def dual_mode_test(name, impl, target = None, targets = None):
-    """Run a staging assertion with the managed and unified tools."""
-    for unified in [False, True]:
-        attrs = {"target": target} if target else {"targets": targets(unified)}
-        analysis_test(
-            name = name.format(mode = "unified" if unified else "managed"),
-            config_settings = platform_config(toolchains = UNIFIED_TOOLS if unified else [], native_helpers = False),
-            impl = lambda env, subject, unified = unified: impl(env, subject, unified),
-            **attrs,
-        )
 
 def expose_output_groups(name, groups, prefix = None):
     for group in groups:
