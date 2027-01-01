@@ -67,6 +67,7 @@ def _source_sdk(ctx):
         "Building the SDK from VMR components" if previous else "Building the .NET SDK and runtime from source on the Debian worker",
         bootstrap = ctx.file.bootstrap,
         stage = assemble,
+        source_parts = [f for f in ctx.files.component_sources if f.basename == "windowsdesktop.tar"],
         previous = previous.values(),
     )
     groups.update(

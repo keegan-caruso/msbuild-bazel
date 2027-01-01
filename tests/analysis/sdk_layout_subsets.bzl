@@ -57,7 +57,7 @@ def _vmr(ctx):
 _vmr_rule = rule(implementation = _vmr)
 
 def _prepared(ctx):
-    parts = ["runtime.tar", "compiler.tar", "aspnetcore.tar", "fsharp.tar"]
+    parts = ["runtime.tar", "compiler.tar", "aspnetcore.tar", "fsharp.tar", "windowsdesktop.tar"]
     files = fixture_files(ctx, ["sources.tar", "bootstrap.tar", "pal_time.c"] + parts)
     return [OutputGroupInfo(
         sources = depset([files["sources.tar"]]),

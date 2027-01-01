@@ -11,7 +11,7 @@ def _edited_sources(ctx):
     common = groups.sources.to_list()
     components = groups.component_sources.to_list()
     parts = {f.basename: f for f in components}
-    if len(common) != 1 or len(components) != 4 or sorted(parts.keys()) != ["aspnetcore.tar", "compiler.tar", "fsharp.tar", "runtime.tar"]:
+    if len(common) != 1 or len(components) != 5 or sorted(parts.keys()) != ["aspnetcore.tar", "compiler.tar", "fsharp.tar", "runtime.tar", "windowsdesktop.tar"]:
         fail("System.Native parity requires the component VMR producer")
     edited = ctx.actions.declare_file(ctx.label.name + "/runtime.tar")
     whole = ctx.actions.declare_file(ctx.label.name + "/reference.tar")

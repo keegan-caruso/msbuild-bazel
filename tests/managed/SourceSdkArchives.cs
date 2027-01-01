@@ -88,6 +88,7 @@ public sealed class SourceSdkArchiveTests : ToolFixture
     [InlineData("compiler")]
     [InlineData("fsharp")]
     [InlineData("aspnetcore")]
+    [InlineData("windowsdesktop")]
     [InlineData("source")]
     public void ComponentArchivesIsolateEditsAndPreserveSharedMetadata(string component)
     {
@@ -98,7 +99,8 @@ public sealed class SourceSdkArchiveTests : ToolFixture
                 ("vmr/src/source-build-assets/src/package", "assets"),
                 ("vmr/src/runtime/eng/build", Content("source")), ("vmr/src/runtime/src-other/file", "shared"),
                 ("vmr/src/aspnetcore/src/Http/server.cs", Content("aspnetcore")),
-                ("vmr/src/aspnetcore/eng/build", "metadata"), ("vmr/src/windowsdesktop/src/pack", "pack"),
+                ("vmr/src/aspnetcore/eng/build", "metadata"), ("vmr/src/windowsdesktop/src/pack", Content("windowsdesktop")),
+                ("vmr/src/winforms/src/template", "template"), ("vmr/src/wpf/src/tool", "tool"),
                 ("vmr/src/roslyn/src/compiler", Content("compiler")), ("vmr/src/fsharp/src/file", Content("fsharp")),
                 ("vmr/src/fsharp/tests/file", "test"), ("vmr/src/sdk/src/targets", "packaging"));
             Artifact("prepare-sdk", "vmr.gz", "rc.gz", "raw.gz", "script", "pin.json",
@@ -117,10 +119,11 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         Assert.Equal(["src/runtime/eng/build", "src/runtime/src-other/file", "src/aspnetcore/eng/build",
             "src/sdk/src/targets", "build-native.sh"], Members("source.tar"));
         Assert.Equal(["src/runtime/src/coreclr/file.cpp", "src/source-build-assets/src/package"], Members("runtime.tar"));
-        Assert.Equal(["src/windowsdesktop/src/pack", "src/roslyn/src/compiler"], Members("compiler.tar"));
+        Assert.Equal(["src/windowsdesktop/src/pack"], Members("windowsdesktop.tar"));
+        Assert.Equal(["src/winforms/src/template", "src/wpf/src/tool", "src/roslyn/src/compiler"], Members("compiler.tar"));
         Assert.Equal(["src/aspnetcore/src/Http/server.cs"], Members("aspnetcore.tar"));
         Assert.Equal(["src/fsharp/src/file", "src/fsharp/tests/file"], Members("fsharp.tar"));
-        var before = new[] { "source.tar", "bootstrap.tar", "runtime.tar", "compiler.tar", "fsharp.tar", "aspnetcore.tar" }
+        var before = new[] { "source.tar", "bootstrap.tar", "runtime.tar", "compiler.tar", "fsharp.tar", "aspnetcore.tar", "windowsdesktop.tar" }
             .ToDictionary(path => path, FileHash);
         Split("second");
         Assert.Equal([component + ".tar"], before.Keys.Where(path => FileHash(path) != before[path]).ToArray());

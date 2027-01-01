@@ -116,7 +116,7 @@ def _vmr_args(env, targets):
             "SourceSdkComponentRuntime": (["runtime.tar"], []),
             "SourceSdkComponentCompiler": (["compiler.tar"] if split else ["compiler.tar", "fsharp.tar"], ["runtime"]),
             "SourceSdkComponentAspnetcore": (["aspnetcore.tar"], ["runtime", "compiler"]),
-            "SourceSdkAssemble": ([], components),
+            "SourceSdkAssemble": (["windowsdesktop.tar"], components),
         }
         if split:
             expected["SourceSdkComponentFsharp"] = (["fsharp.tar"], ["runtime"])
@@ -144,7 +144,8 @@ def _vmr_args(env, targets):
 
     # Each predecessor tree occupies one argument, even before its contents exist.
     archive = targets.archive[DefaultInfo].files.to_list()[0].path
-    expected = [workers[0], pins[0], "/etc/rules-msbuild-toolchain.json", archive, reports[0].path, "sdk", archive, "--stage", stages[0]]
+    desktop = [path for path in inputs if path.endswith("/windowsdesktop.tar")][0]
+    expected = [workers[0], pins[0], "/etc/rules-msbuild-toolchain.json", archive, reports[0].path, "sdk", archive, "--source-part", desktop, "--stage", stages[0]]
     expected += [value for file in groups.components.to_list() for value in ["--input", file.path]]
     expected += [file.path for file in outputs]
     env.expect.that_str(json.encode(build.argv[build.argv.index(workers[0]):])).equals(json.encode(expected))
@@ -194,7 +195,7 @@ def deferred_command_tests(name):
 
     native.genrule(
         name = "command_parts",
-        outs = ["command_parts/" + part + ".tar" for part in ["runtime", "compiler", "fsharp", "aspnetcore"]],
+        outs = ["command_parts/" + part + ".tar" for part in ["runtime", "compiler", "fsharp", "aspnetcore", "windowsdesktop"]],
         cmd = "touch $(OUTS)",
         tags = ["manual"],
     )

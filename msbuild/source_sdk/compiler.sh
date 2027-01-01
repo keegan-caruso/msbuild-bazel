@@ -44,6 +44,10 @@ HASHES
   <PropertyGroup Condition="'$(RepositoryName)' == 'sdk' or '$(RepositoryName)' == 'aspnetcore'">
     <IsUtilityProject>true</IsUtilityProject>
   </PropertyGroup>
+  <!-- Only the SDK consumes WindowsDesktop. Roslyn still needs WPF and WinForms. -->
+  <ItemGroup Condition="'$(RepositoryName)' == 'sdk'">
+    <RepositoryReference Remove="windowsdesktop" />
+  </ItemGroup>
   <Target Name="ExportAspNetCoreInputs" AfterTargets="PrepareRepositoryReferences" Condition="'$(RepositoryName)' == 'aspnetcore'">
     <WriteLinesToFile File="$(RepoRoot)aspnetcore.inputs" Lines="@(TransitiveRepositoryReference)" Overwrite="true" />
   </Target>
@@ -84,6 +88,7 @@ TARGETS
             # Split packages, assets and manifests together by repository.
             # Asset folders may use different casing (e.g. WindowsDesktop).
             test -s aspnetcore.inputs
+            test ! -d "$out/artifacts/obj/manifests/Release/windowsdesktop"
             test ! -d "$out/artifacts/obj/manifests/Release/aspnetcore"
             (
                 cd "$out"

@@ -80,6 +80,7 @@ internal static class SourceSdkArchives
         using var runtime = Part("runtime");
         using var compiler = Part("compiler");
         using var aspnet = Part("aspnetcore");
+        using var desktop = Part("windowsdesktop");
         using var fsharp = Part("fsharp");
 
         // Keep repository metadata, Arcade and SDK packaging targets available
@@ -94,8 +95,9 @@ internal static class SourceSdkArchives
             {
                 [_, "runtime" or "source-build-assets", "src", ..] => runtime!,
                 [_, "aspnetcore", "src", ..] => aspnet!,
+                [_, "windowsdesktop", "src", ..] => desktop!,
                 [_, "roslyn" or "diagnostics" or "msbuild" or "nuget-client" or "vstest"
-                    or "winforms" or "wpf" or "windowsdesktop", "src", ..] => compiler!,
+                    or "winforms" or "wpf", "src", ..] => compiler!,
                 [_, "fsharp", "src" or "tests" or "vsintegration", ..] => fsharp!,
                 _ => writer,
             };
