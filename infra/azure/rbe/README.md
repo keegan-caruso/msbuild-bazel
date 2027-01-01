@@ -2,15 +2,27 @@
 
 Deploys one ARM64 Ubuntu VM running [NativeLink 1.9.0](https://github.com/TraceMachina/nativelink/releases/tag/v1.9.0) (64 GiB CAS / 1 GiB AC on OS disk; client API `50051` and worker registration `50061` bound to loopback). Use on a dedicated VM for trusted builds only; connect via [Tailscale](#connect-with-tailscale) or SSH.
 
+## Build the helper
+
+From the repository root, build the static helper with the pinned development
+Go toolchain (Bazelisk is required only on the build host):
+
+```bash
+bazelisk build //infra/azure/rbe/helper:rbe_helper --platforms=@rules_go//go/toolchain:linux_arm64
+cp bazel-bin/infra/azure/rbe/helper/rbe_helper_/rbe_helper /absolute/path/rbe-helper-linux-arm64
+```
+
 ## Run SDK workers
 
 On dedicated Linux Docker hosts (with Bash, `jq`, NativeLink 1.9.0, and the matching Debian worker image matching [server.json](server.json)), forward server ports `50051`/`50061` to Unix sockets `50051`/`50061` readable by UID 1000 and run one supervisor per host:
 
 ```bash
-while ./sdk-worker.sh rules_msbuild-debian13-dev:arm64 /usr/local/bin/nativelink /home/builder/links; do
+while ./sdk-worker.sh rules_msbuild-debian13-dev:arm64 /usr/local/bin/nativelink /home/builder/links /absolute/path/rbe-helper-linux-arm64; do
     sleep 1
 done
 ```
+
+Each iteration runs one action in a fresh networkless container (via [rbe-helper](helper/main.go), after both loopback ports become ready). Pass `--remote_timeout=7200` to Bazel. Retire an idle worker by stopping the supervisor and running `docker stop rules-msbuild-sdk` (never restart a used container).
 
 ## Preview and deploy
 
@@ -32,10 +44,12 @@ VM=$(az deployment group create "${deployment[@]}" --query properties.outputs.vm
 
 ## Connect with Tailscale
 
-With `RG` and `VM` exported, enroll the dedicated userspace node via Azure Run Command ([tailscale.sh](tailscale.sh) / [tailscale-vm.sh](tailscale-vm.sh)):
+The wrapper embeds a compressed helper, verifies its checksum, and installs it
+on the ARM64 VM before running the guest script. With `RG` and `VM` exported, enroll the dedicated userspace node via Azure Run Command ([tailscale.sh](tailscale.sh) / [tailscale-vm.sh](tailscale-vm.sh)):
 
 ```bash
 export RG VM
+export RBE_HELPER=/absolute/path/rbe-helper-linux-arm64
 ./tailscale.sh enroll   # open sign-in link and approve rbe-server
 ./tailscale.sh status
 ```

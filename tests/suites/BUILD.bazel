@@ -75,8 +75,14 @@ sh_test(
     name = "rbe_grants",
     size = "small",
     srcs = ["rbe_grants_test.sh"],
-    args = ["$(rootpath //:infra/azure/rbe/tailscale-vm.sh)"],
-    data = ["//:infra/azure/rbe/tailscale-vm.sh"],
+    args = [
+        "$(rootpath //:infra/azure/rbe/tailscale-vm.sh)",
+        "$(rootpath //infra/azure/rbe/helper:rbe_helper)",
+    ],
+    data = [
+        "//:infra/azure/rbe/tailscale-vm.sh",
+        "//infra/azure/rbe/helper:rbe_helper",
+    ],
 )
 
 sh_test(
@@ -254,3 +260,18 @@ test_suite(
         "transfer",
     ]
 ]
+
+sh_test(
+    name = "rbe_helper_package",
+    size = "small",
+    srcs = ["rbe_helper_package_test.sh"],
+    args = [
+        "$(rootpath //:infra/azure/rbe/tailscale.sh)",
+        "$(rootpath //infra/azure/rbe/helper:rbe_helper)",
+    ],
+    data = [
+        "//:infra/azure/rbe/tailscale.sh",
+        "//:infra/azure/rbe/tailscale-vm.sh",
+        "//infra/azure/rbe/helper:rbe_helper",
+    ],
+)
