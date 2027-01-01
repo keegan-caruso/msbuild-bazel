@@ -4,6 +4,7 @@ set -euo pipefail
 service=rbe-tailscale
 bin=/opt/$service
 socket=/run/$service/tailscaled.sock
+helper=${RBE_HELPER:-/opt/rbe-tailscale/rbe-helper}
 
 ts() {
     timeout 25 "$bin/tailscale" --socket="$socket" "$@"
@@ -58,15 +59,7 @@ UNIT
 
 # Resolve the addresses of a visible peer on both IP families.
 peer_addresses() {
-    ts status --json | python3 -c '
-import ipaddress, json, sys
-address = str(ipaddress.ip_address(sys.argv[1]))
-for peer in json.load(sys.stdin)["Peer"].values():
-    if address in peer["TailscaleIPs"]:
-        print(*(str(ipaddress.ip_address(ip)) for ip in peer["TailscaleIPs"]))
-        break
-else:
-    sys.exit("Expected a visible Tailscale peer IP")' "$1"
+    ts status --json | "$helper" peer "$1"
 }
 
 # The tailnet policy is the only access control on direct TCP forwards. Check
@@ -76,40 +69,11 @@ check_grants() {
     client=$(peer_addresses "$1")
     worker=$(peer_addresses "$2")
     server=$(ts ip)
-    ts debug netmap | python3 -c '
-import ipaddress as ip
-import json
-import sys
-
-client, worker, server = [set(map(ip.ip_address, arg.split())) for arg in sys.argv[1:]]
-if not client or not worker or not server or client & worker:
-    sys.exit("Expected a distinct client, worker and server")
-rules = json.load(sys.stdin)["PacketFilter"]
-for port, expected in [(50051, client | worker), (50061, worker)]:
-    allowed = set()
-    for rule in rules:
-        if 6 not in rule["IPProto"]:
-            continue
-        for dst in rule["Dsts"]:
-            ports = dst["Ports"]
-            destination = ip.ip_network(dst["Net"])
-            if ports["First"] <= port <= ports["Last"] and any(a in destination for a in server):
-                if rule.get("SrcCaps"):
-                    sys.exit(f"Cannot verify capability-based access to TCP {port}")
-                for source in rule["Srcs"]:
-                    network = ip.ip_network(source)
-                    if network.version != destination.version:
-                        continue
-                    if network.num_addresses > len(expected):
-                        sys.exit(f"Broad tailnet access to TCP {port}. Narrow the policy before publishing.")
-                    allowed.update(network)
-    if allowed != expected:
-        sys.exit(f"Unexpected tailnet access to TCP {port}. Check both address families and overlapping grants.")
-    print(f"Verified Tailscale access to TCP {port}")' "$client" "$worker" "$server"
+    ts debug netmap | "$helper" grants "$client" "$worker" "$server"
 }
 
 state() {
-    ts status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["BackendState"])'
+    ts status --json | "$helper" state
 }
 
 case "${1-}" in
@@ -118,13 +82,7 @@ case "${1-}" in
         if [[ $(state) == NeedsLogin ]]; then
             # The daemon keeps the browser sign-in pending after the CLI timeout.
             if ! ts up --hostname=rbe-server --accept-dns=false --timeout=10s >/dev/null 2>&1; then
-                ts status --json | python3 -c '
-import json, sys
-status = json.load(sys.stdin)
-url = status.get("AuthURL", "")
-if not url.startswith("https://login.tailscale.com/"):
-    sys.exit("No sign-in URL available. Check the Tailscale service.")
-print("Approve the VM in your browser:", url)'
+                ts status --json | "$helper" auth-url
             fi
         fi
         ;;
