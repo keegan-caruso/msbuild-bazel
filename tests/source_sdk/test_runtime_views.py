@@ -40,11 +40,15 @@ class RuntimeViewsTests(unittest.TestCase):
 
     def test_remote_requires_actual_worker_execution(self):
         args = SimpleNamespace(cache="grpc://cache", executor="grpc://worker", repository_cache=None,
-                               jobs=4, lockfile_mode="update")
+                               jobs=4, lockfile_mode="update", remote_download_regex=None)
         flags = options(args, "edit")
         self.assertTrue({"--jobs=4", "--lockfile_mode=update", "--spawn_strategy=remote",
                          "--remote_executor=grpc://worker", "--noremote_local_fallback",
                          "--noremote_accept_cached"} <= set(flags))
+        self.assertFalse(any(flag.startswith("--remote_download_regex=") for flag in flags))
+        args.remote_download_regex = ".*/baseline/.*"
+        for phase in ("sources", "clean", "noop", "edit", "missing"):
+            self.assertIn("--remote_download_regex=.*/baseline/.*", options(args, phase))
         rows = trace("clean", "remote")
         check_spawns(rows, "clean", remote=True)
         for runner in ["linux-sandbox", "local", "remote cache hit"]:
