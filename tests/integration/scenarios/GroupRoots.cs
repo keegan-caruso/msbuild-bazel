@@ -20,7 +20,7 @@ internal sealed partial class Scenario
             msbuild_contract(name = "contract", groups = [":service_group", ":unit_group"])
             msbuild_library(name = "shared", project = "Library/Library.csproj", framework = "net11.0",
                 srcs = glob(["Library/*"]))
-            msbuild_binary(name = "service", project = "App/App.csproj", framework = "net11.0",
+            msbuild_binary(name = "service", project = "App/App.csproj", framework = "net11.0", cache_restore = False,
                 srcs = ["App/Program.cs"], deps = ["//:shared"])
             msbuild_test(name = "unit", project = "Tests/Tests.csproj", framework = "net11.0",
                 srcs = ["Tests/Program.cs"], deps = [":shared"])
@@ -43,6 +43,8 @@ internal sealed partial class Scenario
         trace = Trace(Path.Combine(Temp, "project-macros.json"), "build", "//:shared", "//:service", "//:unit_layout", "--jobs=1");
         GroupCompilers("shared project", trace, ["shared_graph", "service_graph", "unit_graph"]);
         VerifyGroupLayout("project macros", "unit_layout", "delivery");
+        Check((bool?)Json("bazel-bin/service_graph.graph/report.json")["partitionRestore"] == false,
+            "Project macro ignored the inline Restore override");
         Contains(BazelStdout("run", "//:service", "--jobs=1"), Greeting);
         Bazel("test", "//:unit", "--jobs=1", "--test_output=errors");
 
