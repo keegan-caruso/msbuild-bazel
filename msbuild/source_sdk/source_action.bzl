@@ -3,7 +3,7 @@
 load("@rules_msbuild//msbuild/private:sdk_layout_files.bzl", "sdk_layout_info")
 load("@rules_msbuild//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("@rules_msbuild//msbuild/private:source_tools.bzl", "controller_action", "controller_attrs")
-load("@rules_msbuild//msbuild/source_native:native_action.bzl", "worker_action", "worker_attrs")
+load("@rules_msbuild//msbuild/source_native:native_action.bzl", "sdk_worker_action", "worker_attrs")
 load("@rules_msbuild//msbuild/source_native:worker.bzl", "worker_constraints")
 
 def declare_sdk_products(ctx):
@@ -53,14 +53,12 @@ def _source_sdk(ctx):
         products_for_stage = [name, "sdkdeps"] if name == "compiler" else [name]
         trees = {part: ctx.actions.declare_directory(root + part) for part in products_for_stage}
         report = ctx.actions.declare_file(root + "report.tar")
-        worker_action(
+        sdk_worker_action(
             ctx,
-            ctx.file.sources,
             report,
             trees.values(),
             "SourceSdkComponent" + name.capitalize(),
             "Building VMR " + name + " dependencies",
-            bootstrap = ctx.file.bootstrap,
             stage = stage,
             source_parts = [f for f in ctx.files.component_sources if f.basename.removesuffix(".tar") in parts],
             previous = inputs,
@@ -72,14 +70,12 @@ def _source_sdk(ctx):
         previous.update(trees)
         reports.append(report)
     evidence = ctx.actions.declare_file(ctx.label.name + ".generated/result.tar")
-    worker_action(
+    sdk_worker_action(
         ctx,
-        ctx.file.sources,
         evidence,
         outputs,
         "SourceSdkAssemble" if previous else "SourceSdkBuild",
         "Building the SDK from VMR components" if previous else "Building the .NET SDK and runtime from source on the Debian worker",
-        bootstrap = ctx.file.bootstrap,
         stage = assemble,
         source_parts = [f for f in ctx.files.component_sources if not previous or f.basename == "windowsdesktop.tar"],
         previous = previous.values(),
@@ -95,6 +91,7 @@ def _source_sdk(ctx):
 _source_sdk_rule = rule(
     implementation = _source_sdk,
     attrs = {
+        "_scratch": attr.label(default = Label("@rules_msbuild//msbuild/source_native:scratch.sh"), allow_single_file = True),
         "component_sources": attr.label(allow_files = [".tar"]),
         "split_fsharp": attr.bool(),
         "stages": attr.label_list(allow_files = [".sh"]),
@@ -211,6 +208,8 @@ def _sdk_layout(ctx):
             fail("A .tar.zst SDK requires a declared compressor")
         layout_tools.append(ctx.executable.compressor)
         env["SDK_ZSTD"] = ctx.executable.compressor.path
+    elif ctx.executable.compressor:
+        fail("A declared compressor is only valid for a .tar.zst SDK")
     controller_action(
         ctx,
         inputs = [ctx.file.archive] + packages,
