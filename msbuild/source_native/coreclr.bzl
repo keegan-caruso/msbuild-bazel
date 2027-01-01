@@ -22,11 +22,11 @@ def _compile_units(template_ctx, *, input_directories, output_directories, addit
         pch = [] if pool == "none" else [headers[pool]]
         output = template_ctx.declare_file(obj, directory = output_directories["objects"])
         template_ctx.run(
-            executable = "/bin/bash",
-            tools = tools.values(),
+            executable = tools["launcher"],
+            tools = depset([tools["driver"], tools["runner"]], transitive = [tools["runtime"], tools["support"]]),
             inputs = files.values() + [source, pin] + pch,
             outputs = [output],
-            arguments = ["-c", 'umask 022; exec "$@"', "native-plan", tools["driver"].path, tools["runner"].path, "coreclr-plan", "compile", pin.path, files["command.json"].path, output.path, source.path] + [file.path for file in pch],
+            arguments = [tools["driver"].path, tools["runner"].path, "coreclr-plan", "compile", pin.path, files["command.json"].path, output.path, source.path] + [file.path for file in pch],
             progress_message = "Compiling " + obj,
         )
 
@@ -37,7 +37,7 @@ def _compile(ctx, units, pch, prefix, edit = None):
         input_directories = {"units": units, "pch": pch},
         output_directories = {"objects": objects},
         additional_inputs = {"pin": ctx.file._pin} | ({"edit": edit} if edit else {}),
-        tools = {"driver": sdk.dotnet, "runner": sdk.runner, "runtime": sdk.runtime, "support": sdk.runner_support},
+        tools = {"launcher": ctx.file._launcher, "driver": sdk.dotnet, "runner": sdk.runner, "runtime": sdk.runtime, "support": sdk.runner_support},
         implementation = _compile_units,
         mnemonic = "RuntimeNativeCompile",
         env = NATIVE_ENV,
@@ -99,11 +99,11 @@ def _objects(ctx):
         output = ctx.actions.declare_file(base + kind + "/" + library)
         pin = ctx.file._pin
         ctx.actions.run(
-            executable = "/bin/bash",
+            executable = ctx.file._launcher,
             tools = depset([sdk.dotnet, sdk.runner], transitive = [sdk.runtime, sdk.runner_support]),
             inputs = [dirs["link"], pin, objects, selected_objects],
             outputs = [output],
-            arguments = ["-c", 'umask 022; exec "$@"', "native-plan", sdk.dotnet.path, sdk.runner.path, "coreclr-plan", "link", pin.path, dirs["link"].path, output.path, objects.path, selected_objects.path],
+            arguments = [sdk.dotnet.path, sdk.runner.path, "coreclr-plan", "link", pin.path, dirs["link"].path, output.path, objects.path, selected_objects.path],
             mnemonic = "RuntimeNativeLink",
             progress_message = "Linking %{output}",
             env = NATIVE_ENV,
@@ -126,6 +126,7 @@ _native_objects = rule(
         "_scratch": attr.label(default = Label(":scratch.sh"), allow_single_file = True),
         "_pin": attr.label(default = Label("//msbuild:debian-trixie.sha256"), allow_single_file = True),
         "_version": attr.label(default = Label("@msbuild_vmr_versions//:system-native.sh"), allow_single_file = True),
+        "_launcher": attr.label(default = Label(":native-plan.sh"), allow_single_file = True),
         "_recipe": attr.label(default = Label(":coreclr.sh"), allow_single_file = True),
     } | controller_attrs(),
     toolchains = [SHELL_TOOLCHAIN],

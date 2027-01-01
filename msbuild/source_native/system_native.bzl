@@ -21,11 +21,11 @@ def _compile_units(template_ctx, *, input_directories, output_directories, addit
         output = template_ctx.declare_file(obj, directory = output_directories[group])
         pin = additional_inputs["pin"]
         template_ctx.run(
-            executable = "/bin/bash",
-            tools = tools.values(),
+            executable = tools["launcher"],
+            tools = depset([tools["driver"], tools["runner"]], transitive = [tools["runtime"], tools["support"]]),
             inputs = files.values() + [source, pin],
             outputs = [output],
-            arguments = ["-c", 'umask 022; exec "$@"', "native-plan", tools["driver"].path, tools["runner"].path, "native-plan", "compile", pin.path, files["command.json"].path, output.path, source.path],
+            arguments = [tools["driver"].path, tools["runner"].path, "native-plan", "compile", pin.path, files["command.json"].path, output.path, source.path],
             progress_message = "Compiling %s/%s" % (group, obj),
         )
 
@@ -39,7 +39,7 @@ def _compile(ctx, plans, prefix, groups, edit = None):
         input_directories = {"units": plans},
         output_directories = outputs,
         additional_inputs = inputs,
-        tools = {"driver": sdk.dotnet, "runner": sdk.runner, "runtime": sdk.runtime, "support": sdk.runner_support},
+        tools = {"launcher": ctx.file._launcher, "driver": sdk.dotnet, "runner": sdk.runner, "runtime": sdk.runtime, "support": sdk.runner_support},
         implementation = _compile_units,
         mnemonic = "RuntimeNativeCompile",
         env = NATIVE_ENV,
@@ -53,11 +53,11 @@ def _link(ctx, command, objects, destination):
     sdk = controller_tool(ctx)
     pin = ctx.file._pin
     ctx.actions.run(
-        executable = "/bin/bash",
+        executable = ctx.file._launcher,
         tools = depset([sdk.dotnet, sdk.runner], transitive = [sdk.runtime, sdk.runner_support]),
         inputs = [command, pin] + objects,
         outputs = [output],
-        arguments = ["-c", 'umask 022; exec "$@"', "native-plan", sdk.dotnet.path, sdk.runner.path, "native-plan", "link", pin.path, command.path, output.path] + [f.path for f in objects],
+        arguments = [sdk.dotnet.path, sdk.runner.path, "native-plan", "link", pin.path, command.path, output.path] + [f.path for f in objects],
         mnemonic = "RuntimeNativeLink" if destination.endswith(".so") else "RuntimeNativeArchive",
         progress_message = "Linking %{output}",
         env = NATIVE_ENV,
@@ -125,6 +125,7 @@ _native_objects = rule(
         "rid": attr.string(values = DEBIAN_ARCHES.keys(), mandatory = True),
         "_pin": attr.label(default = Label("//msbuild:debian-trixie.sha256"), allow_single_file = True),
         "_recipe": attr.label(default = Label("@msbuild_vmr_versions//:system-native.sh"), allow_single_file = True),
+        "_launcher": attr.label(default = Label(":native-plan.sh"), allow_single_file = True),
     } | controller_attrs(),
     toolchains = [SHELL_TOOLCHAIN],
 )
