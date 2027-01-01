@@ -134,11 +134,17 @@ def _native_edit(env, targets, label):
     changed = ["candidate_edit.generated/libSystem.Native.so", "candidate_edit.generated/libSystem.Native.a"]
     runtime = ["dotnet", "host", "shared", "LICENSE.txt", "ThirdPartyNotices.txt"]
     roots = ["vmr/" + path for path in runtime + ["dnx", "sdk", "packs"]]
-    for step, files in [(base, roots + ["vmr.modes"] + clean), (edit, ["vmr/shared", "vmr/packs", "candidate_diagnostic.generated/sdk.modes"] + changed)]:
+    packs = action(target, "SourceSdkNativePacks")
+    for step, files in [
+        (base, roots + ["vmr.modes"] + clean),
+        (edit, ["vmr/shared", "candidate_diagnostic.generated/sdk.modes"] + changed),
+        (packs, ["vmr/packs", "candidate_diagnostic/host", "candidate_diagnostic/shared", "candidate_diagnostic.generated/sdk.modes"] + changed),
+    ]:
         inputs = [path.removeprefix(prefix) for path in paths(step.inputs) if path.startswith(prefix)]
         env.expect.that_collection(inputs).contains_exactly(files)
     root = prefix + "candidate_diagnostic/"
-    env.expect.that_collection(paths(edit.outputs)).contains_exactly([root + "shared", root + "packs"])
+    env.expect.that_collection(paths(edit.outputs)).contains_exactly([root + "shared"])
+    env.expect.that_collection(paths(packs.outputs)).contains_exactly([root + "packs"])
     env.expect.that_bool(hasattr(target[OutputGroupInfo], "modes")).equals(False)
     env.expect.that_collection(paths(target[DefaultInfo].files)).contains_exactly([root + name for name in runtime])
     layout = action(targets.layout, "SourceRuntimeLayout")

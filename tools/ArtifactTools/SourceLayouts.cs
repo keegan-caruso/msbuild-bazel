@@ -28,8 +28,9 @@ internal static class SourceLayouts
         Add("runtime-native-sources", "Prepare native runtime sources and version inputs.", 4, 4, NativeSources);
         Add("runtime-native-versions", "Generate native runtime version files.", 8, 8, args => NativeVersions.Write(args));
         Add("strip-runtime", "Strip debug data from ELF runtime files.", 4, int.MaxValue, StripRuntime);
-        Add("sdk-native-base", "Verify clean native products and stage stable VMR SDK roots.", 7, 9, args => DistributionArchives.StageNative(args, true));
-        Add("sdk-native-edit", "Reassemble VMR SDK roots with edited native products.", 6, 8, args => DistributionArchives.StageNative(args, false));
+        Add("sdk-native-base", "Verify clean native products and stage stable VMR SDK roots.", 7, 9, args => DistributionArchives.StageNative(args, NativeStage.Base));
+        Add("sdk-native-edit", "Reassemble runtime roots with edited native products.", 6, 8, args => DistributionArchives.StageNative(args, NativeStage.Edit));
+        Add("sdk-native-packs", "Reassemble diagnostic VMR packs after staging the runtime.", 6, 8, args => DistributionArchives.StageNative(args, NativeStage.Packs));
         Add("sdk-native-parity", "Compare a relinked diagnostic SDK against an independent VMR.", 8, 8, DistributionArchives.NativeParity);
         Add("sdk-zstd", "Recompress an SDK installer without changing the tar stream.", 4, 4, SdkExtraction.Recompress);
         Add("sdk-layout", "Extract a declared SDK inventory and package overlays.", 9, int.MaxValue, SdkExtraction.Extract);

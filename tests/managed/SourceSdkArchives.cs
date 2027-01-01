@@ -268,6 +268,8 @@ public sealed class SourceSdkArchiveTests : ToolFixture
             string[] common = ["vmr", "modes", component, "linux-" + arch, component];
             Package(["sdk-native-base", .. common, .. groups.Select(name => "before." + name), component + ".modes"]);
             Package(["sdk-native-edit", .. common, .. groups.Select(name => "after." + name)]);
+            Assert.False(Directory.Exists(PathOf(component, "packs")));
+            Package(["sdk-native-packs", .. common, .. groups.Select(name => "after." + name)]);
             foreach (var (name, path) in placements)
             {
                 var expected = Bytes((groups.Contains(name) ? "after." : "before.") + name);
@@ -322,6 +324,8 @@ public sealed class SourceSdkArchiveTests : ToolFixture
             Assert.False(File.Exists(PathOf(root, shared)));
             Assert.Equal(Bytes("modes"), Bytes(root + ".modes"));
             Package("sdk-native-edit", "sdk", root + ".modes", root, "linux-" + arch, "system_native", input + ".so", input + ".a");
+            Assert.False(Directory.Exists(PathOf(root, "packs")));
+            Package("sdk-native-packs", "sdk", root + ".modes", root, "linux-" + arch, "system_native", input + ".so", input + ".a");
             Assert.Equal(target, new FileInfo(PathOf(root, link)).LinkTarget);
             Assert.Equal(Bytes(input + ".so"), Bytes(root + "/" + link));
             Assert.True(Directory.Exists(PathOf(root, "packs/empty")));

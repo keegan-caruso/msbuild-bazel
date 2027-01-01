@@ -2,6 +2,8 @@ using System.Formats.Tar;
 
 namespace RulesMSBuild.ArtifactTools;
 
+internal enum NativeStage { Base, Edit, Packs }
+
 internal static partial class DistributionArchives
 {
     private const string Core = "shared/Microsoft.NETCore.App/11.0.1/";
@@ -131,20 +133,20 @@ internal static partial class DistributionArchives
         return files;
     }
 
-    internal static void StageNative(string[] args, bool baseline)
+    internal static void StageNative(string[] args, NativeStage stage)
     {
         if (OperatingSystem.IsWindows())
         {
             throw new PlatformNotSupportedException("VMR layouts require Unix file modes");
         }
         var members = Installer(args[1]).ToDictionary(member => member.Name, StringComparer.Ordinal);
-        var inputs = baseline ? args[5..^1] : args[5..];
+        var inputs = stage == NativeStage.Base ? args[5..^1] : args[5..];
         var files = NativeFiles(args[4], DebianRid(args[3]), inputs, members);
         for (int i = 0; i < inputs.Length; i++)
         {
             CheckProduct(inputs[i], args[3], args[4] == "system_native" && i == 1);
         }
-        if (baseline)
+        if (stage == NativeStage.Base)
         {
             foreach (var (name, clean) in files)
             {
@@ -158,7 +160,9 @@ internal static partial class DistributionArchives
         var changed = files.Keys.Select(name => name.Split('/')[0]).ToHashSet(StringComparer.Ordinal);
         foreach (var member in members.Values)
         {
-            if (member.Name == "." || changed.Contains(member.Name.Split('/')[0]) == baseline)
+            var root = member.Name.Split('/')[0];
+            var owner = root == "packs" ? NativeStage.Packs : changed.Contains(root) ? NativeStage.Edit : NativeStage.Base;
+            if (member.Name == "." || owner != stage)
             {
                 continue;
             }
