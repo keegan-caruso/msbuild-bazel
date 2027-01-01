@@ -1,5 +1,6 @@
 """Slow, explicit installer check for the System.Native edit experiment."""
 
+load("//msbuild:defs.bzl", "MSBuildLayoutInfo")
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "controller_action", "controller_attrs")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo")
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
@@ -135,3 +136,45 @@ def system_native_parity(name, diagnostic, prepare, controller, pal_time, rid):
         exec_compatible_with = worker,
         tags = ["manual"],
     )
+
+def _smoke(ctx):
+    layout = ctx.attr.sdk[MSBuildSdkLayoutInfo]
+    compiler = [f for f in ctx.attr.sdk[DefaultInfo].files.to_list() if f.basename == "sdk"]
+    if len(compiler) != 1:
+        fail("Expected the original VMR compiler tree")
+    runtime = ctx.attr.runtime[MSBuildLayoutInfo].directory
+    report = ctx.actions.declare_file(ctx.label.name + ".txt")
+    ctx.actions.run_shell(
+        toolchain = SHELL_TOOLCHAIN,
+        tools = [ctx.file._probe],
+        inputs = depset([runtime] + compiler, transitive = [layout.runtime]),
+        outputs = [report],
+        arguments = [ctx.file._probe.path, layout.dotnet.dirname, runtime.path, ctx.attr.component, report.path],
+        command = 'exec /bin/bash "$@"',
+        mnemonic = "SourceSdkNativeSmoke",
+        execution_requirements = {"block-network": "1"},
+    )
+    return [DefaultInfo(files = depset([report]))]
+
+_runtime_probe = rule(
+    implementation = _smoke,
+    attrs = {
+        "sdk": attr.label(providers = [MSBuildSdkLayoutInfo], mandatory = True),
+        "runtime": attr.label(providers = [MSBuildLayoutInfo], mandatory = True),
+        "component": attr.string(values = ["jit", "coreclr", "host"], mandatory = True),
+        "_probe": attr.label(default = Label(":native-smoke.sh"), allow_single_file = True),
+    },
+    toolchains = [SHELL_TOOLCHAIN],
+)
+
+def native_runtime_smoke(name, sdk, runtime, component, rid):
+    """Check runtime component bytes and loading with the baseline C# compiler.
+
+    Args:
+        name: Manual verification target.
+        sdk: Clean VMR SDK.
+        runtime: Edited framework-dependent runtime.
+        component: host, jit or coreclr.
+        rid: Linux SDK runtime identifier.
+    """
+    _runtime_probe(name = name, sdk = sdk, runtime = runtime, component = component, exec_compatible_with = worker_constraints("source_build", rid), tags = ["manual"])

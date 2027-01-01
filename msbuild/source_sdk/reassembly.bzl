@@ -94,30 +94,36 @@ def _project(ctx):
         fail("Expected VMR sources and at most one runtime component")
     baseline = ctx.actions.declare_file(ctx.label.name + "/clean.tar")
     edit = ctx.actions.declare_file(ctx.label.name + "/edit.tar")
+    versions = ctx.files.versions
     ctx.actions.run_shell(
         toolchain = SHELL_TOOLCHAIN,
-        inputs = common + parts,
+        inputs = common + parts + versions,
         outputs = [baseline],
-        arguments = [baseline.path, common[0].path, (parts or common)[0].path],
+        arguments = [baseline.path, common[0].path, (parts or common)[0].path] + [f.path for f in versions],
         command = """set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 tar -xkf "$2" -C "$tmp" src/runtime/eng/{common/native,native}
 tar -xkf "$3" -C "$tmp" src/runtime/src/{native,coreclr}
-tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf "$1" -C "$tmp" src
+members=(src)
+if [[ $# -eq 4 ]]; then
+    cp "$4" "$tmp/versions.sh"
+    members+=(versions.sh)
+fi
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf "$1" -C "$tmp" "${members[@]}"
 """,
         mnemonic = "SourceSdkNativeSources",
         execution_requirements = {"block-network": "1"},
     )
     ctx.actions.run_shell(
         toolchain = SHELL_TOOLCHAIN,
-        inputs = [baseline, ctx.file.pal_time],
+        inputs = [baseline, ctx.file.replacement],
         outputs = [edit],
-        arguments = [baseline.path, edit.path, ctx.file.pal_time.path],
+        arguments = [baseline.path, edit.path, ctx.file.replacement.path, "trace.c" if versions else "pal_time.c"],
         command = """set -euo pipefail
 cp --reflink=auto "$1" "$2"
 chmod u+w "$2"
-tar --append --file="$2" --dereference --mtime=@0 --mode=0644 --owner=0 --group=0 --numeric-owner --transform='s,^.*,pal_time.c,' -- "$3"
+tar --append --file="$2" --dereference --mtime=@0 --mode=0644 --owner=0 --group=0 --numeric-owner --transform="s,^.*,$4," -- "$3"
 """,
         mnemonic = "SourceSdkNativeOverlay",
         execution_requirements = {"block-network": "1"},
@@ -128,7 +134,8 @@ _project_sources = rule(
     implementation = _project,
     attrs = {
         "prepare": attr.label(cfg = "exec", providers = [OutputGroupInfo], mandatory = True),
-        "pal_time": attr.label(allow_single_file = [".c"], mandatory = True),
+        "replacement": attr.label(allow_single_file = [".c"], mandatory = True),
+        "versions": attr.label(allow_single_file = [".sh"]),
     },
     toolchains = [SHELL_TOOLCHAIN],
 )
@@ -223,11 +230,32 @@ def system_native_sdk(name, sdk, prepare, controller, pal_time, rid, **kwargs):
         rid: Linux SDK runtime identifier.
         **kwargs: Common attributes for the candidate runtime.
     """
+    _replay(name, prepare, rid, pal_time, "system_native")
+    native_runtime_candidate(name, sdk, controller, rid, "system_native", ":" + name + "_clean", ":" + name + "_edit", **kwargs)
+
+def corehost_sdk(name, sdk, prepare, controller, trace, rid, **kwargs):
+    """Stage an experimental .NET host rebuilt with a single trace.c edit.
+
+    Args:
+        name: Framework-dependent runtime layout target.
+        sdk: Clean VMR SDK layout.
+        prepare: Matching signed VMR inputs.
+        controller: Independent controller.
+        trace: File replacing corehost/hostmisc/trace.c.
+        rid: Linux SDK runtime identifier.
+        **kwargs: Common attributes for the candidate runtime.
+    """
+    _replay(name, prepare, rid, trace, "host")
+    native_runtime_candidate(name, sdk, controller, rid, "host", ":" + name + "_clean", ":" + name + "_edit", **kwargs)
+
+def _replay(name, prepare, rid, replacement, component):
+    host = component == "host"
     sources = name + "_sources"
     _project_sources(
         name = sources,
         prepare = prepare,
-        pal_time = pal_time,
+        replacement = replacement,
+        versions = Label(":system-native.sh") if host else None,
         exec_compatible_with = worker_constraints("native_runtime", rid),
         tags = ["manual"],
     )
@@ -237,24 +265,18 @@ def system_native_sdk(name, sdk, prepare, controller, pal_time, rid, **kwargs):
         native_runtime(
             name = name + "_" + kind,
             rid = rid,
-            script = Label(":system-native.sh"),
+            script = Label(":corehost.sh") if host else Label(":system-native.sh"),
             source_archive = ":" + archive,
             products = {
+                "muxer": "dotnet",
+                "fxr": "libhostfxr.so",
+                "policy": "libhostpolicy.so",
+            } if host else {
                 "system_native": "libSystem.Native.so",
                 "system_native_static": "libSystem.Native.a",
             },
             tags = ["manual"],
         )
-    native_runtime_candidate(
-        name = name,
-        sdk = sdk,
-        controller = controller,
-        rid = rid,
-        component = "system_native",
-        baseline = ":" + name + "_clean",
-        edit = ":" + name + "_edit",
-        **kwargs,
-    )
 
 def native_runtime_candidate(name, sdk, controller, rid, component, baseline, edit, **kwargs):
     """Stage a runtime edit from paired native_runtime output groups.

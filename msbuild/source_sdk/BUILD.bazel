@@ -3,6 +3,8 @@ exports_files([
     "preflight.sh",
     "runtime.sh",
     "system-native.sh",
+    "corehost.sh",
+    "native-smoke.sh",
     "compiler.sh",
     "compiler-test.sh",
     "distribution.sh",

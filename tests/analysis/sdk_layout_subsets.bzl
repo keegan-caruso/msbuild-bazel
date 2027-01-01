@@ -5,9 +5,9 @@ load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_layout")
 load("//msbuild/source_runtime:bootstrap.bzl", "bootstrap_product")
 load("//msbuild/source_runtime:native_product.bzl", "runtime_native_sources")
 load("//msbuild/source_runtime:packs.bzl", "runtime_pack_sdk")
-load("//msbuild/source_sdk:native_parity.bzl", "system_native_parity")
+load("//msbuild/source_sdk:native_parity.bzl", "native_runtime_smoke", "system_native_parity")
 load("//msbuild/source_sdk:producer.bzl", "source_runtime_layout")
-load("//msbuild/source_sdk:reassembly.bzl", "native_runtime_candidate", "native_sdk_baseline", "system_native_sdk")
+load("//msbuild/source_sdk:reassembly.bzl", "corehost_sdk", "native_runtime_candidate", "native_sdk_baseline", "system_native_sdk")
 load("//msbuild/testing:internal.bzl", "MSBuildSdkLayoutInfo", "sdk_files", "sdk_layout_info")
 load(":helpers.bzl", "action", "expose_output_groups", "fixture_files", "paths", "platform_config")
 
@@ -107,6 +107,16 @@ def _parity(env, targets, label):
         label + "parity_relinked.generated",
         label + "parity_fresh.generated",
     ])
+
+def _native_host(env, targets):
+    overlay = action(targets.sources, "SourceSdkNativeOverlay")
+    env.expect.that_str(overlay.argv[-1]).equals("trace.c")
+    for kind in ["clean", "edit"]:
+        host = action(getattr(targets, kind), "RuntimeNative")
+        env.expect.that_collection([f.basename for f in host.inputs.to_list()]).contains("corehost.sh")
+        env.expect.that_collection([f.basename for f in host.outputs.to_list()]).contains_exactly(["dotnet", "libhostfxr.so", "libhostpolicy.so", "runtime.tar"])
+    probe = action(targets.probe, "SourceSdkNativeSmoke")
+    env.expect.that_collection([f.basename for f in probe.inputs.to_list() if f.is_directory]).contains_exactly(["sdk", "host", "shared", targets.runtime.label.name])
 
 def _native_edit(env, targets, label):
     prefix = "tests/analysis/" + label
@@ -243,6 +253,29 @@ def _reassembly_tests(name, suffix, rid, platform):
         )
     _prepared_rule(name = prefix + "prepare", tags = ["manual"])
     expose_output_groups(prefix + "prepare", ["pal_time", "installer"])
+    host = prefix + "host_runtime"
+    corehost_sdk(
+        name = host,
+        sdk = ":" + prefix + "vmr",
+        prepare = ":" + prefix + "prepare",
+        trace = ":" + prefix + "prepare_pal_time",
+        controller = ":fake_sdk",
+        rid = rid,
+        tags = ["manual"],
+    )
+    native_runtime_smoke(name = host + "_probe", sdk = ":" + prefix + "vmr", runtime = ":" + host, component = "host", rid = rid)
+    analysis_test(
+        name = name + "_native_host_probe" + suffix,
+        targets = {
+            "runtime": ":" + host,
+            "clean": ":" + host + "_clean",
+            "edit": ":" + host + "_edit",
+            "sources": ":" + host + "_sources",
+            "probe": ":" + host + "_probe",
+        },
+        config_settings = platform_config(platform, "//msbuild/source_native:source_build" + suffix + "_platform"),
+        impl = _native_host,
+    )
     native_sdk_baseline(name = prefix + "baseline", archive = ":" + prefix + "prepare_installer", sha256 = "a" * 64, rid = rid, tags = ["manual"])
     analysis_test(
         name = name + "_native_baseline" + suffix,
