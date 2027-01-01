@@ -45,6 +45,11 @@ internal sealed partial class Scenario
         foreach (var stage in new[] { "runtime", "compiler" }) Contains(components, "//msbuild/source_sdk:" + stage + ".sh");
 
         Declare("sdk", $"version = \"{sdk}\", platforms = [\"{Rid}\"]");
+        // Downloaded SDKs must work without source-worker prerequisites in the rules archive.
+        var preflight = Path.Combine(Rules, "msbuild/source_sdk/preflight.sh");
+        var pin = Path.Combine(Rules, "msbuild/debian-trixie.sha256");
+        File.Move(preflight, preflight + ".unused");
+        File.Move(pin, pin + ".unused");
         var old = Environment.GetEnvironmentVariable("RULES_MSBUILD_BAZEL");
         try
         {
@@ -57,7 +62,12 @@ internal sealed partial class Scenario
             Contains(storage, Temp + "/execroot");
             Check(!Regex.IsMatch(doctor + storage, "secret.invalid|private/path"), "Doctor leaked private settings");
         }
-        finally { Environment.SetEnvironmentVariable("RULES_MSBUILD_BAZEL", old); }
+        finally
+        {
+            Environment.SetEnvironmentVariable("RULES_MSBUILD_BAZEL", old);
+            File.Move(pin + ".unused", pin);
+            File.Move(preflight + ".unused", preflight);
+        }
 
         Write("global.json", JsonSerializer.Serialize(new { sdk = new { version = sdk, rollForward = "disable" } }));
         Declare("sdk", "source = True, components = True, global_json = \"//:global.json\"");

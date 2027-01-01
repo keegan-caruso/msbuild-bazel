@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 sdk_dir="$PWD/msbuild/source_sdk"
+mkdir -p "$TEST_TMPDIR/source_sdk" "$TEST_TMPDIR/private"
+cp msbuild/private/sdk-doctor.sh "$TEST_TMPDIR/private/"
 assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" >&2; exit 1; }; }
 # Check early host rejection without fetching inputs or starting a producer.
 (
@@ -72,8 +74,8 @@ PROPS
     (
         uname() { if [[ $1 == -s ]]; then echo Linux; else echo x86_64; fi; }
         . "$sdk_dir/preflight.sh" --batch --output_base=/work/base
-        sed 's/^platforms=.*/platforms="linux-arm64"/' "$sdk_dir/preflight.sh" > "$TEST_TMPDIR/arm64.sh"
-        if (. "$TEST_TMPDIR/arm64.sh") > "$TEST_TMPDIR/wrong-arch.log" 2>&1; then
+        sed 's/^platforms=.*/platforms="linux-arm64"/' "$sdk_dir/preflight.sh" > "$TEST_TMPDIR/source_sdk/arm64.sh"
+        if (. "$TEST_TMPDIR/source_sdk/arm64.sh") > "$TEST_TMPDIR/wrong-arch.log" 2>&1; then
             echo "Mismatched source SDK host accepted" >&2
             exit 1
         fi
@@ -97,8 +99,8 @@ PROPS
             builtin command "$@"
         }
         sed -e 's/^selection="source"/selection="downloaded-standalone"/' \
-            -e "s|^toolchain_sha256=.*|toolchain_sha256=$toolchain_sha256|" "$sdk_dir/preflight.sh" > "$TEST_TMPDIR/check.sh"
-        . "$TEST_TMPDIR/check.sh" --batch --output_base=/work/base
+            -e "s|^toolchain_sha256=.*|toolchain_sha256=$toolchain_sha256|" "$sdk_dir/preflight.sh" > "$TEST_TMPDIR/source_sdk/check.sh"
+        . "$TEST_TMPDIR/source_sdk/check.sh" --batch --output_base=/work/base
     )
     unset RULES_MSBUILD_BAZEL
     RULES_MSBUILD_BAZELISK=launcher

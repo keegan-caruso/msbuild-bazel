@@ -8,6 +8,12 @@ SDK_PLATFORMS = {
     for cpu, arch in [("arm64", "aarch64"), ("x64", "x86_64")]
 }
 
+def reserve_repository(names, name):
+    """Reject duplicate repository names across SDK and runtime declarations."""
+    if name in names:
+        fail("Duplicate SDK/runtime repository name: " + name)
+    names[name] = True
+
 def sdk_constraint_names(platform):
     """Return canonical labels for generated BUILD files."""
     return [str(label) for label in SDK_PLATFORMS[platform]]
@@ -87,31 +93,29 @@ sdk_archive = repository_rule(
     },
 )
 
-def sdk_doctor(ctx, version, runtime, platforms, selection):
-    """Write a host-only executable without resolving the build toolchains.
+SH_BINARY_LOAD = 'load(%s, "sh_binary")\n' % json.encode(str(Label("@rules_shell//shell:sh_binary.bzl")))
+
+def sdk_doctor_script(ctx, version, runtime, platforms, selection):
+    """Return shared host checks and the declared SDK settings.
 
     Args:
-      ctx: SDK repository context.
-      version: Selected SDK version.
-      runtime: Selected runtime version.
-      platforms: Supported host identifiers.
-      selection: Downloaded, standalone or source build mode.
+        ctx: SDK repository context.
+        version: Selected SDK version.
+        runtime: Selected runtime version.
+        platforms: Supported host identifiers.
+        selection: SDK configuration displayed to the user.
 
     Returns:
-      The shell rule load for SDK maintenance targets.
+        Shell functions and variables for the repository's doctor command.
     """
-    settings = "\n".join([
+    return "\n".join([
+        ctx.read(Label(":sdk-doctor.sh")),
         "doctor=true",
         "sdk=" + quote(version),
         "runtime=" + quote(runtime),
         "platforms=" + quote(" ".join(platforms)),
         "selection=" + quote(selection),
     ])
-    if selection != "downloaded":
-        digest = ctx.read(Label("//msbuild:debian-trixie.sha256")).strip()
-        settings += "\ntoolchain_sha256=" + quote(digest)
-    ctx.template("doctor.sh", Label("//msbuild/source_sdk:preflight.sh"), {"# BAZEL_SDK_SELECTION": settings}, executable = True)
-    return 'load(%s, "sh_binary")\n' % json.encode(str(Label("@rules_shell//shell:sh_binary.bzl")))
 
 def _registrations(repo, platform, prefix = "", native_runtime = False):
     constraints = json.encode(sdk_constraint_names(platform))
@@ -158,8 +162,9 @@ sdk_toolchain_hub = repository_rule(
 )
 
 def _sdk_toolchains(ctx):
-    rows = ['package(default_visibility = ["//visibility:public"])']
-    rows.insert(0, sdk_doctor(ctx, ctx.attr.version, ctx.attr.runtime_version, ctx.attr.repositories.keys(), "downloaded"))
+    script = sdk_doctor_script(ctx, ctx.attr.version, ctx.attr.runtime_version, ctx.attr.repositories.keys(), "downloaded")
+    ctx.file("doctor.sh", script + '\nsdk_host\nsdk_storage "$@"\n', executable = True)
+    rows = [SH_BINARY_LOAD, 'package(default_visibility = ["//visibility:public"])']
     rows.append('sh_binary(name="doctor", srcs=["doctor.sh"])')
     if ctx.attr.update_name:
         ctx.template("update.sh", ctx.attr._update, {"@@SDK_NAME@@": quote(ctx.attr.update_name)}, executable = True)
