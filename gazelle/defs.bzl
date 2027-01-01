@@ -1,4 +1,4 @@
-"""Root BUILD generation using the declared .NET SDK and Bazel runfiles."""
+"""BUILD file generation using the declared .NET SDK and Bazel runfiles."""
 
 load("@gazelle//:def.bzl", "gazelle")
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_inspect")
@@ -26,5 +26,5 @@ def msbuild_gazelle(name = "gazelle", sdk_packages = [], **kwargs):
         data = [":" + inspector],
         env = {"RULES_MSBUILD_INSPECT": "_main/" + inspector},
         extra_args = ["-strict", "-index=none"],
-        **kwargs,
+        **kwargs
     )
