@@ -10,6 +10,7 @@ exports_files([
     "producer.bzl",
     "reassembly.bzl",
     "native_parity.bzl",
+    "runtime_views.bzl",
     "source_action.bzl",
     "pin-linux-11.json",
 ])
