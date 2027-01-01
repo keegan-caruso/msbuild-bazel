@@ -34,13 +34,8 @@ msbuild_graph_layout = _msbuild_graph_layout
 msbuild_graph_output = _msbuild_graph_output
 msbuild_restore_output = _msbuild_restore_output
 
-def msbuild_graph_test(name, native_runfiles = None, **kwargs):
-    """Run a graph test, automatically using qualified read-only runfiles."""
-    _msbuild_graph_test(name = name, infer_runfiles = native_runfiles == None, native_runfiles = native_runfiles, **kwargs)
-
-def msbuild_graph_binary(name, native_runfiles = None, **kwargs):
-    """Launch a graph application, automatically using qualified read-only runfiles."""
-    _msbuild_graph_binary(name = name, infer_runfiles = native_runfiles == None, native_runfiles = native_runfiles, **kwargs)
+msbuild_graph_test = _msbuild_graph_test
+msbuild_graph_binary = _msbuild_graph_binary
 
 def _runner(ctx):
     tc = ctx.toolchains[_TOOLCHAIN]

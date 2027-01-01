@@ -7,6 +7,7 @@ load(":bootstrap.bzl", "producer_transition")
 load(":package.bzl", "runtime_package")
 
 _package_test = graph_test_rule(
+    custom_host = True,
     extra_attrs = {
         "bootstrap": attr.string(mandatory = True),
         "_allowlist_function_transition": attr.label(default = Label("@bazel_tools//tools/allowlists/function_transition_allowlist")),

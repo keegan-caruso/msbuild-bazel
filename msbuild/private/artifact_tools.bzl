@@ -3,10 +3,15 @@
 load(":defaults.bzl", "ACTION_ENV")
 load(":paths.bzl", "RUNTIME_TOOLCHAIN", "TOOLCHAIN", "runfile")
 
-LAUNCH_TOOLCHAINS = [
-    config_common.toolchain_type(RUNTIME_TOOLCHAIN, mandatory = False),
-]
 ARTIFACT_TOOLCHAINS = [TOOLCHAIN]
+LAUNCH_TOOLCHAINS = ARTIFACT_TOOLCHAINS + [RUNTIME_TOOLCHAIN]
+
+# Even a custom application host needs the SDK's PE template and shared
+# launcher runtime on Windows. Keep this dependency off POSIX custom hosts.
+def _pe_toolchain(ctx):
+    return [ctx.toolchains[RUNTIME_TOOLCHAIN]]
+
+pe_toolchain = rule(implementation = _pe_toolchain, toolchains = [RUNTIME_TOOLCHAIN])
 
 def artifact_action(ctx, **kwargs):
     """Run ArtifactTools on the resolved execution SDK.
@@ -62,6 +67,18 @@ def _matches_target(ctx, rid):
                 ctx.target_platform_has_constraint(getattr(ctx.attr, os_attr)[platform_common.ConstraintValueInfo]) and
                 ctx.target_platform_has_constraint(getattr(ctx.attr, cpu_attr)[platform_common.ConstraintValueInfo]))
 
+def validate_adapter(ctx, host):
+    """Require a dotnet adapter matching the launcher target when its RID is known.
+
+    Args:
+        ctx: Launcher rule context.
+        host: Runtime hosting the adapter.
+    """
+    if host.launch_mode != "dotnet":
+        fail("adapter_host must be a dotnet runtime host")
+    if host.runtime_identifier and not _matches_target(ctx, host.runtime_identifier):
+        fail("Managed MTP/VSTest adapter requires a runtime matching the target OS and CPU")
+
 def managed_launcher_env(ctx, tc):
     """Use portable IL for SDK dependencies compiled on another platform.
 
@@ -111,7 +128,7 @@ def windows_target(ctx):
     """Check the launcher target, independently of the execution SDK."""
     return ctx.target_platform_has_constraint(ctx.attr._launcher_windows_constraint[platform_common.ConstraintValueInfo])
 
-def windows_launcher(ctx, request, inputs, transitive, outputs = None, environment = {}):
+def windows_launcher(ctx, request, inputs, transitive, outputs = None, environment = {}, adapter = None):
     """Bind the target apphost to the shared Windows launch runtime.
 
     Args:
@@ -121,13 +138,16 @@ def windows_launcher(ctx, request, inputs, transitive, outputs = None, environme
         transitive: Additional runfile depset.
         outputs: Default rule outputs if distinct from the launcher.
         environment: Extra test environment.
+        adapter: Explicit Windows SDK launcher runtime, if requested.
 
     Returns:
         Executable and launch environment providers.
     """
-    runtime = ctx.toolchains[RUNTIME_TOOLCHAIN]
-    host = getattr(runtime, "windows_launcher", None)
-    if not host or not _matches_target(ctx, runtime.sdk_host.runtime_identifier):
+    host = adapter
+    if not host:
+        runtime = ctx.attr.pe_toolchain[platform_common.ToolchainInfo] if hasattr(ctx.attr, "pe_toolchain") else ctx.toolchains[RUNTIME_TOOLCHAIN]
+        host = getattr(runtime, "windows_launcher", None)
+    if not host or not _matches_target(ctx, host.runtime_identifier):
         fail("Windows launchers require a matching target SDK with an apphost template and the same SDK version as the worker")
     if ctx.label.name.rsplit("/", 1)[-1].lower() in ["dotnet", "artifacttools"]:
         fail("Windows launcher basename is reserved for the CLI: " + ctx.label.name)

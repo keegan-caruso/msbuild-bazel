@@ -2,6 +2,7 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_explain", "msbuild_graph_binary", "msbuild_graph_test")
+load("//msbuild/testing:internal.bzl", "sdk_runtime_toolchain")
 load(":cross_launchers.bzl", "cross_launcher_tests")
 load(":graph_launch_manifests.bzl", "deferred_launcher_tests")
 load(":helpers.bzl", "FAKE_SDK_PLATFORM", "VSTEST_RUNNER", "action", "action_names", "assert_inputs", "assert_runfiles", "failure_test", "paths", "platform_config", "request")
@@ -62,6 +63,20 @@ def _windows_executable(env, target):
     env.expect.that_str(launch["runtimeHost"]["entryFile"]).contains("dotnet.exe")
     env.expect.that_str(launch["runtimeHost"]["directory"]).equals("")
 
+def _unexpected_runtime_impl(_ctx):
+    fail("Custom POSIX launchers must not resolve the runtime toolchain")
+
+_unexpected_runtime = rule(implementation = _unexpected_runtime_impl)
+
+def _custom_mtp(env, target):
+    env.expect.that_str(request(target, ".launch.json")["runtimeHost"]["launchMode"]).equals("corerun")
+    assert_runfiles(env, target, ["tests/analysis/Runner.dll", "tests/analysis/tool_layout.layout", "tests/analysis/payload.txt"], ["tests/analysis/sdk.txt"])
+
+def _custom_windows_mtp(env, target):
+    env.expect.that_str(request(target, ".launch.json")["runtimeHost"]["launchMode"]).equals("corerun")
+    adapter = action(target, "MSBuildWindowsLauncherRuntime")
+    env.expect.that_str(action(target, "MSBuildWindowsLauncher").argv[5]).equals(adapter.outputs.to_list()[0].path)
+
 def native_launcher_tests(name):
     """Defines launcher analysis controls.
 
@@ -81,9 +96,27 @@ def native_launcher_tests(name):
     posix = platform_config(arm, arm)
     cross = platform_config(arm, unix)
     windows = platform_config(win, arm, [prefix + "cross_win_x64_runtime_registered"])
+    _unexpected_runtime(name = name + "_unused_runtime", tags = ["manual"])
+    native.toolchain(name = name + "_unused", toolchain = prefix + "unused_runtime", toolchain_type = "//msbuild:runtime_toolchain_type", tags = ["manual"])
+    custom = platform_config(arm, arm, [prefix + "unused"])
+    msbuild_graph_test(name = name + "_custom_mtp", test_protocol = "mtp", runtime_host = ":source_host", adapter_host = ":smoke_host", **common)
+    msbuild_graph_test(name = name + "_custom_vstest", test_protocol = "vstest", runtime_host = ":smoke_host", test_runner = VSTEST_RUNNER, **common)
+    msbuild_graph_binary(name = name + "_custom_windows", graph = ":selected", project = "App.csproj", runtime_host = prefix + "cross_win_x64_runtime", tags = ["manual"])
+    msbuild_graph_test(name = name + "_custom_windows_mtp", test_protocol = "mtp", runtime_host = ":source_host", adapter_host = prefix + "cross_win_x64_host", **common)
     mtp = prefix + "mtp_target_runtime"
     explain = prefix + "explain"
     tests = []
+    sdk_runtime_toolchain(name = name + "_corerun", runtime = ":source_host", tags = ["manual"])
+    native.toolchain(name = name + "_corerun_registered", toolchain = prefix + "corerun", toolchain_type = "//msbuild:runtime_toolchain_type", tags = ["manual"])
+    corerun = platform_config(arm, arm, [prefix + "corerun_registered"])
+    for suffix, target, message in [
+        ("mtp", mtp, "MTP with corerun requires an explicit dotnet adapter_host"),
+        ("vstest", prefix + "locked_runner", "VSTest requires a dotnet runtime host"),
+        ("explain", explain, "msbuild_explain requires a dotnet runtime toolchain"),
+    ]:
+        test = name + "_corerun_" + suffix + "_test"
+        failure_test(test, target, message, corerun)
+        tests.append(test)
     for reserved in ["DotNet", "sub/ARTIFACTTOOLS"]:
         msbuild_graph_binary(name = reserved, graph = ":selected", project = "App.csproj", tags = ["manual"])
         test = name + "_reserved_" + reserved.rsplit("/", 1)[-1].lower() + "_test"
@@ -93,6 +126,10 @@ def native_launcher_tests(name):
         ("layout_managed_tools", ":tool_layout", FAKE_SDK_PLATFORM, _layout_uses_managed_artifact_tools),
         ("unused_inputs_managed", ":deep__app", platform_config(win, arm), _unused_inputs_uses_managed_helper),
         ("mtp_posix", mtp, posix, _launcher_files),
+        ("custom_vstest", prefix + "custom_vstest", custom, _launcher_files),
+        ("custom_mtp", prefix + "custom_mtp", custom, _custom_mtp),
+        ("custom_windows", prefix + "custom_windows", windows, _windows_executable),
+        ("custom_windows_mtp", prefix + "custom_windows_mtp", platform_config(win, arm, [prefix + "unused"]), _custom_windows_mtp),
         ("mtp_posix_cross", mtp, cross, _launcher_files),
         ("windows_external", "@workspace_proj//:explain", windows, _external_windows_executable),
         ("windows_executable", prefix + "split_app", windows, _windows_executable),
@@ -105,14 +142,15 @@ def native_launcher_tests(name):
         tests.append(test)
     analysis_test(name = name + "_mtp_target_runtime_test", targets = {"test": mtp, "host": ":fake_runtime"}, config_settings = FAKE_SDK_PLATFORM, impl = _test_protocol_uses_target_runtime)
     tests.append(name + "_mtp_target_runtime_test")
-    for suffix, target, purpose in [
-        ("locked_runner", prefix + "locked_runner", "Managed MTP/VSTest adapter"),
-        ("managed_adapter", mtp, "Managed MTP/VSTest adapter"),
-        ("sync", "//:init", "ProjectSync launcher"),
-        ("diagnostic", explain, "Managed msbuild_explain"),
+    for suffix, target, message in [
+        ("locked_runner", prefix + "locked_runner", "Managed MTP/VSTest adapter requires a runtime"),
+        ("managed_adapter", mtp, "Managed MTP/VSTest adapter requires a runtime"),
+        ("explicit_adapter", prefix + "custom_mtp", "Managed MTP/VSTest adapter requires a runtime"),
+        ("sync", "//:init", "ProjectSync launcher requires an SDK"),
+        ("diagnostic", explain, "Managed msbuild_explain requires an SDK"),
     ]:
         test = name + "_" + suffix + "_mismatch_test"
-        failure_test(test, target, purpose + " requires an SDK matching the target OS and CPU", platform_config(unix, arm))
+        failure_test(test, target, message + " matching the target OS and CPU", platform_config(unix, arm))
         tests.append(test)
     deferred_launcher_tests(name = name + "_deferred", windows = windows, posix = posix, cross = cross)
     native.test_suite(name = name, tests = tests + [name + "_deferred"] + cross_launcher_tests(name))
