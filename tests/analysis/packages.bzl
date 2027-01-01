@@ -81,6 +81,10 @@ def packages_tests(name):
             deps = [":" + name + "_" + dep for dep in dependencies],
             tags = ["manual"],
         )
+    for verified in [False, True]:
+        label = name + "_inventory_deps_" + str(verified)
+        nuget_inventory(name = label, packages = [":" + name + "_left"], validated_http_files = verified, tags = ["manual"])
+        failure_test(label + "_test", ":" + label, "NuGet inventories require flat packages without deps")
     msbuild_package_lock(name = name + "_diamond", packages = [":" + name + "_root", ":" + name + "_left"], tags = ["manual"])
     msbuild_package_lock(name = name + "_multiple", packages = [":" + name + "_core", ":" + name + "_core_v2"], allow_multiple_versions = True, tags = ["manual"])
     msbuild_package_lock(name = name + "_empty", tags = ["manual"])
