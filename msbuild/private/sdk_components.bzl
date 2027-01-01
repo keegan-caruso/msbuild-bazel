@@ -1,6 +1,6 @@
 """Classify declared SDK artifacts without expanding opaque directory outputs."""
 
-load(":sdk_layout_files.bzl", "sdk_prefix")
+load(":sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_prefix")
 
 def sdk_components(dotnet, files, version):
     """Return SDK component sets and conservative per-action unions.
@@ -56,39 +56,40 @@ def sdk_components(dotnet, files, version):
 _SdkComponentsInfo = provider("SDK components classified for one host and SDK version.", fields = ["dotnet", "version", "components"])
 
 def sdk_components_for_target(dotnet, target, version):
-    """Reuse matching classified SDKs, or classify a custom SDK target.
+    """Require a matching classified SDK.
 
     Args:
         dotnet: Declared SDK executable file.
-        target: SDK target, optionally carrying cached classification.
+        target: Classified SDK target.
         version: Exact SDK version.
 
     Returns:
         Component sets and artifact identity for the matching SDK.
     """
-    if _SdkComponentsInfo in target:
-        sdk = target[_SdkComponentsInfo]
-        if sdk.dotnet != dotnet or sdk.version != version:
-            fail("SDK classification must match the declared dotnet and SDK version")
-        return sdk.components
-    return sdk_components(dotnet, target[DefaultInfo].files.to_list(), version)
+    sdk = target[_SdkComponentsInfo]
+    if sdk.dotnet != dotnet or sdk.version != version:
+        fail("SDK classification must match the declared dotnet and SDK version")
+    return sdk.components
+
+def sdk_components_attr():
+    """Bind a compiler or bootstrapper to its classified execution SDK."""
+    return attr.label(mandatory = True, cfg = "exec", providers = [_SdkComponentsInfo])
 
 def _sdk_components_target(ctx):
-    files = ctx.attr.sdk[DefaultInfo].files
+    dotnet = ctx.attr.sdk[MSBuildSdkLayoutInfo].dotnet
     return [
-        DefaultInfo(files = files),
+        DefaultInfo(files = ctx.attr.sdk[DefaultInfo].files),
         _SdkComponentsInfo(
-            dotnet = ctx.executable.dotnet,
+            dotnet = dotnet,
             version = ctx.attr.sdk_version,
-            components = sdk_components_for_target(ctx.executable.dotnet, ctx.attr.sdk, ctx.attr.sdk_version),
+            components = sdk_components(dotnet, ctx.files.sdk, ctx.attr.sdk_version),
         ),
     ]
 
 sdk_components_target = rule(
     implementation = _sdk_components_target,
     attrs = {
-        "dotnet": attr.label(executable = True, cfg = "target", allow_single_file = True, mandatory = True),
-        "sdk": attr.label(mandatory = True),
+        "sdk": attr.label(mandatory = True, providers = [MSBuildSdkLayoutInfo]),
         "sdk_version": attr.string(mandatory = True),
     },
 )

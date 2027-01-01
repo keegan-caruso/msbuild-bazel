@@ -1,7 +1,7 @@
 """Explicit MSBuild execution toolchain."""
 
 load("//msbuild/private:product.bzl", "product", "product_attrs")
-load("//msbuild/private:sdk_components.bzl", "sdk_components_for_target")
+load("//msbuild/private:sdk_components.bzl", "sdk_components_attr", "sdk_components_for_target")
 
 def _toolchain(ctx):
     sdk = sdk_components_for_target(ctx.executable.dotnet, ctx.attr.sdk, ctx.attr.sdk_version)
@@ -30,7 +30,7 @@ msbuild_toolchain = rule(
     attrs = product_attrs() | {
         "runtime_version": attr.string(),
         "dotnet": attr.label(executable = True, allow_single_file = True, cfg = "exec", mandatory = True),
-        "sdk": attr.label(mandatory = True, cfg = "exec"),
+        "sdk": sdk_components_attr(),
         "runner": attr.label(allow_single_file = True, mandatory = True, cfg = "exec"),
         "runner_support": attr.label_list(allow_files = True, cfg = "exec"),
         "runtime_identifier": attr.string(),

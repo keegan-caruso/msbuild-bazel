@@ -6,7 +6,7 @@ load(":graph_artifacts.bzl", "compose_layout", "layout_args")
 load(":paths.bzl", "TOOLCHAIN")
 load(":product.bzl", "product", "product_attrs")
 load(":providers.bzl", "MSBuildRuntimeInfo")
-load(":sdk_components.bzl", "sdk_components_for_target")
+load(":sdk_components.bzl", "sdk_components_attr", "sdk_components_for_target")
 load(":sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_prefix")
 
 _RUNNER_PAYLOAD = [
@@ -147,7 +147,7 @@ sdk_runner = rule(
     implementation = _runner,
     attrs = {
         "dotnet": attr.label(executable = True, cfg = "exec", allow_single_file = True, mandatory = True),
-        "sdk": attr.label(mandatory = True, cfg = "exec"),
+        "sdk": sdk_components_attr(),
         "sdk_version": attr.string(mandatory = True),
         "project": attr.label(allow_single_file = True, mandatory = True),
         "sources": attr.label(mandatory = True),
@@ -156,21 +156,10 @@ sdk_runner = rule(
 
 def _runtime(ctx):
     root = sdk_prefix(ctx.executable.dotnet)
-    declared = ctx.attr.files[DefaultInfo].files
-    layout = ctx.attr.files[MSBuildSdkLayoutInfo] if MSBuildSdkLayoutInfo in ctx.attr.files else None
-    if layout != None and layout.dotnet == ctx.executable.dotnet and layout.host_runtime != None:
-        files = layout.host_runtime if ctx.attr.runtime_only else declared
-    else:
-        selected = []
-
-        # Validate every artifact, including files excluded by the runtime filter.
-        # The unfiltered view can forward the original depset after validation.
-        for file in declared.to_list():
-            if not file.path.startswith(root):
-                fail("SDK artifacts must be rooted beside dotnet: " + file.path)
-            if ctx.attr.runtime_only and (file == ctx.executable.dotnet or file.path[len(root):].split("/")[0] in ["host", "shared"]):
-                selected.append(file)
-        files = depset(selected) if ctx.attr.runtime_only else declared
+    layout = ctx.attr.files[MSBuildSdkLayoutInfo]
+    if layout.dotnet != ctx.executable.dotnet:
+        fail("SDK subsets must use the same dotnet executable")
+    files = layout.host_runtime if ctx.attr.runtime_only else ctx.attr.files[DefaultInfo].files
     output = ctx.actions.declare_directory(ctx.label.name + ".runtime")
     args = ctx.actions.args()
 
@@ -211,7 +200,7 @@ sdk_runtime = rule(
     attrs = product_attrs() | {
         "sdk_version": attr.string(),
         "dotnet": attr.label(allow_single_file = True, executable = True, cfg = "target", mandatory = True),
-        "files": attr.label(mandatory = True),
+        "files": attr.label(mandatory = True, providers = [MSBuildSdkLayoutInfo]),
         "runtime_only": attr.bool(default = False),
         "runtime_identifier": attr.string(mandatory = True),
         "version": attr.string(mandatory = True),

@@ -5,14 +5,14 @@ load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
 load("//msbuild:graph.bzl", "msbuild_graph_runner")
 load("//msbuild:sync.bzl", "msbuild_sync_runner")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
-load("//msbuild/testing:internal.bzl", "sdk_components_for_target", "sdk_components_target", "sdk_files", "sdk_runner", "sdk_runtime")
+load("//msbuild/testing:internal.bzl", "sdk_components", "sdk_components_for_target", "sdk_components_target", "sdk_declared_layout", "sdk_file_layout", "sdk_files", "sdk_runner", "sdk_runtime")
 load(":helpers.bzl", "action", "assert_env", "assert_inputs", "expose_output_groups", "failure_cases", "failure_test", "paths", "platform_config", "synthetic_sdk")
 
 def _classified_sdk(env, targets):
     files = targets.raw[DefaultInfo].files
     env.expect.that_collection(paths(targets.classified[DefaultInfo].files)).contains_exactly(paths(files))
     dotnet = targets.raw[DefaultInfo].files_to_run.executable
-    direct = sdk_components_for_target(dotnet, targets.raw, "11.0.101")
+    direct = sdk_components(dotnet, files.to_list(), "11.0.101")
     shared = sdk_components_for_target(dotnet, targets.classified, "11.0.101")
     env.expect.that_dict(shared.identity).contains_exactly(direct.identity)
     for field in ["runtime", "managed", "restore"]:
@@ -70,9 +70,12 @@ def sdk_tests(name):
     synthetic_sdk(name = "generated_sdk", tags = ["manual"])
     expose_output_groups("generated_sdk", ["dotnet", "host_runtime"])
     common = dict(dotnet = ":generated_sdk_dotnet", sdk_version = "11.0.101", tags = ["manual"])
-    sdk_components_target(name = "generated_sdk_components", sdk = ":generated_sdk", **common)
-    for kind, sdk in [("generated", ":generated_sdk"), ("classified", ":generated_sdk_components")]:
-        sdk_runner(name = kind + "_sdk_runner", sdk = sdk, project = "App.csproj", sources = ":sdk_files", **common)
+    sdk_components_target(name = "generated_sdk_components", sdk = ":generated_sdk", sdk_version = common["sdk_version"], tags = ["manual"])
+    sdk_runner(name = "generated_sdk_runner", sdk = ":generated_sdk_components", project = "App.csproj", sources = ":sdk_files", **common)
+    sdk_runner(name = "unclassified_sdk_runner", sdk = ":generated_sdk", project = "App.csproj", sources = ":sdk_files", **common)
+    failure_test(name + "_runner_requires_components", ":unclassified_sdk_runner", "_SdkComponentsInfo")
+    msbuild_toolchain(name = "unclassified_toolchain", sdk = ":generated_sdk", runner = "Runner.dll", **common)
+    failure_test(name + "_toolchain_requires_components", ":unclassified_toolchain", "_SdkComponentsInfo")
     analysis_test(
         name = name + "_classified_sdk_membership",
         targets = {"raw": ":generated_sdk", "classified": ":generated_sdk_components"},
@@ -80,7 +83,7 @@ def sdk_tests(name):
     )
     analysis_test(
         name = name + "_classified_sdk_runner",
-        target = ":classified_sdk_runner",
+        target = ":generated_sdk_runner",
         impl = lambda env, target: env.expect.that_collection(paths(action(target, "MSBuildRunnerBootstrap").inputs)).contains_at_least(["tests/analysis/generated_sdk/dotnet", "tests/analysis/generated_sdk/sdk/11.0.101/mock.targets", "tests/analysis/sdk.txt"]),
     )
     failure_cases(name + "_classified_sdk_bad", msbuild_toolchain, dict(common, sdk = ":generated_sdk_components", runner = "Runner.dll"), [
@@ -95,11 +98,8 @@ def sdk_tests(name):
     )
     sdk_runtime(name = "fake_sdk_host", dotnet = "dotnet", files = ":sdk_files", runtime_identifier = "linux-arm64", runtime_only = False, sdk_version = "11.0.101", tags = ["manual"], version = "11.0.0")
     analysis_test(name = name + "_sdk_host_runfiles_host", target = ":fake_sdk_host", impl = _sdk_host_runfiles_host)
-    for target, source, attrs in [
-        ("generated_sdk_declared", ":generated_sdk", {"declared_subsets": True, "host_runtime": [":generated_sdk_host_runtime"]}),
-        ("generated_sdk_declared_forwarded", ":generated_sdk_declared", {}),
-    ]:
-        sdk_files(name = target, srcs = [source], dotnet = ":generated_sdk_dotnet", tags = ["manual"], **attrs)
+    sdk_declared_layout(name = "generated_sdk_declared", srcs = [":generated_sdk"], dotnet = ":generated_sdk_dotnet", host_runtime = [":generated_sdk_host_runtime"], tags = ["manual"])
+    sdk_files(name = "generated_sdk_declared_forwarded", srcs = [":generated_sdk_declared"], dotnet = ":generated_sdk_dotnet", tags = ["manual"])
     runtime = dict(dotnet = ":generated_sdk_dotnet", runtime_identifier = "linux-arm64", tags = ["manual"], version = "11.0.1")
     for kind, files in [("", ":generated_sdk"), ("declared_", ":generated_sdk_declared_forwarded")]:
         for runtime_only in [False, True]:
@@ -111,9 +111,15 @@ def sdk_tests(name):
                 impl = lambda env, target, filtered = runtime_only: _runtime_membership(env, target, filtered),
             )
     native.filegroup(name = "generated_sdk_off_root", srcs = [":generated_sdk", "sdk.txt"], tags = ["manual"])
-    sdk_runtime(name = "generated_sdk_invalid_runtime", files = ":generated_sdk_off_root", runtime_only = True, **runtime)
+    sdk_runtime(name = "untyped_runtime", files = ":generated_sdk_host_runtime", runtime_only = True, **runtime)
+    failure_test(name + "_runtime_requires_layout", ":untyped_runtime", "MSBuildSdkLayoutInfo")
+    sdk_components_target(name = "untyped_components", sdk = ":generated_sdk_host_runtime", sdk_version = common["sdk_version"], tags = ["manual"])
+    failure_test(name + "_components_require_layout", ":untyped_components", "MSBuildSdkLayoutInfo")
+    sdk_runtime(name = "mismatched_runtime", files = ":sdk_files", **runtime)
+    failure_test(name + "_runtime_wrong_host", ":mismatched_runtime", "SDK subsets must use the same dotnet executable")
+    sdk_file_layout(name = "generated_sdk_invalid_runtime", srcs = [":generated_sdk_off_root"], dotnet = ":generated_sdk_dotnet", tags = ["manual"])
     failure_test(name + "_runtime_excluded_root_guard", ":generated_sdk_invalid_runtime", "SDK artifacts must be rooted beside dotnet:")
-    msbuild_toolchain(name = "adapter_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":sdk_files", reuse_sdk_assemblies = True, tags = ["manual"])
+    msbuild_toolchain(name = "adapter_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":sdk_files_components", reuse_sdk_assemblies = True, tags = ["manual"])
     native.toolchain(name = "adapter_toolchain", toolchain = ":adapter_sdk", toolchain_type = "//msbuild:toolchain_type", tags = ["manual"])
     msbuild_graph_runner(name = "adapter_runner", tags = ["manual"])
     msbuild_sync_runner(name = "sdk_sync_runner", tags = ["manual"])

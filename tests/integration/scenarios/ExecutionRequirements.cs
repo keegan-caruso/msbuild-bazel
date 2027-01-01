@@ -26,14 +26,15 @@ internal sealed partial class Scenario
         Write(BuildFile, """
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_layout")
             load("@rules_msbuild//msbuild:graph.bzl", "graph_restore_rule", "msbuild_graph_generated", "msbuild_graph_runner")
+            load("@rules_msbuild//msbuild/testing:defs.bzl", "sdk_fixture")
             load("@rules_msbuild//msbuild:toolchain.bzl", "msbuild_toolchain")
 
-            filegroup(name = "sdk_files", srcs = ["sdk/dotnet", "sdk/sdk.txt"])
+            sdk_fixture(name = "sdk_files", dotnet = "sdk/dotnet", srcs = ["sdk/dotnet", "sdk/sdk.txt"])
             filegroup(name = "runner_payload", srcs = ["Runner.dll"])
 
             msbuild_toolchain(name = "fake_sdk", dotnet = "sdk/dotnet", frameworks = ["Microsoft.NETCore.App"],
                 integrity = "mock", runner = "Runner.dll", runtime_identifier = "linux-arm64",
-                runtime_version = "11.0.0", sdk = ":sdk_files")
+                runtime_version = "11.0.0", sdk = ":sdk_files_components")
             toolchain(name = "toolchain", toolchain = ":fake_sdk", toolchain_type = "@rules_msbuild//msbuild:toolchain_type")
             msbuild_graph_runner(name = "bootstrap")
             msbuild_layout(name = "tool_layout", paths = {"Runner.dll": "Tasks.dll"})
