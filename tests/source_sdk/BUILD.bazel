@@ -1,6 +1,16 @@
 load("//tests/suites:test_support.bzl", "qualification_sources")
 
 filegroup(
+    name = "fsharp",
+    testonly = True,
+    srcs = ["fsharp/BUILD.bazel.in"] + glob([
+        "fsharp/App/*.fs*",
+        "fsharp/Library/*.fs*",
+    ]),
+    visibility = ["//tests/integration:__pkg__"],
+)
+
+filegroup(
     name = "starlark_sources",
     testonly = True,
     srcs = ["BUILD.bazel"] + glob(["**/*.bzl"]),

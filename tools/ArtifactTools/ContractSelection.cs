@@ -110,13 +110,14 @@ internal static class ContractSelection
         foreach (var path in selectedProjects)
         {
             if (sourceProjects[path] is not JsonObject sourceProject ||
-                !path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ||
+                !(path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ||
+                    grouped && path.EndsWith(".vbproj", StringComparison.OrdinalIgnoreCase)) ||
                 sourceProject["Configurations"] is not JsonArray configurations ||
                 configurations.Count != 1 ||
                 configurations[0] is not JsonObject sourceConfiguration ||
                 !definitionKeys.Contains(path))
             {
-                throw new InvalidDataException("Expected one synchronized C# configuration: " + path);
+                throw new InvalidDataException("Expected one synchronized project configuration: " + path);
             }
 
             if (sourceConfiguration["ReferenceBoundary"]?.GetValue<bool>() != true ||

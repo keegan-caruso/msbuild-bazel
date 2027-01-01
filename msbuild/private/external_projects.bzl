@@ -255,7 +255,7 @@ partition_contracts = rule(
     toolchains = ARTIFACT_TOOLCHAINS,
 )
 
-def _group_products(info, graphs):
+def _group_products(info, graphs, whole):
     group = info.group
     expected = dict(group.direct_deps)
     for graph in graphs:
@@ -278,6 +278,9 @@ def _group_products(info, graphs):
 
     if expected:
         fail("Missing direct external project group builds: " + ", ".join(sorted(expected)))
+    if whole:
+        # Validate the declarations but compile the whole closure together.
+        graphs = []
     nodes = [graph.boundary.product_node for graph in graphs]
     if len(nodes) > 1:
         seen = {}
@@ -322,7 +325,10 @@ def _select_group(ctx, info, graphs, tc):
             fail("External group Build must use the consumer SDK")
 
     group = info.group
-    external = _group_products(info, graphs)
+    # F# inlining requires implementations, and locked reference inference
+    # only qualifies C# graphs. Keep split publication for these closures.
+    whole = "fsproj" in group.extensions or ("vbproj" in group.extensions and bool(info.package_lock))
+    external = _group_products(info, graphs, whole)
     outputs = {}
     artifacts = {}
     references = {}
@@ -334,6 +340,29 @@ def _select_group(ctx, info, graphs, tc):
         artifacts[key] = [reference, symbols]
         references[path] = group.multiple_projects
         outputs[key] = [directory, metadata.assembly, metadata.kind]
+    return struct(
+        contract = info.contract_file if whole else _group_selection_contract(ctx, info),
+        group = info,
+        excluded = {},
+        references = references,
+        outputs = outputs,
+        artifacts = artifacts,
+        reference_inputs = not whole,
+        external = {},
+        has_external = bool(graphs) and not whole,
+        producers = external.producers,
+        product_nodes = external.product_nodes,
+        product_rows = external.product_rows,
+        compiler_inputs = {},
+        compiler_files = external.compiler_files,
+        compiler_staging = external.compiler_staging,
+        runtime_inputs = {},
+        runtime_files = external.runtime_files,
+        runtime_inputs_files = external.runtime_inputs_files,
+    )
+
+def _group_selection_contract(ctx, info):
+    group = info.group
     contract = ctx.actions.declare_file(ctx.label.name + ".contract.json")
     plan = ctx.actions.declare_file(ctx.label.name + ".selection.json")
     locked = bool(getattr(info, "package_lock", None) or ctx.attr.package_lock)
@@ -368,26 +397,7 @@ def _select_group(ctx, info, graphs, tc):
     content.add("]}}")
     ctx.actions.write(plan, content)
     _select_contract_action(ctx, info.contract_file, plan, [contract], grouped = True)
-    return struct(
-        contract = contract,
-        group = info,
-        excluded = {},
-        references = references,
-        outputs = outputs,
-        artifacts = artifacts,
-        reference_inputs = True,
-        external = {},
-        has_external = bool(graphs),
-        producers = external.producers,
-        product_nodes = external.product_nodes,
-        product_rows = external.product_rows,
-        compiler_inputs = {},
-        compiler_files = external.compiler_files,
-        compiler_staging = external.compiler_staging,
-        runtime_inputs = {},
-        runtime_files = external.runtime_files,
-        runtime_inputs_files = external.runtime_inputs_files,
-    )
+    return contract
 
 def select_projects(ctx, graphs, tc, group = None):
     """Bind reachable producer products and project the synchronized contract.
@@ -568,6 +578,8 @@ def project_boundary(selection, artifacts, contract_file):
     if not grouped:
         return struct(contract = contract_file, products = products, product_rows = rows, product_node = node, group = None)
     for product in products.values():
+        if not selection.reference_inputs:
+            continue
         if not product.compile.reference or not product.runtime.symbols:
             fail("Expected matching external project reference and symbols for " + product.key)
         destination = ".graph-refs/" + selection.outputs[product.key][0] + "/" + product.runtime.implementation.basename
