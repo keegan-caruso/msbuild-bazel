@@ -18,6 +18,7 @@ type report struct {
 
 type project struct {
 	Path, TargetFramework, TargetFrameworks, OutputType, AssemblyName, OutputPath string
+	OutputPaths                                                                   map[string]string
 	TestProtocol, TestCoverage, TestCoverageCollector                             string
 	IsTraversal, PublishAot, HasPackages, RequiresFullSync, RequiresWholeGraph    bool
 	ProjectReferences, OwnedSources, SharedSources                                []string
@@ -116,10 +117,12 @@ func planRules(r report, o options) (*workspace, error) {
 		names[key] = p.Path
 		nativeAOT = nativeAOT || p.PublishAot
 		fullSync = fullSync || p.RequiresFullSync || p.PublishAot
-		if p.TargetFrameworks != "" {
-			return nil, fmt.Errorf("%s: inspection only covers the outer build of a multi-targeted project", p.Path)
+		if p.TargetFrameworks != "" && !o.perProject {
+			return nil, fmt.Errorf("%s: multiple target frameworks require # gazelle:msbuild_layout per_project", p.Path)
 		}
-		if !o.whole && (p.RequiresWholeGraph || p.PublishAot || p.TargetFramework == "" || !strings.HasSuffix(p.Path, ".csproj")) {
+		ext := path.Ext(p.Path)
+		groupable := ext == ".csproj" || o.perProject && (ext == ".fsproj" || ext == ".vbproj")
+		if !o.whole && (p.RequiresWholeGraph || p.PublishAot || p.TargetFramework == "" && p.TargetFrameworks == "" || !groupable) {
 			return nil, fmt.Errorf("%s requires # gazelle:msbuild_mode whole in the root layout", p.Path)
 		}
 		if p.HasPackages && o.lock == "" {
@@ -220,7 +223,9 @@ func planRules(r report, o options) (*workspace, error) {
 			out.SetAttr("graph", ":graph")
 		} else {
 			out = rule.NewRule("msbuild_"+kind, name)
-			out.SetAttr("framework", p.TargetFramework)
+			if err := p.setFrameworks(out, configuration); err != nil {
+				return nil, err
+			}
 			if referenced[p.Path] {
 				out.SetAttr("visibility", []string{"//:__subpackages__"})
 			}
@@ -235,9 +240,6 @@ func planRules(r report, o options) (*workspace, error) {
 			w.setInputs(out, pkg, p)
 			if p.OutputType == "WinExe" || (p.TestProtocol == "vstest" && p.OutputType == "Exe") {
 				out.SetAttr("output_type", p.OutputType)
-			}
-			if p.OutputPath != "" && p.OutputPath != path.Join(path.Dir(p.Path), "bin", configuration, p.TargetFramework) {
-				out.SetAttr("output_path", p.OutputPath)
 			}
 			if p.AssemblyName != "" && p.AssemblyName != strings.TrimSuffix(path.Base(p.Path), path.Ext(p.Path)) {
 				out.SetAttr("assembly_name", p.AssemblyName)
@@ -267,6 +269,31 @@ func planRules(r report, o options) (*workspace, error) {
 		}
 	}
 	return w, nil
+}
+
+func (p project) setFrameworks(out *rule.Rule, configuration string) error {
+	base := path.Join(path.Dir(p.Path), "bin", configuration)
+	if p.TargetFrameworks == "" {
+		out.SetAttr("framework", p.TargetFramework)
+		if p.OutputPath != "" && p.OutputPath != path.Join(base, p.TargetFramework) {
+			out.SetAttr("output_path", p.OutputPath)
+		}
+		return nil
+	}
+	// TargetFrameworks also creates an outer build when it has one entry.
+	// The first inner build is the default for running binaries and tests.
+	frameworks := strings.Split(p.TargetFrameworks, ";")
+	for _, tfm := range frameworks {
+		dir := p.OutputPaths[tfm]
+		if dir == "" {
+			return fmt.Errorf("%s: missing inspected output for framework %q", p.Path, tfm)
+		}
+		if dir != path.Join(base, tfm) {
+			return fmt.Errorf("%s: custom output path %q for %s is unsupported with TargetFrameworks", p.Path, dir, tfm)
+		}
+	}
+	out.SetAttr("frameworks", frameworks)
+	return nil
 }
 
 func (p project) kind() string {

@@ -1,6 +1,6 @@
 # Generate BUILD files with Gazelle
 
-Use this optional module with a trusted C# workspace. Gazelle runs [ProjectSync inspection](../docs/reference.md#inspect-a-workspace-msbuild_inspect) once with the registered SDK. By default it writes all project targets to the root `BUILD.bazel`. The core rules have no Go dependency.
+Use this optional module with a trusted .NET workspace. Gazelle runs [ProjectSync inspection](../docs/reference.md#inspect-a-workspace-msbuild_inspect) once with the registered SDK. By default it writes all project targets to the root `BUILD.bazel`. The core rules have no Go dependency.
 
 ## Set up a local checkout
 
@@ -54,7 +54,11 @@ bazelisk test //Tests:tests
 
 Each project uses local source paths and direct dependency labels such as `//src/Library:library`. Projects referenced across packages are visible within the workspace. Gazelle adds `exports_files` for shared inputs in their owning directories, such as `//:global.json` and `//src:Directory.Build.props`. It reuses existing packages and handwritten exports. Use literal lists for `exports_files` when Gazelle also needs to export files in that package. It stops if a dynamic expression could cause duplicate exports. Projects in the same directory share a BUILD file.
 
-Use this layout for single-framework C# groups. Whole-graph builds and Publish require the default `root` layout. When switching back, remove any subpackage boundaries under the root project's inputs first.
+This layout supports C#, F# and Visual Basic projects, including mixed-language dependencies. Include the SDK's implicit `FSharp.Core` reference in your NuGet lock when using F#.
+
+For `TargetFrameworks`, Gazelle emits an ordered list such as `frameworks = ["net11.0", "net10.0"]` and includes the inputs and dependencies of every inner build. Binaries and tests run the first framework by default. To select another, add `framework = "net10.0",  # keep` to the rule. All inner builds must use the default output directories and agree on assembly name, output type and test settings.
+
+The default `root` layout requires a single target framework per project and uses C# for groups. Whole-graph builds and Publish require this layout. When switching back, remove any subpackage boundaries under the root project's inputs first.
 
 ## Root directives
 
@@ -69,7 +73,7 @@ To change the configuration in the root layout, set `configuration = "Debug"` on
 | `# gazelle:msbuild_publish true` | Add a Publish graph and a layout per application, such as `//:app_publish`. |
 | `# gazelle:msbuild_package_lock @deps//:packages` | Override the default `@nuget//:packages` contract dependency. Collector labels use the same Bazel package as the lock. |
 
-Use a single target framework per project. Duplicate target names within one package, unresolved references and inspection errors stop generation. Whole mode supports projects that need one graph, but custom bindings, platform packs and explicit test adapter directories still need manual configuration.
+Duplicate target names within one package, unresolved references and inspection errors stop generation. Whole mode supports projects that need one graph, but custom bindings, platform packs and explicit test adapter directories still need manual configuration.
 
 ## Test the extension
 
