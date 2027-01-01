@@ -192,7 +192,7 @@ internal static class GraphEvaluation
         }
         var binding = mappings.ForProject(relativePath, project.GetPropertyValue("TargetFramework"));
         ValidateTraversal(project, relativePath, traversal);
-        var classifyReferences = options.TryInferGroupReferences || options.ClassifyReferences;
+        var classifyReferences = options.LockedGroupRestore || options.ClassifyReferences;
         var reviewedSdkDocuments = (options.InferReferences || classifyReferences) &&
             binding.ReferenceBoundary == true && documents.All(document => IsInferenceDocument(document, document == project.Xml));
         if (options.InferReferences && !reviewedSdkDocuments)

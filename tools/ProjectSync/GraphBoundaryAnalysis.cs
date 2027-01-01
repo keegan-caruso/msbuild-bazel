@@ -310,7 +310,7 @@ internal static class GraphBoundaryAnalysis
     private static bool IsPackageFreeLockedScope(EvaluatedGraph evaluated, SyncOptions options) =>
         // A shared inventory may contain packages outside this group. Require
         // declared native locks and Restore assets with no packages in this closure.
-        options.TryInferGroupReferences && options.DeclaredSources is { } sources && evaluated.Restored is not null &&
+        options.LockedGroupRestore && options.DeclaredSources is { } sources && evaluated.Restored is not null &&
         evaluated.GroupRestore && evaluated.StandardSdkRestore && evaluated.CustomRestoreDocuments.IsEmpty &&
         options.View is { Labels.Count: 0, GraphBindingLabels.Count: 0, HasBuildInputs: false } &&
         evaluated.Graph.ProjectNodes.All(node =>
@@ -423,15 +423,11 @@ internal static class GraphBoundaryAnalysis
         string[] shared,
         RestoreAssets restorePlan)
     {
-        if (!options.InferReferences && !options.TryInferGroupReferences)
+        if (!options.InferReferences)
         {
             return ReferenceQualification.FullBuild;
         }
         var graph = evaluated.Graph;
-        if (!options.InferReferences && graph.ProjectNodes.Any(node => !evaluated.HasReviewedReferenceDocuments(node)))
-        {
-            return ReferenceQualification.FullBuild;
-        }
         var declaredSources = options.DeclaredSources;
         var isolatedProjects = selection.CachedPackages && selection.QualificationNodes.Length == graph.ProjectNodes.Count &&
             graph.ProjectNodes.All(node => node.ProjectReferences.Count == 0 && graph.EntryPointNodes.Contains(node) &&
@@ -444,28 +440,17 @@ internal static class GraphBoundaryAnalysis
             options.ResolvedMappings.Properties.Keys.Any(key => key is not ("DisableTransitiveProjectReferences" or "EnableSourceControlManagerQueries") &&
                 !(evaluated.LockedStaticRestore && key == "RestoreUseStaticGraphEvaluation")))
         {
-            return RejectInference("Reference inference requires declared, locked SDK projects without project references or a supported single-framework graph with direct references");
+            throw new InvalidDataException("Reference inference requires declared, locked SDK projects without project references or a supported single-framework graph with direct references");
         }
         if (InvalidCompileSource(evaluated, declaredSources, shared) is { } invalid)
         {
-            return RejectInference("Reference inference requires declared C# files to be Compile inputs outside shared inputs and definitions: " + invalid);
+            throw new InvalidDataException("Reference inference requires declared C# files to be Compile inputs outside shared inputs and definitions: " + invalid);
         }
         if (restorePlan == RestoreAssets.PackageStore)
         {
-            return RejectInference("Reference inference requires plain managed NuGet libraries");
+            throw new InvalidDataException("Reference inference requires plain managed NuGet libraries");
         }
         return isolatedProjects ? ReferenceQualification.SdkReferences : ReferenceQualification.DirectProjectReferences;
-
-        ReferenceQualification RejectInference(string diagnostic)
-        {
-            if (options.InferReferences)
-            {
-                throw new InvalidDataException(diagnostic);
-            }
-            // Group preparation staged real sources, so this closure can
-            // still run the ordinary private qualification Build.
-            return ReferenceQualification.FullBuild;
-        }
     }
 
     private static string? InvalidCompileSource(EvaluatedGraph evaluated, IReadOnlySet<string> declaredSources, string[] shared) =>
