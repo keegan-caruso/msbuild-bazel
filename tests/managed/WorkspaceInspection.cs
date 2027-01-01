@@ -206,12 +206,12 @@ public sealed class WorkspaceInspection : ToolFixture
     {
         Write("Custom.props", """
             <Project>
-              <PropertyGroup Condition="Exists('$(MSBuildThisFileDirectory)$(MSBuildThisFileName).tag')">
+              <PropertyGroup Condition="Exists('$(MSBuildThisFileDirectory)$(MSBuildThisFileName).CS')">
                 <AssemblyName>ProbeMatched</AssemblyName>
               </PropertyGroup>
             </Project>
             """);
-        Write("Custom.tag", "shared");
+        Write("Custom.CS", "shared");
         Write("App/App.csproj", """
             <Project Sdk="Microsoft.NET.Sdk">
               <Import Project="$([MSBuild]::GetPathOfFileAbove('Custom.props'))" />
@@ -228,7 +228,7 @@ public sealed class WorkspaceInspection : ToolFixture
         Assert.Empty(report["diagnostics"]!.AsArray());
         var app = Assert.Single(report["directories"]!["App"]!.AsArray())!;
         EqualJson("""["App/App.csproj","App/Code.cs","App/feature.tag"]""", app["ownedSources"]);
-        EqualJson("""["Custom.props","Custom.tag"]""", app["sharedSources"]);
+        EqualJson("""["Custom.CS","Custom.props"]""", app["sharedSources"]);
         Assert.Equal("ProbeMatched", app["assemblyName"]!.GetValue<string>());
         Assert.Equal("custom/net11.0", app["outputPath"]!.GetValue<string>());
 
@@ -244,13 +244,13 @@ public sealed class WorkspaceInspection : ToolFixture
         DotnetRun([Runner, "prepare", PathOf("paths.params"), PathOf("out"), "-", PathOf("inputs.json"), "-", SelectedSdk,
             "App/App.csproj", "--configuration", "Release", "--group-plan", PathOf("groups.json"), "--contract-only"], Root).Check();
         var digests = ReadJson("out/graph.generated.json")["DefinitionDigests"]!;
-        foreach (var marker in new[] { "Custom.tag", "App/feature.tag" })
+        foreach (var marker in new[] { "Custom.CS", "App/feature.tag" })
             Assert.Equal(FileHash(marker), digests[marker]!.GetValue<string>());
 
-        var excluded = Inspect("--exclude", "Custom.tag");
+        var excluded = Inspect("--exclude", "Custom.CS");
         var diagnostic = Assert.Single(excluded["diagnostics"]!.AsArray())!;
         Assert.Equal("unsupported-probe", diagnostic["code"]!.GetValue<string>());
-        Assert.Contains("Custom.tag", diagnostic["message"]!.GetValue<string>());
+        Assert.Contains("Custom.CS", diagnostic["message"]!.GetValue<string>());
         var filtered = Assert.Single(excluded["directories"]!["App"]!.AsArray())!;
         EqualJson("""["Custom.props"]""", filtered["sharedSources"]);
         Assert.Equal("App", filtered["assemblyName"]!.GetValue<string>());

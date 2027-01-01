@@ -50,6 +50,24 @@ public sealed class SyncContracts : ContractFixture
             Assert.Contains("requires a supported .NET SDK project", output);
     }
 
+    [Theory]
+    [InlineData("Build.PROJ")]
+    [InlineData("Build.IlProj")]
+    public void MixedCaseExtensionsStillRequireTheirSpecializedSdk(string entry)
+    {
+        Write(entry, Project);
+        Assert.Contains("requires a supported .NET SDK project", Sync(entry: entry, success: false));
+    }
+
+    [Fact]
+    public void AppliesMappingsWithoutChangingProjectPathCasing()
+    {
+        const string entry = "Mixed.CsProj";
+        Write(entry, Project);
+        Sync(Mapping(entry, new { compilerReferencesComplete = true, referenceBoundary = true }), entry: entry);
+        Assert.True(First(entry)["CompilerReferencesComplete"]!.GetValue<bool>());
+    }
+
     [Fact]
     public void DirectoryBuildImportUsesAuthoredSpelling()
     {
