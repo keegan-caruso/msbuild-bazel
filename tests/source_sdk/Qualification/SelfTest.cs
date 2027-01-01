@@ -29,6 +29,35 @@ internal sealed partial class Qualification
                 Require(args.Last(a => a.StartsWith(option.Split('=')[0] + "=")) == option, "Remote override lost: " + option);
             Require(args[^1] == $"//{target}_probe:{target}_edit" && args.Any(a => a.StartsWith("--build_event_json_file=")),
                 "Missing object probe target or BEP");
+            var worker = new NativeProbe(target + "_probe", ["--remote_executor=grpc://worker", "--remote_download_outputs=minimal"]);
+            var flags = worker.Arguments("clean");
+            Require(flags.Contains("--spawn_strategy=remote") && flags.Contains("--noremote_accept_cached") &&
+                flags.Contains("--noremote_local_fallback") && flags.Last(a => a.StartsWith("--remote_download_outputs=")) == "--remote_download_outputs=toplevel",
+                "Unsafe remote object flags");
+            string unit = target == "jit" ? "abi.cpp" : "array.cpp";
+            string library = target == "jit" ? "libclrjit.so" : "libcoreclr.so";
+            JsonObject Row(string kind, string output) => new()
+            {
+                ["mnemonic"] = "RuntimeNative" + kind, ["runner"] = "remote", ["cacheHit"] = false,
+                ["listedOutputs"] = new JsonArray($"bin/{target}_probe/{target}_objects/edit/{output}"),
+                ["inputs"] = new JsonArray(new JsonObject { ["path"] = target + "_probe/" + unit }, new JsonObject { ["path"] = "unit.pch.tar" }),
+            };
+            var compile = Row("Compile", "objects/123-" + unit + ".o");
+            var link = Row("Link", library);
+            worker.CheckBuild("edit", [compile, link]);
+            worker.CheckBuild("revert", [compile, link]);
+            Reject(() => worker.CheckBuild("noop", [link]));
+            Reject(() => worker.CheckBuild("edit", [compile, Row("Link", "wrong.so")]));
+            Reject(() => worker.CheckBuild("edit", [compile, compile, link]));
+            Reject(() => worker.CheckBuild("reference_edit", []));
+            foreach (var change in new JsonObject[] { new() { ["runner"] = "linux-sandbox" }, new() { ["cacheHit"] = true }, new() { ["exitCode"] = 1 } })
+            {
+                Reject(() => worker.CheckBuild("edit", [RuntimeMerge(compile, change), link]), "uncached remote execution");
+                Reject(() => worker.CheckBuild("revert", [compile, RuntimeMerge(link, change)]), "uncached remote execution");
+            }
+            var local = new NativeProbe(target + "_probe", []);
+            Require(local.Arguments("clean").Contains("--spawn_strategy=sandboxed"), "Lost local object defaults");
+            local.CheckBuild("edit", [RuntimeMerge(compile, new() { ["runner"] = "linux-sandbox" }), RuntimeMerge(link, new() { ["runner"] = "linux-sandbox" })]);
         }
         Reject(() => NativeProbe.Declare("@invalid"));
         string archive = Combine(root, "source.tar");
