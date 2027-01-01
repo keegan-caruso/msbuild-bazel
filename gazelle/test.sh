@@ -37,6 +37,7 @@ load("@rules_msbuild//msbuild:defs.bzl", "msbuild_nuget_package")
 msbuild_gazelle(name = "gazelle", sdk_packages = [":traversal"])
 EOF
 sed -n '/^msbuild_nuget_package(/p' "$fixture/BUILD.bazel.in" >>BUILD.bazel
+sed 's/msbuild_publish true/msbuild_layout per_project/' BUILD.bazel >per-project.in
 mkdir App Library Tests Skip vendor
 echo invalid >vendor/Bad.csproj
 cat >dirs.proj <<'EOF'
@@ -132,6 +133,75 @@ grep -Fq 'Skip/Skip.csproj' BUILD.bazel
 if grep -Fq 'App/App.csproj' BUILD.bazel; then exit 1; fi
 run run //:gazelle -- --mode=diff
 run build //:skip
+
+# Start with the original runner and put the library below a shared props file.
+mv per-project.in BUILD.bazel
+mkdir src
+mv Library src/
+mkdir src/Library/Extra
+echo 'public class Nested {}' >src/Library/Extra/Nested.cs
+echo 'filegroup(name = "manual")' >src/Library/Extra/BUILD.bazel
+sed 's|/Library/Library.csproj|/src/Library/Library.csproj|' App/App.csproj >changed
+mv changed App/App.csproj
+echo '<Project />' >src/Directory.Build.props
+echo '<Project />' >Directory.Packages.props
+echo 'System.Console.WriteLine(Api.Value);' >Tests/Program.cs
+run run //:gazelle
+grep -Fq 'exports_files(' BUILD.bazel
+grep -Fq 'exports_files(' src/BUILD.bazel
+grep -Fq '"//:global.json"' src/Library/BUILD.bazel
+grep -Fq '"//:Directory.Packages.props"' src/Library/BUILD.bazel
+grep -Fq '"//src:Directory.Build.props"' src/Library/BUILD.bazel
+grep -Fq '"//src/Library/Extra:Nested.cs"' src/Library/BUILD.bazel
+grep -Fq 'name = "manual"' src/Library/Extra/BUILD.bazel
+grep -Fq '"//src/Library:library"' App/BUILD.bazel
+grep -Fq '"//App:app"' Tests/BUILD.bazel
+test ! -e Skip/BUILD.bazel
+run run //:gazelle -- --mode=diff
+run build //src/Library:library
+run run //App:app | grep -x 42
+run test //Tests:tests --test_output=errors
+grep -x 42 bazel-testlogs/Tests/tests/test.log
+
+# The changed assembly must rerun the test without recompiling either consumer.
+sed 's/42/44/' src/Library/Message.cs >changed
+mv changed src/Library/Message.cs
+run test //Tests:tests --test_output=errors --execution_log_json_file="$work/project-edit.json"
+grep -x 44 bazel-testlogs/Tests/tests/test.log
+jq -es '([.[] | select(.mnemonic == "MSBuildGraph") | .targetLabel] == ["//src/Library:library_graph"]) and
+    any(.[]; .mnemonic == "TestRunner" and .targetLabel == "//Tests:tests")' project-edit.json
+run run //App:app | grep -x 44
+
+# Preserve a protected attribute in a generated subpackage.
+touch App/Additional.cs
+sed '/srcs = \["Program.cs"\],/s/$/  # keep/' App/BUILD.bazel >changed
+mv changed App/BUILD.bazel
+run run //:gazelle
+grep -Eq 'srcs = \["Program.cs"\], +# keep' App/BUILD.bazel
+run run //:gazelle -- --mode=diff
+
+# Narrow selection and drop imports. Retire generated rules, exports and the
+# explicit contract while keeping the handwritten target and local sources.
+sed 's/ *# keep//' App/BUILD.bazel >changed
+mv changed App/BUILD.bazel
+echo '# gazelle:msbuild_entry src/Library/Library.csproj' >>BUILD.bazel
+mv Directory.Packages.props unused.props
+mv src/Directory.Build.props src/unused.props
+run run //:gazelle
+if grep -Eq 'Custom.props|Directory.Packages.props' BUILD.bazel ||
+    grep -Eq 'msbuild_contract|Directory.Build.props' src/Library/BUILD.bazel ||
+    grep -Eq 'msbuild_binary|msbuild_test' App/BUILD.bazel Tests/BUILD.bazel; then exit 1; fi
+grep -Fq 'name = "manual"' src/Library/Extra/BUILD.bazel
+run run //:gazelle -- --mode=diff
+run build //src/Library:library
+
+# Changing the directive alone cannot undo existing package boundaries.
+sed 's/msbuild_layout per_project/msbuild_layout root/' BUILD.bazel >changed
+mv changed BUILD.bazel
+cp BUILD.bazel before
+if run run //:gazelle >diagnostic.log 2>&1; then exit 1; fi
+grep -Fq 'crosses package' diagnostic.log
+cmp before BUILD.bazel
 
 # Leave a failed workspace intact for diagnosis.
 "$bazelisk" clean --expunge

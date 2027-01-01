@@ -41,7 +41,7 @@ Requires [Bazelisk](https://github.com/bazelbuild/bazelisk) (Bazel **9.4.0**, .N
 ## Documentation
 
 - [Getting started](docs/getting-started.md) — installation, workspace init, NuGet locks, and build-time contracts
-- [Gazelle](gazelle/README.md) — generate a root BUILD file for an existing C# workspace
+- [Gazelle](gazelle/README.md) — generate root or per-project BUILD files for a C# workspace
 - [Concepts](docs/concepts.md) — Bazel/MSBuild ownership, contracts, incremental groups & partitions, Restore caching
 - [API reference](docs/reference.md) — Bzlmod extensions, BUILD rules, providers, and build flags
 - [Advanced workflows](docs/advanced.md) — custom mappings, C++/CLI, editors, remote execution
