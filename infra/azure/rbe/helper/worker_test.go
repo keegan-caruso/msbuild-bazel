@@ -76,7 +76,13 @@ echo native >> "$fixture/events"
     bash -ec "$body" "${@:3}"
 }
 curl() { [[ $scenario == host && $* == *"$fixture/50052"* ]]; }
-jq() { echo '{}'; }
+jq() {
+    if [[ ${!#} == */worker-cas.jq ]]; then
+        cat
+    else
+        echo '{}'
+    fi
+}
 sha256sum() { cat > /dev/null; }
 export -f docker curl jq sha256sum
 `)
