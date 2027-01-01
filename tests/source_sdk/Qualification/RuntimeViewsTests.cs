@@ -71,7 +71,7 @@ internal sealed partial class Qualification
         var recovery = new RuntimeOptions("recover", "producer", "grpc://cache");
         flags = RuntimeFlags(recovery, "recover");
         Require(new[] { "--experimental_remote_require_cached", "--noremote_upload_local_results", "--remote_executor=", "--disk_cache=",
-            "--noremote_local_fallback", "--experimental_build_event_upload_strategy=local" }.All(flags.Contains), "Read-only recovery flags");
+            "--noremote_local_fallback", "--spawn_strategy=sandboxed", "--experimental_build_event_upload_strategy=local" }.All(flags.Contains), "Read-only recovery flags");
         var recovered = RuntimeTrace("recover", "remote cache hit");
         RuntimeCheckSpawns(recovered, "recover", remote: false);
         foreach (var change in new JsonObject[] { new() { ["cacheHit"] = false }, new() { ["runner"] = "remote" },
