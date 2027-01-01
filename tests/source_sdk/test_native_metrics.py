@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from native_metrics import compare, measure
+from test_runtime_views import trace
 
 
 class NativeMetricsTests(unittest.TestCase):
@@ -16,20 +17,21 @@ class NativeMetricsTests(unittest.TestCase):
         self.seed(self.root)
 
     def phase(self, directory, name, digest, *, hit=False):
-        def action(kind):
-            return {"runner": "remote cache hit" if hit else "remote", "cacheHit": hit,
-                    "mnemonic": kind, "executorHostname": "node-a"}
-
         rows = []
         if name != "noop":
-            link = action("RuntimeNativeLink")
-            link["actualOutputs"] = [{"path": "a/edit/libSystem.Native.so", "digest": {"hash": digest}}]
-            archive = action("RuntimeNativeArchive")
-            archive["actualOutputs"] = [{"path": "a/edit/libSystem.Native.a", "digest": {"hash": digest}}]
-            rows.extend([archive, action("RuntimeNativeCompile")])
-            if name in ("clean", "recover"):
-                rows.append(action("MSBuildGraph"))
-            rows.extend([action("RuntimeNativeCompile"), link, action("TestRunner"), action("TestRunner")])
+            runner = "remote cache hit" if hit else "remote"
+            rows = trace(name, runner)
+            if name != "edit":
+                rows.extend(trace("edit", runner)[2:6])
+            for row in rows:
+                row.update(cacheHit=hit, executorHostname="node-a")
+                if row["mnemonic"] in ("RuntimeNativeLink", "RuntimeNativeArchive"):
+                    shared = row["mnemonic"] == "RuntimeNativeLink"
+                    path = "a/edit/libSystem.Native." + ("so" if shared else "a")
+                    value = digest if shared else ("d" if digest == "b" * 64 else "e") * 64
+                    row["actualOutputs"] = [{"path": path, "digest": {"hash": value}}]
+            rows.append(dict(mnemonic="TestRunner", runner=runner, cacheHit=hit, inputs=[],
+                             commandArgs=["tool/generate-xml.sh"], targetLabel="//native_probe:core"))
         events = []
         for label in ["core", "web", "native_test", "stable", "control"]:
             cached = name in ("noop", "recover") or (name == "edit" and label in ("stable", "control"))
@@ -45,7 +47,7 @@ class NativeMetricsTests(unittest.TestCase):
             (directory / f"{name}.{suffix}").write_text("\n".join(map(json.dumps, data)))
 
     def seed(self, directory, digest="a" * 64):
-        (directory / "edited.sha256.json").write_text(json.dumps([digest, digest]))
+        (directory / "edited.sha256.json").write_text(json.dumps([digest, "e" * 64]))
         self.phase(directory, "clean", "b" * 64)
         self.phase(directory, "noop", None)
         self.phase(directory, "edit", digest)
@@ -54,18 +56,18 @@ class NativeMetricsTests(unittest.TestCase):
     def test_trace_counts_and_units(self):
         run = measure(self.root)
         self.assertEqual(len(run["edit"]["tests_rerun"]), 3)
-        self.assertEqual(run["edit"]["executed"]["TestRunner"], 2)
+        self.assertEqual(run["edit"]["executed"]["TestRunner"], 4)
         self.assertEqual(run["edit"]["host_network_bytes"], {"bytesSent": 27})
         self.assertEqual(run["edit"]["wall_ms"], 223)
         self.assertEqual(run["edit"]["critical_path"], "0.1s")
-        self.assertEqual(run["edit"]["executor_ids"], {"node-a": 6})
+        self.assertEqual(run["edit"]["executor_ids"], {"node-a": 13})
         self.assertEqual(run["recover"]["executor_ids"], {})
         self.assertEqual(len(run["recover"]["tests_cached"]), 5)
 
     def test_cache_miss_or_wrong_bytes_on_recovery(self):
         for digest, hit in [("a" * 64, False), ("c" * 64, True)]:
             self.phase(self.root, "recover", digest, hit=hit)
-            with self.assertRaisesRegex(ValueError, "cache-only"):
+            with self.assertRaisesRegex(ValueError, "cache-only|unexpected"):
                 measure(self.root)
 
     def test_failed_build(self):
@@ -91,6 +93,21 @@ class NativeMetricsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incomplete"):
             measure(self.root)
 
+    def test_reject_incomplete_test_logs(self):
+        for phase in ("recover", "edit"):
+            path = self.root / (phase + ".json")
+            rows = path.read_text().splitlines()
+            path.write_text("\n".join(row for row in rows if "TestRunner" not in row))
+            with self.assertRaisesRegex(ValueError, "test counts"):
+                measure(self.root)
+            path.write_text("\n".join(rows))
+
+    def test_reject_swapped_products(self):
+        receipt = self.root / "edited.sha256.json"
+        receipt.write_text(json.dumps(json.loads(receipt.read_text())[::-1]))
+        with self.assertRaisesRegex(ValueError, "receipt"):
+            measure(self.root)
+
     def test_vm_edit_and_revert(self):
         for suffix in ("json", "bep"):
             (self.root / ("recover." + suffix)).unlink()
@@ -101,11 +118,20 @@ class NativeMetricsTests(unittest.TestCase):
             bep = self.root / (phase + ".bep")
             bep.write_text("\n".join(bep.read_text().splitlines()[-2:]))
             log = self.root / (phase + ".json")
-            rows = [json.loads(row) for row in log.read_text().splitlines()]
-            log.write_text("\n".join(json.dumps(row).replace("libSystem.Native.so", "libcoreclr.so")
-                                     for row in rows if row["mnemonic"] in ("RuntimeNativeCompile", "RuntimeNativeLink")))
+            link = {"mnemonic": "RuntimeNativeLink", "runner": "processwrapper-sandbox",
+                    "actualOutputs": [{"path": "a/edit/libcoreclr.so", "digest": {"hash": digest}}]}
+            compile_row = {"mnemonic": "RuntimeNativeCompile", "runner": "processwrapper-sandbox"}
+            rows = [] if phase == "noop" else [compile_row, link]
+            if phase == "clean":
+                rows += [compile_row, compile_row, dict(compile_row, mnemonic="RuntimeNativeConfigure"),
+                         dict(link, actualOutputs=[])]
+            log.write_text("\n".join(map(json.dumps, rows)))
         self.assertEqual(measure(self.root)["revert"]["products"], {"libcoreclr.so": "b" * 64})
         log = self.root / "revert.json"
-        log.write_text(log.read_text().replace("b" * 64, "a" * 64))
-        with self.assertRaisesRegex(ValueError, "restore"):
-            measure(self.root)
+        valid = log.read_text()
+        for invalid, error in [(valid.replace("b" * 64, "a" * 64), "restore"),
+                               (valid.replace("processwrapper-sandbox", "local"), "worker count"),
+                               (valid + "\n" + json.dumps(compile_row), "one compile")]:
+            log.write_text(invalid)
+            with self.assertRaisesRegex(ValueError, error):
+                compare([("local", 0, self.root)])

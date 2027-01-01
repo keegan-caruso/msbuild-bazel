@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 import re
 
-from qualify_native_objects import records
+from qualify_native_objects import LIBRARIES, records
+from qualify_runtime_views import AFFECTED, TESTS, check_spawns
 
 
 def summarize(directory, phase):
@@ -41,7 +42,7 @@ def summarize(directory, phase):
         kind = row["mnemonic"]
         (cached if hit else actions)[kind] += 1
         runners[row["runner"]] += 1
-        if row.get("executorHostname") and not hit:
+        if row.get("executorHostname") not in (None, "", "unknown") and not hit:
             executors[row["executorHostname"]] += 1
         if kind in ("RuntimeNativeLink", "RuntimeNativeArchive"):
             for output in row["actualOutputs"]:
@@ -78,15 +79,27 @@ def measure(directory):
         raise ValueError("Expected an incremental native edit without managed compilation")
     receipt = json.loads((directory / "edited.sha256.json").read_text())
     products = edit["products"]
-    runtime = set(products) == {"libSystem.Native.so", "libSystem.Native.a"}
+    runtime = set(products) == set(LIBRARIES)
     if runtime:
-        affected = {"//native_probe:" + name for name in ("core", "web", "native_test")}
-        tests = affected | {"//native_probe:stable", "//native_probe:control"}
-        if (set(clean["tests_rerun"]) != tests or set(edit["tests_rerun"]) != affected
-                or clean["executed"]["MSBuildGraph"] != 1):
-            raise ValueError("Unexpected runtime tests or managed compilation")
+        affected = {"//native_probe:" + name for name in AFFECTED}
+        tests = {"//native_probe:" + name for name in TESTS}
+        if set(clean["tests_rerun"]) != tests or set(edit["tests_rerun"]) != affected:
+            raise ValueError("Unexpected runtime test results")
+        remote = "remote" in clean["runners"]
+        for phase in phases:
+            check_spawns(records(directory / (phase + ".json")), phase, remote, verbose=False)
+        expected = [products[name] for name in LIBRARIES]
     elif set(products) in ({"libclrjit.so"}, {"libcoreclr.so"}):
         tests = set()
+        expected = list(products.values())
+        counts = clean["executed"]
+        if (counts["RuntimeNativeConfigure"] != 1 or counts["RuntimeNativeLink"] != 2
+                or counts["RuntimeNativeCompile"] < 3):
+            raise ValueError("Incomplete clean object build")
+        for phase in ("edit", "revert"):
+            if phase in phases and (phases[phase]["cache_hits"] or phases[phase]["executed"] !=
+                                    Counter(RuntimeNativeCompile=1, RuntimeNativeLink=1)):
+                raise ValueError(f"{phase}: expected one compile and link")
     else:
         raise ValueError("Unknown or incomplete edited products")
     for phase, row in phases.items():
@@ -94,7 +107,7 @@ def measure(directory):
             raise ValueError(f"{phase}: inconsistent test inventory")
     if ("recover" if runtime else "revert") not in phases:
         raise ValueError("Incomplete recovery or revert evidence")
-    if sorted(products.values()) != sorted(receipt) or products.keys() != clean["products"].keys():
+    if expected != receipt or products.keys() != clean["products"].keys():
         raise ValueError("Native products disagree with the edit receipt or clean inventory")
     if any(value == clean["products"][name] for name, value in products.items()):
         raise ValueError("An edited product was unchanged")
@@ -115,8 +128,9 @@ def compare(cases):
         if not name or name in results:
             raise ValueError(f"Missing or duplicate case name: {name}")
         phases = measure(directory)
-        runners = set(phases["clean"]["runners"]) | set(phases["edit"]["runners"])
-        if workers < 0 or (workers and runners != {"remote"}) or (not workers and "remote" in runners):
+        runners = {runner for phase, row in phases.items() if phase != "recover" for runner in row["runners"]}
+        allowed = {"remote"} if workers else {"linux-sandbox", "processwrapper-sandbox"}
+        if workers < 0 or len(runners) != 1 or not runners <= allowed:
             raise ValueError(f"{name}: worker count inconsistent with execution runners")
         identity = [(phases[p]["products"], phases[p]["executed"]) for p in ("clean", "edit")]
         if baseline is not None and identity != baseline:
