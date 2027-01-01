@@ -66,6 +66,17 @@ def stage(src, dest):
 
 
 def project(root, cwd, plan):
+    # Ninja can mix the shell's logical PWD with canonical CMake paths.
+    logical_root = str(root.absolute())
+    root = root.resolve()
+    cwd = cwd.resolve()
+    prefixes = sorted({logical_root, str(root)}, key=len, reverse=True)
+
+    def relocate(value):
+        for prefix in prefixes:
+            value = value.replace(prefix, ROOT)
+        return value
+
     lines = subprocess.check_output(
         ["ninja", "-t", "commands", "System.Native", "System.Native-Static"], cwd=cwd, text=True
     ).splitlines()
@@ -75,8 +86,8 @@ def project(root, cwd, plan):
         # Scrub configure-time paths including CMake's absolute _version.c.o path.
         data = dict(
             cwd=str(cwd.relative_to(root)),
-            args=[arg.replace(str(root), ROOT) for arg in args],
-            output=output.replace(str(root), ROOT),
+            args=[relocate(arg) for arg in args],
+            output=relocate(output),
             source=source,
         )
         (directory / "command.json").write_text(json.dumps(data))
@@ -153,9 +164,10 @@ def run(directory, dest, inputs, root):
 
 def main(mode, *values):
     if mode == "project":
-        root, obj, plan = map(Path, values)
-        project(root, obj.absolute(), plan)
+        project(*map(Path, values))
         return
+    if mode not in ("compile", "link"):
+        raise ValueError(f"Unknown native plan mode: {mode}")
     pin, command, output, *inputs = map(Path, values)
     manifest = Path("/etc/rules-msbuild-toolchain.json")
     if hashlib.sha256(manifest.read_bytes()).hexdigest() != pin.read_text().strip():
