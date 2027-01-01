@@ -169,6 +169,7 @@ def _group_contract(ctx):
     return struct(
         evaluation_inputs = sync.evaluation_inputs,
         group = selected,
+        managed_sdk = selected.extensions.keys() == ["csproj"],
         srcs = selected.closure_srcs,
         source_node = selected.source_node,
         source_set = selected.source_set,
@@ -361,8 +362,9 @@ def _register_graph(ctx, prepare):
     source_staging = None
     if source_set:
         placeholders = prepare and cached and sync.compile_placeholders
-        source_inputs = (source_set.content if placeholders else sync.srcs) if prepare or not selection else source_set.build_files
-        source_staging = (source_set.placeholders if placeholders else source_set.staging) if prepare or not selection else source_set.build_staging
+        whole = prepare or not selection or (group and not selection.reference_inputs)
+        source_inputs = (source_set.content if placeholders else sync.srcs) if whole else source_set.build_files
+        source_staging = (source_set.placeholders if placeholders else source_set.staging) if whole else source_set.build_staging
 
     debug_binlog = not prepare and ctx.attr.debug_binlog and ctx.attr.target != "DesignTimeBuild"
     layout = _restore_outputs_layout(ctx, scope) if prepare else _build_outputs(ctx, selection, debug_binlog, partial_output_layouts)
@@ -485,8 +487,8 @@ def _register_graph(ctx, prepare):
     # optional SDK payloads (templates, F#, NativeAOT/ILCompiler).
     managed = ctx.attr.managed_sdk
     if ctx.attr.infer_managed:
-        managed = bool(group or (sync and sync.managed_sdk))
-    elif managed and sync and not group and not sync.managed_sdk:
+        managed = bool(sync and sync.managed_sdk)
+    elif managed and sync and not sync.managed_sdk:
         fail("managed_sdk requires C# projects without NativeAOT")
     sdk_inputs = (tc.restore if prepare else tc.managed) if managed else tc.sdk
     compiler_files = getattr(selection, "compiler_files", depset())

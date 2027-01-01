@@ -87,6 +87,9 @@ def declare_group(ctx, projects, srcs, shared, source_paths, shared_paths, depen
     closure_srcs = depset(transitive = [owned_srcs, shared_srcs] + [dep.closure_srcs for dep in dependencies])
     source_set = source_sets(srcs, shared, dependencies)
     project_paths = sorted(projects)
+    extensions = {path.rpartition(".")[2]: True for path in project_paths}
+    for dep in dependencies:
+        extensions.update(dep.extensions)
     multiple = len(project_paths) > 1 or bool(dependencies)
     record = struct(
         label = label,
@@ -111,6 +114,7 @@ def declare_group(ctx, projects, srcs, shared, source_paths, shared_paths, depen
     return dict(
         label = label,
         projects = project_paths,
+        extensions = extensions,
         products = record.products,
         srcs = owned_srcs,
         shared_srcs = shared_srcs,

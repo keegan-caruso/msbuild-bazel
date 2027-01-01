@@ -22,7 +22,7 @@ def _group_contract_impl(ctx):
     sources = ctx.files.srcs
     dependencies = [dep[ProjectGroupInfo] for dep in ctx.attr.deps]
     metadata = {
-        path: struct(framework = "net11.0", assembly = path.split("/")[-1].removesuffix(".csproj") + ".dll", kind = "Exe" if path.startswith("App/") else "Library")
+        path: struct(framework = "net11.0", assembly = path.split("/")[-1].rpartition(".")[0] + ".dll", kind = "Exe" if path.startswith("App/") else "Library")
         for path in ctx.attr.projects
     }
     group = ProjectGroupInfo(**declare_group(ctx, metadata, sources, ctx.files.shared_srcs, [file.path for file in ctx.files.srcs], [file.path for file in ctx.files.shared_srcs], dependencies))
@@ -385,6 +385,27 @@ def _managed_sdk_inputs(env, targets, managed):
         env.expect.that_bool("tests/analysis/templates/optional.txt" in inputs).equals(not managed)
         env.expect.that_bool("RULES_MSBUILD_GRAPH_MANAGED_SDK" in step.env).equals(managed)
 
+def _language_inputs(env, targets, whole):
+    _managed_sdk_inputs(env, targets, False)
+    inputs = paths(action(targets.graph).inputs)
+    env.expect.that_bool("tests/analysis/Library.cs" in inputs).equals(whole)
+    env.expect.that_bool("tests/analysis/contract.json" in inputs).equals(whole)
+
+def _language_tests(name):
+    for extension, lock in [("fsproj", None), ("vbproj", None), ("vbproj", ":package_lock")]:
+        leaf = "language_" + extension + ("_locked" if lock else "")
+        root = leaf + "_consumer"
+        _group_contract(name = leaf + "_contract", projects = ["Library/Library." + extension], srcs = ["Library.cs"], package_lock = lock, tags = ["manual"])
+        _group_contract(name = root + "_contract", projects = ["App/App.csproj"], srcs = ["Source.cs"], package_lock = lock, deps = [":" + leaf + "_contract"], tags = ["manual"])
+        for target, deps in [(leaf, []), (root, [":" + leaf])]:
+            msbuild_graph(name = target, contract = ":" + target + "_contract", runner = ":osx_runner", external_projects = deps, split_outputs = True, tags = ["manual"])
+        analysis_test(
+            name = name + "_" + root,
+            targets = {"graph": ":" + root, "restore": ":" + root + "_restore"},
+            config_settings = {"//command_line_option:extra_toolchains": [str(Label(":osx_toolchain"))]},
+            impl = lambda env, targets, whole = extension == "fsproj" or bool(lock): _language_inputs(env, targets, whole),
+        )
+
 def publication_tests(name):
     """Register default, selection and invalid producer contract controls.
 
@@ -395,6 +416,7 @@ def publication_tests(name):
     _product_tests(name)
     _metadata_tests(name)
     _source_tests(name)
+    _language_tests(name)
     for case, override in [("default", None), ("full", False), ("managed", True)]:
         target = "sdk_selection_" + case
         msbuild_graph(name = target, contract = ":product_leaf_contract", runner = ":osx_runner", managed_sdk = override, tags = ["manual"])

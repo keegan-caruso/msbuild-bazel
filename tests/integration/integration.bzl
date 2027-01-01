@@ -126,6 +126,7 @@ UNIX_CASES = {
     "generated_package": {},
     "graph_layouts": dict(fixture = "worker"),
     "group_builds": {},
+    "group_languages": dict(data = ["//tests/fixtures/fsharp:fsharp"]),
     "group_packages": {},
     "group_qualification": dict(platforms = UNIX),
     "group_recovery": dict(platforms = UNIX),
