@@ -124,23 +124,12 @@ internal sealed partial class Qualification
         {
             ["DOTNET_ROOT"] = GetDirectoryName(dotnet)!, ["DOTNET_HOST_PATH"] = dotnet
         };
-        int? exitCode = null;
-        string? failure = null;
-        double wallSeconds;
-        long start = Stopwatch.GetTimestamp();
-        try
-        {
-            exitCode = Run(cwd, args, log, 600, success: null, executable: dotnet, environment: environment).Status;
-            Require(exitCode == 0, $"Build exited {exitCode}, see {log}");
-        }
-        catch (Exception error) when (exitCode == null) { failure = error.Message; throw; }
-        finally
-        {
-            wallSeconds = Stopwatch.GetElapsedTime(start).TotalSeconds;
-            string[] command = [dotnet ?? Bazel, .. args];
-            Write(log + ".measurement.json", new { command, cwd, wallSeconds, exitCode, failure, timingScope = "end-to-end" });
-        }
-        return wallSeconds;
+        var command = dotnet == null ? Command(Rules, cwd, args) : new ProcessStartInfo(dotnet, args) { WorkingDirectory = cwd };
+        if (environment != null)
+            foreach (var (key, value) in environment) command.Environment[key] = value;
+        var measured = MeasuredCommand(command, log, 600);
+        Require(measured.Status == 0, $"Build exited {measured.Status}, see {log}");
+        return measured.Seconds;
     }
 
     private void CompareRunners(Options options)

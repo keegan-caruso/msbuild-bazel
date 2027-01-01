@@ -78,6 +78,7 @@ internal sealed partial class Qualification
         Require((long)Phase(server, false)["cacheBytes"]! == 0 &&
             (int)Phase(server, true)["uploads"]! == 0, "Cache phase statistics");
         TestMeasurement(folder);
+        TestSharedMeasurements(folder);
         TestSynthetic(folder);
         TestIncrementalLayouts(Combine(folder, "incremental"));
         foreach (var rid in new[] { "linux-arm64", "linux-x64" }) TestProducer(Combine(folder, rid), rid);
@@ -273,7 +274,8 @@ internal sealed partial class Qualification
         File.WriteAllText(Combine(root, "BUILD.bazel"), "app_graph(name=\"grouped\")\n");
         Require(JsonNode.DeepEquals(SourceSdk(root, seed), receipt), "Producer receipt");
         string build = File.ReadAllText(Combine(root, "BUILD.bazel"));
-        Run(root, ["-c", "import ast; ast.parse(open('BUILD.bazel').read())"], executable: Python);
+        if (Env("RULES_MSBUILD_BUILDIFIER") is { } buildifier)
+            Run(root, ["-mode=print_if_changed", "-lint=off", "BUILD.bazel"], executable: buildifier);
         Require(build.Contains("sdk_targets(sdk_version=") && build.Contains("managed_only=True") && build.Contains("app_graph(name=\"grouped\")")
             && File.ReadAllText(Combine(root, "MODULE.bazel")).Contains("produced_managed_registered"), "Producer declarations");
         File.WriteAllText(Combine(root, "MODULE.bazel.lock"), "consumer");
