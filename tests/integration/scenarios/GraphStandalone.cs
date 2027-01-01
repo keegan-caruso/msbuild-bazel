@@ -3,18 +3,8 @@ internal sealed partial class Scenario
     // The Windows host runs the nested controls without Bazel's outer test launcher.
     private void StandaloneGraph(string name)
     {
-        Check(name is "graph_tools" or "graph_native_tools" or "graph_protocols" or "graph_executable_smoke" or "graph_executable_launcher",
+        Check(name is "graph_tools" or "graph_native_tools" or "graph_protocols" or "graph_executable_smoke",
             "Expected a standalone acceptance scenario");
-        if (name == "graph_executable_launcher")
-        {
-            string[] startup = standalone!;
-            string RootBazel(params string[] args) => Invoke(startup[0], [.. startup[1..], .. args], stdoutOnly: true).Trim();
-            RootBazel("build", "//tests/integration:launchers");
-            string library = RootBazel("cquery", "//tests/integration:runfiles_library", "--output=files");
-            Environment.SetEnvironmentVariable("RUNFILES_LIBRARY", Path.Combine(RootBazel("info", "output_base"), library));
-            DirectProbe(name);
-            return;
-        }
         Copy("examples/quickstart/MODULE.bazel", Consumer + "/" + ModuleFile);
         Copy("global.json", Consumer + "/global.json");
         Replace(Consumer + "/" + ModuleFile, "\"../msbuild-bazel\"", JsonSerializer.Serialize(Rules.Replace('\\', '/')));

@@ -15,3 +15,4 @@ apps=(bash scripts/managed.sh tests/graph_build/Applications/Applications.csproj
 - **Blazor Wasm:** requires Node 22+ (`--node PATH`), Chromium, and package access.
 - **Blazor Server:** uses standalone tools (`RULES_MSBUILD_PROJECTSYNC`, `RULES_MSBUILD_GRAPHBUILD`).
 - **Editor:** exports [Zed/csharp-ls snapshots](../../../examples/graph-editor/README.md); verify RPC logs with `editor-receipt`.
+- **Artifact tools** — run `"${apps[@]}" artifact-tools NEW_DIR` to check a clean quickstart build, managed action commands, layout, Sync, tests and launchers.

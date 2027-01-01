@@ -1,9 +1,7 @@
-"""SDK bootstrap, runtime and native tool selection."""
+"""SDK bootstrap, and runtime selection."""
 
-load("@platforms_contrib//os/linux/libc/glibc:glibc.bzl", "glibc_version_constraints")
-load("@platforms_contrib//os/linux/libc/musl:musl.bzl", "musl_version_constraints")
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_layout")
+load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
 load("//msbuild:graph.bzl", "msbuild_graph_runner")
 load("//msbuild:sync.bzl", "msbuild_sync_runner")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
@@ -53,7 +51,6 @@ def _runtime_membership(env, target, runtime_only):
         expected.extend(extra)
     env.expect.that_collection(paths(target[MSBuildRuntimeInfo].runfiles_host.files)).contains_exactly(expected)
     assert_inputs(env, target, expected, extra if runtime_only else [], "DotnetSdkRuntime")
-
 
 def _adapter_flags(env, target, reuse):
     command = " ".join(action(target, "MSBuildGraphBootstrap").argv)

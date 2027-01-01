@@ -292,7 +292,7 @@ public sealed class Artifacts : ArtifactFixture
     }
 
     [Fact]
-    public void UnifiedArtifactToolsHandlesExplain()
+    public void ArtifactToolsExplainsBuildInputs()
     {
         Write("before.json", """
             {"mnemonic":"MSBuildGraph","targetLabel":"//:app","runner":"sandbox","cacheHit":false,"listedOutputs":["bazel-out/bin/app"],"inputs":[{"path":"App/Program.cs","digest":{"hash":"aaa"}}]}
@@ -310,13 +310,12 @@ public sealed class Artifacts : ArtifactFixture
         comparison.Check();
         Assert.Equal(2, comparison.Stdout.Split("MSBuildGraph //:app").Length - 1);
         Assert.NotEqual(0, DotnetRun([ArtifactRunner, "profile", Root, "//:app", PathOf("after.json")]).Code);
-
-        Write("src/App.dll", "payload");
     }
 
     [Theory]
     [InlineData("build")]
     [InlineData("copy")]
+    [InlineData("install")]
     [InlineData("run")]
     public void RemovedCommandsAreRejected(string command) => Assert.Contains($"Unrecognized command or argument '{command}'", Reject(command, new { }));
 

@@ -70,18 +70,6 @@ def platform_config(target = None, execution = None, toolchains = None):
         settings["//command_line_option:extra_toolchains"] = [str(Label(tool)) for tool in toolchains]
     return settings
 
-
-def dual_mode_test(name, impl, target = None, targets = None):
-    """Run a staging assertion with the managed tools."""
-    for unified in [False]:
-        attrs = {"target": target} if target else {"targets": targets(unified)}
-        analysis_test(
-            name = name.format(mode = "unified" if unified else "managed"),
-            config_settings = platform_config(),
-            impl = lambda env, subject, unified = unified: impl(env, subject, unified),
-            **attrs,
-        )
-
 def expose_output_groups(name, groups, prefix = None):
     for group in groups:
         native.filegroup(name = (prefix or name) + "_" + group, srcs = [":" + name], output_group = group, tags = ["manual"])

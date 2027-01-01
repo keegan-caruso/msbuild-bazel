@@ -220,8 +220,6 @@ _CASES = UNIX_CASES | {
 }
 
 # Graph probes use the same declared tools as the xUnit controls.
-_GRAPH_ENV = {"protocols": ["GRAPH_NATIVE_ADAPTER"]}
-
 _PROBES = {
     "consumer": ([], None),
     "coverage": (UNIX, None),
@@ -258,7 +256,7 @@ def _probe(name, platforms, tool):
     if tool:
         data.append("//tests/suites:integration_" + tool)
         env["GRAPH_" + tool.upper()] = "$(rootpath %s)" % data[0]
-    return dict(data = data, env = env, inherit = _GRAPH_ENV.get(name, []), platforms = platforms)
+    return dict(data = data, env = env, platforms = platforms)
 
 CASES = _CASES | _REMOTE_CASES | {"graph_" + name: _probe(name, platforms, tool) for name, (platforms, tool) in _PROBES.items()}
 
