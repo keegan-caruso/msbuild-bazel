@@ -36,6 +36,17 @@ driver=(bash "$repo/scripts/managed.sh" tests/source_sdk/Qualification/Qualifica
 | `native-installer dotnet [--baseline=//:baseline] [--phase=...]` | Compares `System.Native` edit against a clean VMR rebuild (`system_native_parity`); four products retain static code (`singlefilehost`, `ilc`, `libaspnetcoretools.so`, `libdotnet-aot.so`) |
 | `native-metrics --case LABEL WORKERS EVIDENCE_DIR [...]` | Compares wall time, critical path, action counts, and digests across probe evidence dirs (`WORKERS=0` for local sandbox) |
 
+To verify remote JIT and CoreCLR edits against a [pinned baseline and stable compiler](../../docs/advanced.md#testing-a-runtime-edit-with-a-stable-sdk), use a fresh consumer with `@stable` and `//:baseline` for the same Linux RID.
+
+```bash
+for component in jit coreclr; do
+    "${driver[@]}" coreclr-objects dotnet "$component" --test-layout=//:baseline \
+        --remote_executor="$exec" --remote_cache="$cache" --remote_download_regex='.*/baseline/.*'
+done
+```
+
+The remote probe requires fresh worker execution for compiles, links and independent builds. It downloads at least the top-level outputs for digest checks. With `--test-layout`, separate `tests-{clean,noop,edit}` logs record five tests against the stable compiler. Only core and web rerun on a CoreCLR edit. A JIT edit also reruns the JIT control. The driver verifies mapped library digests and checks that managed compilation stayed cached.
+
 Pass `--strip-runtime` to both phases of `runtime-views` to strip ELF execution inputs on the pinned Debian worker. The installer and native link products retain their debug information. Request `//native_probe:stripped --output_groups=sidecars` separately for external symbols and load the matching `.dbg` with LLDB's `target symbols add`. A relink can change the build ID even when only debug information changes.
 
 For remote runtime edits, add `--vary placement` or `--vary compression` to compare one factor at a time. Keep the SDK, toolchain, worker count and download policy fixed. Each case needs `worker-edit.json` alongside its logs.

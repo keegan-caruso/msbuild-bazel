@@ -4,9 +4,9 @@ using System.Text.RegularExpressions;
 internal sealed partial class Qualification
 {
     private static readonly string[] RuntimeAffected = ["core", "native_test", "web"];
-    private static readonly string[] RuntimeTests = ["control", "core", "native_test", "stable", "web"];
+    internal static readonly string[] RuntimeTests = ["control", "core", "native_test", "stable", "web"];
 
-    private static void RuntimeCheckInputs(string name, IEnumerable<string> inputs)
+    private static void RuntimeCheckInputs(string name, IEnumerable<string> inputs, string package = "native_probe")
     {
         var paths = inputs.ToArray();
         Require(!paths.Any(path => path.EndsWith(".dbg", StringComparison.Ordinal)), $"{name}: debugger files leaked into execution");
@@ -20,12 +20,15 @@ internal sealed partial class Qualification
             return;
         }
         string[]? expected = name switch { "native_test" => ["libSystem.Native.so"], "control" => ["libclrjit.so"], "stable" => [], _ => null };
-        var libraries = paths.Where(path => path.Contains("/native_probe/view_", StringComparison.Ordinal)).Select(path => path.Split('/')[^1]).ToArray();
+        var libraries = paths.Where(path => path.Contains($"/{package}/view_", StringComparison.Ordinal)).Select(path => path.Split('/')[^1]).ToArray();
         Require(expected != null && libraries.SequenceEqual(expected), $"{name}: unexpected candidate libraries {Literal(libraries)}");
     }
 
-    private static void RuntimeCheckSpawns(IEnumerable<JsonObject> rows, string phase, bool remote, bool verbose = true, bool stripped = false)
+    private sealed record ComponentEdit(string Component, string Digest);
+
+    private static void RuntimeCheckSpawns(IEnumerable<JsonObject> rows, string phase, bool remote, bool verbose = true, bool stripped = false, ComponentEdit? edit = null)
     {
+        string? component = edit?.Component;
         bool recover = phase == "recover";
         string runner = recover ? "remote cache hit" : remote ? "remote" : "linux-sandbox";
         Dictionary<string, int> counts = [], tested = [];
@@ -47,7 +50,14 @@ internal sealed partial class Qualification
                 .Where(path => path.Contains(".runfiles/", StringComparison.Ordinal)).ToArray();
             string first = row["commandArgs"]?.AsArray().FirstOrDefault()?.ToString() ?? "";
             if (paths.Length == 0 && first.EndsWith("/generate-xml.sh", StringComparison.Ordinal)) continue;
-            if (phase != "missing") RuntimeCheckInputs(name, paths);
+            if (phase != "missing") RuntimeCheckInputs(name, paths, (component ?? "native") + "_probe");
+            if (edit != null && name is "core" or "web")
+            {
+                string library = component == "jit" ? "libclrjit.so" : "libcoreclr.so";
+                Require(row["inputs"]!.AsArray().Any(input => input!["path"]!.ToString().Contains(".runfiles/", StringComparison.Ordinal) &&
+                    input["path"]!.ToString().EndsWith("/shared/Microsoft.NETCore.App/11.0.1/" + library, StringComparison.Ordinal) &&
+                    (string?)input["digest"]?["hash"] == edit.Digest), $"{phase}: missing {library} digest in runfiles");
+            }
             NativeIncrement(tested, name);
         }
         if (verbose) Console.WriteLine($"{phase} {runner} {Literal(counts)} {Literal(tested.Keys.Order(StringComparer.Ordinal))}");
@@ -61,9 +71,17 @@ internal sealed partial class Qualification
         if (phase == "noop") { Require(counts.Count == 0, "No-op ran actions"); return; }
         if (phase == "sources") { Require(NativeCount(counts, "SourceSdkNativeSources") == 1, "Expected a fresh source projection"); return; }
         bool edited = phase == "edit";
-        Require(NativeEqual(tested, (edited ? RuntimeAffected : RuntimeTests).ToDictionary(name => name, _ => 1)),
+        Require(NativeEqual(tested, ExpectedTests(phase, component).ToDictionary(name => name, _ => 1)),
             $"{phase}: unexpected test counts {Literal(tested)}");
         Require(NativeCount(counts, "MSBuildGraph") == (edited ? 0 : 1), $"{phase}: unexpected managed compilation");
+        if (component != null)
+        {
+            // The paired object build just completed. Tests must reuse both links.
+            Require(NativeCount(counts, "RuntimeNativeCompile") == 0 && NativeCount(counts, "RuntimeNativeLink") == 0 &&
+                NativeCount(counts, "SourceSdkNativeEdit") == 1 && NativeCount(counts, "SourceRuntimeLayout") == 1 &&
+                NativeCount(counts, "SourceRuntimeFramework") == 2, $"{phase}: unexpected {component} runtime actions");
+            return;
+        }
         Require(NativeCount(counts, "SourceRuntimeLibrary") == 0 && NativeCount(counts, "SourceRuntimeParts") == (edited ? 0 : 1),
             $"{phase}: expected direct libraries and a stable JIT");
         Require(NativeCount(counts, "SourceSdkNativeEdit") == 0 && NativeCount(counts, "SourceRuntimeLayout") == 0 &&
@@ -78,6 +96,35 @@ internal sealed partial class Qualification
                 ["RuntimeNativeLink"] = 1, ["SourceRuntimeFramework"] = 2 };
             if (stripped) expected["SourceSdkStripRuntime"] = 1;
             Require(NativeEqual(counts, expected), "Unexpected edit actions: " + Literal(counts));
+        }
+    }
+
+    private static string[] ExpectedTests(string phase, string? component) => phase switch
+    {
+        "noop" => [],
+        "edit" when component == "jit" => ["control", "core", "web"],
+        "edit" when component == "coreclr" => ["core", "web"],
+        "edit" => RuntimeAffected,
+        _ => RuntimeTests,
+    };
+
+    internal static void CheckRuntimeTests(string component, string phase, string digest, bool remote)
+    {
+        string directory = Combine(component + "_probe", "evidence");
+        string name = "tests-" + phase;
+        string prefix = Combine(directory, name);
+        RuntimeCheckSpawns(ExecutionLogs.Records(prefix + ".json"), phase, remote, edit: new(component, digest));
+        var summary = NativeSummarize(directory, name);
+        string Label(string test) => $"//{component}_probe:{test}";
+        var affected = ExpectedTests(phase, component);
+        Require(summary.tests_rerun.SequenceEqual(affected.Select(Label)) &&
+            summary.tests_cached.SequenceEqual(RuntimeTests.Except(affected).Select(Label)), $"{name}: unexpected test cache results");
+        string text = File.ReadAllText(prefix + ".log");
+        foreach (string test in affected)
+        {
+            string? mode = test switch { "core" or "web" => test, "control" when component == "jit" => "jit", _ => null };
+            if (mode != null) Require(text.Contains($"runtime-probe {mode} {digest}", StringComparison.Ordinal),
+                $"{name}: {mode} did not load {component} digest {digest}");
         }
     }
 
@@ -182,6 +229,25 @@ internal sealed partial class Qualification
         return new(remaining[0], remaining[1], cache, layout, strip, repository, executor, regex, count, mode);
     }
 
+    internal static void DeclareRuntimeTests(string producer, string layout, string component, string library, bool strip = false)
+    {
+        if (!Regex.IsMatch(layout, @"\A(@[\w-]+)?//[\w/.-]*:[\w.-]+\z", RegexOptions.CultureInvariant))
+            throw new ArgumentException("Expected a fully qualified SDK layout label");
+        string objects = component == "system_native" ? "native" : component;
+        string package = objects + "_probe";
+        string template = File.ReadAllText(Combine(Here, "runtime_views/BUILD.bazel.in"));
+        foreach (var (key, value) in new Dictionary<string, string>
+        {
+            ["producer"] = producer, ["rid"] = NativeProbe.Rid, ["layout"] = layout,
+            ["runtime"] = strip ? "stripped" : "candidate", ["component"] = component, ["objects"] = objects, ["library"] = library,
+            ["strip"] = component == "system_native" ? """stripped_candidate(name = "stripped", layout = ":candidate", testonly = True)""" : "",
+        })
+            template = template.Replace("${" + key + "}", value, StringComparison.Ordinal).Replace("$" + key, value, StringComparison.Ordinal);
+        File.AppendAllText(Combine(package, "BUILD.bazel"), template);
+        foreach (string name in new[] { "RuntimeProbe.csproj", "Program.cs" })
+            File.Copy(Combine(Here, "runtime_views", name), Combine(package, name), overwrite: true);
+    }
+
     internal static void RuntimeViews(string[] args)
     {
         var options = RuntimeArguments(args);
@@ -194,17 +260,8 @@ internal sealed partial class Qualification
             Require(actual.SequenceEqual(Read(receipt).Deserialize<string[]>()!), "Recovered products differ");
             return;
         }
-        string layout = options.Layout ?? $"@{options.Producer}//:layout";
-        if (!Regex.IsMatch(layout, @"\A(@[\w-]+)?//[\w/.-]*:[\w.-]+\z", RegexOptions.CultureInvariant))
-            throw new ArgumentException("Expected a fully qualified SDK layout label");
         NativeProbe.Declare(options.Producer);
-        string template = File.ReadAllText(Combine(Here, "runtime_views/BUILD.bazel.in"));
-        foreach (var (key, value) in new Dictionary<string, string> { ["producer"] = options.Producer, ["rid"] = NativeProbe.Rid,
-            ["layout"] = layout, ["runtime"] = options.StripRuntime ? "stripped" : "candidate" })
-            template = template.Replace("${" + key + "}", value, StringComparison.Ordinal).Replace("$" + key, value, StringComparison.Ordinal);
-        File.AppendAllText("native_probe/BUILD.bazel", template);
-        foreach (string name in new[] { "RuntimeProbe.csproj", "Program.cs" })
-            File.Copy(Combine(Here, "runtime_views", name), Combine("native_probe", name), overwrite: true);
+        DeclareRuntimeTests(options.Producer, options.Layout ?? $"@{options.Producer}//:layout", "system_native", NativeProbe.Libraries[0], options.StripRuntime);
         using (File.Open(selected, FileMode.OpenOrCreate)) { }
         suite.RuntimeRun(options, outputBase.FullName, "sources");
         var (original, changed) = NativeProbe.PalTimeInputs();

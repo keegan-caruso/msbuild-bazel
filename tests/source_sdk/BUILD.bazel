@@ -50,6 +50,17 @@ filegroup(
     visibility = ["//tests/suites:__pkg__"],
 )
 
+filegroup(
+    name = "runtime_view_fixtures",
+    testonly = True,
+    srcs = [
+        "runtime_views/BUILD.bazel.in",
+        "runtime_views/Program.cs",
+        "runtime_views/RuntimeProbe.csproj",
+    ],
+    visibility = ["//tests/suites:__pkg__"],
+)
+
 qualification_sources(
     name = "source_sdk_qualification",
     directory = "Qualification",

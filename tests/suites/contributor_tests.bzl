@@ -58,7 +58,7 @@ def contributor_tests(name = "contributor_tests"):
     ]
     for target, project, inputs in [
         ("source_sdk_sdk_benchmark", _GRAPH + "Benchmarks", [".bazelversion", "global.json", "scripts/toolchains.json", _SDK + "sdk_declarations.bzl", "//msbuild/source_sdk:pin-linux-11.json"]),
-        ("source_sdk_qualification", _SDK + "Qualification", _TEMPLATES + ["global.json", ".bazelversion", "//tests/source_sdk:scenarios"]),
+        ("source_sdk_qualification", _SDK + "Qualification", _TEMPLATES + ["global.json", ".bazelversion", "//tests/source_sdk:scenarios", "//tests/source_sdk:runtime_view_fixtures"]),
         ("runtime_qualification", _UPSTREAM + "Qualification", _PREPARATION),
         ("runtime_preparation", "tests/runtime/Preparation", preparation),
         ("runtime_measurement", "tests/runtime/Measurement", [".bazelversion"]),
