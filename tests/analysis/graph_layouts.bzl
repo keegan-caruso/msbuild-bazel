@@ -50,8 +50,12 @@ def _artifact_consumers(env, targets):
         env.expect.that_collection(paths(link.outputs)).contains_exactly(paths(target[DefaultInfo].files))
         env.expect.that_collection(paths(link.outputs)).contains_exactly(["tests/analysis/" + target.label.name + "/" + source.rsplit("/", 1)[-1]])
 
-    # A copy-local file can be missing or modified. Only the composed
-    # workspace can tell us which bytes the SDK actually put there.
+    # Plain metadata and subtrees can bypass composition. A copy-local
+    # candidate still depends on the workspace and its conditional index.
+    for target in [targets.metadata, targets.subtree]:
+        inputs = paths(action(target, "MSBuildGraphOutput").inputs)
+        env.expect.that_collection([path for path in inputs if path.startswith(root)]).contains_exactly([root + "extras/app"])
+        env.expect.that_bool(request(target, ".output.json")["workspace"].endswith(root + "extras")).equals(True)
     copy = action(targets.copy, "MSBuildGraphOutput")
     env.expect.that_collection(paths(copy.inputs)).contains(root + "workspace")
     framework = action(targets.framework, "MSBuildRuntimeLayout")
@@ -326,6 +330,8 @@ def layouts_tests(name, common):
         ("file", msbuild_graph_output, {"path": "obj/ref/App.dll"}),
         ("dll", msbuild_graph_output, {"path": "app/App.dll"}),
         ("pdb", msbuild_graph_output, {"path": "app/App.pdb"}),
+        ("metadata", msbuild_graph_output, {"path": "app/App.deps.json"}),
+        ("subtree", msbuild_graph_output, {"path": "app/data", "directory": True}),
         ("copy", msbuild_graph_output, {"path": "app/Lib.dll"}),
         ("directory", msbuild_graph_output, {"path": "app", "directory": True}),
         ("layout", msbuild_graph_layout, {"project": "App.csproj"}),

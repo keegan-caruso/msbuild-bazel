@@ -82,6 +82,7 @@ def _partitions(env, targets):
     assert_inputs(env, targets.app, [lib], [impl])
     assert_inputs(env, targets.lib, exclude = ["tests/analysis/Source.cs"])
     assert_inputs(env, targets.launch, [impl, app], [lib, "tests/analysis/grouped.graph/workspace"], "MSBuildGraphRuntime")
+    assert_inputs(env, targets.metadata, ["tests/analysis/grouped.graph/workspace"], [prefix + "app.graph/extras/app"], "MSBuildGraphOutput")
     assert_inputs(env, graph, [impl, lib, app, prefix + "app.graph/other", prefix + "lib.graph/other"], mnemonic = "MSBuildGraphWorkspace")
     for part in [targets.app, targets.lib]:
         env.expect.that_collection(action_names(part)).not_contains("MSBuildGraphWorkspace")
@@ -382,8 +383,9 @@ def partitions_tests(name, common):
     )
 
     msbuild_graph_output(name = "grouped_ref", project = "Library.csproj", graph = ":grouped", artifact = "reference", tags = ["manual"])
+    msbuild_graph_output(name = "grouped_metadata", path = "app/App.deps.json", graph = ":grouped", tags = ["manual"])
     msbuild_graph_binary(name = "grouped_app", project = "App.csproj", graph = ":grouped", tags = ["manual"])
-    analysis_test(name = name + "_partitions", targets = {"graph": ":grouped", "app": ":grouped__app", "lib": ":grouped__lib", "reference": ":grouped_ref", "launch": ":grouped_app"}, impl = _partitions)
+    analysis_test(name = name + "_partitions", targets = {"graph": ":grouped", "app": ":grouped__app", "lib": ":grouped__lib", "reference": ":grouped_ref", "metadata": ":grouped_metadata", "launch": ":grouped_app"}, impl = _partitions)
     starlark_contract = json.encode({
         "Version": 2,
         "Entry": "App.csproj",
