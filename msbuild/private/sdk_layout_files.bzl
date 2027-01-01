@@ -90,3 +90,21 @@ sdk_files = rule(
         "host_runtime": attr.label_list(allow_files = True),
     },
 )
+
+def _apphost(ctx):
+    return [platform_common.ToolchainInfo(
+        template = ctx.file.template,
+        runtime_identifier = ctx.attr.runtime_identifier,
+        sdk_version = ctx.attr.sdk_version,
+    )]
+
+# Keep this independent of the runtime toolchain. A source-built runtime
+# can itself depend on the MSBuild graph requesting a template.
+sdk_apphost = rule(
+    implementation = _apphost,
+    attrs = {
+        "template": attr.label(allow_single_file = True),
+        "runtime_identifier": attr.string(mandatory = True),
+        "sdk_version": attr.string(mandatory = True),
+    },
+)

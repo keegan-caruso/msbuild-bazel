@@ -27,6 +27,8 @@ load("//msbuild/private:providers.bzl", "DeferredProjectOutputsInfo", "MSBuildBi
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
 load("//msbuild/private:sdk_identity.bzl", "same_sdk", _RunnerSdkInfo = "RunnerSdkInfo")
 
+_APPHOST_TOOLCHAIN = Label("//msbuild:apphost_toolchain_type")
+
 MSBuildGraphInfo = _MSBuildGraphInfo
 graph_test_rule = _graph_test_rule
 msbuild_graph_layout = _msbuild_graph_layout
@@ -503,6 +505,15 @@ def _register_graph(ctx, prepare):
 
     # Bazel owns caching and keys all declared action inputs.
     action_env = graph_environment(ctx)
+    if not prepare and ctx.attr.target != "DesignTimeBuild":
+        apphost = ctx.toolchains[_APPHOST_TOOLCHAIN]
+        if (apphost and apphost.template and apphost.sdk_version == tc.sdk_version and
+            tc.runtime_identifier.startswith(("linux-", "osx-")) and tc.runtime_identifier != apphost.runtime_identifier):
+            action_inputs = depset([apphost.template], transitive = [action_inputs])
+            action_env["RULES_MSBUILD_GRAPH_APPHOST"] = json.encode({
+                "Rid": apphost.runtime_identifier,
+                "Source": apphost.template.path,
+            })
     if managed:
         action_env["RULES_MSBUILD_GRAPH_MANAGED_SDK"] = "1"
     if prepare and cached and sync and not ctx.attr.infer_restore:
@@ -642,7 +653,7 @@ _RESTORE_ATTRS = {
 _msbuild_graph = rule(
     implementation = _build_action,
     attrs = _COMMON_GRAPH_ATTRS | _BUILD_ATTRS,
-    toolchains = [NATIVE_TOOLS, _TOOLCHAIN] + EXECUTION_TOOLCHAINS,
+    toolchains = [NATIVE_TOOLS, _TOOLCHAIN, config_common.toolchain_type(_APPHOST_TOOLCHAIN, mandatory = False)] + EXECUTION_TOOLCHAINS,
 )
 
 graph_restore_rule = rule(
