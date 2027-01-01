@@ -68,6 +68,36 @@ HASHES
     sed -i '/finish-source-only.proj/d' build.proj
 }
 
+# The signed VMR has no .git. Use each package's own repository and the
+# SourceRevisionId forwarded by externalPackages/projects/Directory.Build.targets.
+# PackTag also controls which projects pack, so leave it alone.
+pin_otel_links() {
+    local repo=$1 revision=$2 props=$1/build/Common.prod.props
+    {
+        sed -n '1,/<Target Name="IncludeReadmeAndReleaseNotesInPackages"/p' "$props"
+        cat <<TARGET
+    <Error Condition="'\$(RepositoryUrl)' != 'https://github.com/open-telemetry/$repo' Or '\$(SourceRevisionId)' != '$revision'"
+           Text="Unexpected $repo source metadata." />
+    <PropertyGroup>
+      <GitHubPermalinkUrl>\$(RepositoryUrl)/blob/\$(SourceRevisionId)</GitHubPermalinkUrl>
+TARGET
+        sed -n '/<MarkdownCommentRegex>/p' "$props"
+        echo '    </PropertyGroup>'
+        sed '1,/GitInformationDebug/d' "$props"
+    } > "$props.tmp"
+    mv "$props.tmp" "$props"
+}
+
+pin_otel_sources() (
+    cd src/source-build-assets/src/externalPackages/src || return 1
+    sha256sum -c <<'HASHES' || return 1
+171a28ec02bfd6b766f2923db1e8b4f4759dbb96bc8bf85ffd74f051b2796f3c  opentelemetry-dotnet/build/Common.prod.props
+6c4771c099b80a06affd4ab3cb28deb889153aa562b90debb743427896418fbf  opentelemetry-dotnet-contrib/build/Common.prod.props
+HASHES
+    pin_otel_links opentelemetry-dotnet 9db92a4e978b4ae432183c790259be48a475578f
+    pin_otel_links opentelemetry-dotnet-contrib 0f4a2340b6ea7e5cad83efe2d6d73574794d6388
+)
+
 select_vmr_entry() {
     local entry="$1"
     sha256sum -c <<'HASHES'
@@ -96,6 +126,8 @@ export TAR_OPTIONS=--no-same-owner
 if [[ -n ${RULES_MSBUILD_SDK_STAGE:-} ]]; then
     # shellcheck source=/dev/null
     source "$RULES_MSBUILD_SDK_STAGE"
+else
+    pin_otel_sources
 fi
 # The signed VMR's final SDK packaging step has a complete installer layout.
 # Hand it directly to the VMR's finish targets before per-repo cleanup runs.
