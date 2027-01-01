@@ -5,7 +5,7 @@ using System.Runtime.Versioning;
 
 namespace RulesMSBuild.ArtifactTools;
 
-internal static class DistributionArchives
+internal static partial class DistributionArchives
 {
     private const UnixFileMode ReadOnly = (UnixFileMode)0x16d; // 0555
     private sealed record Member(string Name, UnixFileMode Mode, TarEntryType Type, string? Link = null);
