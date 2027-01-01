@@ -14,6 +14,7 @@ def _source_sdk(ctx):
     outputs = products + [modes]
     previous = {}
     reports = []
+    groups = {}
     stages = []
     assemble = None
     if ctx.files.stages:
@@ -53,6 +54,7 @@ def _source_sdk(ctx):
             source_parts = [f for f in ctx.files.component_sources if f.basename.removesuffix(".tar") in parts],
             previous = inputs,
         )
+        groups["component_" + name] = depset(trees.values())
         previous.update(trees)
         reports.append(report)
     evidence = ctx.actions.declare_file(ctx.label.name + ".generated/result.tar")
@@ -67,9 +69,11 @@ def _source_sdk(ctx):
         stage = assemble,
         previous = previous.values(),
     )
-    groups = {"evidence": depset([evidence])}
-    if previous:
-        groups.update(components = depset(previous.values()), profile = depset(reports + [evidence]))
+    groups.update(
+        evidence = depset([evidence]),
+        components = depset(previous.values()),
+        profile = depset(reports + [evidence]),
+    )
     groups.update(dotnet = depset([products[0]]), modes = depset([modes]))
     return [DefaultInfo(files = depset(products)), OutputGroupInfo(**groups), sdk_layout_info(products[0], products)]
 
