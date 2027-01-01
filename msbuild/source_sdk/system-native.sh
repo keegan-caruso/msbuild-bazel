@@ -36,7 +36,7 @@ sed -e '/^#define Runtime.*MajorVersion /s/ 0$/ 11/' \
     -e '/^#define RuntimeFileRevisionVersion /G' \
     -e '/^#define RuntimeProductPatchVersion /G' \
     eng/native/version/runtime_version.h > artifacts/obj/runtime_version.h
-printf '{"documents":{"%s/*":"https://raw.githubusercontent.com/dotnet/dotnet/%s/*"}}' "$root" "$revision" > artifacts/obj/native.sourcelink.json
+printf '{"documents":{"/_/vmr/*":"https://raw.githubusercontent.com/dotnet/dotnet/%s/*"}}' "$revision" > artifacts/obj/native.sourcelink.json
 sha256sum -c <<'HASHES'
 22f2611c5cc4bc71f620cac8d8a6c071eac7d6dbf2727336644853186346b0d7  artifacts/obj/_version.c
 41575cd426b570300e28d9948345534cb8718279327d054722b5e8e94c4d3dfc  artifacts/obj/_version.h

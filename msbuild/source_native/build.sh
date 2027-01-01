@@ -48,7 +48,7 @@ tar -xkf "$archive" -C "$source_dir"
 environment=(PATH=/usr/bin:/bin LANG=C.UTF-8 TZ=UTC SOURCE_DATE_EPOCH=315532800
              ZERO_AR_DATE=1 EXTRA_LDFLAGS=-Wl,--build-id=sha1)
 if [[ $mode == sdk ]]; then
-    while [[ $1 == --source-part ]]; do
+    while [[ ${1:-} == --source-part ]]; do
         tar -xkf "$2" -C "$source_dir"
         shift 2
     done
@@ -57,12 +57,13 @@ if [[ $mode == sdk ]]; then
     # Keep the VMR caches outside the signed source tree.
     temp=$scratch/.tmp
     environment+=("RULES_MSBUILD_SDK_PROGRESS=${report%/*}/repositories.log")
-    if [[ $1 == --stage ]]; then
+    if [[ ${1:-} == --stage ]]; then
         inputs=$scratch/sdk-inputs
         mkdir "$inputs"
-        environment+=("RULES_MSBUILD_SDK_STAGE=$(absolute "$2")" "RULES_MSBUILD_SDK_INPUTS=$inputs")
-        shift 2
-        while [[ $1 == --input ]]; do
+        environment+=("RULES_MSBUILD_SDK_STAGE=$(absolute "$2")" "RULES_MSBUILD_SDK_INPUTS=$inputs"
+                     "RULES_MSBUILD_SDK_COMPONENT=${3:?Expected SDK component}")
+        shift 3
+        while [[ ${1:-} == --input ]]; do
             ln -s "$(absolute "$2")" "$inputs/${2##*/}"
             shift 2
         done

@@ -27,22 +27,21 @@ def _source_sdk(ctx):
     previous = {}
     reports = []
     groups = {}
-    stages = []
+    stages = {}
     assemble = None
     if ctx.files.stages:
         if len(ctx.files.stages) != 2:
             fail("The staged SDK requires runtime and compiler scripts")
-        runtime, assemble = ctx.files.stages
-        stages.append(("runtime", runtime))
+        runtime, compiler = ctx.files.stages
+        assemble = struct(script = compiler, component = "assemble")
+        stages["runtime"] = struct(script = runtime, component = "runtime")
         for name in ["compiler", "aspnetcore"] + (["fsharp"] if ctx.attr.split_fsharp else []):
-            script = ctx.actions.declare_file(ctx.label.name + ".stages/" + name + ".sh")
             component = "combined" if name == "compiler" and not ctx.attr.split_fsharp else name
-            ctx.actions.expand_template(template = assemble, output = script, substitutions = {"component=assemble": "component=" + component})
-            stages.append((name, script))
+            stages[name] = struct(script = compiler, component = component)
     elif ctx.attr.split_fsharp:
         fail("split_fsharp requires the staged SDK")
 
-    for name, stage in stages:
+    for name, stage in stages.items():
         parts = [name, "fsharp"] if name == "compiler" and not ctx.attr.split_fsharp else [name]
         inputs = [] if name == "runtime" else [previous["runtime"]]
         if name == "aspnetcore":
