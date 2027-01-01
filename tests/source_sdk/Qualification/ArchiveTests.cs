@@ -34,6 +34,21 @@ internal sealed partial class Qualification
         FixtureArchive(second, ("a", "1"), ("./a", "2"));
         Reject(() => Payloads(second), "Duplicate");
 
+        string core = Combine(root, "FSharp.Core.nupkg");
+        using (var package = ZipFile.Open(core, ZipArchiveMode.Create))
+            foreach (string framework in new[] { "netstandard2.0", "netstandard2.1", "net11.0" })
+            {
+                using var satellite = package.CreateEntry($"lib/{framework}/fr/FSharp.Core.resources.dll").Open();
+                satellite.Write("MZ"u8);
+            }
+        CheckFSharpCore(core);
+        using (var package = ZipFile.Open(core, ZipArchiveMode.Update))
+            package.GetEntry("lib/netstandard2.1/fr/FSharp.Core.resources.dll")!.Delete();
+        Reject(() => CheckFSharpCore(core), "netstandard2.1");
+        using (var package = ZipFile.Open(core, ZipArchiveMode.Update))
+            package.GetEntry("lib/net11.0/fr/FSharp.Core.resources.dll")!.Delete();
+        Reject(() => CheckFSharpCore(core), "net11.0");
+
         TestAcquisition(Combine(root, "acquisition"));
         foreach (var mode in new[] { "restore", "corrupt", "existing", "missing-props", "missing-package" })
         {
