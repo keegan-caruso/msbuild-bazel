@@ -121,7 +121,7 @@ internal sealed class SystemNativePlan(NativePlan plan)
         var output = Path.Combine(cwd, data.Output.Replace(NativePlan.Root, root, StringComparison.Ordinal));
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
         NativePlan.StageFiles(directory, root);
-        NativePlan.IncludeDirectories(data.Args, root);
+        NativePlan.StageIncludes(data.Args, args, root);
         if (data.Source != null)
         {
             NativePlan.Stage(inputs[0], Path.Combine(root, data.Source));
