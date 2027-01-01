@@ -32,11 +32,12 @@ internal sealed partial class Scenario
         }
 
         Source("sdk", sdk);
-        Targets("doctor", "prepare", "product", "layout", "archive", "sdk_registered", "sdk_native_runtime_registered");
+        Targets("doctor", "prepare", "product", "layout", "archive", "distribution", "compiler_test", "sdk_registered", "sdk_native_runtime_registered");
         Contains(BazelStdout("query", "labels(product, @dotnet//:layout)"), "//:product");
         Contains(BazelStdout("query", "labels(layout, @dotnet//:archive)"), "//:layout");
         Check(BazelStdout("query", stages) == "", "Unexpected component stages");
         Source("sdk", sdk, options: ", components = True, split_fsharp = True");
+        Targets("component_runtime", "component_compiler", "component_fsharp");
         Contains(BazelStdout("query", "attr(split_fsharp, 1, @dotnet//:product)"), "//:product");
         Source("sdk", sdk, options: ", components = True");
         var components = BazelStdout("query", stages);
@@ -73,6 +74,10 @@ internal sealed partial class Scenario
         Targets("sdk_registered", "sdk_runtime_registered", "sdk_layout");
         Declare("sdk", $"source = True, version = \"{sdk}\", platforms = [\"linux-x64\"]");
         Targets("product", "archive", "sdk_registered");
+        Append(ModuleFile, "use_repo(dotnet, \"dotnet_toolchains\")\n");
+        var hub = BazelStdout("query", "@dotnet_toolchains//:all", "--output=build");
+        Contains(hub, "x86_64");
+        Check(!hub.Contains("aarch64"), "Unexpected ARM64 registration for an x64 SDK");
         Contains(BazelStdout("query", "attr(exec_compatible_with, x86_64, @dotnet//:product)"), "//:product");
         Declare("runtime", $"source = True, version = \"{runtime}\", platforms = [\"linux-x64\"]{core}");
         Targets("runtime", "runtime_packs");
@@ -119,6 +124,18 @@ internal sealed partial class Scenario
         Source("runtime", runtime, options: web, conflict: "dotnet_web");
         Reject(runtimeDuplicate);
 
+        var distribution = Rules + "/msbuild/source_sdk/distribution.sh";
+        var output = Scratch + "/distribution";
+        var input = Scratch + "/sdk.tar.gz";
+        Write(input, "archive contents");
+        const string url = "https://packages.example/immutable-build";
+        Contains(RunFails("bash", distribution, input, arm, sdk, runtime, url + "?token=value", output), "without credentials");
+        Run("bash", distribution, input, arm, sdk, runtime, url, output);
+        RunFails("bash", distribution, input, arm, sdk, runtime, url, output);
+        var file = JsonNode.Parse(Read(output + "/releases.json"))!["releases"]![0]!["sdk"]!["files"]![0]!;
+        var archive = $"dotnet-sdk-{sdk}-{arm}.tar.gz";
+        Check((string?)file["url"] == url + "/" + archive && Hash(output + "/" + archive) == Hash(input), "Wrong staged archive");
+        Check((string?)file["hash"] == Convert.ToHexStringLower(SHA512.HashData(File.ReadAllBytes(input))), "Wrong archive digest");
         Run("bash", IntegrationDir + "/source_sdk_progress.sh", Scratch);
     }
 }

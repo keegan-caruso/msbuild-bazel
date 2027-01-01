@@ -3,6 +3,8 @@ exports_files([
     "preflight.sh",
     "runtime.sh",
     "compiler.sh",
+    "compiler-test.sh",
+    "distribution.sh",
     "packages.json",
     "producer.bzl",
     "source_action.bzl",
