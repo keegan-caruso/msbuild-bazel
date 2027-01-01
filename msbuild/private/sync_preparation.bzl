@@ -35,6 +35,18 @@ def _sync_flags(ctx, qualification):
         flags.extend(["--package-input", path])
     return flags
 
+def _sandbox_layout(scopes):
+    # Check the declared closure once at Sync. GraphBuild checks the evaluated
+    # folders and actual sandbox links again before creating any outputs.
+    folders = []
+    for scope in scopes.values():
+        for path in scope.projects:
+            if "/" not in path or any([part.startswith(".") or part.lower() in ["external", "bazel-out", "bin", "obj"] for part in path.split("/")]):
+                return False
+            folders.append(path.rpartition("/")[0].lower() + "/")
+    folders = sorted(folders)
+    return not any([child.startswith(parent) for parent, child in zip(folders, folders[1:])])
+
 def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_trees):
     """Create cacheable preparation and its runnable publisher.
 
@@ -113,6 +125,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
                 contracts = contracts,
                 plans = {label: scope.plan for label, scope in scopes.items()},
                 selection_errors = group_selection_errors(scopes),
+                sandbox_layout = qualification == "membership" and plain_cs and _sandbox_layout(scopes),
                 evaluation_inputs = struct(
                     mappings = ctx.file.mappings,
                     inputs = [(target.label, path) for target, path in ctx.attr.inputs.items()],

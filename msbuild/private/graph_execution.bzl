@@ -124,7 +124,6 @@ def run_direct_graph(ctx, plan, exec_spec):
     artifacts = exec_spec.artifacts
     selection = plan.selection
     matching_sdk = exec_spec.matching_sdk
-    prepared = plan.prepared
     action_inputs = exec_spec.inputs
     outputs = exec_spec.outputs
     unused = exec_spec.unused
@@ -135,8 +134,6 @@ def run_direct_graph(ctx, plan, exec_spec):
     restore_root = plan.restore_root
     if not selection or not matching_sdk or not artifacts or ctx.attr.source_root or ctx.attr.debug_source_root or ctx.attr.target != "Build":
         fail("sandbox_inputs requires an ordinary local partitioned Build with split outputs and the matching SDK")
-    if cached and not getattr(prepared, "scope", None):
-        fail("sandbox_inputs with cache_restore requires synchronized per-project Restore outputs")
     if shared or cached:
         action_env["RULES_MSBUILD_PARTITION_ASSETS"] = restore_root
 

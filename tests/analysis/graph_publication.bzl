@@ -47,6 +47,7 @@ def _group_contract_impl(ctx):
             package_lock = ctx.attr.package_lock,
             restore_sources_only = True,
             compile_placeholders = ctx.attr.compile_placeholders,
+            sandbox_layout = False,
         ),
     ]
 

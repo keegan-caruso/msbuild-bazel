@@ -114,7 +114,8 @@ internal static class SandboxBuild
         var normalizedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         RequireSandbox(normalizedRoot);
         var locked = restored && contract.PackageDigests is { Length: > 0 } && contract.PartitionReferences is not null;
-        if ((!contract.BatchRestoreEligible && !locked) || contract.ExternalProjects is null || contract.InputDirectories is { Length: > 0 } ||
+        var group = restored && contract.GroupRestoreEligible == true && contract.PackageDigests is not { Length: > 0 };
+        if ((!contract.BatchRestoreEligible && !locked && !group) || contract.ExternalProjects is null || contract.InputDirectories is { Length: > 0 } ||
             contract.TemporaryDirectories is { Length: > 0 } || contract.SharedInputs.Any(path =>
                 path != "global.json" && !(locked && NuGetLocks.IsLockFile(path))))
         {
