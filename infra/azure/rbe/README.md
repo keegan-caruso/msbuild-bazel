@@ -64,6 +64,16 @@ The [worker smoke test](test/host-cas-smoke.sh) checks remote execution
 and rejection of damaged inputs. The `test/host-cas-integrity.sh` probe
 covers concurrent reads, eviction, interrupted fills and refetch.
 
+To measure a network miss, run central storage on a separate machine. Read a
+nonempty blob twice through an idle, empty host CAS and verify its digest
+after each read. NativeLink tier counters should show a miss and an upstream
+read, then a local hit with no second upstream read. Compare the same edit
+with direct access to central storage, an empty host CAS and a host CAS
+warmed only by a clean build. Before each edit, restore the same clean
+snapshot of central content and action results. Keep compression fixed
+and use `--noremote_accept_cached`. Measure elapsed time and count bytes
+in both directions on each storage link, excluding scheduler traffic.
+
 ## Preview and deploy
 
 Set `RG`, `REGION` (with ARM64 capacity), `PUBLIC_KEY_FILE`, and an exact `IMAGE_VERSION` from `az vm image list --location "$REGION" --publisher Canonical --offer ubuntu-24_04-lts --sku server-arm64 --all --query "[?offer=='ubuntu-24_04-lts' && sku=='server-arm64'].version" -o tsv`. Choose [isolated.bicep](isolated.bicep) (new VNet) or [main.bicep](main.bicep) (existing subnet: also set `SUBNET_ID`, `SSH_CIDR`):
