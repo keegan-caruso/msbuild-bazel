@@ -5,8 +5,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bazel-contrib/bazel-gazelle/v2/config"
 	"github.com/bazel-contrib/bazel-gazelle/v2/language"
 	"github.com/bazel-contrib/bazel-gazelle/v2/rule"
+	"github.com/bazel-contrib/bazel-gazelle/v2/testtools"
+	"github.com/bazel-contrib/bazel-gazelle/v2/walk"
 )
 
 func generate(r report, o options, f *rule.File) (language.GenerateResult, error) {
@@ -38,6 +41,25 @@ func find(t *testing.T, result language.GenerateResult, name, kind string) *rule
 	}
 	t.Fatalf("missing %s(%s)", kind, name)
 	return nil
+}
+
+func TestGenerateSharesPlanningError(t *testing.T) {
+	root, cleanup := testtools.CreateFiles(t, []testtools.FileSpec{
+		{Path: "BUILD.bazel", Content: "# gazelle:msbuild_mode invalid\n"},
+	})
+	t.Cleanup(cleanup)
+	cfg := testtools.NewTestConfig(t, []config.Configurer{&config.CommonConfigurer{}, &walk.Configurer{}}, nil, []string{"-repo_root", root})
+	cache := walk.NewCache(cfg)
+	ext := &extension{}
+	for _, rel := range []string{"App", "Library", "Tests"} {
+		t.Run(rel, func(t *testing.T) {
+			t.Parallel()
+			_, err := ext.Generate(t.Context(), language.GenerateArgs{Config: cfg, Cache: cache, Rel: rel})
+			if err == nil || !strings.Contains(err.Error(), "msbuild_mode") {
+				t.Fatalf("expected invalid msbuild_mode error, got %v", err)
+			}
+		})
+	}
 }
 
 func TestGroups(t *testing.T) {
