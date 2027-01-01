@@ -4,6 +4,22 @@
 
 The client API (50051) and worker registration (50061) listen on loopback. Connect from trusted machines with [Tailscale](#connect-with-tailscale) or SSH forwarding. Anyone with access to the client API can write cache entries and submit arbitrary commands to connected workers. Use a dedicated VM and trusted builds only. The smoke worker runs as a separate user on the same VM and provides no isolation between actions.
 
+## Run SDK workers
+
+Use [sdk-worker.sh](sdk-worker.sh) on dedicated Linux Docker hosts. Install Bash, jq and the matching NativeLink 1.9.0 binary. Load the [Debian source-build image](../../../docs/support.md#debian-13-worker-images) for the host architecture. The scheduler must match the worker tier, manifest digest and architecture as in [server.json](server.json). Check older deployments before mixing architectures.
+
+Forward the server's loopback ports 50051 and 50061 to Unix sockets named `50051` and `50061` in a dedicated directory accessible to UID 1000. Pass absolute paths for the binary and socket directory. Run one supervisor per host, for example from this directory on an ARM64 host with the development image loaded.
+
+```bash
+while ./sdk-worker.sh rules_msbuild-debian13-dev:arm64 /usr/local/bin/nativelink /home/builder/links; do
+    sleep 1
+done
+```
+
+Each invocation runs one action in a fresh networkless container. [forward.py](forward.py) connects the worker to the two sockets. The writable layer holds the local CAS, action inputs and private `/tmp`. Provide enough disk for all three. Stop the supervisor and run `docker stop rules-msbuild-sdk` to retire an idle worker. Never restart a used container or share its writable directories.
+
+Pass `--remote_timeout=7200` to Bazel to match the worker's two-hour action limit. The single slot limits concurrent actions per worker. It does not limit CPU use within an action.
+
 ## Preview and deploy
 
 Run from this directory in Bash with Azure CLI and Bicep. Set `RG` to an existing resource group, `REGION` to a region with ARM64 capacity and `PUBLIC_KEY_FILE` to an OpenSSH public key. Choose an exact image version for `IMAGE_VERSION`.

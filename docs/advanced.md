@@ -15,6 +15,8 @@ For remote Linux tests, select the matching managed test platform for both `--pl
 
 ### Source-built .NET 11 SDK
 
+Source-build platforms request `rules-msbuild-worker=source_build_worker_v2` and one execution slot (`cpu_count=1`). The image labels are unchanged. Each action needs a private, disk-backed `/tmp`. The SDK builds under `/tmp/rules-msbuild-vmr` because native binaries and F# debug information can record absolute paths. See the [NativeLink worker setup](../infra/azure/rbe/README.md#run-sdk-workers).
+
 Choose one RID per source declaration. The examples below use x64. For ARM64 use `platforms = ["linux-arm64"]` and the ARM64 platform from the table.
 
 ```starlark

@@ -26,6 +26,7 @@
           "OSFamily": "exact",
           "container-image": "exact",
           "rules-msbuild-worker": "exact",
+          "rules-msbuild-arch": "exact",
           "rules-msbuild-lock": "exact"
         }
       }
