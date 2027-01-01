@@ -14,7 +14,7 @@ cp bazel-bin/infra/azure/rbe/helper/rbe_helper_/rbe_helper /absolute/path/rbe-he
 
 ## Run SDK workers
 
-On dedicated Linux Docker hosts (with Bash, `jq`, NativeLink 1.9.0, and the matching Debian worker image matching [server.json](server.json)), forward server ports `50051`/`50061` to Unix sockets `50051`/`50061` readable by UID 1000 and run one supervisor per host:
+On dedicated Linux Docker hosts (with Bash, `jq`, NativeLink 1.9.0, and the matching Debian worker image matching [server.json](server.json)), forward server ports `50051`/`50061` to Unix sockets `50051`/`50061` readable by UID 1000 and run one supervisor per worker. Use absolute paths for the executable, sockets directory and helper. The launcher checks the NativeLink executable against the Linux musl 1.9.0 release for the image architecture.
 
 ```bash
 while ./sdk-worker.sh rules_msbuild-debian13-dev:arm64 /usr/local/bin/nativelink /home/builder/links /absolute/path/rbe-helper-linux-arm64; do
@@ -22,7 +22,9 @@ while ./sdk-worker.sh rules_msbuild-debian13-dev:arm64 /usr/local/bin/nativelink
 done
 ```
 
-Each iteration runs one action in a fresh networkless container (via [rbe-helper](helper/main.go), after the configured loopback ports become ready). Pass `--remote_timeout=7200` to Bazel. Retire an idle worker by stopping the supervisor and running `docker stop rules-msbuild-sdk` (never restart a used container).
+For multiple workers on a host, set a unique `SDK_WORKER_NAME` and `SDK_CONTAINER_NAME` in each supervisor. The defaults are `sdk-$(hostname)` and `rules-msbuild-sdk`.
+
+Each iteration runs one action in a fresh networkless container (via [rbe-helper](helper/main.go), after the configured loopback ports become ready). Pass `--remote_timeout=7200` to Bazel. Retire an idle worker by stopping the supervisor and running `docker stop "${SDK_CONTAINER_NAME:-rules-msbuild-sdk}"` (never restart a used container).
 
 ### Optional host CAS
 
