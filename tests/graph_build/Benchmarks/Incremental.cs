@@ -57,7 +57,7 @@ internal sealed partial class Qualification
 
             SOURCES = ["global.json"] + glob(["{{projectPrefix}}*/*.cs", "{{projectPrefix}}*/*.csproj", "{{projectPrefix}}*/*.bin", "{{projectPrefix}}*/packages.lock.json"], allow_empty=True)
             msbuild_contract(name="contract", projects=["{{projectPrefix + Entry}}"], srcs=SOURCES, mappings="mappings.json"{{(locked ? ", package_lock=\"@nuget//:packages\"" : "")}})
-            msbuild_graph(name="graph", srcs=SOURCES, contract=":contract", managed_sdk=True{{(locked ? ", package_lock=\"@nuget//:packages\"" : "")}})
+            msbuild_graph(name="graph", contract=":contract", managed_sdk=True)
             """);
         return ["//:graph"];
     }
