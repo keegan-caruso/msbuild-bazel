@@ -39,7 +39,7 @@ def sdk_targets(sdk_version, runtime_version, layout, managed_only = False, zstd
         sdk_layout(name = "full_layout", archive = ":sdk", **layout)
         native.filegroup(name = "full_dotnet", srcs = [":full_layout"], output_group = "dotnet")
     identity = dict(sdk_version = sdk_version, runtime_version = runtime_version, runtime_identifier = rid)
-    msbuild_sdk(name = "produced", dotnet = ":full_dotnet" if managed_only else ":dotnet", files = [":full_layout" if managed_only else ":layout"], **identity)
+    msbuild_sdk(name = "produced", dotnet = ":full_dotnet" if managed_only else ":dotnet", files = [":full_layout" if managed_only else ":layout"], declared_layout = True, **identity)
     native.filegroup(name = "core_files", srcs = [":layout"], output_group = "core_runtime")
     sdk_file_layout(name = "core_layout", dotnet = ":dotnet", srcs = [":core_files"])
     sdk_runtime(name = "console_runtime", dotnet = ":dotnet", files = ":core_layout", runtime_only = True, runtime_identifier = rid, version = runtime_version)

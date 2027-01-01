@@ -58,11 +58,11 @@ internal sealed partial class Qualification
         using var build = File.AppendText(Combine(root, "BUILD.bazel"));
         build.WriteLine("""load(":source_action.bzl","sdk_layout")""");
         build.WriteLine("""load("@rules_msbuild//msbuild:defs.bzl","msbuild_sdk")""");
-        build.WriteLine($"""msbuild_sdk(name="bootstrap",dotnet="@controller//:dotnet",files=["@controller//:files"],sdk_version="{ReleaseSdkVersion}",runtime_version="{RuntimeVersion(ReleaseSdkVersion)}",runtime_identifier="{rid}")""");
+        build.WriteLine($"""msbuild_sdk(name="bootstrap",dotnet="@controller//:dotnet",files=["@controller//:files"],declared_layout=True,sdk_version="{ReleaseSdkVersion}",runtime_version="{RuntimeVersion(ReleaseSdkVersion)}",runtime_identifier="{rid}")""");
         build.WriteLine($"""sdk_layout(name="layout",controller=":bootstrap_toolchain",exec_compatible_with=["@platforms//os:{os}","@platforms//cpu:aarch64"],archive="sdk.tar.gz"{options})""");
         build.WriteLine("""filegroup(name="dotnet",srcs=[":layout"],output_group="dotnet")""");
         if (core) build.WriteLine("""filegroup(name="core",srcs=[":layout"],output_group="core")""");
-        build.WriteLine($"""msbuild_sdk(name="built",share_native_runtime=True,dotnet=":dotnet",files=["{files}"],{(lean ? "reuse_sdk_assemblies=True," : "")}sdk_version="{sdkVersion}",runtime_version="{runtimeVersion}",runtime_identifier="{rid}")""");
+        build.WriteLine($"""msbuild_sdk(name="built",share_native_runtime=True,dotnet=":dotnet",files=["{files}"],declared_layout={!core},{(lean ? "reuse_sdk_assemblies=True," : "")}sdk_version="{sdkVersion}",runtime_version="{runtimeVersion}",runtime_identifier="{rid}")""");
         return JsonSerializer.SerializeToNode(new { archiveSha256 = sha, rid, managedOnly = managed })!;
     }
 
