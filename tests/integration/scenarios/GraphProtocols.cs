@@ -153,13 +153,29 @@ internal sealed partial class Scenario
         return reports.SelectMany(path => XDocument.Load(path + "/test.xml").Descendants("testcase")).ToArray();
     }
 
+    // Split launchers stage the graph's files and extras directly from runfiles.
+    private static IEnumerable<(string, string)> RuntimeHashes()
+    {
+        foreach (var entry in Json("bazel-bin/tests.launch.json")["runtimeLayout"]!.AsArray())
+        {
+            var source = Path.Combine("bazel-bin/tests.runfiles", entry!["source"]!.ToString());
+            var path = entry["path"]!.ToString();
+            if (entry["directory"]!.GetValue<bool>())
+            {
+                foreach (var (file, hash) in FileHashes(source))
+                    yield return (Path.Combine(path, file), hash);
+            }
+            else
+                yield return (path, Hash(source));
+        }
+    }
+
     private void ShardTests(string protocol, bool coverage)
     {
         string[] command = coverage ? ["coverage", "//:tests", "--combined_report=lcov", "--test_output=errors"] :
             ["test", "//:tests", "--test_output=errors"];
-        const string runtime = "bazel-bin/tests.runtime";
         if (coverage) Bazel("build", "//:tests");
-        var originals = coverage ? FileHashes(runtime).ToDictionary() : [];
+        var originals = coverage ? RuntimeHashes().ToDictionary() : [];
         string evidence = Path.Combine(Env("TEST_UNDECLARED_OUTPUTS_DIR"), protocol);
         string RunTests(string row, string? filter = null)
         {
@@ -175,7 +191,7 @@ internal sealed partial class Scenario
                 .Select(l => l[3..].Split(',')).ToDictionary(p => int.Parse(p[0]), p => int.Parse(p[1]));
             Check((row == "skipped" ? lines[2] == 0 : lines[2] > 0) && lines[3] == 0, report);
             Check(!report.Contains("/private/") && !report.Contains("/_/workspace/"), "Non-portable coverage paths");
-            AssertTreeParity(runtime, originals.Select(p => (p.Key, p.Value)), "Instrumentation changed runtime inputs");
+            Check(originals.Select(p => (p.Key, p.Value)).SequenceEqual(RuntimeHashes()), "Instrumentation changed runtime inputs");
             return report;
         }
         static string[] Identities(bool sharded) => Cases(sharded).Select(c => c.Attribute("classname") + ":" + c.Attribute("name")).Order().ToArray();
