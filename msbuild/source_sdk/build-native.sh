@@ -25,7 +25,7 @@ log_build() {
         tail -120 build.log
         echo "SDK source build failed. Last repository event and first errors from build.log:" >&2
         tail -1 repositories.log >&2
-        grep -Em 8 '(: |^)error( [[:alnum:]]+)?:|CMake Error|FAILED:' build.log >&2 ||
+        grep -Em 8 '(: |^)error( [[:alnum:]]+)?[[:blank:]]*:|CMake Error|FAILED:' build.log >&2 ||
             grep -R -m2 "error NU" artifacts/log src/source-build-reference-packages/artifacts/log 2>/dev/null | head -40 >&2 || true
         exit 1
     fi
