@@ -2,11 +2,13 @@ exports_files([
     "build-native.sh",
     "preflight.sh",
     "runtime.sh",
+    "system-native.sh",
     "compiler.sh",
     "compiler-test.sh",
     "distribution.sh",
     "packages.json",
     "producer.bzl",
+    "reassembly.bzl",
     "source_action.bzl",
     "pin-linux-11.json",
 ])
