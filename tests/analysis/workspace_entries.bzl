@@ -1,7 +1,7 @@
 """Check the actual Sync and NuGet declarations for each workspace entry format."""
 
 load("@rules_testing//lib:unit_test.bzl", "unit_test")
-load("//msbuild:defs.bzl", "msbuild_binary", "msbuild_package_lock", "msbuild_test", "msbuild_workspace")
+load("//msbuild:defs.bzl", "msbuild_binary", "msbuild_explain", "msbuild_package_lock", "msbuild_test", "msbuild_workspace")
 load(":helpers.bzl", "failure_test")
 
 _ENTRIES = {"proj": "dirs.proj", "sln": "src/App.sln", "slnx": "App.slnx"}
@@ -32,6 +32,7 @@ def workspace_entry_test(name, entry):
         entry: Expected sole root for Sync and NuGet.
     """
     msbuild_package_lock(name = "packages")
+    msbuild_explain(name = "explain", target = "//:app", tags = ["manual"])
     msbuild_workspace(
         name = "workspace",
         entry = entry,
