@@ -121,15 +121,17 @@ internal sealed partial class Qualification
             if (string.IsNullOrEmpty(options.Executor)) command.Add("--local_test_jobs=1");
         }
         command.AddRange(targets.Select(name => "//native_probe:" + name));
-        var result = Run(Environment.CurrentDirectory, [.. command], log, success: null, executable: Env("RULES_MSBUILD_BAZELISK", "bazelisk"));
-        string text = result.Log;
+        // Let Bazelisk honor the consumer's .bazelversion when the caller hasn't selected a version.
+        var start = new ProcessStartInfo(Env("RULES_MSBUILD_BAZELISK", "bazelisk"), command) { WorkingDirectory = Environment.CurrentDirectory };
+        int status = RunLogged(start, log);
+        string text = File.ReadAllText(log);
         if (phase == "missing")
         {
-            Require(result.Status == 3 && text.Contains("Missing declared probe.so", StringComparison.Ordinal), "Missing library did not fail as expected");
+            Require(status == 3 && text.Contains("Missing declared probe.so", StringComparison.Ordinal), "Missing library did not fail as expected");
             RuntimeCheckSpawns(ExecutionLogs.Records(trace), phase, !string.IsNullOrEmpty(options.Executor));
             return null;
         }
-        if (result.Status != 0 || text.Contains("WARNING: Remote Cache:", StringComparison.Ordinal))
+        if (status != 0 || text.Contains("WARNING: Remote Cache:", StringComparison.Ordinal))
         {
             Console.WriteLine(text[Math.Max(0, text.Length - 4000)..]);
             throw new InvalidDataException($"Failed {phase}, see {log}");
