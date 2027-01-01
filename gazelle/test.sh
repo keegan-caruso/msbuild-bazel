@@ -39,6 +39,12 @@ msbuild_gazelle(name = "gazelle", sdk_packages = [":traversal"])
 EOF
 sed -n '/^msbuild_nuget_package(/p' "$fixture/BUILD.bazel.in" >>BUILD.bazel
 sed 's/msbuild_publish true/msbuild_layout per_project/' BUILD.bazel >per-project.in
+# Reserved runner arguments should fail before the nested macro call.
+echo 'msbuild_gazelle(name = "custom", env = {})' >>BUILD.bazel
+if run build //:custom >diagnostic.log 2>&1; then exit 1; fi
+grep -Fq 'msbuild_gazelle sets env internally' diagnostic.log
+sed '/name = "custom"/d' BUILD.bazel >changed
+mv changed BUILD.bazel
 mkdir App Library Tests Skip vendor
 echo invalid >vendor/Bad.csproj
 cat >dirs.proj <<'EOF'
