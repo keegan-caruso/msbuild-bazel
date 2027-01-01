@@ -24,6 +24,16 @@ public sealed class NativePlanTests : ToolFixture
     public void RejectsMalformedWords(string text) => Assert.Throws<InvalidDataException>(() => NativePlan.Words(text));
 
     [Fact]
+    public void FailedDependencyQueryReportsCapturedOutput()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        Write("clang.sh", "echo 'missing header'\nexit 7\n");
+        var failure = Assert.Throws<IOException>(() => new NativePlan().Dependencies(["/bin/sh", "clang.sh"], Root));
+        Assert.Contains("exited with 7", failure.Message);
+        Assert.Contains("missing header", failure.Message);
+    }
+
+    [Fact]
     public void UnknownModesAreRejectedBeforeReadingInputs()
     {
         Assert.Throws<ArgumentException>(() => NativePlan.Dispatch(false, ["typo"]));

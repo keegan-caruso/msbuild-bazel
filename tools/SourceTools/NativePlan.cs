@@ -17,22 +17,28 @@ internal sealed partial class NativePlanJson : JsonSerializerContext;
 internal sealed class NativePlan(Func<string[], string, string>? execute = null)
 {
     internal const string Root = "@VMR@";
-    internal string Execute(string[] args, string cwd) => (execute ?? RunProcess)(args, cwd);
+    internal void Execute(string[] args, string cwd) => RunProcess(args, cwd, capture: false);
 
-    private static string RunProcess(string[] args, string cwd)
+    private string RunProcess(string[] args, string cwd, bool capture)
     {
-        var start = new ProcessStartInfo(args[0]) { WorkingDirectory = cwd, RedirectStandardOutput = true };
+        if (execute != null)
+        {
+            return execute(args, cwd);
+        }
+
+        var start = new ProcessStartInfo(args[0]) { WorkingDirectory = cwd, RedirectStandardOutput = capture };
         foreach (var arg in args.Skip(1))
         {
             start.ArgumentList.Add(arg);
         }
 
         using var process = Process.Start(start) ?? throw new IOException("Could not start " + args[0]);
-        var output = process.StandardOutput.ReadToEnd();
+        var output = capture ? process.StandardOutput.ReadToEnd() : "";
         process.WaitForExit();
         if (process.ExitCode != 0)
         {
-            throw new IOException($"{args[0]} exited with {process.ExitCode}");
+            var details = output.Length == 0 ? "" : Environment.NewLine + output;
+            throw new IOException($"{args[0]} exited with {process.ExitCode}{details}");
         }
 
         return output;
@@ -121,7 +127,7 @@ internal sealed class NativePlan(Func<string[], string, string>? execute = null)
     }
 
     internal string[] Ninja(string cwd, string tool, params string[] targets) =>
-        Execute(["ninja", "-t", tool, .. targets], cwd).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        RunProcess(["ninja", "-t", tool, .. targets], cwd, capture: true).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
     internal string[] Dependencies(string[] command, string cwd)
     {
@@ -138,7 +144,7 @@ internal sealed class NativePlan(Func<string[], string, string>? execute = null)
                 scan.Add(command[i]);
             }
         }
-        var result = Execute([.. scan, "-MM", "-MT", "unit"], cwd);
+        var result = RunProcess([.. scan, "-MM", "-MT", "unit"], cwd, capture: true);
         if (!result.StartsWith("unit:", StringComparison.Ordinal))
         {
             throw new InvalidDataException("Invalid Clang dependency listing: " + result);
