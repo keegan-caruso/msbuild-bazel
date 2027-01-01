@@ -16,6 +16,8 @@ internal sealed partial class NativeProbe(string package, string[] options) : Ba
 
     string Package => package;
     string? CoreComponent => package switch { "jit_probe" => "jit", "coreclr_probe" => "coreclr", _ => null };
+    bool Remote => CoreComponent != null && options.Any(flag => flag is "--spawn_strategy=remote" or "--remote_executor" ||
+        (flag.StartsWith("--remote_executor=", StringComparison.Ordinal) && flag != "--remote_executor="));
     string Evidence => Combine(package, "evidence");
     string Bin => Combine("bazel-bin", package);
     string Declaration => Combine(package, "BUILD.bazel");
@@ -94,6 +96,13 @@ internal sealed partial class NativeProbe(string package, string[] options) : Ba
         // Only the CoreCLR probe accepts remote overrides. Its local defaults must precede them.
         string[] flags = core ? ["--jobs=2", .. defaults, .. options] : objects
             ? ["--jobs=2", .. options, .. defaults] : [.. options, "--jobs=1", .. defaults];
+        if (Remote)
+        {
+            // Download the original translation unit and every top-level library for byte comparisons.
+            string downloads = Option([.. options], "--remote_download_outputs") == "all" ? "all" : "toplevel";
+            flags = ["--remote_timeout=7200", .. flags, "--spawn_strategy=remote", "--noremote_local_fallback",
+                "--noremote_accept_cached", "--remote_cache_async=false", "--remote_download_outputs=" + downloads];
+        }
         return ["--batch", "--ignore_all_rc_files", "build", .. flags, "--execution_log_json_file=" + log + ".json",
             .. core ? new[] { "--build_event_json_file=" + log + ".bep" } : [],
             .. targets.Select(t => $"//{package}:{t}")];
@@ -104,13 +113,30 @@ internal sealed partial class NativeProbe(string package, string[] options) : Ba
         var start = Command(Rules, Environment.CurrentDirectory, Arguments(phase, targets));
         string log = Combine(Evidence, phase);
         StreamLog(start, log + ".log", timeout: 7200);
+        return CheckBuild(phase, ExecutionLogs.Records(log + ".json"));
+    }
+
+    internal Dictionary<string, int> CheckBuild(string phase, IEnumerable<JsonObject> rows)
+    {
         var counts = new Dictionary<string, int>();
         HashSet<string> outputs = [];
         bool incremental = phase is "edit" or "revert";
         bool system = package == "native_probe";
-        foreach (var row in ExecutionLogs.Records(log + ".json"))
+        bool remote = Remote;
+        foreach (var row in rows)
         {
             string kind = (string)row["mnemonic"]!;
+            if (remote && kind.StartsWith("RuntimeNative", StringComparison.Ordinal))
+                Require((string?)row["runner"] == "remote" && (bool?)row["cacheHit"] != true && ((int?)row["exitCode"] ?? 0) == 0,
+                    $"{phase}: expected uncached remote execution of {kind}, got {row["runner"]}");
+            if (incremental && CoreComponent is string component)
+            {
+                string[] files = row["listedOutputs"]!.AsArray().Select(output => output!.ToString()).ToArray();
+                string root = $"/{package}/{component}_objects/edit/";
+                Require(files.Length == 1 && (kind == "RuntimeNativeCompile"
+                    ? files[0].Contains(root + "objects/", StringComparison.Ordinal) && files[0].EndsWith(Unit(component) + ".o", StringComparison.Ordinal)
+                    : files[0].EndsWith(root + Library(component), StringComparison.Ordinal)), $"Unexpected {kind} output in {phase}");
+            }
             counts[kind] = counts.GetValueOrDefault(kind) + 1;
             if (incremental && system)
                 foreach (var path in row["listedOutputs"]!.AsArray())
@@ -131,6 +157,8 @@ internal sealed partial class NativeProbe(string package, string[] options) : Ba
         }
         Console.WriteLine($"{package} {phase} {Literal(counts)}");
         int Count(string name) => counts.GetValueOrDefault("RuntimeNative" + name);
+        if (CoreComponent != null && phase is "reference_clean" or "reference_edit")
+            Require(Count("Reference") == 1, "Missing independent " + phase);
         if (phase == "clean")
             Require(Count("Configure") == 1 && Count("Compile") >= (system ? 5 : 3) && Count("Link") == 2 &&
                 (!system || Count("Archive") == 3), "Incomplete clean build");
