@@ -112,14 +112,14 @@ internal sealed partial class Qualification
 
     private static void RuntimeRunnerTests(string root)
     {
-        // Resolve the source checkout before changing the consumer working directory.
-        Require(File.Exists(Combine(Rules, ".bazelversion")), "Missing repository version selector");
         string workspace = Combine(root, "runtime-command");
         Directory.CreateDirectory(Combine(workspace, "native_probe/evidence"));
         string previous = Environment.CurrentDirectory;
+        string? bazelisk = Env("RULES_MSBUILD_BAZELISK"), version = Env("USE_BAZEL_VERSION");
         try
         {
             Environment.CurrentDirectory = workspace;
+            Environment.SetEnvironmentVariable("USE_BAZEL_VERSION", "fixture-version");
             foreach (string phase in new[] { "sources", "noop", "missing" })
             {
                 Result Simulate(ProcessStartInfo start)
@@ -127,6 +127,7 @@ internal sealed partial class Qualification
                     var args = start.ArgumentList;
                     Require(start.FileName == Env("RULES_MSBUILD_BAZELISK", "bazelisk") && start.WorkingDirectory == workspace,
                         "Runtime qualifier process boundary");
+                    Require(start.Environment["USE_BAZEL_VERSION"] == "fixture-version", "Runtime qualifier lost caller version");
                     Require(args.Take(5).SequenceEqual(["--batch", "--ignore_all_rc_files", "--host_jvm_args=-Xmx1400m",
                         "--output_base=/fixture/base", phase == "sources" ? "build" : "test"]), "Runtime startup arguments");
                     Require(args.Contains("--extra_toolchains=@stable//:all") && args.Contains("--noremote_accept_cached") &&
@@ -154,8 +155,34 @@ internal sealed partial class Qualification
                     "Failed noop");
             Reject(() => new Qualification { simulate = _ => new(0, "Missing declared probe.so") }
                 .RuntimeRun(new("seed", "producer", "grpc://cache"), "/fixture/base", "missing"), "did not fail");
+
+            if (OperatingSystem.IsWindows()) return;
+            // The child must see both streams in the live log before it can succeed.
+            string shim = Combine(workspace, "bazelisk");
+            File.WriteAllText(shim, """
+                #!/bin/sh
+                test -z "$USE_BAZEL_VERSION" || exit 1
+                : > native_probe/evidence/noop.json
+                log=native_probe/evidence/noop.log
+                echo progress
+                echo diagnostic >&2
+                for i in 1 2 3 4 5; do
+                    grep -q progress "$log" && grep -q diagnostic "$log" && exit 0
+                    sleep 1
+                done
+                exit 2
+                """);
+            File.SetUnixFileMode(shim, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            Environment.SetEnvironmentVariable("RULES_MSBUILD_BAZELISK", shim);
+            Environment.SetEnvironmentVariable("USE_BAZEL_VERSION", null);
+            new Qualification().RuntimeRun(new("seed", "producer", "grpc://cache"), "/fixture/base", "noop");
         }
-        finally { Environment.CurrentDirectory = previous; }
+        finally
+        {
+            Environment.CurrentDirectory = previous;
+            Environment.SetEnvironmentVariable("RULES_MSBUILD_BAZELISK", bazelisk);
+            Environment.SetEnvironmentVariable("USE_BAZEL_VERSION", version);
+        }
     }
 
 }
