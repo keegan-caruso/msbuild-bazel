@@ -43,6 +43,7 @@ def _project(ctx):
         command = 'cp -L "$1/$2" "$3"'
     elif parts:
         output = ctx.actions.declare_directory(ctx.label.name)
+
         # Stage the selected files under one physical root for muxer discovery.
         # Copy the individual libraries first, before the immutable directories.
         members = dict(parts.libraries)
