@@ -94,9 +94,17 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, sdk_versi
         arguments.append("-p:LocalFeed=" + packages)
     if reuse_sdk_assemblies:
         arguments.extend(["-p:UseAppHost=false", "-p:RulesMSBuildCopyEngine=false"])
+    wrapper_inputs = [wrapper]
+    if packages and dotnet.extension == "exe":
+        # Windows locks task assemblies in the restored package tree until
+        # MSBuild exits. Let a child run the same build before removing it.
+        response = ctx.actions.declare_file(wrapper.basename + ".rsp", sibling = wrapper)
+        ctx.actions.write(response, "\n".join(['"%s"' % arg for arg in arguments[2:]]))
+        wrapper_inputs.append(response)
+        arguments.append("-t:BuildInChild;Cleanup")
     ctx.actions.run(
         executable = dotnet,
-        inputs = depset([wrapper], transitive = [inputs]),
+        inputs = depset(wrapper_inputs, transitive = [inputs]),
         tools = tools,
         toolchain = None,
         execution_requirements = {"block-network": "1"},
@@ -106,7 +114,7 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, sdk_versi
         mnemonic = mnemonic,
     )
 
-_BOOTSTRAP_PROJECT = """<Project DefaultTargets="Bootstrap">
+_BOOTSTRAP_PROJECT = """<Project DefaultTargets="Bootstrap;Cleanup">
   <PropertyGroup>
     <ProjectPath>$(MSBuildStartupDirectory)/$(InputProject)</ProjectPath>
     <PublishDir>$(MSBuildStartupDirectory)/$(Destination)</PublishDir>
@@ -123,6 +131,12 @@ _BOOTSTRAP_PROJECT = """<Project DefaultTargets="Bootstrap">
     <WriteLinesToFile File="$(Config)" Overwrite="true" Lines="&lt;configuration&gt;&lt;packageSources&gt;&lt;clear/&gt;&lt;/packageSources&gt;&lt;fallbackPackageFolders&gt;&lt;clear/&gt;&lt;/fallbackPackageFolders&gt;&lt;/configuration&gt;" />
     <MSBuild Projects="$(ProjectPath)" Targets="Restore" Properties="$(BuildProperties)" />
     <MSBuild Projects="$(ProjectPath)" Targets="Build" Properties="$(BuildProperties);Restore=false" />
+  </Target>
+  <Target Name="BuildInChild">
+    <Exec WorkingDirectory="$(MSBuildStartupDirectory)"
+          Command="&quot;$(MSBuildBinPath)/../../dotnet.exe&quot; exec &quot;$(MSBuildBinPath)/MSBuild.dll&quot; @&quot;$(MSBuildProjectFullPath).rsp&quot; -t:Bootstrap" />
+  </Target>
+  <Target Name="Cleanup">
     <RemoveDir Directories="$(Scratch)" />
   </Target>
 </Project>

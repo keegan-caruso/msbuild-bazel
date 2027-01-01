@@ -7,7 +7,19 @@ load(":helpers.bzl", "action", "expose_output_groups", "synthetic_sdk")
 
 def _bootstrap_impl(ctx):
     output = ctx.actions.declare_directory(ctx.label.name + " with spaces")
-    bootstrap_project(ctx, ctx.file.dotnet, ctx.file.project, ctx.attr.sources[DefaultInfo].files, [output], "FixtureBootstrap", sdk_version = "11.0.101", private_home = not ctx.attr.mapped, path_map = ctx.attr.mapped, sdk_files = ctx.attr.sdk[DefaultInfo].files)
+    bootstrap_project(
+        ctx,
+        ctx.file.dotnet,
+        ctx.file.project,
+        ctx.attr.sources[DefaultInfo].files,
+        [output],
+        "FixtureBootstrap",
+        sdk_version = "11.0.101",
+        private_home = not ctx.attr.mapped,
+        path_map = ctx.attr.mapped,
+        sdk_files = ctx.attr.sdk[DefaultInfo].files,
+        packages = ctx.attr.feed,
+    )
     return [DefaultInfo(files = depset([output]))]
 
 _bootstrap = rule(
@@ -16,6 +28,7 @@ _bootstrap = rule(
         "dotnet": attr.label(allow_single_file = True, default = ":dotnet"),
         "project": attr.label(allow_single_file = True, default = ":App.csproj"),
         "mapped": attr.bool(),
+        "feed": attr.string(),
         "sources": attr.label(default = ":App.csproj", allow_files = True),
         "sdk": attr.label(default = ":sdk_files"),
     },
@@ -25,6 +38,10 @@ def _bootstrap_contract(env, target):
     step = action(target, "FixtureBootstrap")
     windows = target.label.name.startswith("windows_")
     mapped = "mapped" in target.label.name
+    packaged = "packaged" in target.label.name
+    env.expect.that_bool("-p:LocalFeed=test packages" in step.argv).equals(packaged)
+    env.expect.that_bool("-t:BuildInChild;Cleanup" in step.argv).equals(windows and packaged)
+    env.expect.that_bool(step.argv[3] + ".rsp" in [f.path for f in step.inputs.to_list()]).equals(windows and packaged)
     env.expect.that_bool(step.argv[0].endswith("dotnet.exe" if windows else "dotnet")).equals(True)
     env.expect.that_str(step.argv[1]).equals("exec")
     env.expect.that_str(step.argv[2]).contains("sdk/11.0.101/MSBuild.dll")
@@ -146,12 +163,17 @@ def contract_tests(name):
     """
     synthetic_sdk(name = "windows_sdk", windows = True, tags = ["manual"])
     expose_output_groups("windows_sdk", ["dotnet"])
-    _bootstrap(name = "private_bootstrap", tags = ["manual"])
-    _bootstrap(name = "mapped_bootstrap", mapped = True, tags = ["manual"])
-    _bootstrap(name = "windows_private_bootstrap", dotnet = ":windows_sdk_dotnet", tags = ["manual"])
-    _bootstrap(name = "windows_mapped_bootstrap", dotnet = ":windows_sdk_dotnet", mapped = True, tags = ["manual"])
-    for fixture in ["private_bootstrap", "mapped_bootstrap", "windows_private_bootstrap", "windows_mapped_bootstrap"]:
-        analysis_test(name = fixture + "_contract", target = ":" + fixture, impl = _bootstrap_contract)
+    for prefix, dotnet in [("", ":dotnet"), ("windows_", ":windows_sdk_dotnet")]:
+        for mode in ["private", "mapped", "packaged"]:
+            fixture = prefix + mode + "_bootstrap"
+            _bootstrap(
+                name = fixture,
+                dotnet = dotnet,
+                mapped = mode == "mapped",
+                feed = "test packages" if mode == "packaged" else "",
+                tags = ["manual"],
+            )
+            analysis_test(name = fixture + "_contract", target = ":" + fixture, impl = _bootstrap_contract)
     _bootstrap(
         name = name,
         dotnet = "@test_dotnet//:dotnet",
