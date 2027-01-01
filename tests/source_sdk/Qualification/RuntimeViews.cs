@@ -141,8 +141,10 @@ internal sealed partial class Qualification
         if (phase == "recover")
         {
             // Bazel can still upload command.profile.gz through the build event protocol when action uploads are disabled.
+            // Nested workers can lack the linux-sandbox strategy. Recovery rejects
+            // every cache miss and verifies that no execution strategy ran.
             flags.AddRange(["--experimental_remote_require_cached", "--noremote_upload_local_results",
-                "--experimental_build_event_upload_strategy=local", "--remote_executor=", "--spawn_strategy=linux-sandbox"]);
+                "--experimental_build_event_upload_strategy=local", "--remote_executor=", "--spawn_strategy=sandboxed"]);
         }
         else
         {
