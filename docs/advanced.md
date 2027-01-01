@@ -43,7 +43,7 @@ dotnet.sdk(
 use_repo(dotnet, "candidate")
 ```
 
-The producer always bootstraps with its own checksum-pinned Microsoft SDK. Build one stage and its dependencies with `@candidate//:component_runtime`, `@candidate//:component_compiler` or, with `split_fsharp = True`, `@candidate//:component_fsharp`. The compiler test runs the assembled C# compiler against a syntax error and reports its assembly hash.
+The producer always bootstraps with its own checksum-pinned Microsoft SDK. Build one stage and its dependencies with `@candidate//:component_runtime`, `@candidate//:component_compiler`, `@candidate//:component_aspnetcore` or, with `split_fsharp = True`, `@candidate//:component_fsharp`. The compiler test runs the assembled C# compiler against a syntax error and reports its assembly hash.
 
 Set `CANDIDATE_BASE` to a separate absolute Bazel output directory. Use it for all candidate commands to preserve the ordinary graph's local action cache.
 

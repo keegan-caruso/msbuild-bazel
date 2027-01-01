@@ -108,6 +108,10 @@ def _zstd_tools(env, targets):
 def _vmr_args(env, targets):
     for sdk, split in [(targets.sdk, True), (targets.combined, False)]:
         components = ["runtime", "compiler", "sdkdeps", "aspnetcore"] + (["fsharp"] if split else [])
+        groups = sdk[OutputGroupInfo]
+        env.expect.that_collection([f.basename for f in groups.component_compiler.to_list()]).contains_exactly(["compiler", "sdkdeps"])
+        env.expect.that_collection([f.basename for f in groups.component_aspnetcore.to_list()]).contains_exactly(["aspnetcore"])
+        env.expect.that_bool(hasattr(groups, "component_fsharp")).equals(split)
         expected = {
             "SourceSdkComponentRuntime": (["runtime.tar"], []),
             "SourceSdkComponentCompiler": (["compiler.tar"] if split else ["compiler.tar", "fsharp.tar"], ["runtime"]),

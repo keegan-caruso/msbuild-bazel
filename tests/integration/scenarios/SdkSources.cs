@@ -37,9 +37,10 @@ internal sealed partial class Scenario
         Contains(BazelStdout("query", "labels(layout, @dotnet//:archive)"), "//:layout");
         Check(BazelStdout("query", stages) == "", "Unexpected component stages");
         Source("sdk", sdk, options: ", components = True, split_fsharp = True");
-        Targets("component_runtime", "component_compiler", "component_fsharp");
+        Targets("component_runtime", "component_compiler", "component_aspnetcore", "component_fsharp");
         Contains(BazelStdout("query", "attr(split_fsharp, 1, @dotnet//:product)"), "//:product");
         Source("sdk", sdk, options: ", components = True");
+        Targets("component_runtime", "component_compiler", "component_aspnetcore");
         var components = BazelStdout("query", stages);
         foreach (var stage in new[] { "runtime", "compiler" }) Contains(components, "//msbuild/source_sdk:" + stage + ".sh");
 

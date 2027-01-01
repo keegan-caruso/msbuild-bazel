@@ -82,15 +82,7 @@ def _sdk_layout(ctx):
     # Pin a single execution configuration for the compiler, optional archive
     # and runtime-only projection, even when requested as top-level targets.
     product = ctx.attr.product
-    groups = product[OutputGroupInfo]
-    components = getattr(groups, "components", depset())
-    return [product[MSBuildSdkLayoutInfo], DefaultInfo(files = product[DefaultInfo].files), OutputGroupInfo(
-        dotnet = groups.dotnet,
-        modes = groups.modes,
-        components = components,
-        profile = getattr(groups, "profile", groups.evidence),
-        **{"component_" + tree.basename: depset([tree]) for tree in components.to_list()},
-    )]
+    return [product[MSBuildSdkLayoutInfo], DefaultInfo(files = product[DefaultInfo].files), product[OutputGroupInfo]]
 
 _sdk_view = rule(
     implementation = _sdk_layout,
@@ -218,7 +210,7 @@ def source_sdk_toolchain(name, rid, runtime_only, revision, components = False, 
     native.alias(name = "runtime", actual = ":sdk_runtime")
     native.alias(name = "files", actual = ":sdk_files")
     if components:
-        for part in ["runtime", "compiler"] + (["fsharp"] if split_fsharp else []):
+        for part in ["runtime", "compiler", "aspnetcore"] + (["fsharp"] if split_fsharp else []):
             group = "component_" + part
             native.filegroup(name = group, srcs = [":layout"], output_group = group)
     _sdk_archive(name = "archive", layout = ":layout", exec_compatible_with = platforms, **controller_labels(controller))
