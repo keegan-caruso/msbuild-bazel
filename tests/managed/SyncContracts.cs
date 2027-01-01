@@ -250,6 +250,16 @@ public sealed class SyncContracts : ContractFixture
         Assert.True(First()["CompilerReferencesComplete"]!.GetValue<bool>());
     }
 
+    [Theory]
+    [InlineData("""{"groups":{}}""")]
+    [InlineData("""{"root":"//:missing","groups":{}}""")]
+    public void ScopedGroupRejectsMissingRoot(string plan)
+    {
+        Write("group.json", plan);
+        Prepare([App, "Program.cs"], PathOf("missing-root"), flags: ["--group-plan", PathOf("group.json"), "--contract-only"])
+            .Reject("Missing root project group");
+    }
+
     [Fact]
     public void ScopedGroupRequiresDeclaredProbeFiles()
     {
