@@ -23,8 +23,10 @@ def _sdk_archive(ctx):
     frameworks = ["Microsoft.NETCore.App"]
     if ctx.path("sdk/shared/Microsoft.AspNetCore.App/" + ctx.attr.runtime_version).exists:
         frameworks.append("Microsoft.AspNetCore.App")
+    rid = ctx.attr.platform
+    template = "sdk/packs/Microsoft.NETCore.App.Host.%s/%s/runtimes/%s/native/apphost" % (rid, ctx.attr.runtime_version, rid)
     ctx.file("BUILD.bazel", """load(%s, "msbuild_sdk")
-load(%s, "sdk_files")
+load(%s, "sdk_apphost", "sdk_files")
 package(default_visibility = ["//visibility:public"])
 _build_files = ["sdk/**/BUILD", "sdk/**/BUILD.bazel"]
 filegroup(name = "host_runtime_files", srcs = [%s] + glob(["sdk/host/**", "sdk/shared/**"], exclude = _build_files, allow_empty = True))
@@ -43,8 +45,24 @@ sdk_files(
     runtime = [":runtime_layout_files"],
     host_runtime = [":host_runtime_files"],
 )
+sdk_apphost(name = "sdk_apphost", template = %s, runtime_identifier = %s, sdk_version = %s)
 msbuild_sdk(name = "sdk", integrity = %s, frameworks = %s, dotnet = %s, files = [":files"], sdk_version = %s, runtime_identifier = %s, runtime_version = %s)
-""" % (json.encode(str(ctx.attr._declarations)), json.encode(str(ctx.attr._layout_files)), json.encode("sdk/" + dotnet), json.encode("sdk/" + dotnet), json.encode("sdk/" + dotnet), json.encode(ctx.attr.integrity), json.encode(frameworks), json.encode("sdk/" + dotnet), json.encode(ctx.attr.version), json.encode(ctx.attr.platform), json.encode(ctx.attr.runtime_version)))
+""" % (
+        json.encode(str(ctx.attr._declarations)),
+        json.encode(str(ctx.attr._layout_files)),
+        json.encode("sdk/" + dotnet),
+        json.encode("sdk/" + dotnet),
+        json.encode("sdk/" + dotnet),
+        json.encode(template) if ctx.path(template).exists else "None",
+        json.encode(rid),
+        json.encode(ctx.attr.version),
+        json.encode(ctx.attr.integrity),
+        json.encode(frameworks),
+        json.encode("sdk/" + dotnet),
+        json.encode(ctx.attr.version),
+        json.encode(rid),
+        json.encode(ctx.attr.runtime_version),
+    ))
     return ctx.repo_metadata(reproducible = True)
 
 sdk_archive = repository_rule(
@@ -95,6 +113,15 @@ def _registrations(repo, platform, prefix = "", native_runtime = False):
     ]
     if native_runtime:
         rows.append("toolchain(name=%s, toolchain=%s, toolchain_type=%s, exec_compatible_with=%s, target_compatible_with=%s)" % (json.encode(prefix + "native_runtime_" + suffix), json.encode(base + "native_runtime_toolchain"), runtime_type, constraints, constraints))
+    elif platform.startswith(("osx-", "linux-")):
+        # Keep this optional toolchain equally available to all workers.
+        # Constraining execution here can bias Bazel toward a foreign worker.
+        rows.append("toolchain(name=%s, toolchain=%s, toolchain_type=%s, target_compatible_with=%s)" % (
+            json.encode(prefix + "apphost_" + suffix),
+            json.encode(base + "apphost"),
+            json.encode(str(Label("//msbuild:apphost_toolchain_type"))),
+            constraints,
+        ))
     return rows
 
 def _sdk_toolchain_hub(ctx):

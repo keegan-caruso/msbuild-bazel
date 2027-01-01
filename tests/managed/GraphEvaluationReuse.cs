@@ -13,6 +13,42 @@ public sealed class GraphEvaluationReuse : GraphFixture
     public void EvaluationContextsRefreshImportsGlobsAndMutations()
     {
         Write("Directory.Build.props", """<Project><Import Project="optional.props" Condition="Exists('optional.props')" /><ItemGroup Condition="false"><Compile Include="$([System.Int32]::Parse('inactive-item-must-not-expand'))" /></ItemGroup></Project>""");
+        WithSdk(CheckEvaluations);
+    }
+
+    [Fact]
+    public void TargetTemplateOnlyBindsDefaultPortableExecutables()
+    {
+        WithSdk(() =>
+        {
+            using var inputs = new GraphInputs(Contract.Deserialize<GraphContract>()!, new GraphEvaluationOptions(Root, SDK));
+            var executable = inputs.Graph.ProjectNodes.Single(node => node.ProjectInstance.FullPath.EndsWith("P2.csproj")).ProjectInstance;
+            var library = inputs.Graph.ProjectNodes.Single(node => node.ProjectInstance.FullPath.EndsWith("P0.csproj")).ProjectInstance;
+            var host = new TargetAppHost("osx-arm64", PathOf("template"));
+            host.Bind(library);
+            Assert.Empty(library.GetPropertyValue("AppHostSourcePath"));
+
+            // A missing template only matters when this project actually needs it.
+            foreach (var (name, value) in new[] { ("UseAppHost", "false"), ("RuntimeIdentifier", "linux-arm64"),
+                ("AppHostRuntimeIdentifier", "linux-x64"), ("AppHostSourcePath", "custom"), ("TargetFrameworkVersion", "v10.0") })
+            {
+                var original = executable.GetPropertyValue(name);
+                executable.SetProperty(name, value);
+                host.Bind(executable);
+                Assert.Equal(value, executable.GetPropertyValue(name));
+                executable.SetProperty(name, original);
+            }
+            Assert.Throws<InvalidDataException>(() => host.Bind(executable));
+            Write("template", "target template");
+            host.Bind(executable);
+            Assert.Equal(host.Source, executable.GetPropertyValue("AppHostSourcePath"));
+            Assert.Equal(host.Rid, executable.GetPropertyValue("AppHostRuntimeIdentifier"));
+            Assert.Empty(executable.GetPropertyValue("RuntimeIdentifier"));
+        });
+    }
+
+    private void WithSdk(Action run)
+    {
         string[] keys = ["DOTNET_HOST_PATH", "MSBUILD_EXE_PATH", "MSBuildSDKsPath"];
         var previous = keys.ToDictionary(key => key, Environment.GetEnvironmentVariable);
         var cwd = Environment.CurrentDirectory;
@@ -21,7 +57,7 @@ public sealed class GraphEvaluationReuse : GraphFixture
             Environment.CurrentDirectory = Root;
             MSBuildContext.Bind(SelectedSdk);
             MSBuildContext.ConfigureEnvironment(SelectedSdk);
-            CheckEvaluations();
+            run();
         }
         finally
         {

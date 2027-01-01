@@ -45,6 +45,7 @@ internal sealed partial class Scenario
                 var output = Bazel(args);
                 Contains(output, "sdk_linux_arm64");
                 Contains(output, "runtime_osx_arm64");
+                Contains(output, "@dotnet//:apphost_osx_arm64");
                 Contains(output, "@dotnet//:sdk_host");
             }
         }
