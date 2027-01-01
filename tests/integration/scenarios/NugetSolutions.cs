@@ -115,6 +115,7 @@ internal sealed partial class Scenario
             }
 
             Bazel(["test", "//:test", .. CacheFlags(), "--test_output=errors"]);
+            BuildGraphWorkspace();
             Check(File.Exists(GraphWorkspace + "/Prerequisite/bin/Release/net11.0/Prerequisite.dll"), file);
             string raw = $"{Scratch}/raw-{ext}";
             foreach (string path in names.Concat(["Sample.sln", "Sample.slnx", "Directory.Build.props", "NuGet.Config", "global.json"]))
