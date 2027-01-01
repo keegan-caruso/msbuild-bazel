@@ -1,6 +1,8 @@
 """Source SDK extraction inventory and action contracts."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
+load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildProductInfo", "MSBuildRuntimeInfo", "msbuild_layout")
+load("//msbuild/source_sdk:runtime_views.bzl", "source_runtime_views")
 load("//msbuild/source_sdk:source_action.bzl", "sdk_layout")
 load(":helpers.bzl", "action", "failure_test")
 
@@ -24,6 +26,53 @@ def _check(env, target, files, omit, args):
     if args[0] == "split":
         env.expect.that_collection(names(groups.core_runtime)).contains_exactly(["dotnet", "host", _SHARED[0]])
 
+def _runtime_views(env, targets, rid):
+    source = targets.source[MSBuildLayoutInfo].directory
+    for host, layout, frameworks in [
+        (targets.core, targets.core_layout, ["Microsoft.NETCore.App"]),
+        (targets.web, targets.web_layout, ["Microsoft.NETCore.App", "Microsoft.AspNetCore.App"]),
+    ]:
+        step = action(layout, "SourceRuntimeFramework")
+        env.expect.that_collection(step.inputs.to_list()).contains_exactly([source])
+        env.expect.that_collection(step.argv[-len(frameworks):]).contains_exactly(frameworks)
+        runtime = host[MSBuildRuntimeInfo]
+        env.expect.that_collection(runtime.files.to_list()).contains_exactly([layout[MSBuildLayoutInfo].directory])
+        env.expect.that_collection(host[MSBuildProductInfo].frameworks).contains_exactly(frameworks)
+        env.expect.that_str(runtime.product.runtime_identifier).equals(rid)
+    jit = action(targets.jit, "Symlink")
+    env.expect.that_collection(jit.inputs.to_list()).contains_exactly([targets.source[MSBuildLayoutInfo].static_files["shared/Microsoft.NETCore.App/11.0.1/libclrjit.so"]])
+    for target, path in [
+        (targets.system, "shared/Microsoft.NETCore.App/11.0.1/libSystem.Native.so"),
+        (targets.fxr, "host/fxr/11.0.1/libhostfxr.so"),
+    ]:
+        step = action(target, "SourceRuntimeLibrary")
+        env.expect.that_str(step.argv[-2]).equals(path)
+        env.expect.that_collection([f.basename for f in target[DefaultInfo].files.to_list()]).contains_exactly([path.split("/")[-1]])
+
+def _runtime_test(name, rid, arch):
+    source_runtime_views(
+        name = name,
+        layout = ":runtime_views_input",
+        rid = rid,
+        native_libraries = ["libSystem.Native.so", "libhostfxr.so", "libclrjit.so"],
+        tags = ["manual"],
+    )
+    analysis_test(
+        name = name + "_test",
+        targets = {
+            "source": ":runtime_views_input",
+            "core": ":" + name + "_core",
+            "core_layout": ":" + name + "_core_layout",
+            "web": ":" + name + "_aspnetcore",
+            "web_layout": ":" + name + "_aspnetcore_layout",
+            "system": ":" + name + "_libSystem.Native.so",
+            "fxr": ":" + name + "_libhostfxr.so",
+            "jit": ":" + name + "_libclrjit.so",
+        },
+        impl = lambda env, targets: _runtime_views(env, targets, rid),
+        config_settings = {"//command_line_option:platforms": str(Label("//containers:linux_" + arch))},
+    )
+
 def sdk_layout_tests(name):
     """Exercise the production rule using the analysis-only SDK and archive.
 
@@ -31,6 +80,11 @@ def sdk_layout_tests(name):
         name: Test suite and target prefix.
     """
     tests = []
+    msbuild_layout(name = "runtime_views_input", paths = {"dotnet": "dotnet", "sdk.txt": "shared/Microsoft.NETCore.App/11.0.1/libclrjit.so"}, tags = ["manual"])
+    for rid, arch in [("linux-x64", "amd64"), ("linux-arm64", "arm64")]:
+        prefix = name + "_runtime_" + arch
+        _runtime_test(prefix, rid, arch)
+        tests.append(":" + prefix + "_test")
 
     def layout(case, files, omit, args, **kwargs):
         target = name + "_" + case

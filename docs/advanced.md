@@ -66,6 +66,25 @@ bazelisk --output_base="$CANDIDATE_BASE" run @candidate//:distribution -- "$ARTI
 
 Upload the staged tarball and `releases.json` using your CI credentials. Keep credentials out of the URL. Review the published manifest and commit it in the consumer. Bazel verifies the archive against its SHA-512 hash, including when a new build keeps the same SDK version.
 
+### Testing a runtime edit with a stable SDK
+
+Keep the ordinary SDK registered for compilation and reference packs. For the [experimental System.Native runtime](../tests/source_sdk/README.md#experimental-systemnative-runtime), select the matching Linux x64 or ARM64 RID in both rules.
+
+```starlark
+load("@rules_msbuild//msbuild/source_sdk:runtime_views.bzl", "source_runtime_views")
+
+source_runtime_views(
+    name = "edited",
+    layout = ":candidate_runtime",
+    rid = "linux-x64",
+    native_libraries = ["libSystem.Native.so"],
+)
+```
+
+Set `runtime_host = ":edited_core"` on a framework-dependent test, or use `":edited_aspnetcore"` for both shared frameworks. To override just the execution runtime across a test invocation, use `bazelisk test //:tests --extra_toolchains=//:edited_core_registered`. The projected hosts exclude SDK tools, packs and templates.
+
+For a component test that runs on the stable host, declare `data_paths = {":edited_libSystem.Native.so": "probe/libSystem.Native.so"}`. Load that exact file under `AppContext.BaseDirectory` and declare any additional dynamically loaded files. A bare library name can resolve to the host's copy. The worker image still supplies system dependencies.
+
 ### Standalone CoreCLR and ASP.NET Core runtimes
 
 ```starlark
