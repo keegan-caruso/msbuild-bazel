@@ -92,7 +92,11 @@ internal sealed partial class Qualification
             "--remote_timeout=7200", "--remote_cache=" + options.Cache, "--noremote_local_fallback"];
         if (!string.IsNullOrEmpty(options.RepositoryCache)) flags.AddRange(["--repository_cache=" + options.RepositoryCache, "--repo_contents_cache="]);
         if (phase == "recover")
-            flags.AddRange(["--experimental_remote_require_cached", "--noremote_upload_local_results", "--remote_executor=", "--spawn_strategy=linux-sandbox"]);
+        {
+            // Bazel can still upload command.profile.gz through the build event protocol when action uploads are disabled.
+            flags.AddRange(["--experimental_remote_require_cached", "--noremote_upload_local_results",
+                "--experimental_build_event_upload_strategy=local", "--remote_executor=", "--spawn_strategy=linux-sandbox"]);
+        }
         else
         {
             flags.Add("--noremote_accept_cached");
