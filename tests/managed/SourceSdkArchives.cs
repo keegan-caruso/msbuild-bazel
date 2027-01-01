@@ -207,7 +207,7 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         ToolResult Verify(string root = "fresh") => Artifact("sdk-native-parity", "linux-" + arch,
             "candidate", "modes", "relinked", "modes", root, "reference", "results");
         Verify().Check();
-        Assert.Contains("4 static consumers", Read("results"));
+        Assert.Equal($"Matched 6 regular files and {rows.Count} installer entries, including 4 static consumers.\n", Read("results"));
         Verify("relinked").Reject("independent installer roots");
         foreach (var tool in tools)
         {
