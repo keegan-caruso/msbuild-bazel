@@ -114,6 +114,10 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
         output_groups = {"group_contracts": depset(contracts.values())}
         for label, scope in scopes.items():
             output_groups["group_contract_" + scope.name] = depset([contracts[label]])
+
+        # Full Sync with no lock can evaluate custom Restore logic. Only
+        # package-free membership/none and locked package builds are portable.
+        package_build = "--package-build" in QUALIFICATION_FLAGS[qualification]
         providers = [
             DefaultInfo(files = depset([contracts[group.label] for group in groups])),
             OutputGroupInfo(**output_groups),
@@ -125,6 +129,7 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
                 contracts = contracts,
                 plans = {label: scope.plan for label, scope in scopes.items()},
                 selection_errors = group_selection_errors(scopes),
+                restore_mode = "partition_cached" if package_build == bool(ctx.attr.package_lock) else "inline",
                 sandbox_layout = qualification == "membership" and plain_cs and _sandbox_layout(scopes),
                 evaluation_inputs = struct(
                     mappings = ctx.file.mappings,
