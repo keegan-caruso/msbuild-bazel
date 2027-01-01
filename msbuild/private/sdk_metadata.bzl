@@ -2,6 +2,17 @@
 
 load(":sdk_repositories.bzl", "SDK_PLATFORMS")
 
+def validate_sdk_tag(sdk):
+    """Reject conflicting dotnet.sdk attributes before any metadata I/O.
+
+    Args:
+        sdk: Module extension SDK tag.
+    """
+    if bool(sdk.version) == bool(sdk.global_json):
+        fail("Specify exactly one of sdk.version or sdk.global_json")
+    if sdk.releases_json and sdk.metadata_urls:
+        fail("releases_json cannot be combined with metadata_urls")
+
 def sdk_version(value):
     """Validate an exact version without a catalog allowlist.
 

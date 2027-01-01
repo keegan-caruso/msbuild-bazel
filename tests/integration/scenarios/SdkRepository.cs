@@ -129,6 +129,15 @@ internal sealed partial class Scenario
         CheckCase("version=\"10.0.400\"");
         CheckCase();
         CheckCase("version=\"10.0.400\",global_json=\"//:global.json\"", error: "Specify exactly one");
+        CheckCase("register=True", error: "Specify exactly one");
+        CheckCase("version=\"11.0.101\",releases_json=\"//:missing.json\"", error: "cannot be combined");
+        // The first declaration cannot resolve. A later conflict must still fail before any reads.
+        Write(ModuleFile, SdkExtensionModule + """
+            dotnet.sdk(name="first", global_json="//:missing.json")
+            dotnet.sdk(version="11.0.101", global_json="//:global.json")
+            use_repo(dotnet, "dotnet")
+            """);
+        Contains(Fails("query", "@dotnet//:all"), "Specify exactly one");
         CheckCase(options: ["--repo_env=RULES_MSBUILD_SDK_UPDATE=missing:request"], error: "root module: missing");
         CheckCase("version=\"10.0.400\"", options: ["--repo_env=RULES_MSBUILD_SDK_UPDATE=dotnet:request"],
             error: "edit the exact version pin");

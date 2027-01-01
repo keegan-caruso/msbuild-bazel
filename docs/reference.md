@@ -13,7 +13,7 @@ Automatically registers compiler and runtime toolchains (root module declaration
 | `name` | `"dotnet"` | SDK repository name |
 | `version` / `global_json` | — | Specify one: exact version or `//:global.json` label (supports `disable`, `patch`, `latestPatch`, `latestFeature`, `allowPrerelease`) |
 | `platforms` | `["auto"]` | `linux-{arm64,x64}`, `osx-{arm64,x64}`, `win-{x64,arm64}` |
-| `metadata_urls` | `[]` | Optional `releases.json` mirrors for downloaded SDKs |
+| `metadata_urls` | `[]` | Optional `releases.json` mirrors for downloaded SDKs with bundled runtimes |
 | `releases_json` | — | Checked-in release manifest label (URLs + SHA-512; downloaded + bundled runtime; omit `metadata_urls`) |
 | `register` | `True` | `False` skips automatic toolchain registration (`--extra_toolchains` and explicit registration still work) |
 
@@ -163,9 +163,13 @@ msbuild_graph_test(
 | `msbuild_graph_output` | Export one file/dir by `path`, or `project` + `artifact = "implementation"\|"reference"\|"symbols"`, or `intermediate = True`. |
 | `msbuild_restore_output` | Export a prepared Restore file or directory by `graph`, `path` and optional `directory = True`. |
 | `msbuild_nuget_package` | Validate/extract a source `.nupkg` (`archive_sha256`, `content_hash`) or Pack `.nupkg`. |
-| `msbuild_package_lock` | Assemble a closed `MSBuildPackageLockInfo` from `msbuild_nuget_package` targets. |
+| `msbuild_package_lock` | Assemble a closed `MSBuildPackageLockInfo` from `msbuild_nuget_package` targets, including transitive `deps`. Generated NuGet inventories require flat packages without `deps`. |
 | `msbuild_tool` | Bind `layout` + `entry_point` to an MSBuild `property_name` (`MSBuildBindingInfo`). |
 | `msbuild_layout`, `msbuild_runtime`, `msbuild_runtime_layout`, `msbuild_sdk` | Compose custom layouts, execution hosts (`runtime_host`), and SDK toolchains. |
+
+`msbuild_runtime` stages its layout by default. Set `in_place_runfiles = True` to launch `dotnet` or `dotnet.exe` directly when every layout member is an individual file already at its destination beside the host. Tree inputs, renames, and duplicate destinations fail analysis in this mode. To supply a separate host file set, use `runfiles_entry` and `runfiles_files` together and omit `in_place_runfiles`.
+
+`msbuild_sdk(files = [...])` accepts files, filegroups, and tree artifacts rooted beside `dotnet`. For SDK producers that already provide `MSBuildSdkLayoutInfo` on every label, set `declared_layout = True` to reuse the declared subsets.
 
 ### Providers
 

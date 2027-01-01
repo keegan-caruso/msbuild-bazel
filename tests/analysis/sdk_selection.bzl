@@ -1,7 +1,7 @@
-"""SDK policy checks independent of repository fetching."""
+"""SDK policy and declaration checks independent of repository fetching."""
 
 load("@rules_testing//lib:unit_test.bzl", "unit_test")
-load("//msbuild/testing:internal.bzl", "global_json_sdk", "select_sdk_version")
+load("//msbuild/testing:internal.bzl", "global_json_sdk", "select_sdk_version", "validate_sdk_tag")
 load(":helpers.bzl", "failure_test")
 
 def _select(contents, version = "10.0.400"):
@@ -24,18 +24,25 @@ def _policies(env):
     env.expect.that_str(_select(preview, "10.0.400-preview.2")).equals("10.0.400-preview.2")
 
 def _validate(ctx):
-    _select(ctx.attr.settings)
+    if ctx.attr.settings:
+        _select(ctx.attr.settings)
+    else:
+        validate_sdk_tag(ctx.attr)
     return []
 
 _declaration = rule(
     implementation = _validate,
     attrs = {
         "settings": attr.string(),
+        "version": attr.string(),
+        "global_json": attr.label(),
+        "releases_json": attr.label(),
+        "metadata_urls": attr.string_list(),
     },
 )
 
 def sdk_selection_tests(name):
-    """Exercise release selection and reject invalid global.json.
+    """Exercise release selection and reject invalid global.json and downloaded SDK tags.
 
     Args:
         name: Test prefix.
@@ -51,4 +58,13 @@ def sdk_selection_tests(name):
     ]:
         label = name + "_" + case
         _declaration(name = label + "_invalid", tags = ["manual"], settings = contents)
+        failure_test(label, ":" + label + "_invalid", message)
+
+    for case, version, attrs, message in [
+        ("sdk_missing", "", {}, "Specify exactly one"),
+        ("sdk_multiple", "11.0.101", {"global_json": ":sdk_files"}, "Specify exactly one"),
+        ("sdk_manifest_urls", "11.0.101", {"metadata_urls": ["file://unused"], "releases_json": ":sdk_files"}, "cannot be combined"),
+    ]:
+        label = name + "_" + case
+        _declaration(name = label + "_invalid", tags = ["manual"], version = version, **attrs)
         failure_test(label, ":" + label + "_invalid", message)
