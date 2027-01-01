@@ -104,29 +104,27 @@ internal static class Program
             var prepare = CliHost.CreateCommand("prepare", "Stage declared sync sources and run cached synchronization.", passthrough: true);
             var sourcesArg = new Argument<string>("sources");
             var outputArg = new Argument<string>("output");
-            var stageArg = new Argument<string>("stage");
-            var inputsArg = new Argument<string>("inputs");
-            var mappingsArg = new Argument<string>("mappings");
             var sdkArg = new Argument<string>("sdk");
+            var inputs = new Option<string>("--inputs") { Required = true };
+            var stage = new Option<string?>("--stage");
+            var mappings = new Option<string?>("--mappings");
             prepare.Add(sourcesArg);
             prepare.Add(outputArg);
-            prepare.Add(stageArg);
-            prepare.Add(inputsArg);
-            prepare.Add(mappingsArg);
             prepare.Add(sdkArg);
+            prepare.Add(inputs);
+            prepare.Add(stage);
+            prepare.Add(mappings);
             prepare.SetAction(async (parseResult, _) =>
             {
                 using var preparedWorkspace = new PreparedWorkspace();
-                var configured = preparedWorkspace.Configure([
-                    parseResult.GetRequiredValue(sourcesArg),
-                    parseResult.GetRequiredValue(outputArg),
-                    parseResult.GetRequiredValue(stageArg),
-                    parseResult.GetRequiredValue(inputsArg),
-                    parseResult.GetRequiredValue(mappingsArg),
-                    parseResult.GetRequiredValue(sdkArg),
-                    .. parseResult.UnmatchedTokens
-                ]);
-                return await Execute(configured, preparedWorkspace);
+                var request = new PreparedSyncInputs(
+                    Sources: parseResult.GetRequiredValue(sourcesArg),
+                    Output: parseResult.GetRequiredValue(outputArg),
+                    SdkDirectory: parseResult.GetRequiredValue(sdkArg),
+                    Inputs: parseResult.GetRequiredValue(inputs),
+                    Stage: parseResult.GetValue(stage),
+                    Mappings: parseResult.GetValue(mappings));
+                return await Execute(preparedWorkspace.Configure(request, parseResult.UnmatchedTokens), preparedWorkspace);
             });
             root.Add(prepare);
         }
@@ -213,6 +211,10 @@ internal static class Program
             {
                 throw new InvalidDataException("Compile membership requires prepared package-free Sync without mappings");
             }
+            if (inferReferences && (preparation is null || !packageBuild || !resolveReferences || packageInputs.Length != 0 || OperatingSystem.IsWindows()))
+            {
+                throw new InvalidDataException("Reference inference requires prepared POSIX Sync with --package-build, --resolve-references and no custom package inputs");
+            }
             preparation?.ProjectSources(rootPath, packageBuild, inferReferences || compileMembership);
             var groupPlan = parseResult.GetValue(groupPlanOpt) is { } groupPlanFile
                 ? ProjectGroupPlan.Read(groupPlanFile, projects, preparation ??
@@ -224,6 +226,10 @@ internal static class Program
             if (view.HasIncompleteGraphBindings)
             {
                 throw new InvalidDataException("Sync requires complete tool layouts in msbuild_sync bindings");
+            }
+            if (inferReferences && view.DefaultPackageLock is null)
+            {
+                throw new InvalidDataException("Reference inference requires a default package lock");
             }
             if (compileMembership && (view.DefaultPackageLock is not null || view.Labels.Count != 0 || view.GraphBindingLabels.Count != 0))
             {

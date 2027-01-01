@@ -101,14 +101,16 @@ public abstract class ContractFixture : SyncFixture
         Write("Program.cs", "System.Console.WriteLine(new Library());");
     }
 
-    protected ToolResult Prepare(string[] sources, string output, string mappings = "-", string stage = "-", string? bindings = null, bool release = true, params string[] flags)
+    protected ToolResult Prepare(string[] sources, string output, string? mappings = null, string? stage = null, string? bindings = null, bool release = true, params string[] flags)
     {
         string directory = Path.GetDirectoryName(output)!;
         string paths = Path.Combine(directory, "paths.params");
         string inputs = Path.Combine(directory, "inputs.json");
         File.WriteAllText(paths, string.Concat(sources.Select(path => path + "\n")));
         File.WriteAllText(inputs, bindings ?? """{"inputs":[],"packages":[],"packageLock":null}""");
-        return DotnetRun([Runner, "prepare", paths, output, stage, inputs, mappings, SelectedSdk, App,
+        return DotnetRun([Runner, "prepare", paths, output, SelectedSdk, "--inputs", inputs,
+            .. stage is null ? [] : new[] { "--stage", stage },
+            .. mappings is null ? [] : new[] { "--mappings", mappings }, App,
             .. release ? new[] { "--configuration", "Release" } : [], .. flags], Root);
     }
 }

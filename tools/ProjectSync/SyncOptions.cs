@@ -25,6 +25,6 @@ internal sealed record SyncOptions(
 {
     internal GraphMappings ResolvedMappings => Mappings ?? new GraphMappings(null);
     internal bool CompilePlaceholders => InferReferences || CompileMembership;
-    internal bool TryInferGroupReferences => GroupPlan is not null && ResolveReferences &&
+    internal bool LockedGroupRestore => GroupPlan is not null && ResolveReferences &&
         View?.DefaultPackageLock is not null && PackageInputs is not { Length: > 0 } && !OperatingSystem.IsWindows();
 }

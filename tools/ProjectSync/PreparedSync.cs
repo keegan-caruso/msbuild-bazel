@@ -2,6 +2,14 @@ using System.Text.Json;
 
 namespace RulesMSBuild.ProjectSync;
 
+internal sealed record PreparedSyncInputs(
+    string Sources,
+    string Output,
+    string SdkDirectory,
+    string Inputs,
+    string? Stage,
+    string? Mappings);
+
 internal sealed record SyncStageFile(string Path, string File, bool Tree = false);
 
 // Expand only Bazel's declared paths. Never enumerate the action execroot:
@@ -14,27 +22,23 @@ internal sealed class PreparedWorkspace : IDisposable
     private string sourceManifest = "";
     internal HashSet<string> Sources { get; } = new(StringComparer.Ordinal);
 
-    internal string[] Configure(string[] args)
+    internal string[] Configure(PreparedSyncInputs request, IReadOnlyList<string> arguments)
     {
-        if (args.Length < 7)
-        {
-            throw new ArgumentException("Expected sources, output, stage, inputs, mappings, SDK and projects");
-        }
         var root = Directory.CreateDirectory(Path.Combine(scratch, "workspace")).FullName;
         var runfiles = Directory.CreateDirectory(Path.Combine(scratch, "runfiles")).FullName;
-        if (args[2] != "-")
+        if (request.Stage is { } stage)
         {
-            PreparedSync.StageRunfiles(args[2], runfiles);
+            PreparedSync.StageRunfiles(stage, runfiles);
         }
-        sourceManifest = args[0];
-        Output = Path.GetFullPath(args[1]);
-        var sdk = Path.GetFullPath(args[5]);
+        sourceManifest = request.Sources;
+        Output = Path.GetFullPath(request.Output);
+        var sdk = Path.GetFullPath(request.SdkDirectory);
         var dotnetRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
         environment.Set("DOTNET_ROOT", dotnetRoot);
         environment.ApplyProfile(Path.Combine(scratch, "home"));
         environment.Set("PATH", IsolatedDotnet.SearchPath(dotnetRoot));
-        string[] mappings = args[4] == "-" ? [] : ["--mappings", Path.GetFullPath(args[4])];
-        return [root, sdk, .. args[6..], .. mappings, "--inputs", Path.GetFullPath(args[3]), "--runfiles", runfiles];
+        string[] mappingArgs = request.Mappings is null ? [] : ["--mappings", Path.GetFullPath(request.Mappings)];
+        return [root, sdk, .. arguments, .. mappingArgs, "--inputs", Path.GetFullPath(request.Inputs), "--runfiles", runfiles];
     }
 
     internal void ProjectSources(string root, bool packageBuild, bool compilePlaceholders)
