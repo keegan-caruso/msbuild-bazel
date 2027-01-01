@@ -29,6 +29,8 @@ Run from a fresh disposable copy of [examples/source-sdk-app](../../examples/sou
 | `qualify_native_installer.py dotnet [--baseline=//:baseline] [--phase=...]` | Compares `System.Native` edit against a clean VMR rebuild (`system_native_parity`); four products retain static code (`singlefilehost`, `ilc`, `libaspnetcoretools.so`, `libdotnet-aot.so`) |
 | `native_metrics.py --case LABEL WORKERS EVIDENCE_DIR [...]` | Compares wall time, critical path, action counts, and digests across probe evidence dirs (`WORKERS=0` for local sandbox) |
 
+Pass `--strip-runtime` to both phases of `qualify_runtime_views.py` to strip ELF execution inputs on the pinned Debian worker. The installer and native link products retain their debug information. Request `//native_probe:stripped --output_groups=sidecars` separately for external symbols and load the matching `.dbg` with LLDB's `target symbols add`. A relink can change the build ID even when only debug information changes.
+
 Key internal rules for custom probes:
 - `msbuild/source_native:{system_native,coreclr}.bzl` (`system_native_objects`, `coreclr_objects`) — per-TU native compilation.
 - `msbuild/source_sdk:reassembly.bzl` (`system_native_sdk`, `native_runtime_candidate`, `native_sdk_baseline`) — stages verified native edits for `system_native`, `jit`, `coreclr`, `fxr`, `policy`, `muxer`, or `host`.
