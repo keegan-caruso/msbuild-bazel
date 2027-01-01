@@ -1,7 +1,7 @@
 """Shared graph fixtures, inputs and execution policy."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "MSBuildBindingInfo", "MSBuildLayoutInfo", "msbuild_graph_output", "msbuild_layout", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_tool")
+load("//msbuild:defs.bzl", "MSBuildBindingInfo", "MSBuildLayoutInfo", "msbuild_graph_output", "msbuild_layout", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_restore_output", "msbuild_tool")
 load("//msbuild:graph.bzl", "graph_restore_rule", "msbuild_graph_generated")
 load("//msbuild/testing:defs.bzl", "msbuild_graph")
 load(":graph_coverage.bzl", "coverage_tests")
@@ -27,6 +27,14 @@ def _inputs(env, targets):
     env.expect.that_str(targets.tool[MSBuildBindingInfo].tool.entry_point).equals("Tasks.dll")
     env.expect.that_str(targets.tool[MSBuildBindingInfo].tool.directory.short_path).equals(targets.layout[MSBuildLayoutInfo].directory.short_path)
     env.expect.that_str(targets.tool[MSBuildBindingInfo].property_name).equals("TaskLocation")
+
+def _restore_tree(env, target):
+    data = request(target, ".output.json")
+    env.expect.that_bool(data["restore"]).equals(True)
+    env.expect.that_str(data["target"]).equals("Restore")
+    env.expect.that_bool(data["directory"]).equals(True)
+    env.expect.that_bool(data["workspace"].endswith("safe_restore.restore/prepared")).equals(True)
+    assert_inputs(env, target, ["tests/analysis/safe_restore.restore"], mnemonic = "MSBuildGraphOutput")
 
 def _generated_restore(env, targets):
     assert_inputs(env, targets.restore, ["tests/analysis/App.csproj"], ["tests/analysis/Source.cs"], "MSBuildGraphRestore")
@@ -118,6 +126,13 @@ def graph_tests(name):
         ("single_node_flag", {str(Label("//msbuild:single_node")): True}, True),
     ]:
         analysis_test(name = name + "_" + case, targets = node_targets, config_settings = settings, impl = lambda env, targets, value = single: _node_policy(env, targets, value))
-    msbuild_graph_output(name = "restore_tree", graph = ":safe_restore", path = "obj", directory = True, tags = ["manual"])
+    msbuild_restore_output(name = "restore_tree", graph = ":safe_restore", path = "obj", directory = True, tags = ["manual"])
+    analysis_test(name = name + "_restore_tree", target = ":restore_tree", impl = _restore_tree)
+    msbuild_restore_output(name = "unsafe_restore_export", graph = ":safe_restore", path = "../outside", tags = ["manual"])
+    failure_test(name + "_restore_escape", ":unsafe_restore_export", "Graph output requires a safe")
+    msbuild_graph_output(name = "wrong_restore_export", graph = ":safe_restore", path = "obj", tags = ["manual"])
+    failure_test(name + "_restore_provider", ":wrong_restore_export", "MSBuildGraphInfo")
+    msbuild_restore_output(name = "wrong_graph_export", graph = ":graph", path = "bin", tags = ["manual"])
+    failure_test(name + "_graph_provider", ":wrong_graph_export", "MSBuildGraphRestoreInfo")
     msbuild_tool(name = "unsafe_tool", layout = ":tool_layout", entry_point = "../Tasks.dll", property_name = "TaskLocation", tags = ["manual"])
     failure_test(name + "_tool_escape", ":unsafe_tool", "Tool entry_point must be a safe")

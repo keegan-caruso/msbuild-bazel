@@ -350,6 +350,8 @@ def layouts_tests(name, common):
     ])
     failure_cases(name, msbuild_graph_output, selected, [
         ("absent_ref", {"project": "Sibling.csproj", "artifact": "reference"}, "Missing reference"),
+        ("mixed_intermediate", {"intermediate": True, "project": "App.csproj"}, "Project artifact selection requires"),
+        ("path_artifact", {"path": "app/App.dll", "artifact": "symbols"}, "Specify project"),
         ("mixed_selection", {"path": "app/App.dll", "project": "App.csproj"}, "Project artifact selection requires"),
     ])
     msbuild_graph(name = "nested_outputs", split_outputs = True, project_outputs = {"A|net10.0": ["bin", "A.dll", "Exe"], "B|net10.0": ["bin/b", "B.dll", "Library"]}, **common)

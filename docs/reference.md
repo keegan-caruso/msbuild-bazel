@@ -159,6 +159,7 @@ msbuild_graph_test(
 | --- | --- |
 | `msbuild_graph_layout` | Export one project's runtime dir (`project`, optional `framework`) or merge multiple (`projects = {"P|tfm": "."}`). |
 | `msbuild_graph_output` | Export one file/dir by `path`, or `project` + `artifact = "implementation"\|"reference"\|"symbols"`, or `intermediate = True`. |
+| `msbuild_restore_output` | Export a prepared Restore file or directory by `graph`, `path` and optional `directory = True`. |
 | `msbuild_nuget_package` | Validate/extract a source `.nupkg` (`archive_sha256`, `content_hash`) or Pack `.nupkg`. |
 | `msbuild_package_lock` | Assemble a closed `MSBuildPackageLockInfo` from `msbuild_nuget_package` targets. |
 | `msbuild_tool` | Bind `layout` + `entry_point` to an MSBuild `property_name` (`MSBuildBindingInfo`). |
