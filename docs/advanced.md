@@ -46,6 +46,8 @@ Bazel checks build tools against the execution platform and launchers against th
 - **Cross-OS builds:** Include both worker and target RIDs in `dotnet.sdk(platforms = ["linux-arm64", "osx-arm64"])`. The worker SDK runs actions; the target SDK supplies target launchers and `dotnet`.
 - **Restricted IPC:** Add `@rules_msbuild//msbuild:restricted_ipc` to a `platform` when an executor blocks local MSBuild worker pipes (or pass `--@rules_msbuild//msbuild:single_node=true`).
 
+When a Linux ARM64 worker builds a portable executable for macOS ARM64, the matching downloaded macOS SDK supplies the native apphost template. This applies to the SDK’s bundled framework. Explicit project RIDs and `UseAppHost=false` still apply. To launch the apphost directly, install the runtime or set `DOTNET_ROOT` to its directory.
+
 ## Reviewed mappings (`mappings.json`)
 
 Pass `mappings = "mappings.json"` to `msbuild_contract` / `msbuild_sync` for projects with custom targets, tasks, or dynamic globs. Top-level sections: `projectDefaults` (graph-wide `properties`), `projects` (keyed by project path), `frameworkOverrides`, and `entryProperties`.

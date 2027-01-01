@@ -3,7 +3,7 @@
 load("@rules_shell//shell/toolchains:sh_toolchain.bzl", "sh_toolchain")
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "msbuild_native_tools", "msbuild_sdk")
-load("//msbuild/testing:internal.bzl", "SHELL_TOOLCHAIN")
+load("//msbuild/testing:internal.bzl", "SHELL_TOOLCHAIN", "sdk_apphost")
 load(":helpers.bzl", "action", "failure_test", "platform_config", "request", "runfile_paths")
 
 def _target_files_impl(ctx):
@@ -14,6 +14,15 @@ _target_files = rule(
     implementation = _target_files_impl,
     attrs = {"outs": attr.output_list(mandatory = True)},
 )
+
+def _apphost(env, targets, rid):
+    build = action(targets.graph)
+    inputs = [f for f in build.inputs.to_list() if f.short_path.startswith("tests/analysis/target-sdk/")]
+    env.expect.that_collection([f.short_path for f in inputs]).contains_exactly(["tests/analysis/target-sdk/apphost"])
+    env.expect.that_dict(json.decode(build.env["RULES_MSBUILD_GRAPH_APPHOST"])).contains_exactly({"Rid": rid, "Source": inputs[0].path})
+    restore = action(targets.restore, "MSBuildGraphRestore")
+    env.expect.that_collection(restore.inputs.to_list()).not_contains(inputs[0])
+    env.expect.that_bool("RULES_MSBUILD_GRAPH_APPHOST" in restore.env).equals(False)
 
 def _launchers(env, targets, windows, native_helper):
     root = "tests/analysis/target-sdk/"
@@ -61,7 +70,7 @@ def cross_launcher_tests(name):
     """
     _target_files(
         name = name + "_target_files",
-        outs = ["target-sdk/dotnet", "target-sdk/dotnet.exe", "target-sdk/sdk/11.0.101/vstest.console.dll"],
+        outs = ["target-sdk/apphost", "target-sdk/dotnet", "target-sdk/dotnet.exe", "target-sdk/sdk/11.0.101/vstest.console.dll"],
         tags = ["manual"],
     )
     tests = []
@@ -97,6 +106,21 @@ def cross_launcher_tests(name):
             impl = lambda env, targets, win = windows, helper = native_helper: _launchers(env, targets, win, helper),
         )
         tests.append(prefix + "_test")
+        if rid == "osx-arm64":
+            sdk_apphost(name = prefix + "_apphost", template = "target-sdk/apphost", sdk_version = "11.0.101", runtime_identifier = rid)
+            native.toolchain(
+                name = prefix + "_apphost_toolchain",
+                toolchain = ":" + prefix + "_apphost",
+                toolchain_type = "//msbuild:apphost_toolchain_type",
+                target_compatible_with = ["@platforms//os:osx", "@platforms//cpu:aarch64"],
+            )
+            analysis_test(
+                name = prefix + "_apphost_test",
+                targets = {"graph": ":graph", "restore": ":safe_restore"},
+                config_settings = settings | platform_config(toolchains = [":" + prefix + "_apphost_toolchain"]),
+                impl = lambda env, targets, platform = rid: _apphost(env, targets, platform),
+            )
+            tests.append(prefix + "_apphost_test")
         if rid == "osx-x64":
             msbuild_sdk(name = prefix + "_old", files = [host], sdk_version = "10.0.400", runtime_version = "10.0.11", **sdk)
             mismatch = settings | platform_config(toolchains = [":" + prefix + "_old_runtime_registered"])

@@ -47,6 +47,13 @@ internal sealed class InProcGraphBuildEngine : IGraphBuildEngine
         string reportPath,
         GraphRunOptions options)
     {
+        if (options.AppHost is { } appHost)
+        {
+            foreach (var node in inputs.Graph.ProjectNodes)
+            {
+                appHost.Bind(node.ProjectInstance);
+            }
+        }
         var buildEvaluation = new MSBuildEvaluationCounter(verbosity: Microsoft.Build.Framework.LoggerVerbosity.Quiet);
         var parameters = new BuildParameters(inputs.Collection)
         {

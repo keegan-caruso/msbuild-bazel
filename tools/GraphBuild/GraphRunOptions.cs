@@ -7,6 +7,11 @@ internal sealed record GraphRunOptions(string? Prepared, bool DebugBinlog,
     bool SingleNode, string? DebugSourceRoot, string? PartitionAssets, bool ScopedRestore, bool TrustedSdk,
     bool ManagedSdk, bool RequirePortableRestore, string[] Args)
 {
+    internal TargetAppHost? AppHost
+    {
+        get; init;
+    }
+
     internal static GraphRunOptions TakeFromEnvironment()
     {
         string? Take(string name)
@@ -23,7 +28,10 @@ internal sealed record GraphRunOptions(string? Prepared, bool DebugBinlog,
             Take("RULES_MSBUILD_GRAPH_MANAGED_SDK") == "1", Take("RULES_MSBUILD_GRAPH_REQUIRE_RESTORE") == "1",
             Take("RULES_MSBUILD_GRAPH_ARGS") is { } args
                 ? JsonSerializer.Deserialize<string[]>(args) ?? throw new InvalidDataException("Expected a graph argument array")
-                : []);
+                : [])
+        {
+            AppHost = Take("RULES_MSBUILD_GRAPH_APPHOST") is { } host ? TargetAppHost.Parse(host) : null
+        };
     }
 
     // Restore and evaluation share these globals. Keep the selected roots, tool
