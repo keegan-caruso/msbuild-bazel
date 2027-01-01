@@ -2,17 +2,15 @@
 
 ## Custom toolchains and cross-OS execution
 
-Bazel builds `ArtifactTools.dll` from the rules source using the registered SDK. Actions use the execution platform’s SDK. Launchers use the target runtime.
+Bazel builds `ArtifactTools.dll` from source with the execution SDK; launchers use the target runtime.
 
-- **Custom SDKs:** Wrap a verified archive or Bazel-produced layout with `msbuild_sdk` and register `<name>_registered` and `<name>_runtime_registered`. Host-path SDK repositories are unsupported.
-- **Cross-OS builds:** Include both worker and target RIDs in `dotnet.sdk(platforms = ["linux-arm64", "osx-arm64"])`. The worker SDK runs actions; the target SDK supplies target launchers and `dotnet`.
-- **Restricted IPC:** Add `@rules_msbuild//msbuild:restricted_ipc` to a `platform` when an executor blocks local MSBuild worker pipes (or pass `--@rules_msbuild//msbuild:single_node=true`).
-
-When a Linux ARM64 worker builds a portable executable for macOS ARM64, the matching downloaded macOS SDK supplies the native apphost template. This applies to the SDK’s bundled framework. Explicit project RIDs and `UseAppHost=false` still apply. To launch the apphost directly, install the runtime or set `DOTNET_ROOT` to its directory.
+- **Custom SDKs:** Wrap a verified archive or Bazel layout with `msbuild_sdk` and register `<name>_registered` and `<name>_runtime_registered`. Host-path SDK repos are unsupported.
+- **Cross-OS builds:** List both worker and target RIDs in `dotnet.sdk(platforms = ["linux-arm64", "osx-arm64"])`. Linux ARM64 → macOS ARM64 portable executables automatically pull the matching macOS native apphost template (set `DOTNET_ROOT` or install the runtime to run directly).
+- **Restricted IPC:** Add `@rules_msbuild//msbuild:restricted_ipc` to a `platform` (or pass `--@rules_msbuild//msbuild:single_node=true`) when worker pipes are blocked.
 
 ## Reviewed mappings (`mappings.json`)
 
-Pass `mappings = "mappings.json"` to `msbuild_contract` / `msbuild_sync` for projects with custom targets, tasks, or dynamic globs. Top-level sections: `projectDefaults` (graph-wide `properties`), `projects` (keyed by project path), `frameworkOverrides`, and `entryProperties`.
+Pass `mappings = "mappings.json"` to `msbuild_contract` / `msbuild_sync` for custom targets, tasks, or dynamic globs. Top-level keys: `projectDefaults`, `projects`, `frameworkOverrides`, `entryProperties`.
 
 | Field | Use |
 | --- | --- |
@@ -21,28 +19,13 @@ Pass `mappings = "mappings.json"` to `msbuild_contract` / `msbuild_sync` for pro
 | `preparedRestore`, `restoreInputs`, `restoreOutputs` | Explicit Restore contract |
 | `referenceBoundary`, `implementationDependencies`, `compilerReferences`, `dependencyCopies` | Qualified compiler/runtime boundaries |
 | `compileGlobs` | Reviewed dynamic C# Compile globs (`*.cs`, `**/*.cs`) without resync |
-| `partitioning` | Automatic partition tuning (`parallelism`, `maxPartitions`, `maxProjectsPerPartition`, `pinnedGroups`, optional `profile`) |
+| `partitioning` | Automatic partition tuning (`parallelism`, `maxPartitions`, `maxProjectsPerPartition`, `pinnedGroups`, `profile`) |
 
-For custom MSBuild tasks or native generators, bind complete layouts via `msbuild_graph_layout` / `msbuild_layout` → `msbuild_tool(..., property_name = "MyTool")` and pass `bindings = [":my_tool"]` to contract/sync and graph.
+Bind custom MSBuild tasks or native generators via `msbuild_tool(..., property_name = "MyTool")` and pass `bindings = [":my_tool"]`. For experimental Windows x64 C++/CLI WPF helpers (`cppCliHelpers`), see [tests/graph_build/upstream/desktop11.md](../tests/graph_build/upstream/desktop11.md).
 
-## Experimental C++/CLI helpers (Windows x64)
+## Editor snapshots, Debug watch, profiling, and RBE
 
-For trusted WPF graphs with a managed entry, map `.vcxproj` owners in `cppCliHelpers` (`project`, `sha256`, `targetFramework`, `runtimeIdentifier`) to generated helper projects under `obj` (`CppCliSupport/CppClrSupport_NAME.csproj` or `CppSupport/CppSupport_NAME.csproj`). Bind MSVC, Windows SDK, `PbtDir`, `IjwHostSourcePath`, and `DesktopGraphHost` layouts via `msbuild_tool`. See [tests/graph_build/upstream/desktop11.md](../tests/graph_build/upstream/desktop11.md).
-
-## Editor snapshots, Debug watch, and profiling
-
-- **Editor export:** `app_graph(name = "editor", target = "DesignTimeBuild")` writes compiler inputs for single-framework C# projects to `bazel-bin/editor.graph/report.json`. See [examples/graph-editor](../examples/graph-editor/README.md).
-- **Local Debug source paths:** `app_graph(name = "graph", debug_source_root = "/absolute/checkout")` stamps local paths into Debug PDBs for `dotnet watch` hot reload (requires `Debug` configuration and ordinary fresh Build; incompatible with `cache_restore` or coverage).
-- **Bazel profiling:** Run `bazel build //:app --profile=trace.json --execution_log_compact_file=actions.bin` and inspect `MSBuildSyncPrepare`, `MSBuildGraphRestore`, and `MSBuildGraph` in Perfetto or `chrome://tracing`.
-
-## Remote caching and execution
-
-Configure any standard Bazel AC/CAS endpoint:
-
-```sh
-bazel build //:app --remote_cache=http://cache:9090 --remote_download_outputs=all
-# Read-only consumer:
-bazel build //:app --remote_cache=http://cache:9090 --remote_upload_local_results=false
-```
-
-Start a new remote cache epoch after rules, SDK, or worker-image upgrades. For remote execution, route actions by all three execution properties, `rules-msbuild-worker` (image tier), `rules-msbuild-arch` (`amd64` or `arm64`) and `rules-msbuild-lock` (shared manifest digest).
+- **Editor export:** `app_graph(name = "editor", target = "DesignTimeBuild")` writes `bazel-bin/editor.graph/report.json` (see [examples/graph-editor](../examples/graph-editor/README.md)).
+- **Local Debug watch:** `app_graph(name = "graph", debug_source_root = "/abs/checkout")` stamps local paths into Debug PDBs for `dotnet watch` (requires `Debug` + ordinary Build; incompatible with `cache_restore` or coverage).
+- **Bazel profiling:** `--profile=trace.json --execution_log_compact_file=actions.bin` (inspect `MSBuildSyncPrepare`, `MSBuildGraphRestore`, `MSBuildGraph`).
+- **Remote cache & RBE:** Use standard Bazel `--remote_cache` / `--remote_upload_local_results=false`. Start a new cache epoch after rules, SDK, or worker-image upgrades. Route RBE workers by all three execution properties: `rules-msbuild-worker`, `rules-msbuild-arch` (`amd64`/`arm64`), and `rules-msbuild-lock` (manifest digest).
