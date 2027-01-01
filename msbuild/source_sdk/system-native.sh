@@ -43,6 +43,9 @@ sha256sum -c <<'HASHES'
 0115a879d63e946fa99f029d2ebe0c1ff7fd7fe5c48b008be5fad7bdd809fab4  artifacts/obj/runtime_version.h
 HASHES
 
+# Share the signed version inputs with the other native component recipes.
+if [[ ${1:-} == --version-only ]]; then return; fi
+
 config=net11.0-linux-Release-$arch
 ./src/native/libs/build-native.sh "$arch" Release outconfig "$config" -os linux \
     /p:OfficialBuildId=20261119.104 ninja -numproc 2 -portablebuild=false -keepnativesymbols -configureonly
