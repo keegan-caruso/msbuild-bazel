@@ -5,7 +5,11 @@ script=$1
 export RBE_HELPER=$2
 export calls="${TEST_TMPDIR:?}/serve.log"
 
-systemctl() { [[ $* == 'is-active --quiet nativelink@server' ]]; }
+systemctl() {
+    if [[ $* == 'is-active --quiet nativelink@server' ]]; then return; fi
+    echo "$*" >> "${guest:?}/systemctl"
+    if [[ $1 == start || $1 == restart ]]; then touch "$guest/rbe-tailscale/tailscaled.sock"; fi
+}
 
 # The guest runs "timeout 25 tailscale --socket=... <command>".
 timeout() {
@@ -79,3 +83,52 @@ if run_guest publish; then
 fi
 grep -F -- '--tcp=50061' "$calls"
 tail -1 "$calls" | grep -Fx 'serve reset'
+
+# Exercise enrollment upgrades with disposable paths, a fake daemon socket and
+# a local archive. Keep the actual checksum check and installation commands.
+guest=$TEST_TMPDIR/guest
+mkdir "$guest"
+version=$(sed -n 's/^    local version=//p' "$script")
+package=tailscale_${version}_arm64
+mkdir "$guest/$package"
+for exe in tailscale tailscaled; do
+    printf '#!/bin/bash\necho "%s"\n' "$version" > "$guest/$package/$exe"
+done
+tar -czf "$guest/node.tgz" -C "$guest" "$package"
+checksum=$(shasum -a 256 "$guest/node.tgz" | cut -d ' ' -f1)
+sed -e "s|/opt/|$guest/|g" -e "s|/etc/systemd/system/|$guest/|g" \
+    -e "s|/run/|$guest/|g" -e 's/\[\[ -S /[[ -f /' \
+    -e "s/^    local sha256=.*/    local sha256=$checksum/" "$script" > "$guest/enroll"
+export guest
+uname() { echo aarch64; }
+sha256sum() { shasum -a 256 "$@"; }
+curl() { cp "$guest/node.tgz" "${!#}"; }
+export -f uname sha256sum curl
+scenario=valid
+bin=$guest/rbe-tailscale
+mkdir "$bin"
+for exe in tailscale tailscaled; do
+    printf '#!/bin/bash\necho old\n' > "$bin/$exe"
+    chmod +x "$bin/$exe"
+done
+cp "$guest/node.tgz" "$guest/good.tgz"
+echo invalid > "$guest/node.tgz"
+if bash "$guest/enroll" enroll; then exit 1; fi
+[[ $("$bin/tailscale" version) == old && $("$bin/tailscaled" --version) == old ]]
+mv "$guest/good.tgz" "$guest/node.tgz"
+bash "$guest/enroll" enroll
+grep -Fx 'restart rbe-tailscale' "$guest/systemctl"
+for setting in PrivateDevices=yes PrivateTmp=yes ProtectHome=yes ProtectSystem=strict NoNewPrivileges=yes; do
+    grep -Fx "$setting" "$guest/rbe-tailscale.service"
+done
+[[ $("$bin/tailscale" version) == "$version" && $("$bin/tailscaled" --version) == "$version" ]]
+# An old daemon alone requires an upgrade even with the current CLI and unit.
+printf '#!/bin/bash\necho old\n' > "$bin/tailscaled"
+: > "$guest/systemctl"
+bash "$guest/enroll" enroll
+grep -Fx 'restart rbe-tailscale' "$guest/systemctl"
+[[ $("$bin/tailscaled" --version) == "$version" ]]
+mv "$guest/node.tgz" "$guest/unused.tgz"
+: > "$guest/systemctl"
+bash "$guest/enroll" enroll
+grep -Fx 'start rbe-tailscale' "$guest/systemctl"

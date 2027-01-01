@@ -106,6 +106,8 @@ export RBE_HELPER=/absolute/path/rbe-helper-linux-arm64
 ./tailscale.sh status
 ```
 
+Run `./tailscale.sh enroll` again to upgrade the private node in place. A change to the pinned binaries or systemd unit restarts the service and preserves its state. Schedule this between builds.
+
 In Tailscale [Access controls](https://console.tailscale.com/admin/acls/file), exclude `ipset:rbe-server` from broad/allow-all rules and add grants for `tcp:50051` (`rbe-client` + `rbe-worker` → `rbe-server`) and `tcp:50061` (`rbe-worker` → `rbe-server`) using both IPv4/IPv6 addresses from `tailscale status --json`. Then verify and publish:
 
 ```bash
