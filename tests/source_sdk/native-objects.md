@@ -59,3 +59,41 @@ Keep the compiler SDK fixed and set `runtime_host = ":edited_core"` on the
 framework-dependent test. See [runtime test inputs](../../docs/advanced.md#testing-a-runtime-edit-with-a-stable-sdk)
 for web and component tests. The [installer limitations](README.md#experimental-systemnative-runtime)
 also apply to this runtime.
+
+## Check selective reruns and cache recovery
+
+Use a fresh copy of the [source SDK example](../../examples/source-sdk-app/README.md)
+on the matching Debian 13 x64 or ARM64 worker. Set `components = True` and
+`register = False` on the source SDK declaration. Replace its
+`register_toolchains("@dotnet//:all")` line with the following declarations.
+Set the same RID on both SDKs and keep the matching execution platform registered.
+
+```starlark
+dotnet.sdk(name = "stable", version = "11.0.101", platforms = ["linux-arm64"])
+use_repo(dotnet, "stable")
+register_toolchains("@stable//:all")
+```
+
+Run from the example root with an isolated writable action cache. The default
+uses `@dotnet//:layout` and builds the VMR. To reuse a verified VMR installer
+layout, pass `--layout //:baseline` to `seed`. Give that target visibility to
+`//native_probe`. Use `--executor "$executor"` on `seed` to require remote
+execution instead of Linux sandboxing. Both commands accept
+`--repository-cache DIR` for downloaded dependencies.
+
+```sh
+probe=../../tests/source_sdk/qualify_runtime_views.py
+python3 "$probe" seed dotnet --cache "$cache"
+# Disable writes to the cache and stop any execution workers before recovery.
+python3 "$probe" recover dotnet --cache "$cache"
+```
+
+The probe creates `native_probe` and keeps execution logs, profiles, build
+events and digests in `native_probe/evidence`. The edit must rerun the core,
+web and explicit System.Native tests while keeping the JIT control, stable
+host and managed test compilation cached. The tests compare mapped library
+bytes with the selected native output. A missing explicit library must fail.
+Recovery uses a new output base, disallows cache writes and requires every
+spawn, including test results, to come from the remote cache. To check a
+second client, transfer the same consumer and generated `native_probe`
+package, including its receipt, without Bazel outputs.
