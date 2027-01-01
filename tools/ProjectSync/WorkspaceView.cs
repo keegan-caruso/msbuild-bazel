@@ -423,7 +423,7 @@ internal sealed class WorkspaceView : IDisposable
                 {
                     continue;
                 }
-                if (policy.SkipNuGetConfig && name.Equals("NuGet.Config", StringComparison.OrdinalIgnoreCase))
+                if (policy.SkipNuGetConfig && NuGetConfigs.IsConfig(name))
                 {
                     continue;
                 }

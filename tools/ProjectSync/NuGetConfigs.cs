@@ -55,5 +55,5 @@ internal static class NuGetConfigs
         return configs;
     }
 
-    private static bool IsConfig(string path) => Path.GetFileName(path).Equals("NuGet.Config", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsConfig(string path) => Path.GetFileName(path).Equals("NuGet.Config", StringComparison.OrdinalIgnoreCase);
 }

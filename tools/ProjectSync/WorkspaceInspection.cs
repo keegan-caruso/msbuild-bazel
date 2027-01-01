@@ -125,7 +125,8 @@ internal sealed class WorkspaceInspection
             bool Skip(string file, FileAttributes attributes)
             {
                 var name = Path.GetFileName(file);
-                if (RelativePathComponents.NativeComparer.Equals(file, destination) || file == stage || name is ".package-source" or ".cli" or "node_modules" ||
+                if (RelativePathComponents.NativeComparer.Equals(file, destination) || RelativePathComponents.NativeComparer.Equals(file, stage) ||
+                    name is ".package-source" or ".cli" or "node_modules" ||
                     name.StartsWith("bazel-", StringComparison.Ordinal) || patterns.Any(pattern => pattern.IsMatch(file)) ||
                     (attributes & FileAttributes.ReparsePoint) != 0)
                 {
@@ -368,7 +369,7 @@ internal sealed class WorkspaceInspection
         var prefix = directory is null ? "" : directory + "/";
         var sources = new SortedSet<string>(StringComparer.Ordinal) { path };
         static bool Allowed(string relative) =>
-            !relative.Equals("NuGet.Config", StringComparison.OrdinalIgnoreCase) && RelativePathComponents.IsSafeRelative(relative) &&
+            !NuGetConfigs.IsConfig(relative) && RelativePathComponents.IsSafeRelative(relative) &&
             !relative.Split('/').Any(part => MSBuildPolicy.IsIgnoredWorkspaceEntry(part, isDirectory: true)) &&
             Path.GetFileName(relative) is not ("BUILD" or "BUILD.bazel" or "MODULE.bazel" or "MODULE.bazel.lock" or
                 "nuget.lock.json" or "graph.generated.json" or "graph.generated.bzl");
