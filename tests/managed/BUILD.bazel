@@ -35,5 +35,8 @@ filegroup(
         "//tools/DesktopGraphHost:Program.cs",
         "//tools/GraphBuild:sources",
         "//tools/ProjectSync:sources",
+        "//tools/SourceTools:CoreClrPlan.cs",
+        "//tools/SourceTools:NativePlan.cs",
+        "//tools/SourceTools:SystemNativePlan.cs",
     ],
 )

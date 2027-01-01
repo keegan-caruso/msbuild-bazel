@@ -26,6 +26,8 @@ internal static class SourceLayouts
         Add("source-runtime-layout", "Stage the two VMR shared frameworks.", 7, 7, Runtime);
         Add("runtime-native-sources", "Prepare native runtime sources and version inputs.", 4, 4, NativeSources);
         Add("runtime-native-versions", "Generate native runtime version files.", 8, 8, args => NativeVersions.Write(args));
+        Add("native-plan", "Project or replay System.Native Ninja commands.", 1, int.MaxValue, args => NativePlan.Dispatch(false, args));
+        Add("coreclr-plan", "Project or replay CoreCLR Ninja commands.", 1, int.MaxValue, args => NativePlan.Dispatch(true, args));
         Add("sdk-native-base", "Verify clean native products and stage stable VMR SDK roots.", 7, 9, args => DistributionArchives.StageNative(args, NativeStage.Base));
         Add("sdk-native-edit", "Reassemble runtime roots with edited native products.", 6, 8, args => DistributionArchives.StageNative(args, NativeStage.Edit));
         Add("sdk-native-packs", "Reassemble diagnostic VMR packs after staging the runtime.", 6, 8, args => DistributionArchives.StageNative(args, NativeStage.Packs));

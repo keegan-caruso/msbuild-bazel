@@ -8,6 +8,15 @@ exports_files(
     visibility = ["//tests/runtime:__pkg__"],
 )
 
+exports_files(
+    [
+        "NativePlan.cs",
+        "SystemNativePlan.cs",
+        "CoreClrPlan.cs",
+    ],
+    visibility = ["//tests/managed:__pkg__"],
+)
+
 # sdk_runner takes these explicit inputs from generated SDK repositories.
 exports_files(
     ["SourceTools.csproj"],

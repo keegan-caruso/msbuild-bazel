@@ -40,7 +40,7 @@ def _project(ctx):
             ctx.actions.symlink(output = output, target_file = member)
             return [DefaultInfo(files = depset([output]))]
         arguments = [source.path, path, output.path]
-        command = 'cp -L "$1/$2" "$3"'
+        command = 'umask 022; cp -pL "$1/$2" "$3"'
     elif parts:
         output = ctx.actions.declare_directory(ctx.label.name)
 
@@ -58,16 +58,17 @@ def _project(ctx):
             src = member.path + "/fxr/" + _VERSION if member == parts.host else member.path
             arguments.extend([src, path])
         command = """set -eu
+umask 022
 out=$1 version=$2
 shift 2
 while (( $# )); do
     dst=$out/$2
     if [[ -d $1 ]]; then
         mkdir -p "$dst"
-        cp -RL "$1/." "$dst/"
+        cp -pRL "$1/." "$dst/"
     else
         mkdir -p "${dst%/*}"
-        cp -L "$1" "$dst"
+        cp -pL "$1" "$dst"
     fi
     shift 2
 done
@@ -81,14 +82,15 @@ test -f "$out/host/fxr/$version/libhostfxr.so"
         output = ctx.actions.declare_directory(ctx.label.name)
         arguments = [source.path, output.path, _VERSION] + ctx.attr.frameworks
         command = """set -eu
+umask 022
 src="$1" out="$2" version="$3"
 shift 3
 mkdir -p "$out/host/fxr"
-cp -L "$src/dotnet" "$out/dotnet"
-cp -RL "$src/host/fxr/$version" "$out/host/fxr/"
+cp -pL "$src/dotnet" "$out/dotnet"
+cp -pRL "$src/host/fxr/$version" "$out/host/fxr/"
 for framework in "$@"; do
     mkdir -p "$out/shared/$framework"
-    cp -RL "$src/shared/$framework/$version" "$out/shared/$framework/"
+    cp -pRL "$src/shared/$framework/$version" "$out/shared/$framework/"
 done
 """
     ctx.actions.run_shell(

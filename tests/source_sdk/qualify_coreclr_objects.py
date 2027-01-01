@@ -37,6 +37,7 @@ load("@rules_msbuild//msbuild/source_native:coreclr.bzl", "coreclr_objects")
 coreclr_objects(
     name = "{component}",
     prepare = "@{producer}//:prepare",
+    controller = "@{producer}//:controller",
     rid = "linux-{arch}",
     component = "{component}",
     replacement = "{unit}",

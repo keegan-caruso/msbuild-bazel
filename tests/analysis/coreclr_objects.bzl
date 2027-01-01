@@ -11,18 +11,21 @@ def _objects(env, targets, test, component):
     file = "libclrjit.so" if component == "jit" else "libcoreclr.so"
     parts = ["sources.tar", "runtime.tar"] + (["bootstrap.tar"] if component == "coreclr" else [])
     configure = action(targets.objects, "RuntimeNativeConfigure")
-    env.expect.that_collection([p for p in paths(configure.inputs) if p.startswith("tests/analysis/")]).contains_exactly([
+    env.expect.that_collection([p for p in paths(configure.inputs) if p.startswith("tests/analysis/sdk_native_prepare/")]).contains_exactly([
         "tests/analysis/sdk_native_prepare/" + name
         for name in parts
     ])
+    env.expect.that_collection(paths(configure.inputs)).contains("tests/analysis/SourceTools.dll")
     actions = targets.objects[TestingAspectInfo].actions
     links = {paths(a.outputs)[0]: a for a in actions if a.mnemonic == "RuntimeNativeLink"}
     refs = {paths(a.outputs)[0]: a for a in actions if a.mnemonic == "RuntimeNativeReference"}
     replacement = "tests/analysis/" + test + "/replacement.cpp"
     for kind in ["clean", "edit"]:
         path = root + kind + "/" + file
-        deps = [p.removeprefix(root) for p in paths(links[path].inputs) if p.startswith("tests/analysis/")]
+        deps = [p.removeprefix(root) for p in paths(links[path].inputs) if p.startswith(root)]
         env.expect.that_collection(deps).contains_exactly(["plan/link", "common/objects", kind + "/objects"])
+        env.expect.that_collection(links[path].argv).contains("coreclr-plan")
+        env.expect.that_collection(paths(links[path].inputs)).contains("tests/analysis/SourceTools.dll")
         reference = refs[root + "reference_" + kind + "/" + file]
         env.expect.that_bool(replacement in paths(reference.inputs)).equals(kind == "edit")
         target = getattr(targets, kind)
@@ -44,6 +47,7 @@ def coreclr_object_tests(name):
             coreclr_objects(
                 name = test,
                 prepare = ":sdk_native_prepare",
+                controller = ":fake_sdk",
                 replacement = ":" + test + "_replacement",
                 rid = "linux-" + arch,
                 component = component,

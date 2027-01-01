@@ -24,6 +24,7 @@ def _baseline(ctx):
         outputs = products + [modes],
         arguments = [ctx.file.archive.path, sha, dotnet.dirname, modes.path, "debian.13-" + ctx.attr.rid.removeprefix("linux-")],
         command = """set -euo pipefail
+umask 022
 actual=$(sha256sum < "$1")
 if [[ ${actual%% *} != "$2" ]]; then
     echo "VMR installer checksum mismatch" >&2
@@ -104,10 +105,11 @@ def _project(ctx):
         outputs = [baseline],
         arguments = [baseline.path, common[0].path, (parts or common)[0].path] + [f.path for f in versions],
         command = """set -euo pipefail
+umask 022
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-tar -xkf "$2" -C "$tmp" src/runtime/eng/{common/native,native}
-tar -xkf "$3" -C "$tmp" src/runtime/src/{native,coreclr}
+tar --no-same-owner -xkf "$2" -C "$tmp" src/runtime/eng/{common/native,native}
+tar --no-same-owner -xkf "$3" -C "$tmp" src/runtime/src/{native,coreclr}
 members=(src)
 if [[ $# -eq 4 ]]; then
     cp "$4" "$tmp/versions.sh"
@@ -124,6 +126,7 @@ tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf "$1" -C "$tmp
         outputs = [edit],
         arguments = [baseline.path, edit.path, ctx.file.replacement.path, "trace.c" if versions else "pal_time.c"],
         command = """set -euo pipefail
+umask 022
 cp --reflink=auto "$1" "$2"
 chmod u+w "$2"
 tar --append --file="$2" --dereference --mtime=@0 --mode=0644 --owner=0 --group=0 --numeric-owner --transform="s,^.*,$4," -- "$3"
@@ -166,6 +169,7 @@ def _native_files(ctx, shared, products, edited):
         outputs = [jit, core, web],
         arguments = [shared.path, jit.path, core.path, web.path, _REVISION],
         command = """set -eu
+umask 022
 core=$1/Microsoft.NETCore.App/11.0.1
 web=$1/Microsoft.AspNetCore.App/11.0.1
 for dir in "$core" "$web"; do
