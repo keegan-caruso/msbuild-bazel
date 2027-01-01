@@ -4,6 +4,8 @@ internal static partial class Desktop
 {
     record Products(string Directory, WpfManifest? Wpf, Manifest? Forms);
     const string Baml = "WpfApp/obj/Release/net11.0-windows/MainWindow.baml";
+    // VerifyBuild reads the composed tree even when the C# graph publishes split outputs.
+    static readonly string[] FormsTargets = ["//:graph", "--output_groups=+workspace,+diagnostics"];
     static readonly string[] WpfTargets = ["//:graph", "@wpf_graph//:wpf_manifest", "--output_groups=+diagnostics,+intermediates"];
 
     static IEnumerable<(string File, string Path, string Sha)> References(string file)
@@ -232,8 +234,8 @@ internal static partial class Desktop
         ws.Bazel("sync", ["run", "//:sync"], trace);
         DeclareApp(app, wpf);
         string[] targets = wpf ? [.. WpfTargets, .. combined ? new[] { "//:manifest.json" } : Array.Empty<string>()]
-            : snapshot == null ? ["//:graph", "--output_groups=+diagnostics", "//:manifest.json", "//:forms_reference_pack", "//:forms_runtime_pack"]
-            : ["//:graph", "--output_groups=+diagnostics"];
+            : snapshot == null ? [.. FormsTargets, "//:manifest.json", "//:forms_reference_pack", "//:forms_runtime_pack"]
+            : FormsTargets;
         ws.Bazel("build", ["build", .. targets], trace);
         string bin = ws.Bin("bin");
         var products = VerifyBuild(bin, wpf, snapshot, combined);
