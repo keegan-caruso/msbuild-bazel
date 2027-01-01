@@ -386,6 +386,8 @@ def layouts_tests(name, common):
     failure_cases(name, msbuild_graph_test, app, [
         ("coverage_executable", {"test_coverage": "coverlet"}, "test_coverage requires the mtp or vstest test protocol"),
         ("coverage_collector_protocol", {"test_protocol": "mtp", "test_coverage": "coverlet", "test_coverage_collector": {":package": "Runner.dll"}}, "test_coverage_collector requires VSTest Coverlet coverage"),
+        ("runner_missing", {"test_protocol": "vstest"}, "VSTest requires test_runner"),
+        ("coverage_missing", {"test_protocol": "vstest", "test_runner": {":package": "Runner.dll"}, "test_coverage_collector": {":package": "collector"}}, "test_coverage_collector requires test_coverage"),
         ("coverage_collector_missing", {"test_protocol": "vstest", "test_coverage": "coverlet", "test_runner": {":package": "Runner.dll"}}, "VSTest Coverlet coverage requires test_coverage_collector"),
         ("exit_range", {"expected_exit_code": 256}, "expected_exit_code must be between"),
         ("exit_protocol", {"expected_exit_code": 100, "test_protocol": "mtp"}, "expected_exit_code requires"),

@@ -227,6 +227,7 @@ func scopedContract(pkg string, r *rule.Rule) bool {
 }
 
 const collector = "test_coverage_collector"
+const runner = "test_runner"
 
 // Reject manual options that would make the replacement rule unloadable.
 // Attributes owned by Gazelle are removed by the merger unless protected.
@@ -234,7 +235,7 @@ func incompatible(kind, key string) bool {
 	switch key {
 	case "args", "assembly", "native_runfiles", "infer_runfiles", "runtime_host", "data_paths":
 		return kind == "msbuild_library" || kind == "msbuild_graph_layout"
-	case "size", "timeout", "flaky", "shard_count", "local", "allow_empty_tests", "expected_exit_code", "env", "env_inherit":
+	case "adapter_host", "size", "timeout", "flaky", "shard_count", "local", "allow_empty_tests", "expected_exit_code", "env", "env_inherit":
 		return !strings.HasSuffix(kind, "_test")
 	}
 	return strings.HasPrefix(key, "test_") && !strings.HasSuffix(kind, "_test")
@@ -305,7 +306,7 @@ func reconcile(gen []*rule.Rule, f *rule.File, subpackage bool) (language.Genera
 			}
 			for _, key := range old.AttrKeys() {
 				workspaceVisibility := key == "visibility" && slices.Equal(old.AttrStrings(key), []string{"//:__subpackages__"})
-				if kept(old, key) || (key != "name" && key != collector && !generatedAttrs[key] && !workspaceVisibility) {
+				if kept(old, key) || (key != "name" && key != collector && key != runner && !generatedAttrs[key] && !workspaceVisibility) {
 					return none, fmt.Errorf("cannot remove %s with custom attribute %s; mark the rule # keep or remove it manually", old.Name(), key)
 				}
 			}
@@ -321,7 +322,7 @@ func reconcile(gen []*rule.Rule, f *rule.File, subpackage bool) (language.Genera
 		}
 		if next.Kind() != old.Kind() {
 			for _, key := range old.AttrKeys() {
-				if generatedAttrs[key] || key == collector {
+				if generatedAttrs[key] || key == collector || key == runner {
 					if next.Attr(key) == nil && kept(old, key) {
 						return none, fmt.Errorf("cannot change %s to %s with protected attribute %s", old.Name(), next.Kind(), key)
 					}
@@ -345,11 +346,13 @@ func reconcile(gen []*rule.Rule, f *rule.File, subpackage bool) (language.Genera
 			old.SetAttr("frameworks", next.Attr("frameworks"))
 		}
 		// Gazelle's default dictionary merger expects lists, not string values.
-		if old.Attr(collector) != nil && !kept(old, collector) {
-			if value := next.Attr(collector); value != nil {
-				old.SetAttr(collector, value)
-			} else {
-				old.DelAttr(collector)
+		for _, key := range []string{collector, runner} {
+			if old.Attr(key) == nil || !kept(old, key) {
+				if value := next.Attr(key); value != nil {
+					old.SetAttr(key, value)
+				} else if old.Attr(key) != nil {
+					old.DelAttr(key)
+				}
 			}
 		}
 	}

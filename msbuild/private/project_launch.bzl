@@ -281,10 +281,6 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
         def_tool = def_target[MSBuildPackageInfo]
         runner_files.append(def_tool.files)
         runner = _runfile(ctx, def_tool.directory) + "/" + def_path
-    elif ctx.attr.test_protocol == "vstest":
-        sdk = target_sdk(ctx, tc, "VSTest SDK runner")
-        runner = _runfile(ctx, sdk.dotnet).rsplit("/", 1)[0] + "/sdk/" + sdk.sdk_version + "/vstest.console.dll"
-        runner_files.append(sdk.sdk)
     host = _runtime_host(ctx)
     host_inputs = resolve_host_inputs(host)
     runtime_files = _runtime_files(runtime, split_inputs)
