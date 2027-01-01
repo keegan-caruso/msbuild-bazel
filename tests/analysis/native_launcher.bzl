@@ -1,91 +1,101 @@
-"""Portable analysis controls for the native Bash launcher contract."""
+"""Portable analysis controls for managed launchers and graph helpers."""
 
-load("@rules_shell//shell/toolchains:sh_toolchain.bzl", "sh_toolchain")
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("@rules_testing//lib:truth.bzl", "matching")
-load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
-load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_graph_test")
+load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_explain", "msbuild_graph_binary", "msbuild_graph_test")
+load(":cross_launchers.bzl", "cross_launcher_tests")
+load(":graph_launch_manifests.bzl", "deferred_launcher_tests")
+load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "action_names", "assert_inputs", "assert_runfiles", "failure_test", "paths", "platform_config", "request")
 
-# buildifier: disable=bzl-visibility
-load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN", "shell_launcher", "shell_launcher_attrs")
-load(":helpers.bzl", "action", "paths")
+def _unused_inputs_uses_managed_helper(env, target):
+    build = assert_inputs(env, target, ["tests/analysis/deep__app.graph-request.json"])
+    env.expect.that_str(build.argv[0]).contains("dotnet")
+    env.expect.that_str(build.argv[2]).equals("graph")
+    env.expect.that_collection(build.argv).not_contains("C:/Program Files/Git/bin/bash.exe")
 
-ScriptInfo = provider("The original script wrapped by the launcher probe.", fields = ["file"])
-
-def _probe(ctx):
-    script = ctx.file.script
-    if not script:
-        script = ctx.actions.declare_file(ctx.label.name + " script.sh")
-        ctx.actions.write(script, "#!/usr/bin/env bash\nexit 0\n", is_executable = True)
-    executable = shell_launcher(ctx, script)
-    return [DefaultInfo(executable = executable, runfiles = ctx.runfiles(files = [script, executable])), ScriptInfo(file = script)]
-
-probe = rule(
-    implementation = _probe,
-    attrs = dict(shell_launcher_attrs(), script = attr.label(allow_single_file = True)),
-    executable = True,
-    toolchains = [config_common.toolchain_type(SHELL_TOOLCHAIN, mandatory = False)],
-)
-
-def _windows(env, target):
-    generated = action(target, "MSBuildShellLauncher")
-    script = target[ScriptInfo].file
-    executable = target[DefaultInfo].files_to_run.executable
-    env.expect.that_str(executable.extension).equals("exe")
-    env.expect.that_collection(generated.argv).contains_at_least([
-        "binary_type=Bash",
-        "workspace_name=_main",
-        "symlink_runfiles_enabled=0",
-        "bash_bin_path=C:/Program Files/Git/bin/bash.exe",
-        "bash_file_rlocationpath=" + (script.short_path[3:] if script.short_path.startswith("../") else "_main/" + script.short_path),
-    ])
-    env.expect.that_collection(target[DefaultInfo].default_runfiles.files.to_list()).contains_at_least([script, executable])
-    env.expect.that_collection([file.basename for file in generated.inputs.to_list()]).contains("launcher-template.txt")
-
-def _unix(env, target):
-    env.expect.that_str(target[DefaultInfo].files_to_run.executable.path).equals(target[ScriptInfo].file.path)
-    env.expect.that_collection([item.mnemonic for item in target[TestingAspectInfo].actions]).not_contains("MSBuildShellLauncher")
+def _layout_uses_managed_artifact_tools(env, target):
+    layout = assert_inputs(env, target, ["tests/analysis/dotnet", "tests/analysis/Runner.dll"], mnemonic = "MSBuildLayout")
+    env.expect.that_str(layout.argv[0]).contains("dotnet")
+    env.expect.that_str(layout.argv[1]).contains("Runner.dll")
 
 def _test_protocol_uses_target_runtime(env, targets):
-    runfiles = paths(targets.test[DefaultInfo].default_runfiles.files)
     host = targets.host[MSBuildRuntimeInfo]
-    env.expect.that_collection(runfiles).contains(host.directory.short_path)
-    env.expect.that_collection(runfiles).not_contains("tests/analysis/dotnet")
-    env.expect.that_collection(runfiles).not_contains("tests/analysis/host/fxr/mock")
+    direct = getattr(host, "runfiles_host", None)
+    directory = [host.directory.short_path]
+    assert_runfiles(env, targets.test, paths(direct.files) if direct else directory, ["tests/analysis/sdk.txt"] + (directory if direct else []))
+
+def _prepared_graph(env, target):
+    build = assert_inputs(env, target, ["tests/analysis/safe_restore.restore"])
+    env.expect.that_str(build.argv[0]).contains("dotnet")
+    env.expect.that_str(build.argv[1]).contains("Runner.dll")
+    env.expect.that_str(build.argv[2]).equals("graph")
+    env.expect.that_int(len(build.argv)).equals(4)
+    data = request(target, ".graph-request.json")
+    env.expect.that_str(data["prepared"]).contains("safe_restore.restore")
+    env.expect.that_bool(data["prepare"]).equals(False)
+    env.expect.that_collection([item["destination"] for item in data["inputs"]]).contains("tests/analysis/App.csproj")
+
+def _launcher_files(env, target):
+    env.expect.that_collection(action_names(target)).not_contains("MSBuildSyncBootstrap")
+    assert_runfiles(env, target, ["tests/analysis/Runner.dll"], ["tests/analysis/sdk.txt"])
+
+def _windows_executable(env, target):
+    default = target[DefaultInfo]
+    executable = default.files_to_run.executable
+    install = action(target, "MSBuildWindowsLauncher")
+    env.expect.that_str(install.argv[2]).equals("windows-launcher")
+    env.expect.that_collection(install.outputs.to_list()).contains_exactly([executable])
+    env.expect.that_str(executable.basename).equals(target.label.name + ".exe")
+    env.expect.that_collection(default.default_runfiles.files.to_list()).contains(executable)
+    env.expect.that_collection(action_names(target)).not_contains("MSBuildGraphRuntime")
+    launch = request(target, ".launch.json")
+    env.expect.that_bool(len(launch.get("runtimeLayout", [])) > 0).equals(True)
+    env.expect.that_str(launch["runtimeHost"]["entryFile"]).contains("dotnet.exe")
+    env.expect.that_str(launch["runtimeHost"]["directory"]).equals("")
 
 def native_launcher_tests(name):
-    """Defines native launcher analysis controls.
+    """Defines launcher analysis controls.
 
     Args:
         name: Prefix for the generated test targets.
     """
-    native.platform(name = name + "_windows", constraint_values = ["@platforms//os:windows", "@platforms//cpu:x86_64"])
-    native.platform(name = name + "_unix", constraint_values = ["@platforms//os:linux", "@platforms//cpu:x86_64"])
-    sh_toolchain(name = name + "_shell", path = "C:/Program Files/Git/bin/bash.exe", launcher = ":launcher-template.txt", launcher_maker = ":dotnet", tags = ["manual"])
-    native.toolchain(name = name + "_toolchain", toolchain = ":" + name + "_shell", toolchain_type = SHELL_TOOLCHAIN)
-    sh_toolchain(name = name + "_missing_shell", path = "C:/bash.exe", tags = ["manual"])
-    native.toolchain(name = name + "_missing_toolchain", toolchain = ":" + name + "_missing_shell", toolchain_type = SHELL_TOOLCHAIN)
-    probe(name = name + "_generated", tags = ["manual"])
+    for suffix, os, cpu in [("windows", "windows", "x86_64"), ("unix", "linux", "x86_64"), ("unix_arm64", "linux", "aarch64")]:
+        native.platform(name = name + "_" + suffix, constraint_values = ["@platforms//os:" + os, "@platforms//cpu:" + cpu])
+    prefix = ":" + name + "_"
+    msbuild_graph_binary(name = name + "_split_app", graph = ":selected", project = "App.csproj", tags = ["manual"])
+    msbuild_explain(name = name + "_explain", target = "//:graph", tags = ["manual"])
+    for case, protocol in [("mtp_target_runtime", "mtp"), ("sdk_runner", "vstest")]:
+        msbuild_graph_test(name = name + "_" + case, graph = ":graph", project = "App.csproj", test_protocol = protocol, tags = ["manual"])
 
-    # An inert external file exercises repository-relative lookup; no launcher executes.
-    probe(name = name + "_external", script = "@platforms//:LICENSE", tags = ["manual"])
-    settings = {"//command_line_option:platforms": str(Label(":" + name + "_windows")), "//command_line_option:extra_toolchains": [str(Label(":" + name + "_toolchain"))], "//command_line_option:enable_runfiles": "no"}
-    for suffix in ["generated", "external"]:
-        analysis_test(name = name + "_" + suffix + "_test", target = ":" + name + "_" + suffix, config_settings = settings, impl = _windows)
-
-    # The launcher policy stays manifest-first even when a symlink tree exists.
-    symlinks = dict(settings)
-    symlinks["//command_line_option:enable_runfiles"] = "yes"
-    analysis_test(name = name + "_symlinks_test", target = ":" + name + "_generated", config_settings = symlinks, impl = _windows)
-    analysis_test(name = name + "_unix_test", target = ":" + name + "_generated", config_settings = {"//command_line_option:platforms": str(Label(":" + name + "_unix"))}, impl = _unix)
-    missing = dict(settings)
-    missing["//command_line_option:extra_toolchains"] = [str(Label(":" + name + "_missing_toolchain"))]
-    analysis_test(name = name + "_missing_test", target = ":" + name + "_generated", config_settings = missing, expect_failure = True, impl = lambda env, subject: env.expect.that_target(subject).failures().contains_predicate(matching.contains("require a shell toolchain")))
-    msbuild_graph_test(name = name + "_mtp_target_runtime", graph = ":graph", project = "App.csproj", test_protocol = "mtp", tags = ["manual"])
-    analysis_test(
-        name = name + "_mtp_target_runtime_test",
-        targets = {"test": ":" + name + "_mtp_target_runtime", "host": ":fake_runtime"},
-        config_settings = {"//command_line_option:platforms": str(Label(":" + name + "_unix"))},
-        impl = _test_protocol_uses_target_runtime,
-    )
-    native.test_suite(name = name, tests = [name + "_" + suffix + "_test" for suffix in ["generated", "external", "symlinks", "unix", "missing", "mtp_target_runtime"]])
+    win, unix, arm = [prefix + platform for platform in ["windows", "unix", "unix_arm64"]]
+    posix = platform_config(arm, arm)
+    cross = platform_config(arm, unix)
+    windows = platform_config(win, arm, [prefix + "cross_win_x64_runtime_registered"])
+    mtp = prefix + "mtp_target_runtime"
+    explain = prefix + "explain"
+    tests = []
+    for suffix, target, config, check in [
+        ("layout_managed_tools", ":tool_layout", FAKE_SDK_PLATFORM, _layout_uses_managed_artifact_tools),
+        ("unused_inputs_managed", ":deep__app", platform_config(win, arm), _unused_inputs_uses_managed_helper),
+        ("mtp_posix", mtp, posix, _launcher_files),
+        ("mtp_posix_cross", mtp, cross, _launcher_files),
+        ("windows_executable", prefix + "split_app", windows, _windows_executable),
+        ("prepared_graph", ":prepared", FAKE_SDK_PLATFORM, _prepared_graph),
+        ("explain_cross", explain, cross, _launcher_files),
+        ("explain", explain, FAKE_SDK_PLATFORM, _launcher_files),
+    ]:
+        test = name + "_" + suffix + "_test"
+        analysis_test(name = test, target = target, config_settings = config, impl = check)
+        tests.append(test)
+    analysis_test(name = name + "_mtp_target_runtime_test", targets = {"test": mtp, "host": ":fake_runtime"}, config_settings = FAKE_SDK_PLATFORM, impl = _test_protocol_uses_target_runtime)
+    tests.append(name + "_mtp_target_runtime_test")
+    for suffix, target, purpose in [
+        ("sdk_runner", prefix + "sdk_runner", "VSTest SDK runner"),
+        ("managed_adapter", mtp, "Managed MTP/VSTest adapter"),
+        ("sync", "//:init", "ProjectSync launcher"),
+        ("diagnostic", explain, "Managed msbuild_explain"),
+    ]:
+        test = name + "_" + suffix + "_mismatch_test"
+        failure_test(test, target, purpose + " requires an SDK matching the target OS and CPU", platform_config(unix, arm))
+        tests.append(test)
+    deferred_launcher_tests(name = name + "_deferred", windows = windows, posix = posix, cross = cross)
+    native.test_suite(name = name, tests = tests + [name + "_deferred"] + cross_launcher_tests(name))

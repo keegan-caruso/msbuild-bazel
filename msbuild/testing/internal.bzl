@@ -12,7 +12,7 @@ load("//msbuild/private:sdk_identity.bzl", _RunnerSdkInfo = "RunnerSdkInfo")
 load("//msbuild/private:sdk_layout_files.bzl", _MSBuildSdkLayoutInfo = "MSBuildSdkLayoutInfo", _sdk_apphost = "sdk_apphost", _sdk_files = "sdk_files", _sdk_layout_info = "sdk_layout_info")
 load("//msbuild/private:sdk_metadata.bzl", _select_sdk_version = "select_sdk_version")
 load("//msbuild/private:sdk_repositories.bzl", _sdk_archive = "sdk_archive")
-load("//msbuild/private:shell_launcher.bzl", _SHELL_LAUNCHER_TOOLCHAINS = "SHELL_LAUNCHER_TOOLCHAINS", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _shell_launcher = "shell_launcher", _shell_launcher_attrs = "shell_launcher_attrs")
+load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _shell_launcher_attrs = "shell_launcher_attrs")
 
 visibility(["//:__pkg__", "//tests/..."])
 
@@ -20,7 +20,6 @@ DOTNET_ISOLATED_ENV = _DOTNET_ISOLATED_ENV
 MSBuildGraphRestoreInfo = _MSBuildGraphRestoreInfo
 MSBuildSdkLayoutInfo = _MSBuildSdkLayoutInfo
 SHELL_TOOLCHAIN = _SHELL_TOOLCHAIN
-SHELL_LAUNCHER_TOOLCHAINS = _SHELL_LAUNCHER_TOOLCHAINS
 RunnerSdkInfo = _RunnerSdkInfo
 PartitionContractsInfo = _PartitionContractsInfo
 bootstrap_project = _bootstrap_project
@@ -37,6 +36,5 @@ sdk_runner = _sdk_runner
 sdk_runtime = _sdk_runtime
 sdk_runtime_toolchain = _sdk_runtime_toolchain
 select_sdk_version = _select_sdk_version
-shell_launcher = _shell_launcher
 shell_launcher_attrs = _shell_launcher_attrs
 workspace_selection_args = _workspace_selection_args

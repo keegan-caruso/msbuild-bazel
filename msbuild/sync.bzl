@@ -1,13 +1,13 @@
 """Project synchronization for build actions and explicit workspace updates."""
 
 load("//msbuild:groups.bzl", "ProjectGroupInfo")
+load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "LAUNCH_TOOLCHAINS", "managed_launcher_env", "target_sdk", "windows_launcher", "windows_target")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "SingleNodeSettingInfo", "shell_env_exports")
 load("//msbuild/private:macro.bzl", "require_static")
-load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "LAUNCH_TOOLCHAINS", "managed_launcher_env", "target_sdk")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
-load("//msbuild/private:shell_launcher.bzl", _SHELL_LAUNCHER_TOOLCHAINS = "SHELL_LAUNCHER_TOOLCHAINS", _bash_dotnet_host_prelude = "bash_dotnet_host_prelude", _resolve_host_inputs = "resolve_host_inputs", _shell_default_info = "shell_default_info", _shell_launcher_attrs = "shell_launcher_attrs", _write_shell_script = "write_shell_script")
+load("//msbuild/private:shell_launcher.bzl", _bash_dotnet_host_prelude = "bash_dotnet_host_prelude", _resolve_host_inputs = "resolve_host_inputs", _shell_default_info = "shell_default_info", _shell_launcher_attrs = "shell_launcher_attrs", _write_shell_script = "write_shell_script")
 load("//msbuild/private:sync_preparation.bzl", "QUALIFICATION_FLAGS", "prepare_sync", "sync_launcher")
 
 def _source_globs_impl(ctx):
@@ -111,19 +111,31 @@ def _inspect_impl(ctx):
     payload = ctx.file._runner
     packages = [target[MSBuildPackageInfo] for target in ctx.attr.sdk_packages]
     archives = depset(transitive = [package.archives for package in packages])
+    files = depset(transitive = [sdk.sdk, archives] + [package.validations for package in packages])
+    if windows_target(ctx):
+        request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
+        ctx.actions.write(request, json.encode({
+            "mode": "inspect",
+            "dotnet": _runfile(ctx, sdk.dotnet),
+            "runner": _runfile(ctx, payload) + "/ProjectSync.dll",
+            "version": sdk.sdk_version,
+            "arguments": [_runfile(ctx, archive) for archive in archives.to_list()],
+            "portable": bool(managed_launcher_env(ctx, tc)),
+        }))
+        return windows_launcher(ctx, request, [sdk.dotnet, payload], files)
     setup = []
     for archive in archives.to_list():
         setup.append("resolve_runfile " + _quote(_runfile(ctx, archive)))
-        setup.append('args+=(--sdk-archive "$RULES_MSBUILD_NATIVE_RUNFILE")')
+        setup.append('args+=(--sdk-archive "$RULES_MSBUILD_RESOLVED_RUNFILE")')
     launcher = ctx.actions.declare_file(ctx.label.name)
     _write_shell_script(ctx, launcher, """#!/usr/bin/env bash
 set -euo pipefail
 %s
 resolve_runfile %s
-runner="$RULES_MSBUILD_NATIVE_RUNFILE"
+runner="$RULES_MSBUILD_RESOLVED_RUNFILE"
 workspace="${BUILD_WORKSPACE_DIRECTORY:-$PWD}"
 if [[ $# -gt 0 && "$1" != -* ]]; then workspace="$1"; shift; fi
-args=(inspect "$(native_path "$workspace")" "$DOTNET_ROOT/sdk/"%s)
+args=(inspect "$workspace" "$DOTNET_ROOT/sdk/"%s)
 %s
 %s
 exec "$dotnet" "$runner" "${args[@]}" "$@"
@@ -134,14 +146,13 @@ exec "$dotnet" "$runner" "${args[@]}" "$@"
         "\n".join(setup),
         shell_env_exports(DOTNET_ISOLATED_ENV | managed_launcher_env(ctx, tc)),
     ))
-    files = depset(transitive = [sdk.sdk, archives] + [package.validations for package in packages])
     return [_shell_default_info(ctx, launcher, [sdk.dotnet, payload], transitive_files = files)]
 
 msbuild_inspect = rule(
     implementation = _inspect_impl,
     doc = "Run ProjectSync inspect [workspace] --output FILE directly or as a generator subprocess.",
     executable = True,
-    toolchains = [_TOOLCHAIN] + LAUNCH_TOOLCHAINS + _SHELL_LAUNCHER_TOOLCHAINS,
+    toolchains = ARTIFACT_TOOLCHAINS + LAUNCH_TOOLCHAINS,
     attrs = _shell_launcher_attrs() | {
         "sdk_packages": attr.label_list(providers = [MSBuildPackageInfo], doc = "Locked package SDKs to resolve offline, e.g. Microsoft.Build.Traversal."),
         "_runner": attr.label(default = Label("//tools/ProjectSync:runner"), cfg = "exec", allow_single_file = True),
@@ -238,7 +249,7 @@ _SYNC_ATTRS = {
 _sync = rule(
     implementation = _sync_impl,
     executable = True,
-    toolchains = [_TOOLCHAIN] + LAUNCH_TOOLCHAINS + _SHELL_LAUNCHER_TOOLCHAINS + EXECUTION_TOOLCHAINS,
+    toolchains = [_TOOLCHAIN] + LAUNCH_TOOLCHAINS + EXECUTION_TOOLCHAINS,
     attrs = _SYNC_ATTRS | _shell_launcher_attrs() | {"_publish": attr.bool(default = True)},
 )
 
@@ -381,10 +392,12 @@ def _explain_impl(ctx):
     target = ctx.attr.target
     if not target.startswith("//"):
         fail("Use a workspace target such as //:app")
-
+    if windows_target(ctx):
+        request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
+        ctx.actions.write(request, json.encode({"command": "explain", "target": target}))
+        return windows_launcher(ctx, request, [], depset())
     tc = ctx.toolchains[_TOOLCHAIN]
     sdk = target_sdk(ctx, tc, "Managed msbuild_explain")
-
     runtime_tc = ctx.toolchains[_RUNTIME_TOOLCHAIN]
     if runtime_tc != None and runtime_tc.runtime.launch_mode == "dotnet":
         host = runtime_tc.runtime
@@ -398,9 +411,8 @@ def _explain_impl(ctx):
 set -euo pipefail
 %s
 resolve_runfile %s
-runner="$RULES_MSBUILD_NATIVE_RUNFILE"
+runner="$RULES_MSBUILD_RESOLVED_RUNFILE"
 workspace="${BUILD_WORKSPACE_DIRECTORY:?Run with bazel run}"
-case "$rules_msbuild_platform" in windows) workspace="$(native_path "$workspace")" ;; esac
 %s
 exec "$dotnet" "$runner" explain "$workspace" %s "$@"
 """ % (
@@ -414,7 +426,7 @@ exec "$dotnet" "$runner" explain "$workspace" %s "$@"
 _explain = rule(
     implementation = _explain_impl,
     executable = True,
-    toolchains = ARTIFACT_TOOLCHAINS + LAUNCH_TOOLCHAINS + _SHELL_LAUNCHER_TOOLCHAINS,
+    toolchains = ARTIFACT_TOOLCHAINS + LAUNCH_TOOLCHAINS,
     attrs = {
         "target": attr.string(mandatory = True),
     } | _shell_launcher_attrs(),

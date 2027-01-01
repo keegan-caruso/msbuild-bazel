@@ -1,11 +1,11 @@
 """Downstream consumer rules for MSBuild graph outputs, layouts, binaries, and tests."""
 
+load(":artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "LAUNCH_TOOLCHAINS", "artifact_action", "windows_target")
 load(":graph_artifacts.bzl", "compose_artifacts", "compose_runtime", "require_output_layout", "runtime_inputs", "runtime_manifest_inputs", "runtime_path_inputs", "workspace_selection_args")
-load(":artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "LAUNCH_TOOLCHAINS", "artifact_action")
 load(":paths.bzl", "safe_relative_path", _TOOLCHAIN = "TOOLCHAIN")
 load(":project_launch.bzl", "project_layout", "supports_runfiles", _create_executable_launcher = "create_executable_launcher", _create_test_protocol_launcher = "create_test_protocol_launcher")
 load(":providers.bzl", "DeferredProjectOutputsInfo", "MSBuildGraphInfo", "MSBuildGraphRestoreInfo", "MSBuildLayoutInfo", "MSBuildRuntimeInfo")
-load(":shell_launcher.bzl", _SHELL_LAUNCHER_TOOLCHAINS = "SHELL_LAUNCHER_TOOLCHAINS", _shell_launcher_attrs = "shell_launcher_attrs")
+load(":shell_launcher.bzl", _shell_launcher_attrs = "shell_launcher_attrs")
 load(":test_options.bzl", _TEST_OPTIONS_ATTRS = "TEST_OPTIONS_ATTRS", _validate_test = "validate_test")
 
 def _project_key(graph, project, framework):
@@ -153,6 +153,15 @@ def _runtime(ctx, test = False):
             graph.coverage_sources,
             split_inputs = runtime_manifest_inputs(graph.artifacts, directory),
         )
+    if (not test or ctx.attr.test_protocol == "executable") and can_split and windows_target(ctx):
+        return _create_executable_launcher(
+            ctx,
+            assembly.removesuffix(".dll") + ".dll",
+            None,
+            data,
+            test,
+            split_inputs = runtime_manifest_inputs(graph.artifacts, directory),
+        )
     output = _copy_project_output(ctx, graph, directory, assembly, ".runtime", "MSBuildGraphRuntime")
     if not test or ctx.attr.test_protocol == "executable":
         return _create_executable_launcher(ctx, assembly.removesuffix(".dll") + ".dll", output, data, test)
@@ -180,7 +189,7 @@ msbuild_graph_binary = rule(
     implementation = _runtime,
     attrs = _RUNTIME_ATTRS,
     executable = True,
-    toolchains = ARTIFACT_TOOLCHAINS + LAUNCH_TOOLCHAINS + _SHELL_LAUNCHER_TOOLCHAINS,
+    toolchains = ARTIFACT_TOOLCHAINS + LAUNCH_TOOLCHAINS,
 )
 
 def graph_test_rule(extra_attrs = {}, **options):
@@ -196,7 +205,7 @@ def graph_test_rule(extra_attrs = {}, **options):
     return rule(
         implementation = _test,
         attrs = _RUNTIME_ATTRS | extra_attrs | _TEST_OPTIONS_ATTRS,
-        toolchains = ARTIFACT_TOOLCHAINS + LAUNCH_TOOLCHAINS + _SHELL_LAUNCHER_TOOLCHAINS,
+        toolchains = ARTIFACT_TOOLCHAINS + LAUNCH_TOOLCHAINS,
         test = True,
         **options,
     )

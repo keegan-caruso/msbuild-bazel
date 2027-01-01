@@ -1,10 +1,10 @@
 """Cache synchronization only when the complete source workspace is declared."""
 
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
+load(":artifact_tools.bzl", "managed_launcher_env", "target_sdk", "windows_launcher", "windows_target")
 load(":closure.bzl", "closure_node")
 load(":defaults.bzl", "ACTION_ENV", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node", "single_node_resources")
 load(":group_metadata.bzl", "authored_paths", "group_scopes", "group_selection_errors", "source_sets")
-load(":artifact_tools.bzl", "managed_launcher_env", "target_sdk")
 load(":paths.bzl", "TOOLCHAIN", "quote", "runfile")
 load(":providers.bzl", "MSBuildCompileMembershipInfo", "MSBuildContractInfo")
 load(":shell_launcher.bzl", "runfiles_prelude", "shell_default_info")
@@ -270,13 +270,32 @@ def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = No
     transitive = depset(transitive = [tc.sdk] + ([files] if files != None else []) + ([validations] if validations != None else []))
     files = [tc.dotnet, payload] + [f for f in [prepared, manifest, mappings] if f]
     runner = runfile(ctx, payload) + "/ProjectSync.dll"
-
+    if windows_target(ctx):
+        request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
+        request_data = {
+            "mode": mode,
+            "portable": bool(launcher_env),
+            "dotnet": runfile(ctx, tc.dotnet),
+            "runner": runner,
+            "version": tc.sdk_version,
+            "singleNode": single_node(ctx),
+            "mappings": runfile(ctx, mappings) if mappings else None,
+            "prepared": runfile(ctx, prepared) if prepared else None,
+            "inputs": runfile(ctx, manifest) if manifest else None,
+        }
+        content = ctx.actions.args()
+        content.set_param_file_format("multiline")
+        content.add(json.encode(request_data)[:-1] + ',"arguments":[')
+        content.add_joined(arguments, map_each = _argument_json, join_with = ",")
+        content.add("]}")
+        ctx.actions.write(request, content)
+        return windows_launcher(ctx, request, files, transitive, outputs = depset([prepared]) if prepared else None)
 
     setup = []
     for name, file in [("prepared", prepared), ("inputs", manifest), ("mappings", mappings)]:
         if file:
             setup.append("resolve_runfile " + quote(runfile(ctx, file)))
-            setup.append(name + '="$RULES_MSBUILD_NATIVE_RUNFILE"')
+            setup.append(name + '="$RULES_MSBUILD_RESOLVED_RUNFILE"')
     if mode == "sync" and single_node(ctx):
         setup.append("export %s=1" % SINGLE_NODE_ENV)
     argv = {
@@ -294,15 +313,14 @@ def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = No
     launcher = ctx.actions.declare_file(ctx.label.name)
     content = ctx.actions.args()
     content.set_param_file_format("multiline")
-    content.add("#!/usr/bin/env bash\n" + runfiles_prelude(ctx) + """
+    content.add("#!/usr/bin/env bash\n" + runfiles_prelude() + """
 set -euo pipefail
 resolve_runfile %s
 dotnet="$RULES_MSBUILD_RESOLVED_RUNFILE"
 resolve_runfile %s
-runner="$RULES_MSBUILD_NATIVE_RUNFILE"
+runner="$RULES_MSBUILD_RESOLVED_RUNFILE"
 export DOTNET_ROOT="${dotnet%%/*}"
 workspace="${BUILD_WORKSPACE_DIRECTORY:?Run with bazel run}"
-case "$rules_msbuild_platform" in windows) export DOTNET_ROOT="$(native_path "$DOTNET_ROOT")"; workspace="$(native_path "$workspace")" ;; esac
 %s
 %s
 exec "$dotnet" "$runner" %s""" % (quote(runfile(ctx, tc.dotnet)), quote(runner), shell_env_exports(DOTNET_ISOLATED_ENV | launcher_env), "\n".join(setup), argv) + " \\")
