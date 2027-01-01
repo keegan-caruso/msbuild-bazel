@@ -156,7 +156,9 @@ def project(root, cwd, library, selected, plan):
         headers = set(dependencies(args, cwd)) - pchs.get(pool, set()) - {source}
         for path in headers:
             stage(path, folder / "files" / path.relative_to(root))
-        write(folder, obj, args, source=str(source.relative_to(root)), pch_root=str(root) if pool != "none" else None)
+        # CMake Unity sources embed absolute #include paths even without a PCH.
+        virtual = pool != "none" or str(root).encode() in source.read_bytes()
+        write(folder, obj, args, source=str(source.relative_to(root)), virtual_root=str(root) if virtual else None)
     if len(list((plan / "selected").glob("*/*/command.json"))) != 1:
         raise ValueError(f"Expected one direct object for {selected}")
 
@@ -172,16 +174,17 @@ def run(mode, directory, output, inputs, root):
             stage(file, root / file.relative_to(files))
     if mode == "compile":
         source = root / data["source"]
-        pch_root = data["pch_root"]
-        args = [word.replace(ROOT, pch_root or str(root)) for word in data["args"]]
-        if pch_root:
+        virtual_root = data["virtual_root"]
+        args = [word.replace(ROOT, virtual_root or str(root)) for word in data["args"]]
+        if "-include-pch" in args:
             subprocess.run(["tar", "-xf", inputs[1], "-C", root], check=True)
-            # Clang stores absolute include paths in PCHs. Give its VFS the
-            # original names without depending on a shared writable /tmp.
+        if virtual_root:
+            # Give Clang's VFS the original PCH and generated include
+            # names without depending on a shared writable /tmp.
             overlay = root / "headers.json"
             overlay.write_text(json.dumps({
                 "version": 0, "use-external-names": False,
-                "roots": [{"type": "directory-remap", "name": pch_root, "external-contents": str(root)}],
+                "roots": [{"type": "directory-remap", "name": virtual_root, "external-contents": str(root)}],
             }))
             args[args.index("-c") + 1] = str(source)
             args.extend(["-ivfsoverlay", str(overlay), f"-ffile-prefix-map={root}=/_/vmr",

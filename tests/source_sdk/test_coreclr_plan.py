@@ -93,7 +93,7 @@ class CoreClrPlanTests(unittest.TestCase):
             root = base / "stage"
             args = ["clang++", "-I@VMR@/debug/debug-pal/../../pal/inc", "-Xclang", "-include-pch", "-Xclang",
                     "@VMR@/obj/header.pch", "-o", "unit.o", "-c", "@VMR@/unit.cpp"]
-            data = dict(cwd="obj", output="unit.o", args=args, source="unit.cpp", pch_root="/configure")
+            data = dict(cwd="obj", output="unit.o", args=args, source="unit.cpp", virtual_root="/configure")
             (base / "command.json").write_text(json.dumps(data))
 
             def check_command(argv, *, check, cwd=None):
@@ -112,4 +112,23 @@ class CoreClrPlanTests(unittest.TestCase):
 
             with patch.object(plan.subprocess, "run", check_command):
                 plan.run("compile", base, base / "unit.o", [source, pch], root)
+            self.assertEqual((base / "unit.o").read_text(), "compiled")
+
+    def test_generated_unity_source_needs_mapping_without_pch(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            base = Path(scratch).resolve()
+            root = base / "stage"
+            source = base / "unity.cxx"
+            source.write_text('#include "/configure/file.cpp"')
+            args = ["clang++", "-o", "unit.o", "-c", "@VMR@/unity.cxx"]
+            data = dict(cwd="obj", output="unit.o", args=args, source="unity.cxx", virtual_root="/configure")
+            (base / "command.json").write_text(json.dumps(data))
+
+            def check_command(argv, *, check, cwd):
+                self.assertEqual((root / source.name).read_text(), source.read_text())
+                self.assertIn("-ivfsoverlay", argv)
+                (cwd / "unit.o").write_text("compiled")
+
+            with patch.object(plan.subprocess, "run", check_command):
+                plan.run("compile", base, base / "unit.o", [source], root)
             self.assertEqual((base / "unit.o").read_text(), "compiled")
