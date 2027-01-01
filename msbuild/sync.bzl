@@ -336,7 +336,7 @@ def _declare_sync(target, name, projects, srcs, qualification, group = None, gro
                                              kwargs.get("mappings") or kwargs.get("inputs") or
                                              kwargs.get("build_inputs") or kwargs.get("bindings"))
         qualification = "auto" if package_lock or package_locks or srcs or groups else "none"
-        infer_membership = plain and all([project.endswith(".csproj") for project in projects])
+        infer_membership = plain and all([project.lower().endswith(".csproj") for project in projects])
     if qualification not in QUALIFICATION_FLAGS:
         fail("qualification must be one of: " + ", ".join(QUALIFICATION_FLAGS.keys()))
     if qualification == "membership":
@@ -345,7 +345,7 @@ def _declare_sync(target, name, projects, srcs, qualification, group = None, gro
             require_static(**{key: kwargs.get(key)})
             if kwargs.get(key):
                 fail("membership qualification does not allow " + key)
-        if target != _contract or package_lock or package_locks or package_inputs or any([not project.endswith(".csproj") for project in projects]):
+        if target != _contract or package_lock or package_locks or package_inputs or any([not project.lower().endswith(".csproj") for project in projects]):
             fail("membership qualification requires a package-free C# msbuild_contract")
     if qualification == "inferred":
         require_static(package_inputs = package_inputs)

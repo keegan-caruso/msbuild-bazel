@@ -228,7 +228,7 @@ internal static class Program
             var partitionReport = parseResult.GetValue(partitionReportOpt);
             if (compileMembership && (preparation is null || packageBuild || inferReferences || resolveReferences ||
                 partitionReport || packageInputs.Length != 0 || mappings is not null ||
-                projects.Any(project => !project.EndsWith(".csproj", StringComparison.Ordinal))))
+                projects.Any(project => !project.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))))
             {
                 throw new InvalidDataException("Compile membership requires prepared package-free Sync without mappings");
             }

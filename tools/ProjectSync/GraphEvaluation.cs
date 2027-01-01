@@ -431,7 +431,7 @@ internal static class GraphEvaluation
     internal static bool SupportsCompileMembership(Project project, string relativePath)
     {
         if (project.Xml.Sdk is not ("Microsoft.NET.Sdk" or "Microsoft.NET.Sdk.Web") ||
-            !relativePath.EndsWith(".csproj", StringComparison.Ordinal))
+            !relativePath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
