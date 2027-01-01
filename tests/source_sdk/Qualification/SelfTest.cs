@@ -7,12 +7,36 @@ internal sealed partial class Qualification
         using var temp = new TemporaryDirectory("sdk-qualification-");
         string root = Resolved(temp.FullName);
         TestLogs(root);
+        TestNativeProbes(root);
+        TestNativeMetrics(root);
+        TestRuntimeViews(root);
         TestArchives(root);
         TestPreparation(root);
         TestLayouts(root);
         TestRecovery(root);
         TestScenarios(root);
         Console.WriteLine("PASS source SDK qualification controls");
+    }
+
+    private static void TestNativeProbes(string root)
+    {
+        string[] remote = ["--spawn_strategy=remote", "--disk_cache=/cache", "--remote_cache=grpc://worker"];
+        foreach (var target in new[] { "jit", "coreclr" })
+        {
+            var probe = new NativeProbe(target + "_probe", remote);
+            var args = probe.Arguments("edit", target + "_edit");
+            foreach (var option in remote)
+                Require(args.Last(a => a.StartsWith(option.Split('=')[0] + "=")) == option, "Remote override lost: " + option);
+            Require(args[^1] == $"//{target}_probe:{target}_edit" && args.Any(a => a.StartsWith("--build_event_json_file=")),
+                "Missing object probe target or BEP");
+        }
+        Reject(() => NativeProbe.Declare("@invalid"));
+        string archive = Combine(root, "source.tar");
+        using (var writer = new System.Formats.Tar.TarWriter(File.Create(archive)))
+            AddText(writer, "src/runtime/src/native/libs/System.Native/pal_time.c", "return minipal_lowres_ticks();");
+        var (original, edited) = NativeProbe.PalTimeInputs(archive);
+        Require(original.AsSpan().SequenceEqual("return minipal_lowres_ticks();"u8) &&
+            edited.AsSpan().SequenceEqual("return minipal_lowres_ticks() + 1;"u8), "Unexpected System.Native edit");
     }
 
     private static void TestLogs(string root)
