@@ -40,19 +40,8 @@ internal static class GraphRunner
         var root = request.Root;
         var report = Path.GetFullPath(request.Report);
         var destination = request.Output is null ? null : Path.GetFullPath(request.Output);
-        var assets = options.PartitionAssets is null ? null : Path.GetFullPath(options.PartitionAssets);
         using var workspace = new ShortDirectory(root, workingDirectory: true);
         root = Directory.GetCurrentDirectory();
-        var fallbackDigests = assets is not null
-            ? PartitionRestore.StageGroupFallback(contract, assets, root)
-            : null;
-        if (fallbackDigests is not null)
-        {
-            options = options with
-            {
-                PartitionAssets = null
-            };
-        }
         var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
         var links = sandboxReferences is null ? null : SandboxBuild.Prepare(contract, root, sandboxReferences, options.PartitionAssets is not null);
         var sandboxInputCount = links?.Count - sandboxReferences?.Links.References.Count;
@@ -76,7 +65,7 @@ internal static class GraphRunner
         GraphDirectories.Prepare(contract, contractFiles, create: request.Mode is "action" or "prepare" or "partition-restore");
         if (request.Mode == "partition-restore")
         {
-            PartitionRestore.Create(contract, root, sdkRoot, destination ?? throw new InvalidDataException("Missing restore destination"), options.SingleNode, options.ScopedRestore, options.RequirePortableRestore);
+            PartitionRestore.Create(contract, root, sdkRoot, destination ?? throw new InvalidDataException("Missing restore destination"), options.SingleNode, options.ScopedRestore);
             return 0;
         }
         if (request.Mode == "prepare")
@@ -87,7 +76,7 @@ internal static class GraphRunner
         }
         RestoredInputs? prepared;
         (contract, prepared) = PrepareRestore(
-            request, options, restoreContract, contract, engine, root, sdkRoot, ref links, verifiedDigests, fallbackDigests);
+            request, options, restoreContract, contract, engine, root, sdkRoot, ref links, verifiedDigests);
         var designTime = target == "DesignTimeBuild";
         if (designTime)
         {
@@ -174,8 +163,7 @@ internal static class GraphRunner
         string root,
         string sdkRoot,
         ref InputLinks? links,
-        Dictionary<string, string> verifiedDigests,
-        IReadOnlyDictionary<string, string>? fallbackDigests)
+        Dictionary<string, string> verifiedDigests)
     {
         RestoredInputs? prepared = null;
         if (request.Mode == "action")
@@ -192,7 +180,7 @@ internal static class GraphRunner
             else if (options.Prepared is null)
             {
                 contract = Restore.Run(contract, root, sdkRoot, options.SingleNode || engine.ForceSingleNodeRestore,
-                    packageContentDigests: fallbackDigests, verifiedDigests: verifiedDigests);
+                    verifiedDigests: verifiedDigests);
                 // Qualified partitions restore the complete reachable closure,
                 // then compile only the projects owned by this Bazel action.
                 if (contract.GroupReferenceOnly || contract.PackageDigests is { Length: > 0 } && contract.PartitionReferences is not null)

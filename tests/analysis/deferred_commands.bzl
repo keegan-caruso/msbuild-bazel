@@ -27,7 +27,7 @@ def _graph_command(ctx):
         "plan": None,
         "inputs": direct,
     }
-    run_staged_graph(ctx, struct(shared = False, cached = False, scope = None, selection = None), struct(
+    run_staged_graph(ctx, struct(restore_mode = "inline", scope = None, selection = None), struct(
         tc = tc,
         args = args,
         graph_args = [],

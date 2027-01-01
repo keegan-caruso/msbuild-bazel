@@ -133,7 +133,7 @@ public sealed class OutputContracts : ContractFixture
         const string uniformSignature = "def app_graph(name = \"app\", target = \"Build\", debug_binlog = False, *, debug_source_root = \"\", retain_intermediates = False, managed_sdk = None, split_outputs = None, partitions = \"default\", cache_restore = None, env = {}, args = []):";
         Assert.Contains(uniformSignature, declaration);
         Assert.Contains("cache_restore requires a partition plan", declaration);
-        Assert.Contains("cache_restore = cache_restore,", declaration);
+        Assert.Contains("cache_restore = restore_request,", declaration);
         Assert.DoesNotContain("entry_projects", declaration);
         Assert.DoesNotContain("share_restore", declaration);
         Sync(Mapping(new { referenceBoundary = false }));

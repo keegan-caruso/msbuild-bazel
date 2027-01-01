@@ -3,6 +3,7 @@
 load(":artifact_tools.bzl", "artifact_action")
 load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV", "GraphOptionsInfo", "SINGLE_NODE_ENV")
 load(":paths.bzl", "TOOLCHAIN")
+load(":sdk_identity.bzl", "RunnerSdkInfo")
 
 # Keep environment overrides out of runner state, SDK selection, Restore
 # sources, user profiles and deterministic output settings on every OS.
@@ -101,12 +102,12 @@ def run_direct_graph(ctx, plan, exec_spec):
     unused = exec_spec.unused
     action_env = exec_spec.env | DETERMINISTIC_BUILD_ENV
     resources = exec_spec.resources
-    shared = plan.shared
-    cached = plan.cached
+    if RunnerSdkInfo not in ctx.attr.runner:
+        fail("sandbox_inputs requires a graph runner providing RunnerSdkInfo")
     restore_root = plan.restore_root
     if not selection or not matching_sdk or not artifacts or ctx.attr.source_root or ctx.attr.debug_source_root or ctx.attr.target != "Build":
         fail("sandbox_inputs requires an ordinary local partitioned Build with split outputs and the matching SDK")
-    if shared or cached:
+    if plan.restore_mode in ("partition_shared", "partition_cached"):
         action_env["RULES_MSBUILD_PARTITION_ASSETS"] = restore_root
 
     if exec_spec.graph_args:
@@ -148,8 +149,8 @@ def run_staged_graph(ctx, plan, exec_spec):
     args = exec_spec.args
     action_env = exec_spec.env | DETERMINISTIC_BUILD_ENV
     prepare = exec_spec.prepare
-    partitioned = plan.shared or plan.cached
-    prepared_restore = not partitioned and (prepare or args["prepared"] != None)
+    partitioned = plan.restore_mode in ("partition_shared", "partition_cached")
+    prepared_restore = plan.restore_mode == "prepared"
     if prepared_restore:
         # Bazel keys the SDK payload for both producer and consumer.
         action_env["RULES_MSBUILD_GRAPH_TRUSTED_SDK"] = "1"
@@ -159,7 +160,7 @@ def run_staged_graph(ctx, plan, exec_spec):
     args.update({
         "partitionRestore": ("create" if prepare else "apply") if partitioned else None,
         "singleNode": action_env.pop(SINGLE_NODE_ENV, None) == "1",
-        "scopedRestore": bool(plan.scope and plan.cached),
+        "scopedRestore": bool(plan.scope and plan.restore_mode == "partition_cached"),
     })
 
     deferred = [rows for rows in [exec_spec.source_staging, exec_spec.package_staging] if rows != None]

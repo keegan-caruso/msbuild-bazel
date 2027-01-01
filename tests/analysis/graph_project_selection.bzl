@@ -32,6 +32,7 @@ def _contract_impl(ctx):
             sdk_identity = tc.sdk_identity,
             sdk_version = tc.sdk_version,
             package_lock = None,
+            managed_sdk = True,
             restore_sources_only = True,
             compile_placeholders = False,
         ),

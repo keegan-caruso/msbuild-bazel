@@ -10,7 +10,7 @@ load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 load("//msbuild/private:group_metadata.bzl", "declare_group", "group_scopes", "group_selection_errors")
 load("//msbuild/testing:defs.bzl", "msbuild_graph")
 load(":graph_output_selection.bzl", "graph_output_selection_tests")
-load(":helpers.bzl", "action", "action_names", "assert_inputs", "failure_cases", "failure_test", "paths", "platform_config", "request")
+load(":helpers.bzl", "action", "action_names", "assert_env", "assert_inputs", "failure_cases", "failure_test", "paths", "platform_config", "request")
 
 _PROJECTS = ["App/App.csproj", "Library/Library.csproj"]
 _DIRECTORIES = ["App/bin/Release/net11.0", "Library/bin/Release/net11.0"]
@@ -451,8 +451,10 @@ def _managed_sdk_inputs(env, targets, managed):
         env.expect.that_bool("RULES_MSBUILD_GRAPH_MANAGED_SDK" in step.env).equals(managed)
 
 def _language_inputs(env, targets, whole):
-    _managed_sdk_inputs(env, targets, False)
-    inputs = paths(action(targets.graph).inputs)
+    env.expect.that_collection(action_names(targets.restore)).not_contains("MSBuildGraphRestore")
+    step = assert_inputs(env, targets.graph, ["tests/analysis/sdk.txt", "tests/analysis/templates/optional.txt"])
+    assert_env(env, step, {}, absent = ["RULES_MSBUILD_GRAPH_MANAGED_SDK"])
+    inputs = paths(step.inputs)
     env.expect.that_bool("tests/analysis/Library.cs" in inputs).equals(whole)
     env.expect.that_bool("tests/analysis/contract.json" in inputs).equals(whole)
 

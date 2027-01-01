@@ -425,7 +425,7 @@ internal static class GraphStarlarkEmitter
     {
         var view = options.View;
         var automaticBuild = false;
-        var selectionArguments = "        partitions = partitions,\n        cache_restore = cache_restore,\n";
+        var selectionArguments = "        partitions = partitions,\n        cache_restore = restore_request,\n";
         // The opt-in promises that Restore can observe Compile membership but
         // does not read its bytes. Keep definitions and shared inputs content-keyed.
         if (qualified.CachedPackages || partitionSelection is not null && view is { Labels.Count: > 0 })
@@ -491,10 +491,6 @@ internal static class GraphStarlarkEmitter
         {
             selectionArguments += "        automatic_partitions = " + StarlarkLiteral.Serialize(plan.Groups) + ",\n";
         }
-        if (qualified.CachedPackages || automaticBuild && plan?.Groups is not null)
-        {
-            selectionArguments += "        automatic_restore = automatic_restore,\n";
-        }
         return (selectionArguments, automaticBuild);
     }
 
@@ -548,12 +544,12 @@ internal static class GraphStarlarkEmitter
         if (cachedPackages || automaticDefaults)
         {
             var eligible = cachedPackages ? "ordinary" : "ordinary and partitions != None";
-            guards.Append($"    automatic_restore = cache_restore == None and {eligible}\n");
-            guards.Append("    if cache_restore == None:\n        cache_restore = automatic_restore\n");
+            guards.Append($"    restore_request = cache_restore if {eligible} else bool(cache_restore)\n");
+            guards.Append("    cache_restore = restore_request != False\n");
         }
         else
         {
-            guards.Append("    if cache_restore == None:\n        cache_restore = False\n");
+            guards.Append("    restore_request = bool(cache_restore)\n");
         }
         return guards.ToString();
     }
