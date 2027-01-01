@@ -287,7 +287,6 @@ direct_probe(
     name = "graph_executable_launcher",
     data = [
         "//msbuild/private:project_launch.sh.tpl",
-        "//tests/graph_build:launcher_tty.py",
         "//tests/integration:launchers",
         "//tests/integration:runfiles_library",
     ],
@@ -295,7 +294,6 @@ direct_probe(
     inherit = [
         "RULES_MSBUILD_BASH",
         "BAZEL_SH",
-        "RULES_MSBUILD_PYTHON",
     ],
 )
 

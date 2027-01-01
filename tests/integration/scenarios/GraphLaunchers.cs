@@ -245,11 +245,24 @@ internal sealed partial class Scenario
             Check(graceful.WaitForExit(8000) && graceful.ExitCode == 130 && graceful.StandardOutput.ReadToEnd().Trim() == "stopped", "SIGINT");
         }
         finally { if (!graceful.HasExited) graceful.Kill(true); }
-        var tty = Monitor();
-        tty.FileName = Env("RULES_MSBUILD_PYTHON") is { Length: > 0 } python ? python : "python3";
-        tty.ArgumentList.Add(runfiles + "/tests/graph_build/launcher_tty.py");
-        tty.ArgumentList.Add(launcher);
-        Complete(tty);
+        foreach (string mode in new[] { "tty", "hang" })
+        {
+            File.Delete("pid");
+            using var tty = new PseudoTerminal(Monitor(mode));
+            if (mode == "tty")
+            {
+                Check(SpinWait.SpinUntil(() => tty.Child.HasExited || tty.ReadyForEof(), 8000), "TTY not ready");
+                tty.Send("terminal payload\n\x04"u8);
+            }
+            else
+            {
+                Check(SpinWait.SpinUntil(() => File.Exists("pid") && new FileInfo("pid").Length > 0, 8000), "TTY child did not start");
+                Run("kill", "-TERM", tty.Child.Id.ToString());
+            }
+            string transcript = tty.WaitForTranscript(8000);
+            Check(tty.Child.ExitCode == (mode == "tty" ? 0 : 143), transcript);
+            if (mode == "tty") Contains(transcript, "terminal payload\\n");
+        }
         CheckChild();
         RunfilesControls(library);
     }

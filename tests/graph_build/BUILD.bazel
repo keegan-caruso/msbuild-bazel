@@ -13,7 +13,6 @@ exports_files(
         "upstream/wpf/native.json",
     ] + glob([
         "*.cs.txt",
-        "*.py",
         "upstream/*.json",
         "upstream/*.py",
         "upstream/RuntimeRawGraph.*.txt",

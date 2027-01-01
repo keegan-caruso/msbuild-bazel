@@ -8,6 +8,11 @@ filegroup(
 )
 
 exports_files(
+    ["PseudoTerminal.cs"],
+    visibility = ["//tests/integration:__pkg__"],
+)
+
+exports_files(
     ["ProcessCapture.cs"],
     visibility = [
         "//tests/integration:__pkg__",
