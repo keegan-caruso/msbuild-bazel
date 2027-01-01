@@ -104,6 +104,8 @@ def options(args, phase):
     else:
         flags += ["--noremote_accept_cached"]
         if args.executor:
+            if args.remote_download_regex:
+                flags.append("--remote_download_regex=" + args.remote_download_regex)
             flags += ["--remote_executor=" + args.executor, "--spawn_strategy=remote",
                       "--noremote_upload_local_results"]
         else:
@@ -158,6 +160,7 @@ def main():
     parser.add_argument("--cache", required=True)
     parser.add_argument("--repository-cache")
     parser.add_argument("--executor")
+    parser.add_argument("--remote-download-regex", help="Also download matching outputs during remote seed")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--lockfile-mode", "--lockfile_mode", choices=["off", "update", "error"], default="off")
     args = parser.parse_args()
@@ -165,6 +168,8 @@ def main():
         parser.error("Expected a positive job limit")
     if args.phase == "recover" and args.executor:
         parser.error("Recovery requires the cache alone")
+    if args.remote_download_regex and not args.executor:
+        parser.error("--remote-download-regex requires a remote seed with --executor")
     selected = PACKAGE / "pal_time.c"
     receipt = EVIDENCE / "edited.sha256.json"
     with tempfile.TemporaryDirectory(prefix="runtime-views-") as base:

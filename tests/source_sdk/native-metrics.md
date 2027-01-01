@@ -11,6 +11,20 @@ worker hosts, CPU and memory limits, cache state and job limit with the results.
 * For JIT or CoreCLR, run the object probe through revert. Keep the independent
   CMake reference checks. Their build times are excluded from the edit loop.
 
+For a remote seed with a verified installer at `//:baseline`, include the
+baseline files in the first download. With top-level downloads alone, Bazel
+can repeat SDK extraction on an unchanged build. This option costs a full
+baseline download and applies only during the seed. Use the same download
+policy for both cases. The no-op must still execute zero actions.
+
+```sh
+probe=../../tests/source_sdk/qualify_runtime_views.py
+python3 "$probe" seed dotnet --layout //:baseline --cache "$cache" \
+  --executor "$executor" --remote-download-regex '.*/baseline/.*'
+# Stop workers and disable cache writes before recovery.
+python3 "$probe" recover dotnet --cache "$cache"
+```
+
 From the rules repository, supply a label, configured remote worker count and
 evidence directory for each case. Use zero for sandbox execution. Keep the job
 limit high enough to use the workers. A pair of workers sharing a machine
