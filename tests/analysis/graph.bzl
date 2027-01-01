@@ -12,7 +12,10 @@ load(":graph_sdk.bzl", "sdk_tests")
 load(":helpers.bzl", "action", "assert_env", "assert_inputs", "failure_cases", "failure_test", "paths", "platform_config", "request")
 
 def _inputs(env, targets):
-    for step in [action(targets.package, "MSBuildNugetExtract"), action(targets.layout, "MSBuildLayout")]:
+    runtime = ["tests/analysis/" + path for path in ["dotnet", "host/fxr/mock", "shared/Microsoft.NETCore.App/mock", "Runner.dll"]]
+    for target, mnemonic in [(targets.package, "MSBuildNugetExtract"), (targets.layout, "MSBuildLayout")]:
+        step = assert_inputs(env, target, runtime, ["tests/analysis/sdk.txt", "tests/analysis/shared/Microsoft.AspNetCore.App/mock"], mnemonic)
+        env.expect.that_str(step.argv[1]).contains("Runner.dll")
         assert_env(env, step, {"LANG": "C.UTF-8", "TZ": "UTC"})
 
     # Keep the archive and validation action without staging the expanded package.
