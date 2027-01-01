@@ -48,15 +48,12 @@ WI01–WI04 and the container BUILD split are tracked in [#537](https://github.c
 
 | Item | Status | Scope | Blocker / acceptance |
 | --- | --- | --- | --- |
-| NB02 · Windows launcher | `blocked` | Keep the executable copy for Windows targets instead of symlink/direct launch. | Blocked on next unified `ArtifactTools` release (released `native-v0.1.1` fails bare launches; local unified build passed both copy and NTFS symlink in `.cache/qualified-artifacts/bw-e798193b/windows/nb/results.txt`). |
 | NB11 · Execution requirements | `blocked` | Keep the nested `aquery` check in `//tests/integration:execution_requirements`. | Blocked on Bazel exposing `executionInfo` to Starlark analysis tests (omitted in Bazel 9.4.0). Move assertions to analysis tests once available. |
-| TS05 · Drop `RULES_MSBUILD_RELEASED_GRAPH_OUTPUT` shim | `blocked` | Remove the v0.1.1 `BuildLauncher` `.stage.<random>` rename workaround in `tools/GraphBuild/Program.cs` and v0.1.1 compatibility branches in Starlark. | Blocked on releasing unified `ArtifactTools` (same gate as `NB02`). |
 
 ### Open qualification follow-ups
 
 | Item | Status | Scope | Notes / acceptance |
 | --- | --- | --- | --- |
-| WIN01 · Native Windows launcher & quickstart | `queued` | Fix `LauncherStaging` path separator assertion; verify default Windows Init (without fallback), bare direct launches, and `win-x64` quickstart (`#526`) on native Windows x64 once unified `ArtifactTools` is released. | Unblock `NB02` / `TS05` and confirm `graph_executable_smoke` passes with released helpers. |
 | WIN02 · Native Windows desktop requalification | `queued` | Include `fixture_host.py` in the generated WinForms selector sources and requalify the managed desktop driver (WinForms + WPF selector, STA execution, removal controls, full edits) on native Windows x64. | Verify fresh workspace pack build and app execution without manual adaptation. |
 | QUAL01 · Cross-OS native apphosts | `queued` | Investigate Linux-built native apphosts failing on macOS when running cross-OS launchers (currently only passing with apphosts disabled). | Evidence in `.cache/qualified-artifacts/re-bench-b1888b45/diag.txt`. |
 | QUAL02 · Standalone runtime archive clean repeat | `queued` | Run an independent clean-repeat comparison of the whole standalone runtime archive on Debian 13 ARM64 (16 native products already verified). | Confirm archive SHA-256 parity across independent output bases. |
