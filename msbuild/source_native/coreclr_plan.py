@@ -44,14 +44,9 @@ def key(name):
     return hashlib.sha256(name.encode()).hexdigest()[:16] + "-" + Path(name).name
 
 
-def prepare(cwd, library, objects):
-    # Request generated Ninja prerequisites including descriptors, order-only
-    # generators, export scripts, precompiled headers and support archives.
-    targets = {line.split(": ", 1)[0] for line in ninja(cwd, "targets", "all")}
-    required = set()
+def edges(cwd, targets):
     inputs = False
-    owner = None
-    for line in ninja(cwd, "query", library, *objects):
+    for line in ninja(cwd, "query", *targets):
         if line.endswith(":") and not line.startswith(" "):
             owner = line[:-1]
             inputs = False
@@ -60,16 +55,51 @@ def prepare(cwd, library, objects):
         elif not line.startswith("    "):
             inputs = False
         elif inputs:
-            # Link-order aliases include whole CMake object libraries. Only
-            # retain order-only generators on their constituent object edges.
-            if owner == library and line.startswith("    || "):
+            yield owner, line.lstrip(" |"), line.startswith("    || ")
+
+
+def prepare(cwd, library, objects):
+    # Expand object-order aliases to the generated files, headers, PCHs
+    # and support archives. Link-order aliases include entire object libraries.
+    targets = dict(line.split(": ", 1) for line in ninja(cwd, "targets", "all"))
+    required = set()
+    descriptors = set()
+    seen = set()
+    pending = [library, *objects]
+    while pending:
+        seen.update(pending)
+        query = pending
+        pending = []
+        for owner, target, order_only in edges(cwd, query):
+            if order_only and (owner == library or owner in descriptors):
                 continue
-            target = line.lstrip(" |")
-            if target in targets and target not in objects:
+            if target not in targets or target in objects:
+                continue
+            if target.endswith("/contract-descriptor.c"):
+                # The CDAC command consumes a temporary descriptor object,
+                # but also orders itself after all VM objects. Replay just
+                # that evaluated command once its data inputs are ready.
+                target = str((cwd / target).relative_to(cwd))
+                descriptors.add(target)
+            elif targets[target] != "phony":
                 required.add(target)
+                continue
+            if target not in seen:
+                pending.append(target)
+                seen.add(target)
     if not required:
         raise ValueError("Missing Ninja dependencies")
     subprocess.run(["ninja", "-j2", *sorted(required)], cwd=cwd, check=True)
+    duplicates = [name for name in objects if (cwd / name).exists()]
+    if duplicates:
+        raise ValueError(f"Ninja compiled direct library objects: {duplicates[:3]}")
+    for descriptor in sorted(descriptors):
+        command, = ninja(cwd, "commands", "-s", descriptor)
+        args = shlex.split(command)
+        if (args[0] != "cd" or args[2] != "&&" or not args[4].endswith("/cdac-build-tool.dll")
+                or args[5] != "compose" or args.count("&&") != 1):
+            raise ValueError(f"Unexpected CDAC command: {command}")
+        subprocess.run(args[3:], cwd=args[1], check=True)
 
 
 def pack_pch(root, cwd, pch, output):
@@ -156,6 +186,11 @@ def run(mode, directory, output, inputs, root):
             args[args.index("-c") + 1] = str(source)
             args.extend(["-ivfsoverlay", str(overlay), f"-ffile-prefix-map={root}=/_/vmr",
                          f"-fdebug-prefix-map={root}=/_/vmr"])
+        # The debug PAL includes e.g. debug/debug-pal/../../pal/inc.
+        # Clang must traverse the original parent even when it has no files.
+        for word in data["args"]:
+            if word.startswith("-I@VMR@/") and "/../" in word:
+                (root / word.removeprefix("-I@VMR@/")).mkdir(parents=True, exist_ok=True)
         stage(inputs[0], source)
     elif mode == "link":
         # Stage each object once and preserve every argument (including
