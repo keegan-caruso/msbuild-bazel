@@ -3,18 +3,7 @@
 load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cpp_toolchain", "use_cc_toolchain")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
-load("//tests/suites:graph_probes.bzl", "real_sdk")
 load(":runtime_strip.bzl", "stripped_runtime")
-
-def _controller_impl(ctx):
-    return [ctx.toolchains["//msbuild:toolchain_type"]]
-
-_controller = rule(
-    implementation = _controller_impl,
-    cfg = real_sdk,
-    toolchains = ["//msbuild:toolchain_type"],
-    attrs = {"_allowlist_function_transition": attr.label(default = "@bazel_tools//tools/allowlists/function_transition_allowlist")},
-)
 
 def _debug_runtime(ctx):
     cc = find_cpp_toolchain(ctx)
@@ -43,6 +32,8 @@ mkdir -p "$2/shared"
 cp "$2/dotnet" "$2/shared/runtime.so"
 printf MZdebug > "$2/shared/managed.dll"
 printf debug > "$2/shared/managed.pdb"
+printf MZ > "$2/shared/not elf.so"
+cp "$2/dotnet" "$2/shared/native helper"
 chmod 555 "$2/dotnet"
 chmod 444 "$2"/shared/*
 """ + ('touch "$2/unrelated"' if direct else ""),
@@ -76,7 +67,6 @@ def runtime_strip_test(name):
     Args:
         name: Test target.
     """
-    _controller(name = "strip_controller", tags = ["manual"], testonly = True)
     for source in ["tree", "direct"]:
         _debug(
             name = "debug_" + source,
@@ -89,7 +79,7 @@ def runtime_strip_test(name):
             source = "//tests/source_sdk:strip_debug.c",
             tags = ["manual"],
         )
-        stripped_runtime(name = "strip_" + source, controller = ":strip_controller", runtime = ":debug_" + source, tags = ["manual"], testonly = True)
+        stripped_runtime(name = "strip_" + source, runtime = ":debug_" + source, tags = ["manual"], testonly = True)
 
     # Compare against the very same exec-configured input the strip action read.
     native.filegroup(name = "strip_input", srcs = [":strip_tree"], output_group = "debug", tags = ["manual"], testonly = True)

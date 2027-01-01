@@ -3,9 +3,6 @@
 load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cpp_toolchain", "use_cc_toolchain")
 load("@rules_msbuild//msbuild:defs.bzl", "MSBuildRuntimeInfo")
 
-# buildifier: disable=bzl-visibility
-load("@rules_msbuild//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "controller_action", "controller_attrs")
-
 def _stripped_runtime(ctx):
     runtime = ctx.attr.runtime[MSBuildRuntimeInfo]
     cc_toolchain = find_cpp_toolchain(ctx)
@@ -17,15 +14,40 @@ def _stripped_runtime(ctx):
     source = direct.dotnet.dirname if direct else runtime.directory.path
     inputs = direct.files if direct else runtime.files
     args = ctx.actions.args()
-    args.add_all([source or ".", output, cc_toolchain.strip_executable], expand_directories = False)
-    args.add_all(direct.files if direct else [runtime.directory], expand_directories = False)
-    controller_action(
-        ctx,
-        inputs = [],
-        transitive = [inputs],
-        extra_tools = cc_toolchain.all_files.to_list(),
+    args.add_all(direct.files if direct else [runtime.directory])
+
+    # Bazel expands the trees. Inspect magic bytes because the muxer has no
+    # extension and a .dll may contain managed code or a native image.
+    ctx.actions.run_shell(
+        inputs = inputs,
+        tools = cc_toolchain.all_files,
         outputs = [output],
-        arguments = ["strip-runtime", args],
+        arguments = [source + "/" if source else "", output.path, cc_toolchain.strip_executable, args],
+        command = r"""set -eu
+export LC_ALL=C
+root=$1 out=$PWD/$2 strip=$3
+shift 3
+copies=()
+mkdir -p "$out"
+for file in "$@"; do
+    [[ "$file" == "$root"* ]] || exit 1
+    path=${file#"$root"}
+    if IFS= read -r -d '' -n 4 magic < "$file" && [[ "$magic" == $'\177ELF' ]]; then
+        dst=$out/$path
+        mkdir -p "${dst%/*}"
+        "$strip" --strip-debug -o "$dst" "$file"
+        chmod --reference="$file" "$dst"
+    else
+        copies+=("$path")
+    fi
+done
+if (( ${#copies[@]} )); then
+    cd "${root:-.}"
+    cp -L --parents --preserve=mode -t "$out" -- "${copies[@]}"
+fi
+""",
+        toolchain = "@bazel_tools//tools/cpp:toolchain_type",
+        execution_requirements = {"block-network": "1"},
         mnemonic = "SourceSdkStripRuntime",
     )
     return [DefaultInfo(files = depset([output])), OutputGroupInfo(debug = inputs), MSBuildRuntimeInfo(
@@ -40,8 +62,7 @@ def _stripped_runtime(ctx):
 
 stripped_runtime = rule(
     implementation = _stripped_runtime,
-    # This fixture runs on native Linux. Reuse the graph toolchain layout.
-    attrs = controller_attrs() | {"runtime": attr.label(providers = [MSBuildRuntimeInfo], cfg = "exec", mandatory = True)},
-    toolchains = use_cc_toolchain() + [NATIVE_TOOLS],
+    attrs = {"runtime": attr.label(providers = [MSBuildRuntimeInfo], cfg = "exec", mandatory = True)},
+    toolchains = use_cc_toolchain(),
     fragments = ["cpp"],
 )
