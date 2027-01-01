@@ -201,7 +201,7 @@ def layouts_tests(name, common):
     msbuild_graph_binary(name = "app", runtime_host = ":source_host", **app)
     analysis_test(name = name + "_launch", targets = {"host": ":source_host", "app": ":app"}, impl = _launch)
     msbuild_layout(name = "smoke_host_layout", paths = {path: path for path in ["dotnet", "host/fxr/mock", "shared/Microsoft.NETCore.App/mock"]}, tags = ["manual"])
-    msbuild_runtime(name = "smoke_host", layout = ":smoke_host_layout", entry_point = "dotnet", runtime_identifier = "linux-arm64", version = "11.0.0", data = ["payload.txt"], tags = ["manual"])
+    msbuild_runtime(name = "smoke_host", layout = ":smoke_host_layout", in_place_runfiles = True, entry_point = "dotnet", runtime_identifier = "linux-arm64", version = "11.0.0", data = ["payload.txt"], tags = ["manual"])
     msbuild_graph_test(name = "coverage_test", test_protocol = "mtp", test_coverage = "coverlet", **app)
     analysis_test(name = name + "_coverage", target = ":coverage_test", impl = _coverage, config_settings = FAKE_SDK_PLATFORM | {"//command_line_option:collect_code_coverage": True})
     msbuild_layout(name = "direct_host_layout", paths = {"dotnet": "dotnet"}, tags = ["manual"])
@@ -237,16 +237,24 @@ def layouts_tests(name, common):
         "//command_line_option:collect_code_coverage": True,
         "//command_line_option:instrument_test_targets": False,
     })
+    msbuild_runtime(name = "staged_host", layout = ":smoke_host_layout", entry_point = "dotnet", tags = ["manual"])
+    msbuild_graph_test(name = "staged_test_app", runtime_host = ":staged_host", **app)
+    analysis_test(name = name + "_staged_host", targets = {"host": ":staged_host", "app": ":staged_test_app"}, impl = lambda env, targets: _executable_launch(env, targets, direct_expected = False))
+    failure_cases(name, msbuild_runtime, dict(layout = ":smoke_host_layout", entry_point = "dotnet", in_place_runfiles = True, tags = ["manual"]), [
+        ("mixed_runfiles", {"runfiles_entry": "dotnet", "runfiles_files": [":sdk_files"]}, "in_place_runfiles cannot be combined"),
+        ("corerun_in_place", {"launch_mode": "corerun"}, "in_place_runfiles requires launch_mode"),
+        ("custom_in_place", {"entry_point": "host/dotnet"}, "in_place_runfiles requires launch_mode"),
+        ("missing_entry", {"entry_point": "dotnet.exe"}, "in_place_runfiles requires a complete static layout"),
+    ])
     for case, extra in [
         ("renamed", {"payload.txt": "host/fxr/renamed"}),
         ("tree", {":tree": "shared"}),
         ("duplicate", {"payload.txt": "dotnet"}),
     ]:
-        layout = "fallback_" + case
+        layout = "invalid_in_place_" + case
         msbuild_layout(name = layout, paths = {"dotnet": "dotnet"} | extra, tags = ["manual"])
-        msbuild_runtime(name = layout + "_host", layout = ":" + layout, entry_point = "dotnet", tags = ["manual"])
-        msbuild_graph_test(name = layout + "_test_app", runtime_host = ":" + layout + "_host", **app)
-        analysis_test(name = name + "_" + layout, targets = {"host": ":" + layout + "_host", "app": ":" + layout + "_test_app"}, impl = lambda env, targets: _executable_launch(env, targets, direct_expected = False))
+        msbuild_runtime(name = layout + "_host", layout = ":" + layout, entry_point = "dotnet", in_place_runfiles = True, tags = ["manual"])
+        failure_test(name + "_" + layout, ":" + layout + "_host", "in_place_runfiles requires")
     failure_cases(name + "_executable", msbuild_graph_test, dict(app, runtime_host = ":smoke_host"), [
         ("sharding", {"shard_count": 2}, "Executable tests do not yet support sharding"),
         ("diagnostics", {"test_diagnostics": True}, "test_diagnostics currently requires VSTest"),

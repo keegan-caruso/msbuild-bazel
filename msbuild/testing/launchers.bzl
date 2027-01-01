@@ -20,6 +20,7 @@ def _launchers(ctx):
     for mode in ["binary", "writable", "corerun", "conflict"]:
         name = "launch_" + mode
         runtime = MSBuildRuntimeInfo(
+            runfiles_host = None,
             directory = host,
             entry_point = "host",
             launch_mode = "corerun" if mode == "corerun" else "dotnet",

@@ -23,7 +23,7 @@ def resolve_host_inputs(host):
     Returns:
         Struct with direct (or None), input File, and transitive files depset.
     """
-    direct = getattr(host, "runfiles_host", None)
+    direct = host.runfiles_host
     return struct(
         direct = direct,
         input = direct.dotnet if direct else host.directory,

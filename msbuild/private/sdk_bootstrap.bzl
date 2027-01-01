@@ -229,7 +229,7 @@ def windows_launcher_runtime(ctx, host):
     # The PE must start before managed code can read a runfiles manifest.
     # Share one physical runtime and helper per target SDK across all launchers.
     tc = ctx.toolchains[TOOLCHAIN]
-    if not getattr(host, "runfiles_host", None) or tc.sdk_version != host.product.sdk_version:
+    if not host.runfiles_host or tc.sdk_version != host.product.sdk_version:
         return None
     root = sdk_prefix(host.runfiles_host.dotnet)
     rid = host.runtime_identifier
