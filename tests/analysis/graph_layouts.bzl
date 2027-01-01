@@ -384,6 +384,10 @@ def layouts_tests(name, common):
         ("unsafe_combined_layout", {"projects": {"App.csproj|net10.0": "."}}, "Graph layout requires safe workspace-relative outputs"),
     ])
     failure_cases(name, msbuild_graph_test, app, [
+        ("corerun_adapter_missing", {"runtime_host": ":source_host", "test_protocol": "mtp"}, "MTP with corerun requires an explicit dotnet adapter_host"),
+        ("corerun_adapter_invalid", {"runtime_host": ":source_host", "test_protocol": "mtp", "adapter_host": ":source_host"}, "adapter_host must be a dotnet runtime host"),
+        ("corerun_vstest", {"runtime_host": ":source_host", "test_protocol": "vstest", "test_runner": {":package": "Runner.dll"}}, "VSTest requires a dotnet runtime host"),
+        ("adapter_executable", {"adapter_host": ":smoke_host"}, "adapter_host requires the mtp or vstest test protocol"),
         ("coverage_executable", {"test_coverage": "coverlet"}, "test_coverage requires the mtp or vstest test protocol"),
         ("coverage_collector_protocol", {"test_protocol": "mtp", "test_coverage": "coverlet", "test_coverage_collector": {":package": "Runner.dll"}}, "test_coverage_collector requires VSTest Coverlet coverage"),
         ("runner_missing", {"test_protocol": "vstest"}, "VSTest requires test_runner"),

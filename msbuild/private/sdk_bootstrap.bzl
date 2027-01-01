@@ -218,11 +218,21 @@ sdk_runtime = rule(
     },
 )
 
-def _windows_launcher_runtime(ctx, host):
+def windows_launcher_runtime(ctx, host):
+    """Prepare the PE runtime from a full target SDK when the template is available.
+
+    Args:
+        ctx: Toolchain or launcher rule context.
+        host: Target SDK runtime provider.
+
+    Returns:
+        Template and launcher directory, or None when the SDK cannot host the PE.
+    """
+
     # The PE must start before managed code can read a runfiles manifest.
     # Share one physical runtime and helper per target SDK across all launchers.
     tc = ctx.toolchains[TOOLCHAIN]
-    if tc == None or tc.sdk_version != host.product.sdk_version:
+    if not getattr(host, "runfiles_host", None) or tc.sdk_version != host.product.sdk_version:
         return None
     root = sdk_prefix(host.runfiles_host.dotnet)
     rid = host.runtime_identifier
@@ -258,14 +268,14 @@ def _windows_launcher_runtime(ctx, host):
     args.add_all(selected, map_each = entry, allow_closure = True)
     output = ctx.actions.declare_directory(ctx.label.name + ".launcher")
     compose_layout(ctx, output, args, files + selected, [], "MSBuildWindowsLauncherRuntime")
-    return struct(template = apphost, template_path = root + template, directory = output)
+    return struct(template = apphost, template_path = root + template, directory = output, runtime_identifier = rid)
 
 def _runtime_toolchain(ctx):
     sdk_host = ctx.attr.sdk_host[MSBuildRuntimeInfo] if ctx.attr.sdk_host else None
     return [platform_common.ToolchainInfo(
         runtime = ctx.attr.runtime[MSBuildRuntimeInfo],
         sdk_host = sdk_host,
-        windows_launcher = _windows_launcher_runtime(ctx, sdk_host) if sdk_host and sdk_host.runtime_identifier.startswith("win-") else None,
+        windows_launcher = windows_launcher_runtime(ctx, sdk_host) if sdk_host and sdk_host.runtime_identifier.startswith("win-") else None,
     )]
 
 sdk_runtime_toolchain = rule(

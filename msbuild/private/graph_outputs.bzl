@@ -181,36 +181,67 @@ _RUNTIME_ATTRS = {
     "project": attr.string(),
     "framework": attr.string(),
     "assembly": attr.string(),
-    "runtime_host": attr.label(providers = [MSBuildRuntimeInfo]),
     "data_paths": attr.label_keyed_string_dict(allow_files = True),
 } | _shell_launcher_attrs()
 
-msbuild_graph_binary = rule(
-    implementation = _runtime,
-    attrs = _RUNTIME_ATTRS,
-    executable = True,
-    toolchains = ARTIFACT_TOOLCHAINS + LAUNCH_TOOLCHAINS,
-)
+_CUSTOM_ATTRS = {
+    "runtime_host": attr.label(providers = [MSBuildRuntimeInfo], mandatory = True),
+    "pe_toolchain": attr.label(providers = [platform_common.ToolchainInfo]),
+}
 
-def graph_test_rule(extra_attrs = {}, **options):
+def _launcher_rule(*, test, custom_host, extra_attrs = {}, **options):
+    attrs = _RUNTIME_ATTRS | extra_attrs
+    if custom_host:
+        attrs.update(_CUSTOM_ATTRS)
+    if test:
+        attrs.update(_TEST_OPTIONS_ATTRS)
+    return rule(
+        implementation = _test if test else _runtime,
+        attrs = attrs,
+        toolchains = ARTIFACT_TOOLCHAINS if custom_host else LAUNCH_TOOLCHAINS,
+        executable = True,
+        test = test,
+        **options,
+    )
+
+def graph_test_rule(extra_attrs = {}, custom_host = False, **options):
     """Create the graph test rule, optionally with a producer transition.
 
     Args:
         extra_attrs: Additional configuration attributes.
+        custom_host: Require an explicit runtime_host instead of a runtime toolchain.
         **options: Additional rule declaration parameters.
 
     Returns:
         A graph test rule.
     """
-    return rule(
-        implementation = _test,
-        attrs = _RUNTIME_ATTRS | extra_attrs | _TEST_OPTIONS_ATTRS,
-        toolchains = ARTIFACT_TOOLCHAINS + LAUNCH_TOOLCHAINS,
-        test = True,
-        **options,
-    )
+    return _launcher_rule(test = True, custom_host = custom_host, extra_attrs = extra_attrs, **options)
 
-msbuild_graph_test = graph_test_rule()
+_toolchain_binary = _launcher_rule(test = False, custom_host = False)
+_toolchain_test = graph_test_rule()
+_host_binary = _launcher_rule(test = False, custom_host = True)
+_host_test = graph_test_rule(custom_host = True)
+
+def _launcher(name, test, native_runfiles, kwargs):
+    if kwargs.get("runtime_host") == None:
+        kwargs.pop("runtime_host", None)
+        launcher = _toolchain_test if test else _toolchain_binary
+    else:
+        launcher = _host_test if test else _host_binary
+        if kwargs.get("adapter_host") == None or type(kwargs.get("adapter_host")) == "select":
+            kwargs["pe_toolchain"] = select({
+                "@platforms//os:windows": Label("//msbuild:pe_toolchain"),
+                "//conditions:default": None,
+            })
+    launcher(name = name, infer_runfiles = native_runfiles == None, native_runfiles = native_runfiles, **kwargs)
+
+def msbuild_graph_binary(name, native_runfiles = None, **kwargs):
+    """Launch a graph application, automatically using qualified read-only runfiles."""
+    _launcher(name, False, native_runfiles, kwargs)
+
+def msbuild_graph_test(name, native_runfiles = None, **kwargs):
+    """Run a graph test, automatically using qualified read-only runfiles."""
+    _launcher(name, True, native_runfiles, kwargs)
 
 def _layout(ctx):
     graph = ctx.attr.graph[MSBuildGraphInfo]

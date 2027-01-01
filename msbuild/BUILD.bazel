@@ -1,3 +1,4 @@
+load("//msbuild/private:artifact_tools.bzl", "pe_toolchain")
 load(
     "//msbuild/private:defaults.bzl",
     "graph_options",
@@ -11,6 +12,12 @@ package(default_visibility = ["//visibility:public"])
 toolchain_type(name = "toolchain_type")
 
 toolchain_type(name = "runtime_toolchain_type")
+
+pe_toolchain(
+    name = "pe_toolchain",
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:windows"],
+)
 
 toolchain_type(name = "apphost_toolchain_type")
 
