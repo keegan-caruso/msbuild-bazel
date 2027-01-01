@@ -187,23 +187,22 @@ func bridge(client net.Conn, path string) {
 	}
 	<-done
 }
-func proxy(dir string) error {
+func proxy(dir string, ports []string) error {
 	var listeners []net.Listener
 	defer func() {
 		for _, l := range listeners {
 			l.Close()
 		}
 	}()
-	for _, port := range []string{"50051", "50061"} {
+	for _, port := range ports {
 		l, e := net.Listen("tcp4", "127.0.0.1:"+port)
 		if e != nil {
 			return e
 		}
 		listeners = append(listeners, l)
 	}
-	failures := make(chan error, 2)
+	failures := make(chan error, len(ports))
 	for i, l := range listeners {
-		port := []string{"50051", "50061"}[i]
 		go func(l net.Listener, port string) {
 			for {
 				c, e := l.Accept()
@@ -213,15 +212,15 @@ func proxy(dir string) error {
 				}
 				go bridge(c, filepath.Join(dir, port))
 			}
-		}(l, port)
+		}(l, ports[i])
 	}
 	return <-failures
 }
-func ready() error {
+func ready(ports []string) error {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		ok := true
-		for _, port := range []string{"50051", "50061"} {
+		for _, port := range ports {
 			c, e := net.DialTimeout("tcp4", "127.0.0.1:"+port, 100*time.Millisecond)
 			if e != nil {
 				ok = false
@@ -289,13 +288,19 @@ func run(args []string, r io.Reader, w io.Writer) error {
 		return fmt.Errorf("expected proxy, ready, peer, grants, state or auth-url")
 	}
 	switch args[0] {
-	case "proxy":
-		if len(args) != 2 {
-			return fmt.Errorf("expected socket directory")
+	case "proxy", "ready":
+		ports := []string{"50051", "50061"}
+		if args[len(args)-1] == "--host-cas" {
+			ports = append(ports, "50052")
+			args = args[:len(args)-1]
 		}
-		return proxy(args[1])
-	case "ready":
-		return ready()
+		if args[0] == "ready" && len(args) == 1 {
+			return ready(ports)
+		}
+		if args[0] == "proxy" && len(args) == 2 {
+			return proxy(args[1], ports)
+		}
+		return fmt.Errorf("expected proxy <directory> or ready, optionally followed by --host-cas")
 	case "grants":
 		return grants(r, args[1:], w)
 	case "state", "auth-url", "peer":
