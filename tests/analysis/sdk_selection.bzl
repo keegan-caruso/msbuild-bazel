@@ -1,7 +1,7 @@
 """SDK policy and source declaration checks independent of repository fetching."""
 
 load("@rules_testing//lib:unit_test.bzl", "unit_test")
-load("//msbuild/testing:internal.bzl", "global_json_sdk", "select_sdk_version", "standalone_source")
+load("//msbuild/testing:internal.bzl", "global_json_sdk", "select_sdk_version", "standalone_source", "validate_sdk_tag")
 load(":helpers.bzl", "failure_test")
 
 def _select(contents, version = "10.0.400"):
@@ -27,6 +27,8 @@ def _validate(ctx):
     if ctx.attr.settings:
         _select(ctx.attr.settings)
     else:
+        if not ctx.attr.runtime_only:
+            validate_sdk_tag(ctx.attr)
         standalone_source(ctx.attr, ctx.attr.runtime_only)
     return []
 
@@ -38,6 +40,11 @@ _declaration = rule(
         "version": attr.string(),
         "platforms": attr.string_list(default = ["linux-arm64"]),
         "kind": attr.string(),
+        "global_json": attr.label(),
+        "releases_json": attr.label(),
+        "metadata_urls": attr.string_list(),
+        "source": attr.bool(default = True),
+        "runtime": attr.string(default = "bundled"),
         "components": attr.bool(),
         "split_fsharp": attr.bool(),
     },
@@ -65,6 +72,13 @@ def sdk_selection_tests(name):
     sdk = "dotnet.sdk for source builds supports only"
     runtime = "dotnet.runtime(source = True) supports only"
     for case, version, attrs, message in [
+        ("sdk_missing", "", {}, "Specify exactly one"),
+        ("sdk_multiple", "11.0.101", {"global_json": ":sdk_files"}, "Specify exactly one"),
+        ("sdk_components", "11.0.101", {"source": False, "components": True}, "require source = True"),
+        ("sdk_metadata", "11.0.101", {"metadata_urls": ["file://unused"]}, "Remove metadata_urls"),
+        ("sdk_source_manifest", "11.0.101", {"releases_json": ":sdk_files"}, "cannot be combined"),
+        ("sdk_standalone_manifest", "11.0.101", {"source": False, "runtime": "standalone", "releases_json": ":sdk_files"}, "cannot be combined"),
+        ("sdk_manifest_urls", "11.0.101", {"source": False, "metadata_urls": ["file://unused"], "releases_json": ":sdk_files"}, "cannot be combined"),
         ("sdk_old", "10.0.100", {}, sdk),
         ("sdk_patch", "11.0.100", {}, sdk),
         ("sdk_platform", "11.0.101", {"platforms": ["linux-x64", "linux-arm64"]}, sdk),

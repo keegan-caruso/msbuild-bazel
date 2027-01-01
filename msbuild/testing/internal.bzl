@@ -10,7 +10,7 @@ load("//msbuild/private:sdk_bootstrap.bzl", _bootstrap_project = "bootstrap_proj
 load("//msbuild/private:sdk_components.bzl", _sdk_components = "sdk_components", _sdk_components_for_target = "sdk_components_for_target", _sdk_components_target = "sdk_components_target")
 load("//msbuild/private:sdk_identity.bzl", _RunnerSdkInfo = "RunnerSdkInfo")
 load("//msbuild/private:sdk_layout_files.bzl", _MSBuildSdkLayoutInfo = "MSBuildSdkLayoutInfo", _sdk_apphost = "sdk_apphost", _sdk_declared_layout = "sdk_declared_layout", _sdk_file_layout = "sdk_file_layout", _sdk_files = "sdk_files", _sdk_layout_info = "sdk_layout_info")
-load("//msbuild/private:sdk_metadata.bzl", _select_sdk_version = "select_sdk_version", _standalone_source = "standalone_source")
+load("//msbuild/private:sdk_metadata.bzl", _select_sdk_version = "select_sdk_version", _standalone_source = "standalone_source", _validate_sdk_tag = "validate_sdk_tag")
 load("//msbuild/private:sdk_repositories.bzl", _sdk_archive = "sdk_archive")
 load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN", _shell_launcher_attrs = "shell_launcher_attrs")
 
@@ -39,5 +39,6 @@ sdk_runtime = _sdk_runtime
 sdk_runtime_toolchain = _sdk_runtime_toolchain
 select_sdk_version = _select_sdk_version
 standalone_source = _standalone_source
+validate_sdk_tag = _validate_sdk_tag
 shell_launcher_attrs = _shell_launcher_attrs
 workspace_selection_args = _workspace_selection_args

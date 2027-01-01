@@ -2,6 +2,24 @@
 
 load(":sdk_repositories.bzl", "SDK_PLATFORMS")
 
+def validate_sdk_tag(sdk):
+    """Reject conflicting dotnet.sdk attributes before any metadata I/O.
+
+    Args:
+        sdk: Module extension SDK tag.
+    """
+    if bool(sdk.version) == bool(sdk.global_json):
+        fail("Specify exactly one of sdk.version or sdk.global_json")
+    if not sdk.source and (sdk.components or sdk.split_fsharp):
+        fail("components and split_fsharp require source = True")
+    if sdk.split_fsharp and not sdk.components:
+        fail("split_fsharp requires components = True")
+    source_build = sdk.source or sdk.runtime == "standalone"
+    if sdk.releases_json and (source_build or sdk.metadata_urls):
+        fail("releases_json selects a pinned, downloaded SDK and cannot be combined with source, standalone runtime or metadata_urls")
+    if source_build and sdk.metadata_urls:
+        fail("Source builds use pinned inputs. Remove metadata_urls or use the downloaded SDK.")
+
 def standalone_source(tag, runtime_only):
     """Validate a source tag before declaring its repositories.
 
@@ -23,8 +41,6 @@ def standalone_source(tag, runtime_only):
     kind = "runtime(source = True)" if runtime_only else "sdk for source builds"
     if tag.version != version or not valid_platform:
         fail('dotnet.%s supports only version %s with platforms = ["linux-arm64"] or ["linux-x64"]' % (kind, version))
-    if not runtime_only and tag.split_fsharp and not tag.components:
-        fail("split_fsharp requires components = True")
     return False
 
 def sdk_version(value):
