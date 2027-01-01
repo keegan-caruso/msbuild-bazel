@@ -120,6 +120,7 @@ def _runtime_layout(ctx):
         transitive = [layout.runtime],
         outputs = [root],
         arguments = ["source-runtime-layout", root.path, ctx.attr.revision] + [layout.runtime_roots[name].path for name in names],
+        execution_requirements = {"block-network": "1"},
         mnemonic = "SourceRuntimeLayout",
         progress_message = "Staging the .NET and ASP.NET Core 11.0.1 runtimes",
     )
