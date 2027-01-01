@@ -5,13 +5,13 @@ using System.Text.RegularExpressions;
 
 internal static partial class Preparation
 {
-    static void Worker(string temp, params string[] args)
+    static void Worker(string temp, string[] args, string scratchKey = "")
     {
         try
         {
             var relative = args.Select(arg => IsPathRooted(arg) ? GetRelativePath(temp, arg) : arg);
             Run("/bin/bash", [Combine(Root, "msbuild/source_native/build.sh"), .. relative], cwd: temp,
-                environment: new() { ["TMPDIR"] = temp, ["TEST_WORKER_SECRET"] = "hidden" });
+                environment: new() { ["TMPDIR"] = temp, ["RULES_MSBUILD_SDK_SCRATCH"] = scratchKey, ["TEST_WORKER_SECRET"] = "hidden" });
         }
         catch (InvalidOperationException error) { throw new InvalidDataException(error.Message, error); }
     }
@@ -25,7 +25,7 @@ internal static partial class Preparation
         File.WriteAllText(pin, Digest(manifest) + "\n");
         string sources = Combine(root, "source.tar"), script = Combine(root, "worker.sh");
         string report = Combine(output, "runtime.tar"), product = Combine(output, "fixture");
-        void Build() => Worker(output, pin, manifest, sources, report, "runtime", script, product);
+        void Build() => Worker(output, [pin, manifest, sources, report, "runtime", script, product]);
         using (var writer = Uncompressed(sources))
             AddText(writer, "input", "worker fixture");
         File.WriteAllText(script, """
@@ -63,15 +63,16 @@ internal static partial class Preparation
             AddText(writer, "build-native.sh", """
                 set -euo pipefail
                 test "$TMPDIR" -ef "$PWD/../.tmp"
-                test "${PWD##*/rules-msbuild-vmr/}" = source
                 echo "progress" > "$RULES_MSBUILD_SDK_PROGRESS"
                 test -w "$TMPDIR"
                 mkdir -p result/sdk
+                basename "${PWD%/source}" > result/sdk/location
                 cp .dotnet/fixture result/sdk/product
                 if test -n "${RULES_MSBUILD_SDK_STAGE:-}"; then
                     source "$RULES_MSBUILD_SDK_STAGE"
                 else
                     test -z "${RULES_MSBUILD_SDK_INPUTS:-}"
+                    sleep 0.5 # Keep the first full build active while its duplicate starts.
                 fi
                 tar -cf result.tar -C result sdk
                 """);
@@ -84,26 +85,32 @@ internal static partial class Preparation
             Directory.CreateDirectory(Combine(root, name));
             File.WriteAllText(Combine(root, name, "member"), name);
         }
-        foreach (bool staged in new[] { false, true })
+        void Build(string label, bool staged)
         {
-            var output = Directory.CreateDirectory(Combine(root, staged ? "assembled" : "full")).FullName;
+            var output = Directory.CreateDirectory(Combine(root, label)).FullName;
             string[] stages = staged
                 ? ["--stage", stage, "--input", Combine(root, "runtime"), "--input", Combine(root, "compiler")]
                 : [];
             var report = Combine(output, "report.tar");
             var product = Directory.CreateDirectory(Combine(output, "sdk")).FullName;
-            void Build() => Worker(root, [pin, manifest, sources, report, "sdk", bootstrap, .. stages, product]);
-            var scratch = Directory.CreateDirectory(Combine(root, "rules-msbuild-vmr"));
-            var marker = Combine(scratch.FullName, "other-build");
-            File.WriteAllText(marker, "busy");
-            Reject(Build, "rules-msbuild-vmr");
-            Require(File.ReadAllText(marker) == "busy", "SDK worker altered another build");
-            scratch.Delete(true);
-            Build();
-            Require(!Directory.Exists(scratch.FullName) && !File.Exists(Combine(output, "repositories.log")), "SDK scratch was not cleaned");
+            var key = staged ? "compiler" : "vmr";
+            Worker(root, [pin, manifest, sources, report, "sdk", bootstrap, .. stages, product], key);
+            Require(File.ReadAllText(Combine(product, "location")).TrimEnd() == "rules-msbuild-" + key,
+                "Unexpected SDK scratch directory");
+            Require(!File.Exists(Combine(output, "repositories.log")), "SDK progress was not cleaned");
             Require(File.ReadAllText(Combine(output, "sdk/product")) == (staged ? "bootstrapruntimecompiler" : "bootstrap")
                 && File.Exists(report) && !Directory.Exists(Combine(output, "native-scratch")), "SDK worker handoff or cleanup failed");
         }
+        var other = Directory.CreateDirectory(Combine(root, "rules-msbuild-vmr"));
+        var marker = Combine(other.FullName, "other-build");
+        File.WriteAllText(marker, "busy");
+        Build("staged", true);
+        Reject(() => Build("stale", false), "Cannot claim native scratch directory");
+        Require(File.ReadAllText(marker) == "busy", "SDK worker altered another build");
+        other.Delete(true);
+
+        Parallel.Invoke(() => Build("full", false), () => Build("duplicate", false));
+        Require(!Directory.EnumerateDirectories(root, "rules-msbuild-*").Any(), "SDK scratch was not cleaned");
         Require(File.ReadAllText(Combine(root, "runtime/member")) == "runtime", "SDK cleanup changed a component input");
     }
 

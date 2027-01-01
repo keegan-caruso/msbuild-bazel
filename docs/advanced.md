@@ -6,7 +6,7 @@ Register the execution platform matching your [Debian 13 worker image](support.m
 
 ### Source-built .NET 11 SDK
 
-Source-build platforms request `rules-msbuild-worker=source_build_worker_v2`, `cpu_count=1`, and a private disk-backed `/tmp` (builds under `/tmp/rules-msbuild-vmr` for deterministic paths; see [NativeLink worker setup](../infra/azure/rbe/README.md#run-sdk-workers)). Choose one RID per declaration (`linux-x64` or `linux-arm64`):
+Source-build platforms request `rules-msbuild-worker=source_build_worker_v2`, `cpu_count=1`, and a private disk-backed `/tmp`. Independent stages use distinct stable directories. Actions sharing an embedded path wait for its current owner. See [NativeLink worker setup](../infra/azure/rbe/README.md#run-sdk-workers). Choose one RID per declaration (`linux-x64` or `linux-arm64`):
 
 ```starlark
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")

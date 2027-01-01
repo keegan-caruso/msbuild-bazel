@@ -32,6 +32,7 @@ filegroup(
         "native_recipe.json",
         "source_repository.bzl",
         "//msbuild/source_native:build.sh",
+        "//msbuild/source_native:scratch.sh",
     ],
     visibility = [
         "//tests/integration:__pkg__",
