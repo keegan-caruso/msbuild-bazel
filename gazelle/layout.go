@@ -123,8 +123,7 @@ func (w *workspace) recordKept(pkg string, r *rule.Rule) {
 		return
 	}
 	if c := r.AttrString("contract"); pkg != "" && c != "" && (r.ShouldKeep() || kept(r, "contract")) {
-		name := r.Name() + "_contract"
-		if c != ":"+name && c != name && c != "//"+pkg+":"+name {
+		if !scopedContract(pkg, r) {
 			w.contracts[pkg+":"+r.Name()] = c
 		}
 	}
@@ -218,7 +217,8 @@ func mergeExports(result *language.GenerateResult, f *rule.File, files []string,
 				dynamic = true
 				continue
 			}
-			if len(r.Args()) == 1 && slices.Contains(r.Comments(), marker) && !r.ShouldKeep() && !rule.ShouldKeep(list) {
+			// Treat user-specified visibility and licenses as handwritten exports.
+			if len(r.Args()) == 1 && len(r.AttrKeys()) == 0 && slices.Contains(r.Comments(), marker) && !r.ShouldKeep() && !rule.ShouldKeep(list) {
 				if generated != nil {
 					return fmt.Errorf("multiple generated exports_files in %s", f.Path)
 				}
