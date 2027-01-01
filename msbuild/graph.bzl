@@ -70,8 +70,7 @@ def _restore_outputs(ctx, shared):
     prefix = ctx.label.name + ".restore/"
     inputs = ctx.attr.project_packages
     if shared:
-        # A plain SDK Restore has no package marker. Each project's obj tree
-        # can be consumed independently when the directories do not overlap.
+        # Consume each project's obj tree independently when directories do not overlap.
         inputs = {project: [] for project in ctx.attr.project_inputs}
         folders = {project.rpartition("/")[0]: True for project in inputs}
         if not inputs or "" in folders or len(folders) != len(inputs):
@@ -568,6 +567,11 @@ def _restore_action(ctx, policy = "explicit"):
         return [DefaultInfo(), _MSBuildGraphRestoreInfo(restore_mode = "inline", directory = None, contract = base_contract, runner = action.runner[0], sdk = action.tc.sdk, sdk_identity = action.tc.sdk_identity)]
     return [DefaultInfo(files = depset(action.layout.outputs)), OutputGroupInfo(runner = depset(action.runner)), _MSBuildGraphRestoreInfo(restore_mode = action.plan.restore_mode, directory = action.layout.output, scope = action.plan.scope, contract = base_contract, runner = action.runner[0], sdk = action.tc.sdk, sdk_identity = action.tc.sdk_identity)]
 
+def _prepared_build_action(ctx):
+    if not ctx.attr.restore_input or ctx.attr.restore_input[_MSBuildGraphRestoreInfo].restore_mode != "prepared":
+        fail("An explicit restore label requires a prepared Restore producer")
+    return _build_action(ctx)
+
 def _build_action(ctx):
     action = _register_graph(ctx, prepare = False)
     layout = action.layout
@@ -650,11 +654,15 @@ _RESTORE_ATTRS = {
     "restore_partition": attr.string(),
 }
 
-_msbuild_graph = rule(
-    implementation = _build_action,
-    attrs = _COMMON_GRAPH_ATTRS | _BUILD_ATTRS,
-    toolchains = [_TOOLCHAIN, config_common.toolchain_type(_APPHOST_TOOLCHAIN, mandatory = False)] + EXECUTION_TOOLCHAINS,
-)
+def _build_rule(implementation):
+    return rule(
+        implementation = implementation,
+        attrs = _COMMON_GRAPH_ATTRS | _BUILD_ATTRS,
+        toolchains = [_TOOLCHAIN, config_common.toolchain_type(_APPHOST_TOOLCHAIN, mandatory = False)] + EXECUTION_TOOLCHAINS,
+    )
+
+_msbuild_graph = _build_rule(_build_action)
+_prepared_graph = _build_rule(_prepared_build_action)
 
 def _restore_rule(implementation):
     return rule(
@@ -728,13 +736,13 @@ def _manual_attrs(attrs):
 def _restore_attrs(attrs):
     return _manual_attrs({key: value for key, value in attrs.items() if key not in _BUILD_ATTRS})
 
-def _whole_graph(name, attrs, output_layouts, declare, restore_compile_inputs = []):
+def _whole_graph(name, attrs, output_layouts, declare, restore_compile_inputs = [], build = _msbuild_graph):
     attrs["select_output_layouts"] = output_layouts != None
     attrs["output_layouts"] = output_layouts if output_layouts != None else []
     attrs["srcs_from_contract"] = "srcs" not in attrs
     if declare:
         _declare_cached_restore(name, attrs, restore_compile_inputs, declare)
-    _msbuild_graph(name = name, **attrs)
+    build(name = name, **attrs)
 
 def _declare_cached_restore(name, attrs, restore_compile_inputs, declare, project_packages = {}):
     restore_attrs = _restore_attrs(attrs)
@@ -865,9 +873,12 @@ def msbuild_graph_generated(name, partitions = None, automatic_partitions = None
             kwargs["project_roots"] = [labels[path] for path in entries if path in labels]
             if contract_json:
                 kwargs["contract_json"] = contract_json
+        build = _msbuild_graph
         if "restore" in kwargs:
             kwargs["restore_input"] = kwargs.pop("restore")
-        _whole_graph(name, kwargs, output_layouts, declare, restore_compile_inputs)
+            if prepared_restore == None and kwargs["restore_input"] != None:
+                build = _prepared_graph
+        _whole_graph(name, kwargs, output_layouts, declare, restore_compile_inputs, build)
         return
 
     if output_layouts != None:

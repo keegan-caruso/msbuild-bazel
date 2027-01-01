@@ -57,7 +57,7 @@ def _project_contract(name, contract):
     )
     return ":" + name + "_contract"
 
-def _project(name, project, framework, output_type, expose, *, frameworks = None, contract = None, srcs = [], shared_srcs = [], deps = [], assembly_name = None, output_path = None, **kwargs):
+def _project(name, project, framework, output_type, expose, *, frameworks = None, contract = None, cache_restore = None, srcs = [], shared_srcs = [], deps = [], assembly_name = None, output_path = None, **kwargs):
     require_static(project = project, srcs = srcs, deps = deps, output_type = output_type)
     if frameworks != None:
         require_static(frameworks = frameworks, framework = framework)
@@ -92,6 +92,7 @@ def _project(name, project, framework, output_type, expose, *, frameworks = None
     msbuild_graph(
         name = name + "_graph",
         contract = _project_contract(name, contract),
+        cache_restore = cache_restore,
         group = ":" + name + "_group",
         external_projects = [dep.same_package_label(dep.name + "_graph") for dep in references],
         split_outputs = True,
@@ -110,7 +111,7 @@ def msbuild_library(name, project, framework = None, *, frameworks = None, **kwa
         framework: Single target framework or exposed framework when frameworks is set.
         frameworks: All target frameworks. Exposes the first by default.
         **kwargs: srcs, shared_srcs, deps (direct project labels), contract (default :contract at the root,
-            a private contract per project in subpackages),
+            a private contract per project in subpackages), cache_restore (graph Restore override),
             assembly_name, output_path and layout attributes.
     """
     _project(name, project, framework, "Library", msbuild_graph_layout, frameworks = frameworks, **kwargs)
