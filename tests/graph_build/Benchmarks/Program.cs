@@ -14,20 +14,34 @@ internal sealed partial class Qualification : BazelRunner
     {
         Environment.SetEnvironmentVariable("DOTNET_ROOT", Sdk);
         Environment.SetEnvironmentVariable("DOTNET_HOST_PATH", Dotnet);
+        if (args is ["--measurement-child", var mode])
+        {
+            if (mode == "sleep") Thread.Sleep(10000);
+            Console.WriteLine("failed");
+            return 7;
+        }
         if (args is ["--measure", var output, var executable, .. var arguments])
             return MeasureChild(output, executable, arguments);
-        if (args is ["runtime" or "avalonia", ..])
+        if (args is ["runtime", ..])
         {
-            bool runtime = args[0] == "runtime";
-            string[] adapter = runtime
-                ? [Combine(Rules, "scripts/managed.sh"), "tests/graph_build/upstream/Qualification/Qualification.csproj", "benchmark"]
-                : [Combine(Here, "upstream/avalonia_worker.py")];
-            return Process.Run(runtime ? "bash" : Python, adapter.Concat(args.Skip(1))).ExitCode;
+            string[] adapter = [Combine(Rules, "scripts/managed.sh"), "tests/graph_build/upstream/Qualification/Qualification.csproj", "benchmark"];
+            return Process.Run("bash", adapter.Concat(args.Skip(1))).ExitCode;
         }
         var suite = new Qualification();
         var options = new Options(args.Skip(1).ToArray());
         switch (args.FirstOrDefault())
         {
+            case "avalonia": suite.Avalonia(options); break;
+            case "sustained": suite.Sustained(options); break;
+            case "snapshot":
+                var paths = options.Paths(2);
+                suite.Snapshot(paths[0], paths[1]);
+                break;
+            case "summarize":
+                int runs = options.Positive("runs") ?? throw new ArgumentException("Missing --runs");
+                int units = options.Positive("units") ?? throw new ArgumentException("Missing --units");
+                Print(Summarize(options.Paths(1)[0], runs, units));
+                break;
             case "synthetic-fixture":
                 int count = options.Positive("projects") ?? 8;
                 SyntheticFixture(options.Paths(1)[0], count);
@@ -46,7 +60,7 @@ internal sealed partial class Qualification : BazelRunner
             case "verify-sdk": suite.VerifySdk(options); break;
             case "verify-packages": suite.VerifyPackages(options); break;
             case "self-test" when args.Length == 1: suite.SelfTest(); break;
-            default: throw new ArgumentException("Expected runtime, avalonia, synthetic, synthetic-fixture, synthetic-edits, qualification, lanes, edits, publish, locked, incremental, partitions, sdk, recovery, verify-sdk, verify-packages or self-test. See benchmarks/README.md.");
+            default: throw new ArgumentException("Expected runtime, avalonia, sustained, snapshot, summarize, synthetic, synthetic-fixture, synthetic-edits, qualification, lanes, edits, publish, locked, incremental, partitions, sdk, recovery, verify-sdk, verify-packages or self-test. See benchmarks/README.md.");
         }
         return 0;
     }
