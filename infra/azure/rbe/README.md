@@ -22,7 +22,35 @@ while ./sdk-worker.sh rules_msbuild-debian13-dev:arm64 /usr/local/bin/nativelink
 done
 ```
 
-Each iteration runs one action in a fresh networkless container (via [rbe-helper](helper/main.go), after both loopback ports become ready). Pass `--remote_timeout=7200` to Bazel. Retire an idle worker by stopping the supervisor and running `docker stop rules-msbuild-sdk` (never restart a used container).
+Each iteration runs one action in a fresh networkless container (via [rbe-helper](helper/main.go), after the configured loopback ports become ready). Pass `--remote_timeout=7200` to Bazel. Retire an idle worker by stopping the supervisor and running `docker stop rules-msbuild-sdk` (never restart a used container).
+
+### Optional host CAS
+
+Run [host-cas.sh](host-cas.sh) once per dedicated Linux host under a separate
+supervisor as UID 1000. It requires Bash 5, `flock`, `jq`, `curl`,
+`systemd-socket-activate` and `/usr/lib/systemd/systemd-socket-proxyd`. Keep
+the socket directory private to UID 1000, with the existing central forwards
+active. Reserve loopback ports 50052 and 50053 and a separate cache directory.
+
+```bash
+./host-cas.sh /usr/local/bin/nativelink /home/builder/links /home/builder/host-cas
+```
+
+Wait for `Host CAS ready`, then set `SDK_HOST_CAS=1` on the worker supervisor
+above. Only CAS requests use the new `50052` socket. The scheduler and action
+cache stay central. A missing or unreachable local service fails worker startup.
+Omit the variable to use the direct path. Containers keep their own writable
+files and never mount the host store.
+
+The fourth argument sets the eviction limit in bytes (default 32 GiB).
+Set `SDK_HOST_CAS_ZSTD=true` on the host service for upstream compression.
+Stop workers before sending SIGTERM to the service. Restart with the same
+directory to reuse content. After an unclean stop, check for a running
+service before removing a stale `50052` socket.
+
+On an idle host with `grpcurl` 1.9.3, run
+`./test/host-cas.sh /usr/local/bin/nativelink` to exercise both bridges,
+worker configuration, duplicate startup, shutdown and restart without Docker.
 
 ## Preview and deploy
 
