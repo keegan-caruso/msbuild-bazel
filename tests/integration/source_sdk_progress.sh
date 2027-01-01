@@ -11,6 +11,21 @@ assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" 
     cd "$scratch/observer"
     echo 'module(name = "observer")' > MODULE.bazel
     cp "$sdk/build-native.sh" .
+    # MSBuild can omit the diagnostic code. Keep that error in the summary
+    # even when the tail contains only the parent project's failure.
+    (
+        source ./build-native.sh
+        fail_build() {
+            echo 'XliffTasks.targets(99,5): error : Resource is out of date'
+            for _ in {1..125}; do echo progress; done
+            echo 'Directory.Build.targets(633,5): error MSB3073: Command failed'
+            return 1
+        }
+        if (log_build fail_build) > tail.log 2> errors.log; then exit 1; fi
+        assert_contains errors.log 'error : Resource is out of date'
+        assert_contains errors.log 'error MSB3073: Command failed'
+    )
+
     cat > BUILD.bazel <<'BUILD'
 genrule(
     name = "fixture",
