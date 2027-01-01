@@ -23,6 +23,8 @@ Other subcommands: `inventory VMR REPORT [--architecture=x64]`, `bootstrap DIREC
 
 ## Experimental System.Native runtime
 
+To check per-file compilation independently, run the [System.Native object probe](native-objects.md).
+
 On a matching Debian 13 worker, use the VMR SDK producer as a baseline and supply
 one edited `src/runtime/src/native/libs/System.Native/pal_time.c` file from the
 pinned VMR checkout. Select the same `rid` as the producer.
