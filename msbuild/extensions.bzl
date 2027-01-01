@@ -3,7 +3,7 @@
 load("//msbuild:nuget.bzl", _nuget = "nuget")
 load("//msbuild/private:global_json.bzl", "global_json_sdk")
 load("//msbuild/private:sdk_metadata.bzl", "resolve_runtime", "resolve_sdk", "runtime_selection", "sdk_platforms", "sdk_policy_version", "sdk_selection", "sdk_version", "select_sdk_version")
-load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS", "sdk_archive", "sdk_constraint_names", "sdk_toolchain_hub", "sdk_toolchains")
+load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS", "reserve_repository", "sdk_archive", "sdk_constraint_names", "sdk_toolchain_hub", "sdk_toolchains")
 
 def _archive(ctx):
     if not ctx.attr.integrity:
@@ -130,11 +130,6 @@ def _selection(ctx, declaration, version, platforms, facts, kind, metadata = Non
         facts[key] = selected
     return selected
 
-def _reserve(names, name):
-    if name in names:
-        fail("Duplicate SDK/runtime repository name: " + name)
-    names[name] = True
-
 def _runtimes(ctx):
     names = {}
     facts = dict(ctx.facts.get("sdk-v1", {}))
@@ -143,13 +138,13 @@ def _runtimes(ctx):
     update = ctx.getenv("RULES_MSBUILD_SDK_UPDATE", "").split(":", 1)[0]
     if update and update not in [sdk.name for mod in ctx.modules if mod.is_root for sdk in mod.tags.sdk]:
         fail("SDK update must name a dotnet.sdk declaration in the root module: " + update)
-    _reserve(names, "dotnet_toolchains")
+    reserve_repository(names, "dotnet_toolchains")
 
     # module_ctx visits the root first and omits non-root dev dependencies.
     toolchains = {}
     for mod in ctx.modules:
         for sdk in mod.tags.sdk:
-            _reserve(names, sdk.name)
+            reserve_repository(names, sdk.name)
             if bool(sdk.version) == bool(sdk.global_json):
                 fail("Specify exactly one of sdk.version or sdk.global_json")
             updating = mod.is_root and sdk.name == update
@@ -171,14 +166,14 @@ def _runtimes(ctx):
             repositories = {}
             for platform in platforms:
                 name = sdk.name + "_" + platform.replace("-", "_")
-                _reserve(names, name)
+                reserve_repository(names, name)
                 repositories[platform] = name
                 sdk_archive(name = name, version = version, runtime_version = locked["runtime"], platform = platform, **locked["platforms"][platform])
             if sdk.register:
                 toolchains[sdk.name] = platforms
             sdk_toolchains(name = sdk.name, repositories = repositories, update_name = sdk.name if mod.is_root and not sdk.releases_json else "", version = version, runtime_version = locked["runtime"])
         for runtime in mod.tags.runtime:
-            _reserve(names, runtime.name)
+            reserve_repository(names, runtime.name)
             platforms = _platforms(runtime)
             sdk_version(runtime.version)
             if not platforms or len(platforms) != len({p: True for p in platforms}):
@@ -191,7 +186,7 @@ def _runtimes(ctx):
             repositories = {}
             for platform in platforms:
                 name = runtime.name + "_" + platform.replace("-", "_")
-                _reserve(names, name)
+                reserve_repository(names, name)
                 repositories[platform] = name
                 _runtime_archive(name = name, version = runtime.version, platform = platform, kind = runtime.kind or "coreclr", **locked["platforms"][platform])
             _runtime_aliases(name = runtime.name, repositories = repositories)
