@@ -13,6 +13,9 @@ def msbuild_gazelle(name = "gazelle", sdk_packages = [], **kwargs):
     """
     if native.package_name():
         fail("Declare msbuild_gazelle in the root BUILD file")
+    for attr in ("gazelle", "data", "env", "extra_args"):
+        if attr in kwargs:
+            fail("msbuild_gazelle sets %s internally" % attr)
     inspector = name + "_inspect"
     msbuild_inspect(
         name = inspector,

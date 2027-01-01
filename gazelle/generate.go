@@ -1,6 +1,7 @@
 package msbuild
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"path"
@@ -84,6 +85,46 @@ func target(file string) string {
 	return strings.Trim(punctuation.ReplaceAllString(strings.ToLower(strings.TrimSuffix(path.Base(file), path.Ext(file))), "_"), "_")
 }
 
+// Projects in the root package share a single contract.
+func (w *workspace) scope(file string) string {
+	if w.pkg(file) == "" {
+		return ""
+	}
+	return file
+}
+
+// Group builds require identical locks on both ends of every reference.
+// Walk in both directions so unrelated projects need no inventory.
+func (w *workspace) packageLocks(projects []project, override string) map[string]string {
+	locks := map[string]string{}
+	if !w.perProject && override != "" {
+		locks[""] = override
+		return locks
+	}
+	adjacent := map[string][]string{}
+	var pending []string
+	for _, p := range projects {
+		scope := w.scope(p.Path)
+		if p.HasPackages {
+			pending = append(pending, scope)
+		}
+		for _, ref := range p.ProjectReferences {
+			dep := w.scope(ref)
+			adjacent[scope] = append(adjacent[scope], dep)
+			adjacent[dep] = append(adjacent[dep], scope)
+		}
+	}
+	for len(pending) > 0 {
+		file := pending[0]
+		pending = pending[1:]
+		if locks[file] == "" {
+			locks[file] = cmp.Or(override, "@nuget//:packages")
+			pending = append(pending, adjacent[file]...)
+		}
+	}
+	return locks
+}
+
 func planRules(r report, o options) (*workspace, error) {
 	if len(r.Diagnostics) > 0 {
 		var messages []string
@@ -105,7 +146,9 @@ func planRules(r report, o options) (*workspace, error) {
 	}
 	names := map[string]string{}
 	referenced := map[string]bool{}
-	var fullSync, nativeAOT bool
+	locks := w.packageLocks(projects, o.lock)
+	fullSync := map[string]bool{}
+	var nativeAOT bool
 	var groups, entries, files, apps []string
 	for _, p := range projects {
 		name := target(p.Path)
@@ -116,7 +159,11 @@ func planRules(r report, o options) (*workspace, error) {
 		}
 		names[key] = p.Path
 		nativeAOT = nativeAOT || p.PublishAot
-		fullSync = fullSync || p.RequiresFullSync || p.PublishAot
+		// selectProjects visits dependencies before their consumers.
+		fullSync[p.Path] = p.RequiresFullSync || p.PublishAot
+		for _, ref := range p.ProjectReferences {
+			fullSync[p.Path] = fullSync[p.Path] || fullSync[ref]
+		}
 		if p.TargetFrameworks != "" && !o.perProject {
 			return nil, fmt.Errorf("%s: multiple target frameworks require # gazelle:msbuild_layout per_project", p.Path)
 		}
@@ -125,10 +172,8 @@ func planRules(r report, o options) (*workspace, error) {
 		if !o.whole && (p.RequiresWholeGraph || p.PublishAot || p.TargetFramework == "" && p.TargetFrameworks == "" || !groupable) {
 			return nil, fmt.Errorf("%s requires # gazelle:msbuild_mode whole in the root layout", p.Path)
 		}
-		if p.HasPackages && o.lock == "" {
-			o.lock = "@nuget//:packages"
-		}
 		if pkg == "" {
+			fullSync[""] = fullSync[""] || fullSync[p.Path]
 			groups = append(groups, ":"+name+"_group")
 		}
 		if o.perProject {
@@ -161,15 +206,15 @@ func planRules(r report, o options) (*workspace, error) {
 	if configuration == "" {
 		configuration = "Release"
 	}
-	newContract := func(name string) *rule.Rule {
+	newContract := func(name, scope string) *rule.Rule {
 		c := rule.NewRule("msbuild_contract", name)
 		if o.configuration != "" {
 			c.SetAttr("configuration", o.configuration)
 		}
-		if o.lock != "" {
-			c.SetAttr("package_lock", o.lock)
+		if locks[scope] != "" {
+			c.SetAttr("package_lock", locks[scope])
 		}
-		if fullSync {
+		if fullSync[scope] {
 			c.SetAttr("full_sync", true)
 		}
 		return c
@@ -182,7 +227,7 @@ func planRules(r report, o options) (*workspace, error) {
 		}
 		return g
 	}
-	contract := newContract("contract")
+	contract := newContract("contract", "")
 	var gen []*rule.Rule
 	if len(groups) > 0 {
 		gen = append(gen, contract)
@@ -199,7 +244,7 @@ func planRules(r report, o options) (*workspace, error) {
 		// extra evaluation off the Build path and share it between apps.
 		publishContract := contract
 		if !o.whole {
-			publishContract = newContract("publish_contract")
+			publishContract = newContract("publish_contract", "")
 			publishContract.SetAttr("projects", apps)
 			publishContract.SetAttr("srcs", files)
 			gen = append(gen, publishContract)
@@ -212,6 +257,7 @@ func planRules(r report, o options) (*workspace, error) {
 	for _, p := range projects {
 		pkg := w.pkg(p.Path)
 		name := target(p.Path)
+		scope := w.scope(p.Path)
 		kind := p.kind()
 		var out *rule.Rule
 		if o.whole {
@@ -231,8 +277,8 @@ func planRules(r report, o options) (*workspace, error) {
 			}
 			if custom := w.contracts[pkg+":"+name]; custom != "" {
 				out.SetAttr("contract", custom)
-			} else if pkg != "" && (fullSync || o.lock != "" || o.configuration != "") {
-				c := newContract(name + "_contract")
+			} else if pkg != "" && (fullSync[scope] || locks[scope] != "" || o.configuration != "") {
+				c := newContract(name+"_contract", scope)
 				c.SetAttr("groups", []string{":" + name + "_group"})
 				out.SetAttr("contract", ":"+c.Name())
 				w.rules[pkg] = append(w.rules[pkg], c)
@@ -253,7 +299,7 @@ func planRules(r report, o options) (*workspace, error) {
 			out.SetAttr("test_coverage", p.TestCoverage)
 		}
 		if p.TestCoverageCollector != "" {
-			pkg, _, ok := strings.Cut(o.lock, ":")
+			pkg, _, ok := strings.Cut(locks[scope], ":")
 			if !ok {
 				return nil, fmt.Errorf("coverage requires a package lock label with an explicit target")
 			}

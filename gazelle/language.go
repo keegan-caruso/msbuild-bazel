@@ -220,6 +220,12 @@ func kept(r *rule.Rule, key string) bool {
 	return keep
 }
 
+func scopedContract(pkg string, r *rule.Rule) bool {
+	name := r.Name() + "_contract"
+	c := r.AttrString("contract")
+	return c == ":"+name || c == name || c == "//"+pkg+":"+name
+}
+
 const collector = "test_coverage_collector"
 
 // Reject manual options that would make the replacement rule unloadable.
@@ -259,7 +265,7 @@ func reconcile(gen []*rule.Rule, f *rule.File, subpackage bool) (language.Genera
 	keepContracts := map[string]bool{}
 	if subpackage {
 		for _, old := range f.Rules {
-			if old.ShouldKeep() && byName[old.Name()] == nil && old.AttrString("contract") == ":"+old.Name()+"_contract" {
+			if old.ShouldKeep() && byName[old.Name()] == nil && scopedContract(f.Pkg, old) {
 				keepContracts[old.Name()+"_contract"] = true
 			}
 		}
@@ -271,6 +277,7 @@ func reconcile(gen []*rule.Rule, f *rule.File, subpackage bool) (language.Genera
 		}
 		next := byName[old.Name()]
 		if subpackage && next != nil && next.AttrString("contract") != old.AttrString("contract") &&
+			!(scopedContract(f.Pkg, old) && scopedContract(f.Pkg, next)) &&
 			(old.ShouldKeep() || kept(old, "contract")) {
 			return none, fmt.Errorf("cannot change protected contract on %s", old.Name())
 		}
