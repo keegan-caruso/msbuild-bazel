@@ -8,6 +8,10 @@ internal sealed record TargetAppHost(string Rid, string Source)
     internal static TargetAppHost Parse(string request)
     {
         var host = JsonSerializer.Deserialize<TargetAppHost>(request) ?? throw new InvalidDataException("Missing target apphost");
+        if (string.IsNullOrWhiteSpace(host.Rid) || string.IsNullOrWhiteSpace(host.Source))
+        {
+            throw new InvalidDataException("Target apphost requires non-empty Rid and Source");
+        }
         // Resolve the declared input before the runner enters its staged workspace.
         return new(host.Rid, Path.GetFullPath(host.Source));
     }

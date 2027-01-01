@@ -114,7 +114,7 @@ def run_direct_graph(ctx, plan, exec_spec):
     direct = ctx.actions.args()
     direct.add("exec")
     direct.add_all([runner], format_each = "%s/GraphBuild.dll", expand_directories = False)
-    direct.add_all(["sandbox-action", tc.dotnet.dirname, contract, root, artifacts.plan], expand_directories = False)
+    direct.add_all(["sandbox-action", tc.dotnet.dirname or ".", contract, root, artifacts.plan], expand_directories = False)
 
     # Only generated compile inputs and boundary references differ from
     # their logical paths in the synchronized contract.
