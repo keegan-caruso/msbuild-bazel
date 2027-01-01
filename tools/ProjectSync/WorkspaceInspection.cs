@@ -7,7 +7,7 @@ using Microsoft.Build.Globbing;
 
 namespace RulesMSBuild.ProjectSync;
 
-// One evaluation per project, independent of the number of directories visited by a generator.
+// Evaluate each project configuration once, independent of the number of directories visited by a generator.
 // Keep the evaluated direct edges (including Traversal globs) before graph expansion.
 internal sealed class WorkspaceInspection
 {
@@ -36,6 +36,10 @@ internal sealed class WorkspaceInspection
             get; init;
         }
         public string? OutputPath
+        {
+            get; init;
+        }
+        public Dictionary<string, string>? OutputPaths
         {
             get; init;
         }
@@ -238,7 +242,9 @@ internal sealed class WorkspaceInspection
             try
             {
                 var project = Project.FromFile(Path.Combine(root, path), options);
-                var entry = Inspect(root, path, project);
+                var outer = Inspect(root, path, project);
+                var entry = outer.TargetFrameworks.Length == 0 || outer.IsTraversal
+                    ? outer : InspectFrameworks(root, outer, options);
                 var directory = RelativePathComponents.LogicalParent(path) ?? "";
                 if (!Directories.TryGetValue(directory, out var entries))
                 {
@@ -252,6 +258,62 @@ internal sealed class WorkspaceInspection
                 Diagnostics.Add(new(path, string.IsNullOrEmpty(code) ? "evaluation" : code, error.Message.Replace(root, ".")));
             }
         }
+    }
+
+    private Entry InspectFrameworks(string root, Entry outer, ProjectOptions options)
+    {
+        var frameworks = outer.TargetFrameworks.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (outer.TargetFramework.Length != 0 || frameworks.Length == 0 ||
+            frameworks.Distinct(StringComparer.OrdinalIgnoreCase).Count() != frameworks.Length)
+        {
+            throw new InvalidDataException("Expected distinct TargetFrameworks without a simultaneous TargetFramework");
+        }
+        var builds = new List<Entry>();
+        var outputs = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var framework in frameworks)
+        {
+            var project = Project.FromFile(Path.Combine(root, outer.Path), new ProjectOptions
+            {
+                ProjectCollection = options.ProjectCollection,
+                EvaluationContext = options.EvaluationContext,
+                LoadSettings = options.LoadSettings,
+                GlobalProperties = new Dictionary<string, string>(options.GlobalProperties, StringComparer.OrdinalIgnoreCase)
+                {
+                    ["TargetFramework"] = framework
+                }
+            });
+            var inner = Inspect(root, outer.Path, project);
+            if (inner.TargetFramework != framework || inner.OutputPath is null)
+            {
+                throw new InvalidDataException($"Missing evaluated output for {framework}");
+            }
+            if (builds.Count > 0 && (inner.AssemblyName != builds[0].AssemblyName || inner.OutputType != builds[0].OutputType ||
+                inner.TestProtocol != builds[0].TestProtocol || inner.TestCoverage != builds[0].TestCoverage ||
+                inner.TestCoverageCollector != builds[0].TestCoverageCollector || !inner.TestAdapters.SequenceEqual(builds[0].TestAdapters)))
+            {
+                throw new InvalidDataException($"Assembly name, output type and test settings must agree across TargetFrameworks ({framework})");
+            }
+            outputs.Add(framework, inner.OutputPath);
+            builds.Add(inner);
+        }
+
+        // The outer build can import different files and declare additional edges.
+        builds.Add(outer);
+        string[] Union(Func<Entry, string[]> select) => builds.SelectMany(select).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        return builds[0] with
+        {
+            TargetFramework = "",
+            TargetFrameworks = string.Join(';', frameworks),
+            OutputPath = null,
+            OutputPaths = outputs,
+            OwnedSources = Union(build => build.OwnedSources),
+            SharedSources = Union(build => build.SharedSources),
+            ProjectReferences = Union(build => build.ProjectReferences),
+            HasPackages = builds.Any(build => build.HasPackages),
+            PublishAot = builds.Any(build => build.PublishAot),
+            RequiresWholeGraph = builds.Any(build => build.RequiresWholeGraph),
+            RequiresFullSync = true
+        };
     }
 
     private Entry Inspect(string root, string path, Project project)
@@ -316,7 +378,7 @@ internal sealed class WorkspaceInspection
         }
 
         // Project files belong to their own groups and cannot be shared marker inputs.
-        bool AllowedProbe(string source) => Allowed(source) && (source == path || !source.EndsWith(".csproj", StringComparison.Ordinal));
+        bool AllowedProbe(string source) => Allowed(source) && (source == path || Path.GetExtension(source) is not (".csproj" or ".fsproj" or ".vbproj"));
 
         // Conditions may read files that never appear as MSBuild items. Only inspect
         // authored documents, excluding imports supplied by the SDK or package feed.
