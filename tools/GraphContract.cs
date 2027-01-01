@@ -1,6 +1,22 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace RulesMSBuild;
+
+[JsonConverter(typeof(JsonStringEnumConverter<RestoreAssets>))]
+internal enum RestoreAssets
+{
+    ProjectOnly,
+    ManagedLibraries,
+    PackageStore,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<GraphEngine>))]
+internal enum GraphEngine
+{
+    InProcess,
+    DesktopGraphHost,
+}
 
 internal sealed record GraphContract(
     [property: JsonPropertyOrder(1)] int Version,
@@ -28,7 +44,7 @@ internal sealed record GraphContract(
     [property: JsonPropertyOrder(22), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool GroupReferenceOnly = false,
     // Same project|framework keys and [directory, assembly, output type] tuples as the generated macro.
     [property: JsonPropertyOrder(23), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string[]>? ProjectOutputs = null,
-    [property: JsonPropertyOrder(24), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string[]>? PublishOutputs = null)
+    [property: JsonPropertyOrder(24), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string[]>? PublishOutputs = null) : IJsonOnDeserialized
 {
     public const int MaxVersion = 13;
 
@@ -38,6 +54,32 @@ internal sealed record GraphContract(
     public bool NativeAot
     {
         get; init;
+    }
+
+    // Sync selects package projection once, before Bazel partitions the graph.
+    [JsonPropertyOrder(26), JsonRequired]
+    public RestoreAssets RestorePlan
+    {
+        get; init;
+    }
+
+    // Include every possible partition root, not just the original entries.
+    [JsonPropertyOrder(27), JsonRequired]
+    public string[] RestoreLockedMode { get; init; } = [];
+
+    [JsonPropertyOrder(28), JsonRequired]
+    public GraphEngine ExecutionEngine
+    {
+        get; init;
+    }
+
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        if (!Enum.IsDefined(RestorePlan) || !Enum.IsDefined(ExecutionEngine) || RestoreLockedMode is null ||
+            RestoreLockedMode.Any(string.IsNullOrWhiteSpace))
+        {
+            throw new JsonException("Invalid RestorePlan, RestoreLockedMode or ExecutionEngine. Rerun sync.");
+        }
     }
 
     [JsonIgnore]

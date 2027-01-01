@@ -23,6 +23,7 @@ internal static partial class Preparation
         Write(Combine(app, "contract.json"), new
         {
             Version = 1, Entry = "App.csproj", SdkVersion, Properties = new { Configuration = "Release" },
+            RestorePlan = "PackageStore", RestoreLockedMode = Array.Empty<string>(), ExecutionEngine = "InProcess",
             SharedInputs = Array.Empty<string>(), PackageDigests = digests,
             Projects = new Dictionary<string, object>
             {

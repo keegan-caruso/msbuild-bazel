@@ -119,6 +119,9 @@ def _prepare(ctx):
     ctx.file("graph.json", json.encode({
         "Version": 1,
         "SdkVersion": "11.0.101",
+        "RestorePlan": "ProjectOnly",
+        "RestoreLockedMode": [],
+        "ExecutionEngine": "InProcess",
         "Properties": {"Configuration": "Release"},
         "Entry": entry,
         "SharedInputs": shared + plan["corePack"],

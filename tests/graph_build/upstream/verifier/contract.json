@@ -2,6 +2,9 @@
   "Version": 1,
   "Entry": "Verify.csproj",
   "SdkVersion": "11.0.101",
+  "RestorePlan": "ProjectOnly",
+  "RestoreLockedMode": [],
+  "ExecutionEngine": "InProcess",
   "Properties": {
     "Configuration": "Release"
   },

@@ -15,7 +15,8 @@ internal sealed record GraphBoundaries(
 
 internal sealed record AnalyzedGraph(
     GraphLayout Layout, GraphBoundaries Boundaries, RestoreContract? Restore,
-    bool CachedPackages, bool PartitionPackages, QualifiedGraph? Qualification, bool? GroupRestoreEligible)
+    bool CachedPackages, bool PartitionPackages, QualifiedGraph? Qualification, bool? GroupRestoreEligible,
+    RestoreAssets RestorePlan, string[] RestoreLockedMode)
 {
     internal string[] Shared => Layout.Shared;
     internal Dictionary<ProjectGraphNode, string[]> CompileGlobs => Layout.CompileGlobs;
@@ -55,7 +56,7 @@ internal static class GraphBoundaryAnalysis
         ProjectCollection collection,
         SyncOptions options)
     {
-        var shared = CollectSharedInputs(evaluated, options);
+        var (shared, locked) = CollectSharedInputs(evaluated, options);
         var metadata = CollectNodeMetadata(evaluated, options.ResolvedMappings);
         bool packageFreeLockedScope = IsPackageFreeLockedScope(evaluated, options);
         var restore = CreateRestoreContract(evaluated, metadata, options, packageFreeLockedScope, ref shared);
@@ -67,13 +68,35 @@ internal static class GraphBoundaryAnalysis
             (!options.PackageBuild && options.View.DefaultPackageLock is null || options.PackageBuild && options.View.DefaultPackageLock is not null) &&
             evaluated.Graph.ProjectNodes.All(HasProjectLocalAssets);
 
-        // A build-time consumer cannot see evaluation results at Bazel analysis
-        // time. Reuse the fallback receipt for an unsupported ordinary lock.
+        // Decide before qualification can mutate obj or populate more packages.
+        // An inventory shared across groups can include unused archives.
+        var restorePlan = RestoreAssets.ProjectOnly;
+        if (!packageFreeLockedScope && options.View?.GraphPackageArchives().Any() == true)
+        {
+            restorePlan = RestoreAssets.PackageStore;
+            if ((selection.CachedPackages || groupRestoreEligible == true) &&
+                LibraryAssets.Select(metadata.Values.Select(info => info.RelativePath), evaluated.Root,
+                    LibraryAssets.PackageFiles(evaluated.Root), evaluated.AssetsCache) is not null)
+            {
+                restorePlan = RestoreAssets.ManagedLibraries;
+            }
+            else
+            {
+                if (groupRestoreEligible == true)
+                {
+                    groupRestoreEligible = false;
+                }
+                selection = selection with
+                {
+                    PartitionPackages = false
+                };
+            }
+        }
         if (options.GroupPlan is null && options.View?.DefaultPackageLock is not null && !selection.CachedPackages)
         {
             groupRestoreEligible = false;
         }
-        var qualificationMode = ChooseQualificationMode(evaluated, metadata, selection, options, shared, packageFreeLockedScope);
+        var qualificationMode = ChooseQualificationMode(evaluated, selection, options, shared, restorePlan);
         if (options.CompileMembership && InvalidCompileSource(evaluated, options.DeclaredSources!, shared) is { } invalid)
         {
             throw new InvalidDataException("Compile membership requires declared C# files to be Compile inputs outside shared inputs and definitions: " + invalid);
@@ -96,19 +119,26 @@ internal static class GraphBoundaryAnalysis
             new(shared, inputDirectories, temporaryDirectories, metadata.Values.Select(info => info.Binding).ToArray(),
                 sandboxLayout, compileGlobs, dynamicPatterns),
             new(selection.ImplementationDependencies, selection.Boundaries, declarations, dependencyCopies),
-            restore, selection.CachedPackages, selection.PartitionPackages, qualification, groupRestoreEligible);
+            restore, selection.CachedPackages, selection.PartitionPackages, qualification, groupRestoreEligible, restorePlan, locked);
     }
 
-    private static string[] CollectSharedInputs(EvaluatedGraph evaluated, SyncOptions options)
+    private static (string[] Shared, string[] Locked) CollectSharedInputs(EvaluatedGraph evaluated, SyncOptions options)
     {
         var root = evaluated.Root;
         var view = options.View;
         var packageInputs = options.PackageInputs;
-        var nativeLocks = evaluated.Graph.ProjectNodes.Select(node => NuGetLocks.ForProject(node.ProjectInstance.FullPath))
-            .Where(File.Exists).Select(evaluated.Relative).Distinct();
-        foreach (var nativeLock in nativeLocks)
+        var locked = new SortedSet<string>(StringComparer.Ordinal);
+        var nativeLocks = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var project in evaluated.Graph.ProjectNodes.Select(node => node.ProjectInstance.FullPath).Distinct(StringComparer.Ordinal))
         {
-            evaluated.Definitions.TryAdd(nativeLock, 0);
+            var path = NuGetLocks.ForProject(project);
+            if (File.Exists(path))
+            {
+                locked.Add(evaluated.Relative(project));
+                var relative = evaluated.Relative(path);
+                nativeLocks.Add(relative);
+                evaluated.Definitions.TryAdd(relative, 0);
+            }
         }
         var shared = (File.Exists(Path.Combine(root, "global.json")) ? new[] { "global.json" } : [])
             .Concat(packageInputs ?? [])
@@ -129,7 +159,11 @@ internal static class GraphBoundaryAnalysis
         {
             throw new InvalidDataException("Build-only producer content cannot be a package task input");
         }
-        return shared;
+        if (evaluated.Solution && shared.Any(NuGetLocks.IsLockFile))
+        {
+            locked.UnionWith(evaluated.Entries);
+        }
+        return (shared, locked.ToArray());
     }
 
     private static Dictionary<ProjectGraphNode, NodeMetadata> CollectNodeMetadata(
@@ -384,11 +418,10 @@ internal static class GraphBoundaryAnalysis
 
     private static ReferenceQualification ChooseQualificationMode(
         EvaluatedGraph evaluated,
-        Dictionary<ProjectGraphNode, NodeMetadata> metadata,
         PartitionBoundarySelection selection,
         SyncOptions options,
         string[] shared,
-        bool packageFreeLockedScope)
+        RestoreAssets restorePlan)
     {
         if (!options.InferReferences && !options.TryInferGroupReferences)
         {
@@ -417,12 +450,7 @@ internal static class GraphBoundaryAnalysis
         {
             return RejectInference("Reference inference requires declared C# files to be Compile inputs outside shared inputs and definitions: " + invalid);
         }
-        if (!packageFreeLockedScope && LibraryAssets.Select(
-            graph.ProjectNodes.Select(node => metadata[node].RelativePath),
-            evaluated.Root,
-            Directory.EnumerateFiles(Path.Combine(evaluated.Root, ".nuget"), "*", SearchOption.AllDirectories)
-                .Select(path => RelativePathComponents.LogicalRelative(evaluated.Root, path)),
-            evaluated.AssetsCache) is null)
+        if (restorePlan == RestoreAssets.PackageStore)
         {
             return RejectInference("Reference inference requires plain managed NuGet libraries");
         }

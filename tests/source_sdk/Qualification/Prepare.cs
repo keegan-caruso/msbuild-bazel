@@ -82,6 +82,7 @@ internal sealed partial class Qualification
         Write(Combine(root, "app-contract.json"), new
         {
             Version = 1, Entry = "App.csproj", SdkVersion = sdk, Properties = new { Configuration = "Release" },
+            RestorePlan = "ProjectOnly", RestoreLockedMode = Array.Empty<string>(), ExecutionEngine = "InProcess",
             SharedInputs = Array.Empty<string>(), Projects = new Dictionary<string, object>
             {
                 ["App.csproj"] = new { Inputs = new[] { "App.csproj", "App.cs" },

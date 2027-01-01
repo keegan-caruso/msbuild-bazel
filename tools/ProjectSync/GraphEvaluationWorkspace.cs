@@ -51,7 +51,8 @@ internal sealed class GraphEvaluationWorkspace : IDisposable
             start.Environment["DOTNET_CLI_HOME"] = Path.Combine(Root, ".cli");
             bool HasLockFiles() => Directory.EnumerateFiles(Root, "*.lock.json", SearchOption.AllDirectories).Any(NuGetLocks.IsLockFile);
             Dictionary<string, string> RestoreProperties(string entry) =>
-                OfflineRestore.EntryProperties(Root, entry, properties, mappings.EntryProperties, bundledVersionsProps: null, HasLockFiles);
+                OfflineRestore.EntryProperties(entry, properties, mappings.EntryProperties, bundledVersionsProps: null,
+                    locked: GraphSolutions.IsSolution(entry) ? HasLockFiles() : File.Exists(NuGetLocks.ForProject(Path.Combine(Root, entry))));
             if (OfflineRestore.Run(start, config, feed, roots, RestoreProperties, singleNode) != 0)
             {
                 throw new InvalidDataException("Graph sync offline Restore failed for " + string.Join(", ", roots) + "; check the declared package closure");

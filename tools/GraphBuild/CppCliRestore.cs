@@ -147,8 +147,9 @@ internal static class CppCliRestore
         }
         var build = OfflineRestore.BuildProperties(contract.Properties, feed, config, Path.Combine(root, ".nuget"));
         string HelperTarget(string entry) => CppHelperBinding.Target(entry, helpers[entry].Project);
-        if (DesktopGraph.Host(contract) is { } host)
+        if (contract.ExecutionEngine == GraphEngine.DesktopGraphHost)
         {
+            var host = DesktopGraph.Host(contract);
             foreach (var (native, properties) in selected)
             {
                 foreach (var (key, value) in build)

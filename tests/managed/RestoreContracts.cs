@@ -1,4 +1,7 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using RulesMSBuild;
+using RulesMSBuild.GraphBuild;
 
 public sealed class RestoreContracts : ContractFixture
 {
@@ -20,6 +23,32 @@ public sealed class RestoreContracts : ContractFixture
         var output = DotnetRun([GraphRunner, "prepare", workspace, payload, scratch.At("report.json"), prepared]).Check(success);
         Assert.Equal(success, Directory.Exists(prepared));
         return output;
+    }
+
+    [Fact]
+    public void GraphContractRequiresExplicitRestoreAndExecutionPolicy()
+    {
+        var contract = new GraphContract(1, App, SdkVersion, [], [], []);
+        foreach (string name in new[] { "RestorePlan", "RestoreLockedMode", "ExecutionEngine" })
+        {
+            var graph = JsonSerializer.SerializeToNode(contract)!.AsObject();
+            Assert.True(graph.Remove(name));
+            Assert.Contains(name, Assert.Throws<JsonException>(() => graph.Deserialize<GraphContract>()).Message);
+            graph[name] = name == "RestoreLockedMode" ? null : 99;
+            Assert.Throws<JsonException>(() => graph.Deserialize<GraphContract>());
+        }
+    }
+
+    [Fact]
+    public void BatchRestoreReadsLockedModeOnlyFromContract()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var graph = new GraphContract(1, App, SdkVersion, [], [], [],
+            Entries: [App, Peer], ExternalProjects: [], BatchRestoreEligible: true);
+        Write("packages.lock.json", "{}");
+        Assert.Equal(RestoreMode.Batch, Restore.ResolvePlan(graph, Root).Mode);
+        File.Delete(PathOf("packages.lock.json"));
+        Assert.Equal(RestoreMode.PerEntry, Restore.ResolvePlan(graph with { RestoreLockedMode = [Peer] }, Root).Mode);
     }
 
     [Fact]
@@ -90,6 +119,7 @@ public sealed class RestoreContracts : ContractFixture
         var before = Snapshot();
         Sync(mapping, [.. flags, "--check"]);
         var contract = Graph();
+        Assert.Equal(new[] { App }, Strings(contract["RestoreLockedMode"]));
         PrepareRoots(contract);
         contract["EntryProperties"]![Peer]!["FailRestore"] = "true";
         Assert.Contains("Deliberate root failure", PrepareRoots(contract, false));

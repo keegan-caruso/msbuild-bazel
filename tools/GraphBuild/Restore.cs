@@ -30,7 +30,7 @@ internal static class Restore
         {
             var paths = entries.Select(entry => Path.Combine(root, entry)).ToArray();
             if (paths.All(path => path.IndexOfAny([';', '"', '%', '$', '@', '*', '?', '\r', '\n']) < 0) &&
-                paths.Sum(path => path.Length + 1) < 16000 && !paths.Any(path => File.Exists(NuGetLocks.ForProject(path))))
+                paths.Sum(path => path.Length + 1) < 16000 && !entries.Intersect(contract.RestoreLockedMode, StringComparer.Ordinal).Any())
             {
                 return new RestorePlan(RestoreMode.Batch, entries, string.Join(';', paths));
             }
@@ -70,9 +70,9 @@ internal static class Restore
         File.WriteAllText(config, MSBuildPolicy.OfflineNuGetConfigXml);
         var plan = ResolvePlan(contract, root);
         var bundledVersionsProps = MSBuildPolicy.BundledVersionsProps(sdkRoot, contract.SdkVersion);
-        bool HasSharedLockFiles() => contract.SharedInputs.Any(NuGetLocks.IsLockFile);
+        var locked = contract.RestoreLockedMode.ToHashSet(StringComparer.Ordinal);
         Dictionary<string, string> RestoreProperties(string entry) =>
-            OfflineRestore.EntryProperties(root, entry, contract.Properties, contract.EntryProperties ?? [], bundledVersionsProps, HasSharedLockFiles);
+            OfflineRestore.EntryProperties(entry, contract.Properties, contract.EntryProperties ?? [], bundledVersionsProps, locked.Contains(entry));
 
         void Invoke(string[] roots, string? option = null)
         {

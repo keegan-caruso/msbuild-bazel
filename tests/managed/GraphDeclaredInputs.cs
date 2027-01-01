@@ -9,7 +9,7 @@ public sealed class GraphInputDirectories : GraphFixture
     {
         Write("Web.csproj", """<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net11.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup></Project>""");
         Write("Program.cs", "var app = WebApplication.CreateBuilder(args).Build(); app.Run();");
-        Contract = JsonNode.Parse("""{"Version":4,"Entry":"Web.csproj","SdkVersion":"11.0.101","Properties":{"Configuration":"Release"},"SharedInputs":[],"InputDirectories":["wwwroot"],"Projects":{"Web.csproj":{"Inputs":["Web.csproj","Program.cs"],"OutputDirectories":["bin/Release/net11.0","obj/Release/net11.0"]}}}""")!;
+        Contract = JsonNode.Parse("""{"Version":4,"Entry":"Web.csproj","SdkVersion":"11.0.101","Properties":{"Configuration":"Release"},"RestorePlan":"ProjectOnly","RestoreLockedMode":[],"ExecutionEngine":"InProcess","SharedInputs":[],"InputDirectories":["wwwroot"],"Projects":{"Web.csproj":{"Inputs":["Web.csproj","Program.cs"],"OutputDirectories":["bin/Release/net11.0","obj/Release/net11.0"]}}}""")!;
         JsonNode Check(string? failure = null)
         {
             RemoveDirectories("bin", "obj");

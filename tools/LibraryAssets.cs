@@ -4,6 +4,15 @@ namespace RulesMSBuild;
 // project in the graph. Keep whole selected folders for XML docs and symbols.
 internal static class LibraryAssets
 {
+    internal static IEnumerable<string> PackageFiles(string root)
+    {
+        var packages = Path.Combine(root, ".nuget");
+        return Directory.Exists(packages)
+            ? Directory.EnumerateFiles(packages, "*", SearchOption.AllDirectories)
+                .Select(file => RelativePathComponents.LogicalRelative(root, file))
+            : [];
+    }
+
     internal static HashSet<string>? Select(
         IEnumerable<string> projects,
         string root,

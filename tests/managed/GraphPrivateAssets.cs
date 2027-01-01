@@ -37,7 +37,7 @@ public sealed class GraphPrivateAssets : ToolFixture
             """);
         Write("producer/Code.cs", "public static class Library { public static int Value => PublicDependency.Value; public static string PrivateName => nameof(PrivateDependency); }");
         Write("producer.json", $$"""
-            {"Version":1,"Entry":"Library.csproj","SdkVersion":"{{SdkVersion}}","Properties":{"Configuration":"Release"},"SharedInputs":[],
+            {"Version":1,"Entry":"Library.csproj","SdkVersion":"{{SdkVersion}}","Properties":{"Configuration":"Release"},"RestorePlan":"PackageStore","RestoreLockedMode":[],"ExecutionEngine":"InProcess","SharedInputs":[],
             "Projects":{"Library.csproj":{"Inputs":["Library.csproj","Code.cs"],
               "OutputDirectories":["bin/Release/net11.0","obj/Release/net11.0"],"OutputFiles":["bin/Release/Library.1.0.0.nupkg"]}
             }

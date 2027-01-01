@@ -130,6 +130,25 @@ public sealed class DesktopInputs : ContractFixture
     }
 
     [Fact]
+    public void ExecutionEngineRequiresMatchingHostBinding()
+    {
+        var graph = new GraphContract(13, App, SdkVersion, [], [], []);
+        Assert.IsType<InProcGraphBuildEngine>(GraphBuildEngine.Select(graph));
+        Assert.Throws<InvalidDataException>(() => GraphBuildEngine.Select(graph with
+        {
+            ToolProperties = new() { ["DesktopGraphHost"] = "tool.exe" }
+        }));
+        Assert.Throws<InvalidDataException>(() => GraphBuildEngine.Select(graph with
+        {
+            ExecutionEngine = GraphEngine.DesktopGraphHost
+        }));
+        Assert.Throws<InvalidDataException>(() => GraphBuildEngine.Select(graph with
+        {
+            ExecutionEngine = (GraphEngine)99
+        }));
+    }
+
+    [Fact]
     public void DesktopGraphHostRequiresConfiguredX64ToolsAndNativeGraph()
     {
         using var temp = new TemporaryFolder();
@@ -144,6 +163,7 @@ public sealed class DesktopInputs : ContractFixture
         File.WriteAllText(temp.At("tool/" + entry + ".config"), "");
         Sync(mapping, flags);
         var graph = Graph();
+        Assert.Equal("DesktopGraphHost", graph["ExecutionEngine"]!.GetValue<string>());
         File.Move(PathOf(Contract), temp.At(Contract));
         CopyTree(temp.At("tool"), PathOf(".graph-tools/0"));
         Json(".graph-tools/bindings.json", graph["ToolProperties"]!);

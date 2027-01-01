@@ -2,6 +2,9 @@
   "Version": 1,
   "Entry": "App.csproj",
   "SdkVersion": "11.0.101",
+  "RestorePlan": "ProjectOnly",
+  "RestoreLockedMode": [],
+  "ExecutionEngine": "InProcess",
   "Properties": {
     "Configuration": "Release",
     "SelfContained": "false"
