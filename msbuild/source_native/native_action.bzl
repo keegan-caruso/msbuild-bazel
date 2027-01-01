@@ -7,10 +7,11 @@ def worker_attrs():
     """Declare the shared worker script and the Debian manifest digest."""
     return {
         "_worker": attr.label(default = Label("@rules_msbuild//msbuild/source_native:build.sh"), allow_single_file = True),
+        "_scratch": attr.label(default = Label("@rules_msbuild//msbuild/source_native:scratch.sh"), allow_single_file = True),
         "_worker_pin": attr.label(default = Label("@rules_msbuild//msbuild:debian-trixie.sha256"), allow_single_file = True),
     }
 
-def worker_action(ctx, sources, report, outputs, mnemonic, message, *, bootstrap = None, stage = None, source_parts = [], previous = []):
+def worker_action(ctx, sources, report, outputs, mnemonic, message, *, bootstrap = None, stage = None, source_parts = [], previous = [], scratch_key = "vmr"):
     """Run a runtime recipe or the SDK recipe bundled with the VMR.
 
     Args:
@@ -24,6 +25,7 @@ def worker_action(ctx, sources, report, outputs, mnemonic, message, *, bootstrap
         stage: Optional SDK stage script.
         source_parts: Additional signed source archives for this invocation.
         previous: SDK trees needed by the stage.
+        scratch_key: Stable directory suffix for SDK stages sharing a worker.
     """
     entry = bootstrap or ctx.file.script
     inputs = [ctx.file._worker_pin, sources, entry]
@@ -37,17 +39,20 @@ def worker_action(ctx, sources, report, outputs, mnemonic, message, *, bootstrap
         args.add("--stage", stage)
         args.add_all(previous, before_each = "--input", expand_directories = False)
     args.add_all(outputs, expand_directories = False)
+    env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TZ": "UTC"}
+    if bootstrap:
+        env.update({"TMPDIR": "/tmp", "RULES_MSBUILD_SDK_SCRATCH": scratch_key})
     ctx.actions.run_shell(
         command = 'exec /bin/bash "$@"',
         arguments = [args],
-        tools = [ctx.file._worker],
+        tools = [ctx.file._worker] + ([ctx.file._scratch] if bootstrap else []),
         inputs = inputs,
         outputs = outputs + [report],
         toolchain = SHELL_TOOLCHAIN,
         mnemonic = mnemonic,
         progress_message = message,
         execution_requirements = {"block-network": "1"},
-        env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TZ": "UTC"} | ({"TMPDIR": "/tmp"} if bootstrap else {}),
+        env = env,
     )
 
 def _native_runtime(ctx):

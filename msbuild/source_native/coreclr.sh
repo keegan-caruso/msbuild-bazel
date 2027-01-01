@@ -15,17 +15,20 @@ case "$component" in
     coreclr) unit=vm/array.cpp; library=dlls/mscoree/coreclr/libcoreclr.so ;;
     *) exit 1 ;;
 esac
-# Clang embeds the configure path in PCHs. Use a stable root in the
-# worker's private /tmp and only clean up a directory we claimed.
 case "$mode" in
     project)
-        scratch=/tmp/rules-msbuild-"$component"-"$2"
-        mkdir -m 700 "$scratch"
+        source "$(dirname "$0")/scratch.sh"
+        # Hash the declared plan path, never the worker-specific execution root.
+        key=$(printf '%s' "$5" | sha256sum)
+        scratch=$(claim_scratch "$component-$2-${key:0:16}")
+        trap 'release_scratch "$scratch"' EXIT
         ;;
-    reference) scratch=$(mktemp -d) ;;
+    reference)
+        scratch=$(mktemp -d)
+        trap 'rm -rf "$scratch"' EXIT
+        ;;
     *) exit 1 ;;
 esac
-trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/source"
 shared=(src/runtime/eng/{common/native,native})
 if [[ $component == coreclr ]]; then shared+=(src/runtime/docs/design/datacontracts/data); fi

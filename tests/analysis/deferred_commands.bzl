@@ -125,6 +125,9 @@ def _vmr_args(env, targets):
             expected["SourceSdkComponentFsharp"] = (["fsharp.tar"], ["runtime"])
         for mnemonic, (parts, previous) in expected.items():
             step = action(sdk, mnemonic)
+            scratch = {"SourceSdkComponentCompiler": "compiler", "SourceSdkComponentAspnetcore": "aspnetcore"} if split else {}
+            env.expect.that_str(step.env["RULES_MSBUILD_SDK_SCRATCH"]).equals(scratch.get(mnemonic, "vmr"))
+            env.expect.that_collection([f.basename for f in step.inputs.to_list()]).contains("scratch.sh")
             files = [f for f in step.inputs.to_list() if f.basename.endswith(".tar")]
             env.expect.that_collection([f.basename for f in files]).contains_exactly(parts)
             trees = [f.basename for f in step.inputs.to_list() if f.is_directory]

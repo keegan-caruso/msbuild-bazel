@@ -29,21 +29,18 @@ if [[ ${digest%% *} != "$(< "$pin")" ]]; then
 fi
 
 case "$mode" in
-    runtime) scratch=${report%/*}/native-scratch ;;
+    runtime)
+        scratch=${report%/*}/native-scratch
+        mkdir -m 700 "$scratch"
+        trap 'rm -rf "$scratch"' EXIT
+        ;;
     sdk)
-        # F# Source Link and LLD version definitions embed absolute paths.
-        # linux-sandbox supplies a private disk-backed temp mount per action.
-        scratch=${TMPDIR:-/tmp}/rules-msbuild-vmr
+        source "$(dirname "$0")/scratch.sh"
+        scratch=$(claim_scratch "${RULES_MSBUILD_SDK_SCRATCH:-vmr}")
+        trap 'rm -f "${report%/*}/repositories.log"; release_scratch "$scratch"' EXIT
         ;;
     *) exit 2 ;;
 esac
-# Only clean up a directory we successfully claimed.
-mkdir -m 700 "$scratch"
-cleanup() {
-    rm -rf "$scratch"
-    if [[ $mode == sdk ]]; then rm -f "${report%/*}/repositories.log"; fi
-}
-trap cleanup EXIT
 
 source_dir=$scratch/source
 mkdir "$source_dir"

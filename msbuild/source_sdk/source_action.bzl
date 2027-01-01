@@ -65,6 +65,9 @@ def _source_sdk(ctx):
             stage = stage,
             source_parts = [f for f in ctx.files.component_sources if f.basename.removesuffix(".tar") in parts],
             previous = inputs,
+            # Only the split compiler and ASP.NET Core can overlap F#. Keep
+            # F# and NativeAOT on the full build's path for identical metadata.
+            scratch_key = name if ctx.attr.split_fsharp and name in ["compiler", "aspnetcore"] else "vmr",
         )
         groups["component_" + name] = depset(trees.values())
         previous.update(trees)

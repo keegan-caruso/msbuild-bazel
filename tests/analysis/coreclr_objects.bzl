@@ -11,6 +11,7 @@ def _objects(env, targets, test, component):
     file = "libclrjit.so" if component == "jit" else "libcoreclr.so"
     parts = ["sources.tar", "runtime.tar"] + (["bootstrap.tar"] if component == "coreclr" else [])
     configure = action(targets.objects, "RuntimeNativeConfigure")
+    env.expect.that_collection(paths(configure.inputs)).contains("msbuild/source_native/scratch.sh")
     env.expect.that_collection([p for p in paths(configure.inputs) if p.startswith("tests/analysis/sdk_native_prepare/")]).contains_exactly([
         "tests/analysis/sdk_native_prepare/" + name
         for name in parts
