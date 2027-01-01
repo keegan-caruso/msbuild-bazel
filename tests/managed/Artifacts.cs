@@ -78,7 +78,7 @@ public sealed class Artifacts : ArtifactFixture
                 return 0;
             }
             var host = Environment.GetEnvironmentVariable("DOTNET_ROOT");
-            if (host != {{Serialize(SDK)}}) return 21;
+            if (host != {{Serialize(Path.GetFullPath(SDK))}}) return 21;
             if (Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") != Path.Combine(host!, {{Serialize(Path.GetFileName(Dotnet))}})) return 22;
             if (Environment.GetEnvironmentVariable("DOTNET_MULTILEVEL_LOOKUP") != "0") return 23;
             if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CORE_ROOT"))) return 24;
@@ -113,7 +113,7 @@ public sealed class Artifacts : ArtifactFixture
         Write("adapters/adapter.props", "adapter");
         var temp = Directory.CreateDirectory(PathOf("test-tmp")).FullName;
         var manifest = Manifest(("app", app), ("data.txt", PathOf("data.txt")), ("host", SDK),
-            ("runner", assembly), ("adapters", PathOf("adapters")), ("request", PathOf("executable.json")));
+            ("runner", assembly), ("adapters", PathOf("adapters")));
         var request = new
         {
             entry = "app",
