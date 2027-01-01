@@ -17,7 +17,7 @@ _TEMPLATES = ["//msbuild/source_sdk:pin-linux-11.json"] + [_SDK + file for file 
 ]]
 _NATIVE = [
     "global.json",
-    "//msbuild:debian-trixie.sha256",
+    "//msbuild/source_native:debian-trixie.sha256",
     "//tests/runtime:native_preparation_sources",
 ]
 
@@ -45,7 +45,7 @@ def contributor_tests(name = "contributor_tests"):
     host = [
         ".bazelversion",
         "global.json",
-        "//msbuild:debian-trixie.sha256",
+        "//msbuild/source_native:debian-trixie.sha256",
         "//containers:worker-manifest.json",
         "examples/source-runtime-app/source.json",
         "scripts/toolchains.json",

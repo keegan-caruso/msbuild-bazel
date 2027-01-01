@@ -1,6 +1,6 @@
 """Source SDK actions run with a separate controller to avoid toolchain cycles."""
 
-load("@msbuild_vmr_versions//:versions.bzl", "RUNTIME_VERSION", "SDK_VERSION")
+load("@msbuild_source_pins//:versions.bzl", "RUNTIME_VERSION", "SDK_VERSION")
 load("@rules_msbuild//msbuild/source_native:vmr.bzl", "VmrSourcesInfo")
 load("@rules_msbuild//msbuild/source_native:worker.bzl", "worker_constraints")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
@@ -170,7 +170,7 @@ def source_sdk_toolchain(name, rid, runtime_only, revision, components = False, 
         pin = inputs + "pin.json",
         script = ":build-native.sh",
         exec_compatible_with = worker_constraints("source_build", rid),
-        **controller_labels(controller),
+        **controller_labels(controller)
     )
     for group in ["bootstrap", "sources", "component_sources"]:
         native.filegroup(name = group, srcs = [":prepare"], output_group = group)
@@ -192,7 +192,7 @@ def source_sdk_toolchain(name, rid, runtime_only, revision, components = False, 
             revision = revision,
             exec_compatible_with = platforms,
             target_compatible_with = platforms,
-            **controller_labels(controller),
+            **controller_labels(controller)
         )
         msbuild_runtime(
             name = "runtime",

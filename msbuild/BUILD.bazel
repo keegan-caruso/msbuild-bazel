@@ -22,7 +22,6 @@ pe_toolchain(
 toolchain_type(name = "apphost_toolchain_type")
 
 exports_files([
-    "debian-trixie.sha256",
     "defs.bzl",
     "graph.bzl",
     "groups.bzl",
@@ -39,7 +38,6 @@ filegroup(
         "*.bzl",
     ]) + [
         "BUILD.bazel",
-        "debian-trixie.sha256",
         "//msbuild/private:integration_sources",
     ],
     visibility = ["//:__pkg__"],
@@ -57,20 +55,6 @@ constraint_setting(name = "managed_test_environment")
 constraint_value(
     name = "debian13_managed_test",
     constraint_setting = ":managed_test_environment",
-)
-
-constraint_setting(name = "native_runtime_environment")
-
-constraint_value(
-    name = "debian13_native_runtime",
-    constraint_setting = ":native_runtime_environment",
-)
-
-constraint_setting(name = "worker_environment")
-
-constraint_value(
-    name = "debian13_source_build",
-    constraint_setting = ":worker_environment",
 )
 
 # Some sandboxes allow new processes but forbid MSBuild worker pipes.

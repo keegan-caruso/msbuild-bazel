@@ -78,7 +78,7 @@ def source_doctor(ctx, runtime, rid, selection):
         The shell rule load for the generated doctor target.
     """
     script = sdk_doctor_script(ctx, json.decode(ctx.read(_PIN))["releaseManifest"]["sdkVersion"], runtime, [rid], selection)
-    digest = ctx.read(Label("//msbuild:debian-trixie.sha256")).strip()
+    digest = ctx.read(Label("//msbuild/source_native:debian-trixie.sha256")).strip()
     ctx.template("doctor.sh", Label(":preflight.sh"), {
         "# BAZEL_SDK_SELECTION": script + "\ntoolchain_sha256=" + quote(digest),
     }, executable = True)

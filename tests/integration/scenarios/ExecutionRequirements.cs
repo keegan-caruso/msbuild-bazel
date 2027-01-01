@@ -54,6 +54,14 @@ internal sealed partial class Scenario
                 srcs = select({"//conditions:default": ["App.csproj", "Source.cs"]}))
             """);
 
+        var capabilities = BazelStdout("query",
+            "kind(constraint_value, @rules_msbuild//msbuild:all + @rules_msbuild//msbuild/source_native:all)", "--lockfile_mode=off");
+        foreach (var tier in new[] { "native_runtime", "source_build" })
+        {
+            Contains(capabilities, "//msbuild/source_native:debian13_" + tier);
+            Check(!capabilities.Contains("//msbuild:debian13_" + tier), "Unexpected source capability in core: " + tier);
+        }
+
         const string generic = "--extra_execution_platforms=//:generic";
         foreach (var label in new[] { "//:native", "//:full" })
             Contains(Fails("aquery", label, generic, "--lockfile_mode=off"), "While resolving toolchains for target " + label);
@@ -79,7 +87,7 @@ internal sealed partial class Scenario
             ["block-network"] = "1",
             ["rules-msbuild-worker"] = "native_runtime_worker",
             ["rules-msbuild-arch"] = "arm64",
-            ["rules-msbuild-lock"] = Read(Rules + "/msbuild/debian-trixie.sha256").Trim(),
+            ["rules-msbuild-lock"] = Read(Rules + "/msbuild/source_native/debian-trixie.sha256").Trim(),
         };
         var sdkWorker = new Dictionary<string, string>(worker)
         {
@@ -118,7 +126,7 @@ internal sealed partial class Scenario
                 Check(temp?["value"]?.ToString() == (tier == "native_runtime_worker" ? null : "/tmp"), $"Unexpected TMPDIR for {label}");
                 var args = action["arguments"]!.AsArray().Select(item => item!.GetValue<string>()).ToArray();
                 var index = Array.FindIndex(args, a => a.EndsWith("/msbuild/source_native/build.sh", StringComparison.Ordinal));
-                Check(index >= 0 && args[index + 1].EndsWith("/msbuild/debian-trixie.sha256", StringComparison.Ordinal)
+                Check(index >= 0 && args[index + 1].EndsWith("/msbuild/source_native/debian-trixie.sha256", StringComparison.Ordinal)
                     && args[index + 2] == "/etc/rules-msbuild-toolchain.json" && args[index + 3] == "sdk/sdk.txt",
                     "Unexpected worker inputs: " + string.Join(" ", args));
                 if (tier == "native_runtime_worker")

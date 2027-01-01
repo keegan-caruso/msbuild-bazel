@@ -112,7 +112,7 @@ def system_native_parity(name, diagnostic, prepare, controller, pal_time, rid):
         component_sources = ":" + name + "_components",
         stages = [Label(":runtime.sh"), Label(":compiler.sh")],
         bootstrap = ":" + name + "_bootstrap",
-        **manual,
+        **manual
     )
 
     # Unpack all parts into a fresh VMR without a stage script or handoffs.
@@ -123,7 +123,7 @@ def system_native_parity(name, diagnostic, prepare, controller, pal_time, rid):
         sources = ":" + name + "_common",
         component_sources = ":" + name + "_components",
         bootstrap = ":" + name + "_bootstrap",
-        **manual,
+        **manual
     )
     _parity(
         name = name,
@@ -161,7 +161,7 @@ _runtime_probe = rule(
         "sdk": attr.label(providers = [MSBuildSdkLayoutInfo], mandatory = True),
         "runtime": attr.label(providers = [MSBuildLayoutInfo], mandatory = True),
         "component": attr.string(values = ["jit", "coreclr", "host"], mandatory = True),
-        "_probe": attr.label(default = Label("@msbuild_vmr_versions//:native-smoke.sh"), allow_single_file = True),
+        "_probe": attr.label(default = Label("@msbuild_source_pins//:native-smoke.sh"), allow_single_file = True),
     },
     toolchains = [SHELL_TOOLCHAIN],
 )

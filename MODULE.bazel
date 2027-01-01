@@ -35,13 +35,9 @@ use_repo(
 
 register_toolchains("//msbuild:restricted_ipc_toolchain")
 
-worker_lock = use_repo_rule("//msbuild/source_native:worker.bzl", "worker_lock")
+source_pins = use_repo_rule("//msbuild/source_sdk:pins.bzl", "source_pins")
 
-worker_lock(name = "msbuild_worker_lock")
-
-vmr_versions = use_repo_rule("//msbuild/source_sdk:pins.bzl", "vmr_versions")
-
-vmr_versions(name = "msbuild_vmr_versions")
+source_pins(name = "msbuild_source_pins")
 
 dotnet = use_extension("//msbuild:extensions.bzl", "dotnet")
 use_repo(dotnet, "dotnet_toolchains")

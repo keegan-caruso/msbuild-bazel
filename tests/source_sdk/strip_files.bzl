@@ -90,7 +90,7 @@ stripped_candidate = rule(
     implementation = _stripped_candidate,
     attrs = {
         "layout": attr.label(providers = [MSBuildLayoutInfo, NativeRuntimeInfo], mandatory = True),
-        "_pin": attr.label(default = Label("@rules_msbuild//msbuild:debian-trixie.sha256"), allow_single_file = True),
+        "_pin": attr.label(default = Label("@rules_msbuild//msbuild/source_native:debian-trixie.sha256"), allow_single_file = True),
     },
     toolchains = [_SHELL],
 )

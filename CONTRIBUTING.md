@@ -54,11 +54,11 @@ bash scripts/run-apple-container.sh bash -lc '
 
 To export a tagged archive, build `//containers:apple_container_dev_tar --platforms=//containers:linux_arm64` (add `--output_groups=oci_layout` for a full OCI directory on worker targets).
 
-To update worker pins (`MODULE.bazel` + [containers/](containers/)): resolving a new Debian snapshot requires `sqv` (or `gpg`/`gpgv`), `xz`, and `gzip`. Refresh the shared manifest digest and commit `MODULE.bazel.lock` + `msbuild/debian-trixie.sha256`:
+To update worker pins (`MODULE.bazel` + [containers/](containers/)): resolving a new Debian snapshot requires `sqv` (or `gpg`/`gpgv`), `xz`, and `gzip`. Refresh the shared manifest digest and commit `MODULE.bazel.lock` + `msbuild/source_native/debian-trixie.sha256`:
 
 ```sh
 bazelisk build //containers:worker_inventory &&
-  shasum -a 256 bazel-bin/containers/worker-manifest.json | cut -d' ' -f1 > msbuild/debian-trixie.sha256
+  shasum -a 256 bazel-bin/containers/worker-manifest.json | cut -d' ' -f1 > msbuild/source_native/debian-trixie.sha256
 ```
 
 ## Pull requests and releases

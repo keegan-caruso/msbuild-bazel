@@ -7,7 +7,7 @@ def worker_attrs():
     """Declare the shared worker script and the Debian manifest digest."""
     return {
         "_worker": attr.label(default = Label("@rules_msbuild//msbuild/source_native:build.sh"), allow_single_file = True),
-        "_worker_pin": attr.label(default = Label("@rules_msbuild//msbuild:debian-trixie.sha256"), allow_single_file = True),
+        "_worker_pin": attr.label(default = Label("@rules_msbuild//msbuild/source_native:debian-trixie.sha256"), allow_single_file = True),
     }
 
 def _worker_args(ctx, sources, report, mode, entry):
@@ -115,5 +115,5 @@ def native_runtime(name, rid = "linux-arm64", **kwargs):
     _runtime(
         name = name,
         exec_compatible_with = worker_constraints("native_runtime", rid),
-        **kwargs,
+        **kwargs
     )

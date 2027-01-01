@@ -28,7 +28,7 @@ for tool in "${required[@]}"; do
 done
 if [[ -z "$toolchain_sha256" ]]; then
     # Direct script runs use the same pin embedded in generated doctor commands.
-    toolchain_sha256=$(<"$(dirname -- "${BASH_SOURCE[0]}")/../debian-trixie.sha256")
+    toolchain_sha256=$(<"$(dirname -- "${BASH_SOURCE[0]}")/../source_native/debian-trixie.sha256")
 fi
 manifest=/etc/rules-msbuild-toolchain.json
 actual=$(sha256sum "$manifest") || fail "Missing toolchain manifest at $manifest."
