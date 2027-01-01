@@ -50,7 +50,7 @@ class CoreClrPlanTests(unittest.TestCase):
     def test_generated_prerequisites_only(self):
         def evaluate(cwd, tool, *args):
             if tool == "targets":
-                return ["lib.so: LINK", "all_units: phony", "unit.o: COMPILE", "gen: phony", "common.a: AR", "header.pch: PCH"]
+                return ["lib.so: LINK", "all_units: phony", "unit.o: COMPILE", "gen: CUSTOM_COMMAND", "common.a: AR", "header.pch: PCH"]
             self.assertEqual((tool, args), ("query", ("lib.so", "unit.o")))
             return [
                 "lib.so:", "  input: LINK", "    unit.o", "    | common.a", "    || all_units", "  outputs:", "    other",
@@ -62,6 +62,27 @@ class CoreClrPlanTests(unittest.TestCase):
             plan.prepare(Path("obj"), "lib.so", ["unit.o"])
         run.assert_called_once_with(["ninja", "-j2", "common.a", "gen", "header.pch"], cwd=Path("obj"), check=True)
 
+    def test_cdac_only_requires_the_data_object(self):
+        descriptor = "vm/contract-descriptor.c"
+
+        def evaluate(cwd, tool, *args):
+            if tool == "targets":
+                return ["lib.so: LINK", "headers: phony", descriptor + ": CUSTOM_COMMAND", "data.o: CXX", "vm: phony"]
+            if tool == "commands":
+                self.assertEqual(args, ("-s", descriptor))
+                return ["cd /obj && /sdk/dotnet /bin/cdac-build-tool.dll compose data.o"]
+            return {
+                ("lib.so", "unit.o"): ["lib.so:", "  input: LINK", "    unit.o", "unit.o:",
+                                       "  input: CXX", "    || headers"],
+                ("headers",): ["headers:", "  input: phony", "    || " + descriptor],
+                (descriptor,): [descriptor + ":", "  input: CUSTOM_COMMAND", "    data.o", "    || vm"],
+            }[args]
+
+        with patch.object(plan, "ninja", evaluate), patch.object(plan.subprocess, "run") as run:
+            plan.prepare(Path("obj"), "lib.so", ["unit.o"])
+        self.assertEqual([c.args[0] for c in run.call_args_list],
+                         [["ninja", "-j2", "data.o"], ["/sdk/dotnet", "/bin/cdac-build-tool.dll", "compose", "data.o"]])
+
     def test_pch_can_move_between_sandboxes(self):
         with tempfile.TemporaryDirectory() as scratch:
             base = Path(scratch).resolve()
@@ -70,7 +91,7 @@ class CoreClrPlanTests(unittest.TestCase):
             pch = base / "header.pch.tar"
             pch.touch()
             root = base / "stage"
-            args = ["clang++", "-I@VMR@/inc", "-Xclang", "-include-pch", "-Xclang",
+            args = ["clang++", "-I@VMR@/debug/debug-pal/../../pal/inc", "-Xclang", "-include-pch", "-Xclang",
                     "@VMR@/obj/header.pch", "-o", "unit.o", "-c", "@VMR@/unit.cpp"]
             data = dict(cwd="obj", output="unit.o", args=args, source="unit.cpp", pch_root="/configure")
             (base / "command.json").write_text(json.dumps(data))
@@ -80,6 +101,7 @@ class CoreClrPlanTests(unittest.TestCase):
                     self.assertEqual(argv, ["tar", "-xf", pch, "-C", root])
                     return
                 self.assertEqual((root / "unit.cpp").read_text(), "replacement")
+                self.assertTrue((root / "debug/debug-pal").is_dir())
                 self.assertIn("/configure/obj/header.pch", argv)
                 self.assertIn(str(root / "unit.cpp"), argv)
                 self.assertNotIn("-fno-validate-pch", argv)
