@@ -2,6 +2,7 @@
 
 load(":coverage.bzl", "coverage_source_map")
 load(":defaults.bzl", "shell_env_exports")
+load(":graph_artifacts.bzl", "runtime_copy_candidate")
 load(":artifact_tools.bzl", "artifact_action", "managed_launcher_env", "target_sdk")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load(":providers.bzl", "MSBuildGraphInfo", "MSBuildPackageInfo", "MSBuildRuntimeInfo")
@@ -21,7 +22,7 @@ def _add_runtime_entries(content, context, rows, destinations):
         return [
             "," + json.encode(_runtime_entry(context, file, prefix + file.basename, index))
             for own, prefix, index in destinations
-            if own != owner
+            if runtime_copy_candidate(owner, own)
             for file in [implementation, symbols]
             if file
         ]

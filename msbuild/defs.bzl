@@ -56,8 +56,14 @@ def _project_contract(name, contract):
     )
     return ":" + name + "_contract"
 
-def _project(name, project, framework, output_type, expose, *, contract = None, srcs = [], shared_srcs = [], deps = [], assembly_name = None, output_path = None, **kwargs):
+def _project(name, project, framework, output_type, expose, *, frameworks = None, contract = None, srcs = [], shared_srcs = [], deps = [], assembly_name = None, output_path = None, **kwargs):
     require_static(project = project, srcs = srcs, deps = deps, output_type = output_type)
+    if frameworks != None:
+        require_static(frameworks = frameworks, framework = framework)
+        if type(frameworks) not in ["list", "tuple"] or not frameworks:
+            fail("frameworks must be a nonempty list of target frameworks")
+        if framework != None and framework not in frameworks:
+            fail("The exposed framework must be listed in frameworks")
     references = [native.package_relative_label(dep) for dep in deps]
     project_label = native.package_relative_label(project)
     project = project_label.package + "/" + project_label.name if project_label.package else project_label.name
@@ -70,7 +76,8 @@ def _project(name, project, framework, output_type, expose, *, contract = None, 
     msbuild_project_group(
         name = name + "_group",
         projects = [project],
-        framework = framework,
+        framework = framework if frameworks == None else None,
+        frameworks = frameworks,
         srcs = [project_label] + [src for src in srcs if native.package_relative_label(src) != project_label],
         shared_srcs = shared_srcs,
         deps = [dep.same_package_label(dep.name + "_group") for dep in references],
@@ -90,43 +97,47 @@ def _project(name, project, framework, output_type, expose, *, contract = None, 
         tags = ["manual"],
         visibility = visibility,
     )
-    expose(name = name, graph = ":" + name + "_graph", project = project, framework = framework, **kwargs)
+    selected = frameworks[0] if frameworks and framework == None else framework
+    expose(name = name, graph = ":" + name + "_graph", project = project, framework = selected, **kwargs)
 
-def msbuild_library(name, project, framework, **kwargs):
+def msbuild_library(name, project, framework = None, *, frameworks = None, **kwargs):
     """Build a grouped library and expose its output layout.
 
     Args:
         name: Public layout target. Also declares <name>_group and <name>_graph.
         project: Package-relative .csproj, .fsproj or .vbproj path, automatically included in srcs.
-        framework: Single target framework.
+        framework: Single target framework or exposed framework when frameworks is set.
+        frameworks: All target frameworks. Exposes the first by default.
         **kwargs: srcs, shared_srcs, deps (direct project labels), contract (default :contract at the root,
             a private contract per project in subpackages),
             assembly_name, output_path and layout attributes.
     """
-    _project(name, project, framework, "Library", msbuild_graph_layout, **kwargs)
+    _project(name, project, framework, "Library", msbuild_graph_layout, frameworks = frameworks, **kwargs)
 
-def msbuild_binary(name, project, framework, output_type = "Exe", **kwargs):
+def msbuild_binary(name, project, framework = None, output_type = "Exe", *, frameworks = None, **kwargs):
     """Build a grouped executable and expose its launcher.
 
     Args:
         name: Public runnable target.
         project: Package-relative .csproj, .fsproj or .vbproj path.
-        framework: Single target framework.
+        framework: Single target framework or exposed framework when frameworks is set.
+        frameworks: All target frameworks. Exposes the first by default.
         output_type: Exe or WinExe.
         **kwargs: Same project options as msbuild_library and msbuild_graph_binary attributes.
     """
     require_static(output_type = output_type)
     if output_type not in ["Exe", "WinExe"]:
         fail("msbuild_binary requires output_type Exe or WinExe")
-    _project(name, project, framework, output_type, msbuild_graph_binary, **kwargs)
+    _project(name, project, framework, output_type, msbuild_graph_binary, frameworks = frameworks, **kwargs)
 
-def msbuild_test(name, project, framework, test_protocol = "executable", output_type = None, **kwargs):
+def msbuild_test(name, project, framework = None, test_protocol = "executable", output_type = None, *, frameworks = None, **kwargs):
     """Build a grouped test project and expose its Bazel test.
 
     Args:
         name: Public test target.
         project: Package-relative .csproj, .fsproj or .vbproj path.
-        framework: Single target framework.
+        framework: Single target framework or exposed framework when frameworks is set.
+        frameworks: All target frameworks. Exposes the first by default.
         test_protocol: executable, mtp or vstest.
         output_type: Exe or WinExe. VSTest also accepts Library, its default.
         **kwargs: Same project options as msbuild_library and msbuild_graph_test attributes.
@@ -136,7 +147,7 @@ def msbuild_test(name, project, framework, test_protocol = "executable", output_
         output_type = "Library" if test_protocol == "vstest" else "Exe"
     if output_type not in ["Exe", "WinExe"] and not (test_protocol == "vstest" and output_type == "Library"):
         fail("msbuild_test requires output_type Exe or WinExe, or Library for vstest")
-    _project(name, project, framework, output_type, msbuild_graph_test, test_protocol = test_protocol, **kwargs)
+    _project(name, project, framework, output_type, msbuild_graph_test, frameworks = frameworks, test_protocol = test_protocol, **kwargs)
 
 def _workspace_projects(name, apps, libraries, tests):
     targets = ["sync", "update", "upgrade", "update_packages", "graph", "graph_runner", "graph_restore", "graph_sources", "graph_partition_restore", "explain", name]

@@ -19,6 +19,7 @@ ProjectGroupInfo = provider(
         "records": "Shared depset of immutable local group and scope records.",
         "direct_deps": "Direct group label and declaration plan pairs.",
         "custom_outputs": "Whether this closure declares a custom output path.",
+        "multiple_frameworks": "Whether this closure contains a multi-target project.",
         "multiple_projects": "Whether this scope contains more than one project.",
         "extensions": "Project extensions in this group and its dependencies.",
         "plan": "Scoped declaration used to validate the evaluated MSBuild graph.",
@@ -61,28 +62,36 @@ def _project_group_impl(ctx):
         fail("Project group must name each .csproj, .fsproj or .vbproj exactly once in projects and include it in srcs: " + label)
     if any([path.endswith(_PROJECT_EXTENSIONS) for path in shared_paths]):
         fail("Shared group sources cannot include project files: " + label)
-    framework = ctx.attr.framework
-    if not safe_relative_path(framework) or "/" in framework or "|" in framework:
-        fail("Expected one target framework for project group: " + label)
+    if ctx.attr.framework and ctx.attr.frameworks:
+        fail("Specify only one of framework or frameworks: " + label)
+    defaults = [ctx.attr.framework] if ctx.attr.framework else ctx.attr.frameworks
     kinds = {path: "Exe" for path in ctx.attr.executable_projects}
     for path in ctx.attr.winexe_projects:
         if path in kinds:
             fail("Conflicting executable kinds for project: " + path)
         kinds[path] = "WinExe"
-    for project in ctx.attr.assembly_names.keys() + ctx.attr.output_paths.keys() + kinds.keys():
+    for project in ctx.attr.assembly_names.keys() + ctx.attr.output_paths.keys() + kinds.keys() + ctx.attr.project_frameworks.keys():
         if project not in project_paths:
             fail("Group output metadata must name an owned project: " + project)
     projects = {}
     for path in project_paths:
+        frameworks = ctx.attr.project_frameworks.get(path, defaults)
+        if not frameworks or len({tfm.lower(): True for tfm in frameworks}) != len(frameworks):
+            fail("Expected distinct target frameworks for project: " + path)
+        for tfm in frameworks:
+            if not safe_relative_path(tfm) or any([char in tfm for char in ["/", "|", ":", ";", "*", "?"]]):
+                fail("Invalid target framework for %s: %s" % (path, tfm))
         assembly = ctx.attr.assembly_names.get(path, path.split("/")[-1].rpartition(".")[0])
         if not safe_relative_path(assembly) or any([separator in assembly for separator in ["/", "|", ":"]]):
             fail("Expected an assembly name without a directory: " + path)
         output = ctx.attr.output_paths.get(path)
+        if output != None and len(frameworks) > 1:
+            fail("output_paths requires a single target framework for " + path)
         if output != None and (not safe_relative_path(output) or any([char in output for char in [":", "|", "*", "?"]])):
             fail("Expected a workspace-relative output directory for " + path + ": " + output)
         projects[path] = struct(
             output = output,
-            framework = framework,
+            frameworks = tuple(frameworks),
             assembly = assembly + ".dll",
             kind = kinds.get(path, "Library"),
         )
@@ -97,7 +106,9 @@ msbuild_project_group = rule(
     implementation = _project_group_impl,
     attrs = {
         "projects": attr.string_list(mandatory = True, allow_empty = False, doc = "Workspace-relative paths of all owned C#, F# and Visual Basic projects."),
-        "framework": attr.string(mandatory = True, doc = "Single target framework for each owned project."),
+        "framework": attr.string(doc = "Default single target framework."),
+        "frameworks": attr.string_list(doc = "Default list of target frameworks, instead of framework."),
+        "project_frameworks": attr.string_list_dict(doc = "Target frameworks by owned project path, overriding the default."),
         "srcs": attr.label_list(allow_files = True, mandatory = True, doc = "Authored project definitions and source files."),
         "shared_srcs": attr.label_list(allow_files = True, doc = "Shared authored files, including props and targets imported by this group."),
         "deps": attr.label_list(providers = [ProjectGroupInfo], doc = "Direct dependencies on other groups."),

@@ -300,12 +300,12 @@ def _group_products(info, graphs, whole):
         runtime_inputs_files = depset(transitive = [graph.boundary.runtime_inputs_files for graph in graphs]),
     )
 
-def _group_paths(path, metadata, configuration):
+def _group_paths(path, metadata, configuration, framework):
     folder = path.rpartition("/")[0]
     prefix = folder + "/" if folder else ""
-    directory = getattr(metadata, "output", None) or prefix + "bin/" + configuration + "/" + metadata.framework
+    directory = getattr(metadata, "output", None) or prefix + "bin/" + configuration + "/" + framework
     implementation = directory + "/" + metadata.assembly
-    reference = prefix + "obj/" + configuration + "/" + metadata.framework + "/ref/" + metadata.assembly
+    reference = prefix + "obj/" + configuration + "/" + framework + "/ref/" + metadata.assembly
     return directory, implementation, reference, implementation.removesuffix(".dll") + ".pdb"
 
 def _group_project_json(record):
@@ -323,9 +323,11 @@ def _select_group(ctx, info, graphs, tc):
             fail("External group Build must use the consumer SDK")
 
     group = info.group
+
     # F# inlining requires implementations, and locked reference inference
-    # only qualifies C# graphs. Keep split publication for these closures.
-    whole = "fsproj" in group.extensions or ("vbproj" in group.extensions and bool(info.package_lock))
+    # only qualifies single-framework C# graphs. Keep split publication.
+    locked = bool(info.package_lock or ctx.attr.package_lock)
+    whole = "fsproj" in group.extensions or (locked and ("vbproj" in group.extensions or group.multiple_frameworks))
     external = _group_products(info, graphs, whole)
     outputs = {}
     artifacts = {}
@@ -333,11 +335,12 @@ def _select_group(ctx, info, graphs, tc):
     if info.selection_error:
         fail(info.selection_error)
     for path, metadata in group.products:
-        key = path + "|" + metadata.framework
-        directory, _implementation, reference, symbols = _group_paths(path, metadata, info.configuration)
-        artifacts[key] = [reference, symbols]
         references[path] = group.multiple_projects
-        outputs[key] = [directory, metadata.assembly, metadata.kind]
+        for framework in metadata.frameworks:
+            key = path + "|" + framework
+            directory, _implementation, reference, symbols = _group_paths(path, metadata, info.configuration, framework)
+            artifacts[key] = [reference, symbols]
+            outputs[key] = [directory, metadata.assembly, metadata.kind]
     return struct(
         contract = info.contract_file if whole else _group_selection_contract(ctx, info),
         group = info,
@@ -372,16 +375,21 @@ def _group_selection_contract(ctx, info):
             return []
         rows = []
         for path, metadata in record.products:
-            _directory, implementation, reference, symbols = _group_paths(path, metadata, configuration)
             reference_only = locked and record.multiple_projects
-            rows.append(json.encode(path) + ":" + json.encode({
-                "Framework": metadata.framework,
-                "Implementation": implementation,
-                "Reference": reference,
-                "Symbols": symbols,
-                "ResolveDependencies": reference_only,
-                "ReferenceOnly": reference_only,
-            }))
+            bindings = []
+            for framework in metadata.frameworks:
+                _directory, implementation, reference, symbols = _group_paths(path, metadata, configuration, framework)
+                bindings.append({
+                    "Framework": framework,
+                    "Implementation": implementation,
+                    "Reference": reference,
+                    "Symbols": symbols,
+                    "ResolveDependencies": reference_only,
+                    "ReferenceOnly": reference_only,
+                })
+            if len(bindings) > 1:
+                bindings[0]["AdditionalFrameworks"] = bindings[1:]
+            rows.append(json.encode(path) + ":" + json.encode(bindings[0]))
         return rows
 
     content = ctx.actions.args()
@@ -559,8 +567,10 @@ def project_boundary(selection, artifacts, contract_file):
     products = {}
     compiler_files = []
     compiler_staging = []
+    multi = {path: True for path, metadata in grouped.group.products if len(metadata.frameworks) > 1} if grouped else {}
     for key, product in artifacts.projects.items():
-        products[key.split("|")[0]] = struct(
+        path = key.split("|")[0]
+        products[key if path in multi else path] = struct(
             key = key,
             compile = struct(reference = product.reference, dependencies = product.dependencies),
             runtime = struct(
@@ -595,7 +605,7 @@ def project_boundary(selection, artifacts, contract_file):
         products = products,
         group = grouped,
         producers = depset(
-            [(grouped.group.label, products[grouped.group.projects[0]].runtime.implementation, grouped.group.projects[0])],
+            [(grouped.group.label, products.values()[0].runtime.implementation, grouped.group.projects[0])],
             transitive = [selection.producers],
         ),
         product_rows = rows,

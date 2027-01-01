@@ -22,11 +22,15 @@ internal static class GraphPublication
 
     private sealed record Plan(string[] Files, string[] Directories, Dictionary<string, string[]>? Copies = null, string[]? References = null,
         Dictionary<string, Dictionary<string, string>>? Versions = null, Dictionary<string, string>? Indirect = null, bool Grouped = false,
-        string[]? OmittedDirectories = null, Dictionary<string, string[]>? GroupedOutputs = null);
+        string[]? OmittedDirectories = null, Dictionary<string, string[]>? GroupedOutputs = null,
+        Dictionary<string, string[]>? GroupedOwners = null);
+
+    private sealed record Producer(string Path, string Framework);
 
     // Grouped plans carry each owned product once. Keep one ordered producer
     // table and exclude a destination's own products while enumerating it.
-    private sealed class CopyCandidates(Dictionary<string, string[]> directories, string[]? shared = null)
+    private sealed class CopyCandidates(Dictionary<string, string[]> directories, Producer[]? shared = null,
+        Dictionary<string, string[]>? owners = null)
     {
         internal IEnumerable<string> ForDirectory(string directory)
         {
@@ -34,7 +38,12 @@ internal static class GraphPublication
             {
                 return [];
             }
-            return shared is null ? own : shared.Where(path => !own.Contains(path, StringComparer.Ordinal));
+            // Match runtime_copy_candidate in graph_artifacts.bzl. The copy index
+            // contains basenames, so only one inner build can supply each DLL.
+            var framework = owners?[directory][1];
+            return shared is null ? own : shared
+                .Where(file => file.Framework.Length == 0 || file.Framework == framework)
+                .Select(file => file.Path).Where(path => !own.Contains(path, StringComparer.Ordinal));
         }
 
         internal IEnumerable<string> Directories => directories.Keys;
@@ -57,10 +66,23 @@ internal static class GraphPublication
                 throw new InvalidDataException("Grouped output directories must match selected and omitted runtime directories");
             }
             var files = plan.Files.ToHashSet(StringComparer.Ordinal);
-            var producers = new Dictionary<string, string>(StringComparer.Ordinal);
-            void AddProducer(string path)
+            var owners = plan.GroupedOwners;
+            if (owners is not null && (!expected.SetEquals(owners.Keys) ||
+                owners.Values.Any(pair => pair is not { Length: 2 } || string.IsNullOrEmpty(pair[0]) || string.IsNullOrEmpty(pair[1]))))
             {
-                if (string.IsNullOrEmpty(path) || !RelativePathComponents.IsSafeRelative(path) || !producers.TryAdd(Path.GetFileName(path), path))
+                throw new InvalidDataException("Expected a project and framework for each grouped output");
+            }
+            var multi = owners?.Values.CountBy(pair => pair[0], StringComparer.Ordinal)
+                .Where(pair => pair.Value > 1).Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal);
+            var names = new Dictionary<string, string>(StringComparer.Ordinal);
+            var configurations = new HashSet<(string Name, string Framework)>();
+            var producers = new Dictionary<string, Producer>(StringComparer.Ordinal);
+            void AddProducer(string path, string project, string framework)
+            {
+                var name = Path.GetFileName(path);
+                if (string.IsNullOrEmpty(path) || !RelativePathComponents.IsSafeRelative(path) ||
+                    (!names.TryAdd(name, project) && names[name] != project) || !configurations.Add((name, framework)) ||
+                    !producers.TryAdd(path, new(path, framework)))
                 {
                     throw new InvalidDataException("Invalid or conflicting grouped output producer: " + path);
                 }
@@ -80,26 +102,43 @@ internal static class GraphPublication
                     {
                         throw new InvalidDataException("Undeclared grouped output product: " + path);
                     }
-                    AddProducer(path);
+                    var project = owners?[directory][0] ?? directory;
+                    AddProducer(path, project, multi?.Contains(project) == true ? owners![directory][1] : "");
                 }
             }
-            foreach (var binding in contract.ExternalProjects?.Values.AsEnumerable() ?? [])
+            foreach (var (project, external) in contract.ExternalProjects ?? [])
             {
-                AddProducer(binding.Implementation);
-                if (binding.Symbols != "")
+                foreach (var binding in external.Configurations())
                 {
-                    AddProducer(binding.Symbols);
+                    var framework = external.AdditionalFrameworks is { Length: > 0 } ? binding.Framework : "";
+                    AddProducer(binding.Implementation, project, framework);
+                    if (binding.Symbols != "")
+                    {
+                        AddProducer(binding.Symbols, project, framework);
+                    }
                 }
             }
             foreach (var file in plan.Files)
             {
                 if (expected.Contains(Path.GetDirectoryName(file)?.Replace('\\', '/') ?? "") &&
-                    producers.TryGetValue(Path.GetFileName(file), out var producer) && producer != file)
+                    names.ContainsKey(Path.GetFileName(file)) && !producers.ContainsKey(file))
                 {
                     throw new InvalidDataException("Conflicting grouped runtime copy: " + file);
                 }
             }
-            return new(outputs, producers.Values.Order(StringComparer.Ordinal).ToArray());
+            if (owners is not null)
+            {
+                foreach (var (destination, source) in contract.Projects.Values.SelectMany(project => project.AllDependencyCopies()))
+                {
+                    var directory = Path.GetDirectoryName(destination)?.Replace('\\', '/') ?? "";
+                    if (owners.TryGetValue(directory, out var owner) && producers.TryGetValue(source, out var producer) &&
+                        producer.Framework.Length != 0 && owner[1] != producer.Framework)
+                    {
+                        throw new InvalidDataException("Grouped runtime copy requires a matching target framework: " + destination);
+                    }
+                }
+            }
+            return new(outputs, producers.Values.OrderBy(file => file.Path, StringComparer.Ordinal).ToArray(), owners);
         }
     }
 
@@ -359,7 +398,7 @@ internal static class GraphPublication
         var required = new HashSet<string>(StringComparer.Ordinal);
         if (contract.ExternalProjects is { Count: > 0 } bindings)
         {
-            foreach (var binding in bindings.Values)
+            foreach (var binding in bindings.Values.SelectMany(project => project.Configurations()))
             {
                 external.Add(binding.Implementation, binding);
                 if (binding.Symbols.Length != 0)

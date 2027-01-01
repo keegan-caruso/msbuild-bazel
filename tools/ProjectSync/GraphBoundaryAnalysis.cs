@@ -698,8 +698,23 @@ internal static class GraphBoundaryAnalysis
         {
             return copies;
         }
-        foreach (var dependency in RuntimeDependencies(node).Where(current => GraphProjectKind.HasAssembly(current.ProjectInstance))
-            .OrderBy(evaluated.Key, StringComparer.Ordinal))
+        var dependencies = RuntimeDependencies(node).Where(current => GraphProjectKind.HasAssembly(current.ProjectInstance));
+        if (evaluated.Grouped)
+        {
+            // A grouped ProjectGraph includes every inner build of a referenced
+            // outer node. Never stage a different framework's reference as a
+            // runtime DLL when the SDK could otherwise choose a compatible TFM.
+            dependencies = dependencies.GroupBy(current => metadata[current].RelativePath, StringComparer.Ordinal).Select(group =>
+            {
+                if (group.Count() == 1)
+                {
+                    return group.First();
+                }
+                return group.SingleOrDefault(current => metadata[current].TargetFramework == metadata[node].TargetFramework)
+                    ?? throw new InvalidDataException($"Grouped runtime copy requires a matching target framework: {group.Key} ({metadata[node].TargetFramework})");
+            });
+        }
+        foreach (var dependency in dependencies.OrderBy(evaluated.Key, StringComparer.Ordinal))
         {
             var source = Path.GetFullPath(dependency.ProjectInstance.GetPropertyValue("TargetPath"), Path.GetDirectoryName(dependency.ProjectInstance.FullPath)!);
             foreach (var extension in new[] { ".dll", ".pdb", ".xml" })

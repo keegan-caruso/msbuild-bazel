@@ -1,7 +1,7 @@
 """Project output layout selection through the public graph macro."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "MSBuildGraphInfo", "MSBuildPackageLockInfo")
+load("//msbuild:defs.bzl", "MSBuildGraphInfo", "MSBuildPackageLockInfo", "msbuild_contract", "msbuild_project_group")
 load("//msbuild:graph.bzl", "msbuild_graph_generated")
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 
@@ -22,7 +22,7 @@ def _group_contract_impl(ctx):
     sources = ctx.files.srcs
     dependencies = [dep[ProjectGroupInfo] for dep in ctx.attr.deps]
     metadata = {
-        path: struct(framework = "net11.0", assembly = path.split("/")[-1].rpartition(".")[0] + ".dll", kind = "Exe" if path.startswith("App/") else "Library")
+        path: struct(frameworks = ("net11.0",), assembly = path.split("/")[-1].rpartition(".")[0] + ".dll", kind = "Exe" if path.startswith("App/") else "Library")
         for path in ctx.attr.projects
     }
     group = ProjectGroupInfo(**declare_group(ctx, metadata, sources, ctx.files.shared_srcs, [file.path for file in ctx.files.srcs], [file.path for file in ctx.files.shared_srcs], dependencies))
@@ -75,7 +75,7 @@ def _publication(env, target, directories, workspace):
     env.expect.that_bool("Copies" in plan).equals(False)
     env.expect.that_collection(plan["GroupedOutputs"].keys()).contains_exactly(_DIRECTORIES)
     env.expect.that_str(type(graph.boundary.runtime_files)).equals("depset")
-    env.expect.that_collection([owner for owner, _, _ in graph.boundary.runtime_files.to_list()]).contains_exactly(_PROJECTS)
+    env.expect.that_collection([owner[0] for owner, _, _ in graph.boundary.runtime_files.to_list()]).contains_exactly(_PROJECTS)
     files = []
     for project, directory, assembly in zip(_PROJECTS, _DIRECTORIES, ["App", "Library"]):
         files.extend([directory + "/" + assembly + suffix for suffix in [".dll", ".pdb"]])
@@ -123,7 +123,7 @@ def _chain_metadata(env, target):
 def _selection_errors(env, _target):
     def scope(deps, products):
         return struct(deps = deps, products = tuple([
-            (path, struct(assembly = assembly, framework = "net11.0", kind = kind))
+            (path, struct(assembly = assembly, frameworks = ("net11.0",), kind = kind))
             for path, assembly, kind in products
         ]))
 
@@ -140,6 +140,48 @@ def _selection_errors(env, _target):
     env.expect.that_collection(errors.keys()).contains_exactly(["join", "local"])
     env.expect.that_str(errors["join"]).equals("Split group contracts require distinct assembly names: same.dll")
     env.expect.that_str(errors["local"]).equals("Split group contracts require distinct assembly names: LOCAL.dll")
+
+def _framework_products(env, target):
+    graph = target[MSBuildGraphInfo]
+    env.expect.that_collection(graph.projects.keys()).contains_exactly([
+        "tests/analysis/App/App.csproj|net11.0",
+        "tests/analysis/Library/Library.csproj|net10.0",
+        "tests/analysis/Library/Library.csproj|net11.0",
+    ])
+    env.expect.that_collection(request(target, ".publication.json")["Files"]).contains_exactly([
+        "tests/analysis/" + assembly + "/" + path
+        for framework, assembly in [("net11.0", "App"), ("net10.0", "Library"), ("net11.0", "Library")]
+        for path in [
+            "bin/Release/" + framework + "/" + assembly + ".dll",
+            "bin/Release/" + framework + "/" + assembly + ".pdb",
+            "obj/Release/" + framework + "/ref/" + assembly + ".dll",
+        ]
+    ])
+
+def _framework_tests(name):
+    library = "tests/analysis/Library/Library.csproj"
+    app = "tests/analysis/App/App.csproj"
+    common = dict(projects = [library, app], srcs = ["Library/Library.csproj", "App/App.csproj"], tags = ["manual"])
+    msbuild_project_group(
+        name = "framework_group",
+        framework = "net11.0",
+        project_frameworks = {library: ["net10.0", "net11.0"]},
+        executable_projects = [app],
+        **common,
+    )
+    msbuild_contract(name = "framework_contract", group = ":framework_group", tags = ["manual"])
+    msbuild_graph(name = "multi_framework_graph", contract = ":framework_contract", runner = ":runner_payload", split_outputs = True, tags = ["manual"])
+    analysis_test(name = name + "_group_frameworks", target = ":multi_framework_graph", impl = _framework_products)
+    for case, attrs, error in [
+        ("mixed", dict(framework = "net11.0", frameworks = ["net11.0"]), "Specify only one of framework or frameworks"),
+        ("duplicate", dict(frameworks = ["net11.0", "NET11.0"]), "Expected distinct target frameworks"),
+        ("missing", dict(project_frameworks = {library: ["net11.0"]}), "Expected distinct target frameworks"),
+        ("foreign", dict(project_frameworks = {"Other.csproj": ["net11.0"]}), "Group output metadata must name an owned project"),
+        ("custom", dict(frameworks = ["net10.0", "net11.0"], output_paths = {library: "custom"}), "output_paths requires a single target framework"),
+    ]:
+        target = "framework_group_" + case
+        msbuild_project_group(name = target, **(common | attrs))
+        failure_test(name + "_" + target, ":" + target, error)
 
 def _metadata_tests(name):
     for index in range(32):
@@ -188,7 +230,7 @@ def _group_metadata(env, targets):
 def _shared_products(env, targets):
     root = targets.root[MSBuildGraphInfo].boundary
     runtime = root.runtime_files
-    env.expect.that_collection([owner for owner, _, _ in runtime.to_list()]).contains_exactly(_DIAMOND_PROJECTS)
+    env.expect.that_collection([owner[0] for owner, _, _ in runtime.to_list()]).contains_exactly(_DIAMOND_PROJECTS)
     env.expect.that_collection(paths(root.runtime_inputs_files)).contains_exactly([
         file.short_path
         for _, dll, pdb in runtime.to_list()
@@ -414,6 +456,7 @@ def publication_tests(name):
     """
     _group_contract(name = "publication_contract", tags = ["manual"])
     _product_tests(name)
+    _framework_tests(name)
     _metadata_tests(name)
     _source_tests(name)
     _language_tests(name)

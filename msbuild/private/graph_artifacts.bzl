@@ -43,6 +43,8 @@ def declare_artifacts(ctx, prefix, selection):
     projects = {}
     owned_runtime = []
     grouped_outputs = {}
+    owners = {}
+    multi = {path: True for path, product in selection.group.group.products if len(product.frameworks) > 1} if grouped else {}
     references = {}
     versions = {}
     for key, values in sorted(outputs.items()):
@@ -63,7 +65,10 @@ def declare_artifacts(ctx, prefix, selection):
                 fail("Duplicate configured product: " + path)
             files[path] = ctx.actions.declare_file(prefix + "files/" + _safe(path))
         if grouped:
-            owned_runtime.append((project, files[implementation], files.get(symbols)))
+            framework = key.split("|")[1]
+            owners[directory] = (project, framework)
+            producer = (project, framework if project in multi else "")
+            owned_runtime.append((producer, files[implementation], files.get(symbols)))
             grouped_outputs[directory] = [implementation, symbols]
         else:
             producers[implementation] = files[implementation]
@@ -135,7 +140,7 @@ def declare_artifacts(ctx, prefix, selection):
         if grouped_copies:
             for directory in trees:
                 indexes[directory] = ctx.actions.declare_file(prefix + "copies/" + directory + ".json")
-        group = struct(id = owned_runtime[0][1], owners = directories, files = runtime_files, inputs = runtime_inputs_files)
+        group = struct(id = owned_runtime[0][1], owners = owners, files = runtime_files, inputs = runtime_inputs_files)
         runtime_groups = {directory: group for directory in trees}
 
     indirect = selection.runtime_inputs if selection else {}
@@ -146,6 +151,8 @@ def declare_artifacts(ctx, prefix, selection):
         publication["Grouped"] = True
     if grouped_copies:
         publication["GroupedOutputs"] = grouped_outputs
+        if selection.group.group.multiple_frameworks:
+            publication["GroupedOwners"] = owners
     else:
         # A true singleton has no copy index. Preserve the legacy empty plan.
         publication["Copies"] = copies
@@ -219,6 +226,10 @@ def _runtime_copies(artifacts, selections):
             groups.setdefault(group.id, (group, []))[1].append((group.owners[directory], prefix, artifacts.indexes[directory]))
     return groups.values()
 
+def runtime_copy_candidate(producer, destination):
+    """Match a different project, selecting the same TFM for multi-target producers."""
+    return producer[0] != destination[0] and (not producer[1] or producer[1] == destination[1])
+
 def runtime_inputs(artifacts, directory, destination):
     """Select runtime files for a terminal keyed export or runfiles consumer.
 
@@ -239,7 +250,7 @@ def runtime_inputs(artifacts, directory, destination):
     for group, destinations in _runtime_copies(artifacts, selections):
         for owner, implementation, symbols in group.files.to_list():
             for own, prefix, index in destinations:
-                if owner == own:
+                if not runtime_copy_candidate(owner, own):
                     continue
                 for file in [implementation, symbols]:
                     if not file:
@@ -318,7 +329,7 @@ def _add_runtime_copy_args(args, rows, destinations):
         owner, implementation, symbols = row
         result = []
         for own, prefix, index in destinations:
-            if owner != own:
+            if runtime_copy_candidate(owner, own):
                 result.extend([json.encode({"source": file.path, "path": prefix + file.basename, "copies": index.path}) for file in [implementation, symbols] if file])
         return result
 
