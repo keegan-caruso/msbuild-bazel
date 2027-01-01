@@ -21,9 +21,9 @@ internal sealed record DocumentProbes(IReadOnlySet<string> Files, bool RequiresW
         var xml = Regex.Replace(document.RawXml, "<!--.*?-->", "", RegexOptions.Singleline);
         var decoded = System.Net.WebUtility.HtmlDecode(xml);
         var requiresWholeGraph = Regex.Count(decoded, staticCall, options) != Regex.Count(decoded, fileCall, options) ||
-            document.Imports.Any(import => HasWildcard(project.ExpandString(import.Project))) ||
+            document.Imports.Any(import => HasWildcard(project.ExpandString(BindFile(import.Project)))) ||
             document.Items.Any(item => item.ItemType.Equals("ProjectReference", StringComparison.OrdinalIgnoreCase) &&
-                HasWildcard(project.ExpandString(item.Include)));
+                HasWildcard(project.ExpandString(BindFile(item.Include))));
         var remaining = Regex.Count(decoded, probe, options);
         if (remaining == 0)
         {
@@ -88,10 +88,10 @@ internal sealed record DocumentProbes(IReadOnlySet<string> Files, bool RequiresW
             }
         }
 
-        string Expand(string expression)
+        string BindFile(string expression)
         {
             // ExpandString runs outside the import stack. Bind file-scoped properties to the authored document.
-            expression = Regex.Replace(expression, @"\$\((MSBuildThisFile\w*)\)", match =>
+            return Regex.Replace(expression, @"\$\((MSBuildThisFile\w*)\)", match =>
             {
                 var directory = document.DirectoryPath + Path.DirectorySeparatorChar;
                 return match.Groups[1].Value.ToUpperInvariant() switch
@@ -105,6 +105,11 @@ internal sealed record DocumentProbes(IReadOnlySet<string> Files, bool RequiresW
                     _ => throw Unsupported()
                 };
             }, options);
+        }
+
+        string Expand(string expression)
+        {
+            expression = BindFile(expression);
             // ExpandString sees the final value. A reassigned property, or one
             // defined after the probe, cannot establish its evaluation-time path.
             foreach (Match match in Regex.Matches(expression, @"\$\(([\w.-]+)\)"))
@@ -126,7 +131,7 @@ internal sealed record DocumentProbes(IReadOnlySet<string> Files, bool RequiresW
             {
                 throw Unsupported(source);
             }
-            if (source.EndsWith(".cs", StringComparison.Ordinal))
+            if (source.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException("Split group builds omit dependency C# sources. Use a non-.cs probe file instead of " + source);
             }

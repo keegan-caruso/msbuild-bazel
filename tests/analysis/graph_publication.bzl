@@ -160,6 +160,18 @@ def _framework_products(env, target):
     ])
 
 def _framework_tests(name):
+    msbuild_project_group(
+        name = "mixed_extension_group",
+        projects = ["tests/analysis/Mixed.FsProj"],
+        srcs = ["Mixed.FsProj"],
+        framework = "net11.0",
+        tags = ["manual"],
+    )
+    analysis_test(
+        name = name + "_mixed_extension_group",
+        target = ":mixed_extension_group",
+        impl = lambda env, target: env.expect.that_collection(target[ProjectGroupInfo].extensions.keys()).contains_exactly(["fsproj"]),
+    )
     library = "tests/analysis/Library/Library.csproj"
     app = "tests/analysis/App/App.csproj"
     common = dict(projects = [library, app], srcs = ["Library/Library.csproj", "App/App.csproj"], tags = ["manual"])
