@@ -59,6 +59,14 @@ pin_runtime_archive_times() {
         -e 's/| pigz /| pigz -n /' "$1"
 }
 
+# CleanupRepo backs up project.assets.json before deleting repo artifacts.
+# Wait for Unix deletion before WritePackageUsageData enumerates the tree.
+sync_repo_cleanup() {
+    local targets=repo-projects/Directory.Build.targets
+    sed 's|>nohup \(rm -rf "$(RepoArtifactsDir)"\) .* &amp;</RepoCleanCommand>|>\1</RepoCleanCommand>|' "$targets" > "$targets.tmp"
+    mv "$targets.tmp" "$targets"
+}
+
 disable_vmr_publish() {
     sha256sum -c <<'HASHES'
 df2d47c986323efd7bc4b416c96822c1622ce830d8243b1cc33cc9f7f79ec7c2  build.sh
@@ -123,11 +131,19 @@ export CXXFLAGS="$CFLAGS" ASMFLAGS="-gdwarf-4 $CFLAGS"
 export DOTNET_PROCESSOR_COUNT=2 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=false NuGetAudit=false
 export TAR_OPTIONS=--no-same-owner
 ./prep-source-build.sh --no-sdk --no-bootstrap --no-artifacts --no-prebuilts > preparation.log 2>&1 || { tail -100 preparation.log; echo "SDK preparation failed. See preparation.log excerpt above." >&2; exit 1; }
+# Verify the original targets before a stage can edit RepoBuild.
+sha256sum -c <<'HASHES'
+a6a2c1a048b268be71d8f0610ed03ca57674d62924013840815b2229eccacfac  repo-projects/Directory.Build.targets
+HASHES
 if [[ -n ${RULES_MSBUILD_SDK_STAGE:-} ]]; then
     # shellcheck source=/dev/null
     source "$RULES_MSBUILD_SDK_STAGE"
 else
     pin_otel_sources
+fi
+# Only final assembly and the independent full build run finish-source-only.
+if ! declare -F finish_component >/dev/null; then
+    sync_repo_cleanup
 fi
 # The signed VMR's final SDK packaging step has a complete installer layout.
 # Hand it directly to the VMR's finish targets before per-repo cleanup runs.

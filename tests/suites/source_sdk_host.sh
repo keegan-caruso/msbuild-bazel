@@ -42,6 +42,28 @@ PROPS
     if grep -E 'git rev-parse|GitCommitConsoleOutput|GitInformationDebug|PackTag' "$props"; then exit 1; fi
 )
 
+# Keep the assets backup, Windows command and execution policy intact.
+(
+    cd "$TEST_TMPDIR"
+    source "$sdk_dir/build-native.sh"
+    mkdir repo-projects
+    targets=repo-projects/Directory.Build.targets
+    cat > "$targets" <<'TARGETS'
+<Target Name="CleanupRepo" DependsOnTargets="BackupProjectAssetsJsonFiles">
+  <PropertyGroup>
+    <RepoCleanCommand Condition="'$(BuildOS)' == 'windows'">windows-command</RepoCleanCommand>
+    <RepoCleanCommand Condition="'$(BuildOS)' != 'windows'">nohup rm -rf "$(RepoArtifactsDir)" &gt; /dev/null 2&gt;&amp;1 &lt;/dev/null &amp;</RepoCleanCommand>
+  </PropertyGroup>
+  <Exec Command="$(RepoCleanCommand)" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" />
+</Target>
+TARGETS
+    sync_repo_cleanup
+    assert_contains "$targets" '>rm -rf "$(RepoArtifactsDir)"</RepoCleanCommand>'
+    assert_contains "$targets" '>windows-command</RepoCleanCommand>'
+    assert_contains "$targets" 'DependsOnTargets="BackupProjectAssetsJsonFiles"'
+    assert_contains "$targets" '<Exec Command="$(RepoCleanCommand)" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true" />'
+)
+
 # Simulate the supported host and verify that startup options precede info.
 (
     uname() { if [[ $1 == -s ]]; then echo Linux; else echo aarch64; fi; }
