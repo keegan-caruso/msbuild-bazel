@@ -61,7 +61,7 @@ def _in_place_host(layout, path, data):
     members = getattr(layout, "static_files", {})
     entry = members.get(path)
     if not entry or entry.basename != path:
-        return None
+        fail("in_place_runfiles requires a complete static layout with an unrenamed " + path)
 
     # The muxer probes beside its executable. Preserve both physical paths
     # (manifest lookup) and logical paths (runfiles directory lookup).
@@ -69,7 +69,7 @@ def _in_place_host(layout, path, data):
     logical = entry.short_path.removesuffix(path)
     for destination, file in members.items():
         if file.path != physical + destination or file.short_path != logical + destination:
-            return None
+            fail("in_place_runfiles requires files already rooted beside " + path + ": " + destination)
     return struct(dotnet = entry, files = depset(members.values(), transitive = data))
 
 def _runtime(ctx):
@@ -94,14 +94,19 @@ def _runtime(ctx):
     data = [target[DefaultInfo].files for target in ctx.attr.data]
     files = depset([directory], transitive = data)
     runfiles_host = None
-    runfiles_files = ctx.files.runfiles_files
-    if ctx.file.runfiles_entry or runfiles_files:
-        if not ctx.file.runfiles_entry or not runfiles_files:
+    if ctx.attr.in_place_runfiles:
+        if ctx.file.runfiles_entry or ctx.attr.runfiles_files:
+            fail("in_place_runfiles cannot be combined with runfiles_entry or runfiles_files")
+        if ctx.attr.launch_mode != "dotnet" or path not in ["dotnet", "dotnet.exe"]:
+            fail("in_place_runfiles requires launch_mode = dotnet and entry_point = dotnet or dotnet.exe")
+        runfiles_host = _in_place_host(layout, path, data)
+    elif ctx.file.runfiles_entry or ctx.attr.runfiles_files:
+        if not ctx.file.runfiles_entry or not ctx.files.runfiles_files:
             fail("runfiles_entry and runfiles_files must be provided together")
         if ctx.file.runfiles_entry.basename != path:
             fail("runfiles_entry basename must match entry_point: " + path)
         root = ctx.file.runfiles_entry.dirname + "/"
-        for file in runfiles_files:
+        for file in ctx.files.runfiles_files:
             if file != ctx.file.runfiles_entry and not file.path.startswith(root):
                 fail("runfiles_files must be rooted beside runfiles_entry: " + file.path)
         runfiles_host = struct(
@@ -111,8 +116,6 @@ def _runtime(ctx):
                 transitive = [target[DefaultInfo].files for target in ctx.attr.runfiles_files] + data,
             ),
         )
-    elif ctx.attr.launch_mode == "dotnet" and path in ["dotnet", "dotnet.exe"]:
-        runfiles_host = _in_place_host(layout, path, data)
     return [DefaultInfo(files = files), identity, MSBuildRuntimeInfo(
         product = identity,
         directory = directory,
@@ -133,6 +136,7 @@ msbuild_runtime = rule(implementation = _runtime, attrs = product_attrs() | {
     "version": attr.string(),
     "env": attr.string_dict(),
     "data": attr.label_list(allow_files = True),
+    "in_place_runfiles": attr.bool(doc = "Run a static dotnet layout directly from its original, unrenamed files."),
     "runfiles_entry": attr.label(allow_single_file = True),
     "runfiles_files": attr.label_list(allow_files = True),
 })

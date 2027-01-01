@@ -11,7 +11,7 @@ def _stripped_runtime(ctx):
 
     # The SDK core output group already has the correct relative paths.
     # Consume only its declared roots, never the enclosing SDK directory.
-    direct = getattr(runtime, "runfiles_host", None)
+    direct = runtime.runfiles_host
     source = direct.dotnet.dirname if direct else runtime.directory.path
     inputs = direct.files if direct else runtime.files
     args = ctx.actions.args()
@@ -35,6 +35,7 @@ def _stripped_runtime(ctx):
             mnemonic = mnemonic,
         )
     return [DefaultInfo(files = depset([output])), OutputGroupInfo(debug = inputs, sidecars = depset([sidecars])), MSBuildRuntimeInfo(
+        runfiles_host = None,
         directory = output,
         entry_point = runtime.entry_point,
         launch_mode = runtime.launch_mode,
