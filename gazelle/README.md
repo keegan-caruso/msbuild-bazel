@@ -1,6 +1,6 @@
-# Generate a root BUILD file with Gazelle
+# Generate BUILD files with Gazelle
 
-Use this optional module with a trusted, single-package C# workspace. Gazelle runs [ProjectSync inspection](../docs/reference.md#inspect-a-workspace-msbuild_inspect) once with the registered SDK. It writes project targets to the root `BUILD.bazel`. The core rules have no Go dependency.
+Use this optional module with a trusted C# workspace. Gazelle runs [ProjectSync inspection](../docs/reference.md#inspect-a-workspace-msbuild_inspect) once with the registered SDK. By default it writes all project targets to the root `BUILD.bazel`. The core rules have no Go dependency.
 
 ## Set up a local checkout
 
@@ -40,19 +40,36 @@ bazelisk test //:tests
 
 Each target uses the lowercased project basename with punctuation replaced by underscores. The [project macros](../docs/reference.md#one-target-per-c-project) share a contract. Rerun Gazelle after changing the project graph, inputs or file membership. Keep the generated comments so Gazelle knows which rules it owns. Use `# keep` on a rule or attribute to preserve it. Extra attributes such as `tags` and `visibility` survive regeneration.
 
+## One package per project directory
+
+Add `# gazelle:msbuild_layout per_project` to the root `BUILD.bazel`. Run Gazelle from the root to update all [project packages](../docs/reference.md#separate-bazel-packages) together. These commands assume `src/Library/Library.csproj`, `App/App.csproj` and `Tests/Tests.csproj`.
+
+```sh
+bazelisk run //:gazelle
+bazelisk run //:gazelle -- --mode=diff
+bazelisk build //src/Library:library
+bazelisk run //App:app
+bazelisk test //Tests:tests
+```
+
+Each project uses local source paths and direct dependency labels such as `//src/Library:library`. Projects referenced across packages are visible within the workspace. Gazelle adds `exports_files` for shared inputs in their owning directories, such as `//:global.json` and `//src:Directory.Build.props`. It preserves handwritten exports. Projects in the same directory share a BUILD file.
+
+Use this layout for single-framework C# groups. Whole-graph builds and Publish require the default `root` layout. When switching back, remove any subpackage boundaries under the root project's inputs first.
+
 ## Root directives
 
-To evaluate a different configuration, set `configuration = "Debug"` on the generated `contract` and rerun Gazelle. Inspection and opt-in publishing follow this setting. The default is `Release`.
+To change the configuration in the root layout, set `configuration = "Debug"` on the generated `contract` and rerun Gazelle. Inspection and opt-in publishing follow this setting. The default is `Release`.
 
 | Put this comment in BUILD.bazel | Effect |
 | --- | --- |
 | `# gazelle:exclude vendor` | Exclude a directory or glob before MSBuild evaluates projects. Repeat as needed. |
 | `# gazelle:msbuild_entry src/dirs.proj` | Follow the evaluated references from this entry. By default a root Traversal `dirs.proj` selects projects, otherwise all projects are included. |
+| `# gazelle:msbuild_layout per_project` | Generate a BUILD file per project directory. The default `root` keeps all inputs in the root package. |
 | `# gazelle:msbuild_mode whole` | Build the selected projects in one graph. The default `groups` uses one group per project. |
 | `# gazelle:msbuild_publish true` | Add a Publish graph and a layout per application, such as `//:app_publish`. |
 | `# gazelle:msbuild_package_lock @deps//:packages` | Override the default `@nuget//:packages` contract dependency. Collector labels use the same Bazel package as the lock. |
 
-Use a single target framework per project. Keep project inputs in the root Bazel package. Duplicate target names, unresolved references and inspection errors stop generation. Whole mode supports projects that need one graph, but custom bindings, platform packs and explicit test adapter directories still need manual configuration.
+Use a single target framework per project. Duplicate target names within one package, unresolved references and inspection errors stop generation. Whole mode supports projects that need one graph, but custom bindings, platform packs and explicit test adapter directories still need manual configuration.
 
 ## Test the extension
 
