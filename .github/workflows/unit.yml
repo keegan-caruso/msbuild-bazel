@@ -35,6 +35,8 @@ on:
       - 'msbuild/**/*.bzl'
       - 'tests/analysis/BUILD.bazel'
       - 'tests/analysis/*.bzl'
+      - 'tests/integration/BUILD.bazel'
+      - 'tests/integration/integration.bzl'
       - 'tests/source_sdk/BUILD.bazel'
       - 'tests/source_sdk/*strip*.bzl'
       - 'tests/suites/BUILD.bazel'
