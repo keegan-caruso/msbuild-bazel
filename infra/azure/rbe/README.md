@@ -12,6 +12,10 @@ bazelisk build //infra/azure/rbe/helper:rbe_helper --platforms=@rules_go//go/too
 cp bazel-bin/infra/azure/rbe/helper/rbe_helper_/rbe_helper /absolute/path/rbe-helper-linux-arm64
 ```
 
+For x64 workers use `--platforms=@rules_go//go/toolchain:linux_amd64` and keep a
+separate binary. The helper uses only the Go standard library; guests need
+neither Go nor Python. Pass the binary matching the worker image architecture.
+
 ## Run SDK workers
 
 On dedicated Linux Docker hosts (with Bash, `jq`, NativeLink 1.9.0, and the matching Debian worker image matching [server.json](server.json)), forward server ports `50051`/`50061` to Unix sockets `50051`/`50061` readable by UID 1000 and run one supervisor per worker. Use absolute paths for the executable, sockets directory and helper. The launcher checks the NativeLink executable against the Linux musl 1.9.0 release for the image architecture.
@@ -101,6 +105,8 @@ export RBE_HELPER=/absolute/path/rbe-helper-linux-arm64
 ./tailscale.sh enroll   # open sign-in link and approve rbe-server
 ./tailscale.sh status
 ```
+
+Run `./tailscale.sh enroll` again to upgrade the private node in place. A change to the pinned binaries or systemd unit restarts the service and preserves its state. Schedule this between builds.
 
 In Tailscale [Access controls](https://console.tailscale.com/admin/acls/file), exclude `ipset:rbe-server` from broad/allow-all rules and add grants for `tcp:50051` (`rbe-client` + `rbe-worker` → `rbe-server`) and `tcp:50061` (`rbe-worker` → `rbe-server`) using both IPv4/IPv6 addresses from `tailscale status --json`. Then verify and publish:
 
