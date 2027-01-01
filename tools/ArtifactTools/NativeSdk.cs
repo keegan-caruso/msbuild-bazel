@@ -2,7 +2,12 @@ using System.Formats.Tar;
 
 namespace RulesMSBuild.ArtifactTools;
 
-internal enum NativeStage { Base, Edit, Packs }
+internal enum NativeStage
+{
+    Base,
+    Edit,
+    Packs,
+}
 
 internal static partial class DistributionArchives
 {
