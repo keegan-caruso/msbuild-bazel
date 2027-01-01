@@ -100,6 +100,25 @@ internal sealed partial class Qualification
         }
     }
 
+    // NuGet can use .NET Standard satellites for a net11.0 app when the
+    // net11.0 package assets are missing. Check all three pinned VMR targets.
+    private static void CheckFSharpCore(string package)
+    {
+        using var archive = ZipFile.OpenRead(package);
+        string[] Satellites(string framework)
+        {
+            string prefix = $"lib/{framework}/";
+            return archive.Entries.Where(entry => entry.Name == "FSharp.Core.resources.dll" &&
+                    entry.FullName.StartsWith(prefix, StringComparison.Ordinal) && entry.Length > 0)
+                .Select(entry => entry.FullName[prefix.Length..]).Order(StringComparer.Ordinal).ToArray();
+        }
+
+        var expected = Satellites("net11.0");
+        Require(expected.Length > 0, "Missing FSharp.Core translations for net11.0");
+        foreach (string framework in new[] { "netstandard2.0", "netstandard2.1" })
+            Require(Satellites(framework).SequenceEqual(expected), $"FSharp.Core translations differ for {framework}");
+    }
+
     private void Language(Options options, bool vb)
     {
         var cache = options.Value("cache-url") ?? "";
@@ -150,6 +169,7 @@ internal sealed partial class Qualification
         File.Move(build + ".in", build);
         Build("sync", "run", "//:sync", ["--execution_log_json_file=" + sync]);
         CheckDirect(sync, cache != "", split);
+        CheckFSharpCore(Directory.EnumerateFiles(Combine(workspace, "bazel-bin"), "FSharp.Core.*.nupkg").Single());
         File.AppendAllText(build, """
             load(":graph.generated.bzl", "app_graph")
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_test")
