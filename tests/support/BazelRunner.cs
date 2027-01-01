@@ -3,7 +3,6 @@ using static Harness;
 internal abstract class BazelRunner
 {
     protected static readonly string Rules = SafePaths.Resolved(TestRoot);
-    protected static string Python => Env("RULES_MSBUILD_PYTHON", "python3");
     protected static string Bazel => Env("RULES_MSBUILD_BAZEL", Env("RULES_MSBUILD_BAZELISK", "bazelisk"));
     protected static JsonNode Read(string path) => ReadNode(path);
 

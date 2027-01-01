@@ -197,7 +197,6 @@ filegroup(
         "//msbuild/source_sdk:integration_sources",
         "//msbuild/testing:starlark_sources",
         "//tests/analysis:starlark_sources",
-        "//tests/benchmarks:BUILD.bazel",
         "//tests/desktop:starlark_sources",
         "//tests/graph_build:starlark_sources",
         "//tests/host_tooling:BUILD.bazel",
@@ -249,7 +248,6 @@ filegroup(
 exports_files(
     glob(
         [
-            "benchmarks/*.py",
             "scripts/source_runtime/*.sh",
         ],
         allow_empty = True,

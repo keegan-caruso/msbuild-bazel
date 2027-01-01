@@ -19,7 +19,6 @@ internal sealed partial class Scenario
         Write(BuildFile, "exports_files([\"source_repository.bzl\"])\n");
         Append("MODULE.bazel", """
             bazel_dep(name="rules_pkg",version="1.4.0")
-            bazel_dep(name="rules_python",version="2.5.2")
             runtime_source=use_repo_rule("//:source_repository.bzl","runtime_source")
             """ + "\n");
         var template = Read("MODULE.bazel");
