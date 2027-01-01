@@ -4,7 +4,7 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_explain", "msbuild_graph_binary", "msbuild_graph_test")
 load(":cross_launchers.bzl", "cross_launcher_tests")
 load(":graph_launch_manifests.bzl", "deferred_launcher_tests")
-load(":helpers.bzl", "FAKE_SDK_PLATFORM", "action", "action_names", "assert_inputs", "assert_runfiles", "failure_test", "paths", "platform_config", "request")
+load(":helpers.bzl", "FAKE_SDK_PLATFORM", "VSTEST_RUNNER", "action", "action_names", "assert_inputs", "assert_runfiles", "failure_test", "paths", "platform_config", "request")
 
 def _unused_inputs_uses_managed_helper(env, target):
     build = assert_inputs(env, target, ["tests/analysis/deep__app.graph-request.json"])
@@ -73,8 +73,9 @@ def native_launcher_tests(name):
     prefix = ":" + name + "_"
     msbuild_graph_binary(name = name + "_split_app", graph = ":selected", project = "App.csproj", tags = ["manual"])
     msbuild_explain(name = name + "_explain", target = "//:graph", tags = ["manual"])
-    for case, protocol in [("mtp_target_runtime", "mtp"), ("sdk_runner", "vstest")]:
-        msbuild_graph_test(name = name + "_" + case, graph = ":graph", project = "App.csproj", test_protocol = protocol, tags = ["manual"])
+    common = dict(graph = ":graph", project = "App.csproj", tags = ["manual"])
+    msbuild_graph_test(name = name + "_mtp_target_runtime", test_protocol = "mtp", **common)
+    msbuild_graph_test(name = name + "_locked_runner", test_protocol = "vstest", test_runner = VSTEST_RUNNER, **common)
 
     win, unix, arm = [prefix + platform for platform in ["windows", "unix", "unix_arm64"]]
     posix = platform_config(arm, arm)
@@ -105,7 +106,7 @@ def native_launcher_tests(name):
     analysis_test(name = name + "_mtp_target_runtime_test", targets = {"test": mtp, "host": ":fake_runtime"}, config_settings = FAKE_SDK_PLATFORM, impl = _test_protocol_uses_target_runtime)
     tests.append(name + "_mtp_target_runtime_test")
     for suffix, target, purpose in [
-        ("sdk_runner", prefix + "sdk_runner", "VSTest SDK runner"),
+        ("locked_runner", prefix + "locked_runner", "Managed MTP/VSTest adapter"),
         ("managed_adapter", mtp, "Managed MTP/VSTest adapter"),
         ("sync", "//:init", "ProjectSync launcher"),
         ("diagnostic", explain, "Managed msbuild_explain"),

@@ -71,6 +71,7 @@ internal sealed class WorkspaceInspection
         {
             get; init;
         }
+        public Dictionary<string, string>? TestRunner => TestProtocol == "vstest" ? WorkspaceInit.VstestRunner() : null;
         public string[] TestAdapters { get; init; } = [];
         public string? TestCoverage
         {
@@ -458,6 +459,14 @@ internal sealed class WorkspaceInspection
     private TestPackages InspectTestPackages(Project project, string path, string? protocol)
     {
         var testAdapters = new SortedSet<string>(StringComparer.Ordinal);
+        if (protocol == "vstest" && packages is not null)
+        {
+            var runner = WorkspaceInit.RunnerId.ToLowerInvariant() + "/" + WorkspaceInit.RunnerVersion;
+            if (!packages.Contains(runner))
+            {
+                Diagnostics.Add(new(path, "unlocked-runner", $"Expected {runner} in nuget.lock.json"));
+            }
+        }
         string? collector = null;
         string? coverage = null;
         foreach (var package in project.GetItems("PackageReference"))
@@ -471,8 +480,8 @@ internal sealed class WorkspaceInspection
             {
                 continue;
             }
-            // Gazelle can bind an external package lock. Only a coverage collector
-            // needs an explicit package label in the generated test rule.
+            // Gazelle can bind an external package lock for adapters and the
+            // pinned runner. Coverage collectors must be inspected locally.
             if (packages is null && id != "coverlet.collector")
             {
                 continue;

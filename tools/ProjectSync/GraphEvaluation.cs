@@ -4,6 +4,7 @@ using Microsoft.Build.Construction;
 using Microsoft.Build.Definition;
 using Microsoft.Build.Evaluation;
 using Microsoft.Build.Evaluation.Context;
+using Microsoft.Build.Execution;
 using Microsoft.Build.Graph;
 
 namespace RulesMSBuild.ProjectSync;
@@ -348,16 +349,24 @@ internal static class GraphEvaluation
         return (traversal, cpp);
     }
 
-    internal static string PackageVersion(Project project, ProjectItem package)
+    internal static string PackageVersion(Project project, ProjectItem package) =>
+        PackageVersion(package.GetMetadataValue, project.GetPropertyValue, () => project.GetItems("PackageVersion")
+            .SingleOrDefault(item => item.EvaluatedInclude.Equals(package.EvaluatedInclude, StringComparison.OrdinalIgnoreCase))?.GetMetadataValue("Version"));
+
+    internal static string PackageVersion(ProjectInstance project, ProjectItemInstance package) =>
+        PackageVersion(package.GetMetadataValue, project.GetPropertyValue, () => project.GetItems("PackageVersion")
+            .SingleOrDefault(item => item.EvaluatedInclude.Equals(package.EvaluatedInclude, StringComparison.OrdinalIgnoreCase))?.GetMetadataValue("Version"));
+
+    private static string PackageVersion(Func<string, string> metadata, Func<string, string> property, Func<string?> central)
     {
-        var version = package.GetMetadataValue("VersionOverride");
+        var version = metadata("VersionOverride");
         if (version.Length == 0)
         {
-            version = package.GetMetadataValue("Version");
+            version = metadata("Version");
         }
-        if (version.Length == 0 && project.GetPropertyValue("ManagePackageVersionsCentrally").Equals("true", StringComparison.OrdinalIgnoreCase))
+        if (version.Length == 0 && property("ManagePackageVersionsCentrally").Equals("true", StringComparison.OrdinalIgnoreCase))
         {
-            version = project.GetItems("PackageVersion").SingleOrDefault(item => item.EvaluatedInclude.Equals(package.EvaluatedInclude, StringComparison.OrdinalIgnoreCase))?.GetMetadataValue("Version") ?? "";
+            version = central() ?? "";
         }
         return version;
     }

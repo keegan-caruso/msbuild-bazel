@@ -145,6 +145,7 @@ msbuild_graph_test(
     graph = ":graph",
     project = "Tests/Tests.csproj",
     test_protocol = "vstest",     # "executable" (default) | "mtp" | "vstest"
+    test_runner = {"@nuget//:microsoft.testplatform.cli__18.13.0": "contentFiles/any/net10.0/vstest.console.dll"},
     test_adapters = {"@nuget//:xunit.runner.visualstudio__4.0.2": "build/net8.0"},
     test_coverage = "coverlet",
     test_coverage_collector = {"@nuget//:coverlet.collector__10.1.1": "build/netstandard2.0"},
@@ -153,7 +154,7 @@ msbuild_graph_test(
 ```
 
 - **NuGet labels:** `@nuget//:<lowercase_id>__<version>` from `nuget.lock.json`.
-- **VSTest runner:** omit `test_runner` for the SDK's `vstest.console.dll`, or pass `{pkg_label: "rel/path/vstest.console.dll"}`.
+- **VSTest** requires one locked `test_runner`. For Init or Gazelle, add `<PackageReference Include="Microsoft.TestPlatform.CLI" Version="18.13.0" PrivateAssets="all" ExcludeAssets="all" />` to each VSTest project. Handwritten rules can map other package layouts explicitly.
 - **Options:** `expected_exit_code` (0–255, `executable` only), `test_settings` / `test_settings_output`, `test_working_directory`, `test_output_dirs`, `test_filter_argument` (MTP), `allow_empty_tests`, `data_paths`, `env`, `runtime_host`, `native_runfiles`.
 - **Coverage:** `bazel coverage //:tests --combined_report=lcov` (`bazel-out/_coverage/_coverage_report.dat`).
 

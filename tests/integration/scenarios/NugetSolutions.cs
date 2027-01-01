@@ -9,7 +9,10 @@ internal sealed partial class Scenario
         {
             bool mtp = name == "Platform";
             string properties = mtp ? "<OutputType>Exe</OutputType><UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>" : "";
-            string sdk = mtp ? "" : """<PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0"/>""";
+            string sdk = mtp ? "" : """
+                <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0"/>
+                <PackageReference Include="Microsoft.TestPlatform.CLI" Version="18.13.0" PrivateAssets="all" ExcludeAssets="all"/>
+                """;
             Write($"{name}/{name}.csproj", $"""
                 <Project Sdk="Microsoft.NET.Sdk">
                   <PropertyGroup><TargetFramework>net11.0</TargetFramework>{properties}</PropertyGroup>
@@ -30,7 +33,7 @@ internal sealed partial class Scenario
         Framework("Platform", xunit, "xunit.v3.mtp-v2", "4.0.4", "Microsoft.Testing.Extensions.TrxReport", "2.5.3");
         Bazel("run", "@rules_msbuild//:init", "--", "--workspace");
         Contains(Read(BuildFile), """Platform/Platform.csproj":{"test_protocol":"mtp"}""");
-        Contains(Read(BuildFile), """XChecks/XChecks.csproj":{"test_protocol":"vstest"}""");
+        Contains(Read(BuildFile), """XChecks/XChecks.csproj":{"test_protocol":"vstest","test_runner":{"@nuget//:microsoft.testplatform.cli__18.13.0":"contentFiles/any/net10.0/vstest.console.dll"}}""");
         Bazel("test", "//:xchecks", "//:nchecks", "//:mchecks", "--test_filter=Passes", "--test_output=errors");
         Bazel("test", "//:platform", "--test_output=errors");
     }

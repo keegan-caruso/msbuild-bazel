@@ -16,7 +16,7 @@ TEST_OPTIONS_ATTRS = {
     "test_diagnostics": attr.bool(),
     "test_output_dirs": attr.string_list(),
     "test_working_directory": attr.string(),
-    "test_runner": attr.label_keyed_string_dict(providers = [MSBuildPackageInfo], doc = "Single locked package mapped to the VSTest console DLL path. Defaults to the registered SDK runner."),
+    "test_runner": attr.label_keyed_string_dict(providers = [MSBuildPackageInfo], doc = "Required for VSTest. Map one locked package to the console DLL path."),
     "test_adapters": attr.label_keyed_string_dict(providers = [MSBuildPackageInfo], doc = "Locked test adapter packages mapped to their adapter directory paths."),
 }
 
@@ -36,6 +36,8 @@ def validate_test(ctx):
     _validate_tool_paths("test_runner", ctx.attr.test_runner, single = True)
     _validate_tool_paths("test_coverage_collector", ctx.attr.test_coverage_collector, single = True)
     _validate_tool_paths("test_adapters", ctx.attr.test_adapters)
+    if ctx.attr.test_coverage_collector and not ctx.attr.test_coverage:
+        fail("test_coverage_collector requires test_coverage = 'coverlet'")
     if ctx.attr.test_coverage_collector and (ctx.attr.test_protocol != "vstest" or ctx.attr.test_coverage != "coverlet"):
         fail("test_coverage_collector requires VSTest Coverlet coverage")
     if ctx.attr.test_protocol == "vstest" and ctx.attr.test_coverage == "coverlet" and not ctx.attr.test_coverage_collector:
@@ -69,6 +71,8 @@ def validate_test(ctx):
     if ctx.attr.test_diagnostics and ctx.attr.test_protocol != "vstest":
         fail("test_diagnostics currently requires VSTest")
     if ctx.attr.test_protocol == "vstest":
+        if not ctx.attr.test_runner:
+            fail("VSTest requires test_runner with one locked package mapped to the console DLL")
         if ctx.attr.runtime_host and ctx.attr.runtime_host[MSBuildRuntimeInfo].launch_mode == "corerun":
             fail("VSTest requires a dotnet runtime host")
         if ctx.attr.test_filter_argument:

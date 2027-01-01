@@ -69,6 +69,7 @@ def graph_tests(name):
     msbuild_layout(name = "tool_layout", paths = {"Runner.dll": "Tasks.dll"}, tags = ["manual"])
     msbuild_tool(name = "task_tool", layout = ":tool_layout", entry_point = "Tasks.dll", property_name = "TaskLocation", tags = ["manual"])
     msbuild_nuget_package(name = "package", package_id = "Fixture", version = "1.0.0", archive = "fixture.nupkg", archive_sha256 = "0" * 64, content_hash = "eA==", tags = ["manual"])
+    msbuild_nuget_package(name = "vstest_cli", package_id = "Microsoft.TestPlatform.CLI", version = "18.13.0", archive = "fixture.nupkg", archive_sha256 = "0" * 64, content_hash = "eA==", tags = ["manual"])
     msbuild_package_lock(name = "package_lock", packages = [":package"], tags = ["manual"])
     msbuild_graph_output(name = "tree", graph = ":prepared", path = "bin", directory = True, tags = ["manual"])
     msbuild_graph(name = "graph", input_paths = {":tree": "prepared"}, package_lock = ":package_lock", bindings = [":task_tool"], project_outputs = {"App.csproj|net10.0": ["bin/Release/net10.0", "App.dll", "Exe"]}, **common)
