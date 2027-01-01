@@ -148,6 +148,7 @@ public sealed class GraphOutputs : ArtifactFixture
         Json("contract.json", new
         {
             Version = 3, Entry = app, SdkVersion, Properties = new { }, SharedInputs = new[] { "global.json" },
+            RestorePlan = "ProjectOnly", RestoreLockedMode = Array.Empty<string>(), ExecutionEngine = "InProcess",
             DefinitionDigests = new Dictionary<string, string> { [app] = "aaa", [lib] = "bbb", [unused] = "ccc" },
             PartitionReferences = new Dictionary<string, string[]> { [app] = [lib], [lib] = [], [unused] = [] },
             Projects = projects.ToDictionary(project => project, project => new

@@ -92,6 +92,7 @@ internal sealed partial class Scenario
         WorkerWrite("tool-contract.json", new
         {
             Version = 1, Entry = "Tasks/Tasks.csproj", SdkVersion, Properties = new { Configuration = "Release" },
+            RestorePlan = "PackageStore", RestoreLockedMode = Array.Empty<string>(), ExecutionEngine = "InProcess",
             SharedInputs = new[] { "global.json" },
             Projects = projects.ToDictionary(p => $"{p}/{p}.csproj", p => new
             {

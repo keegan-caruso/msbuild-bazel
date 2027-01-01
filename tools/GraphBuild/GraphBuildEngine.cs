@@ -31,9 +31,13 @@ internal interface IGraphBuildEngine
 internal static class GraphBuildEngine
 {
     internal static IGraphBuildEngine Select(GraphContract contract) =>
-        DesktopGraph.Host(contract) is { } host
-            ? new DesktopGraphBuildEngine(host)
-            : new InProcGraphBuildEngine();
+        contract.ExecutionEngine switch
+        {
+            GraphEngine.DesktopGraphHost => new DesktopGraphBuildEngine(DesktopGraph.Host(contract)),
+            GraphEngine.InProcess when contract.ToolProperties?.Keys.Contains("DesktopGraphHost", StringComparer.OrdinalIgnoreCase) != true
+                => new InProcGraphBuildEngine(),
+            _ => throw new InvalidDataException("Invalid graph ExecutionEngine or conflicting DesktopGraphHost binding. Rerun sync."),
+        };
 }
 
 internal sealed class InProcGraphBuildEngine : IGraphBuildEngine

@@ -11,6 +11,7 @@ internal sealed partial class Scenario
             Write(folder + "/contract.json", JsonSerializer.Serialize(new
             {
                 Version = 1, Entry = project, SdkVersion = Json("global.json")["sdk"]!["version"]!.ToString(),
+                RestorePlan = folder == "App" ? "PackageStore" : "ProjectOnly", RestoreLockedMode = Array.Empty<string>(), ExecutionEngine = "InProcess",
                 Properties = new { Configuration = "Release" }, SharedInputs = Array.Empty<string>(),
                 Projects = new Dictionary<string, object> { [project] = files }
             }));

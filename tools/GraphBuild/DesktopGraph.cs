@@ -6,11 +6,11 @@ namespace RulesMSBuild.GraphBuild;
 
 internal static class DesktopGraph
 {
-    internal static string? Host(GraphContract contract)
+    internal static string Host(GraphContract contract)
     {
         if (contract.ToolProperties?.Keys.Any(key => key.Equals("DesktopGraphHost", StringComparison.OrdinalIgnoreCase)) != true)
         {
-            return null;
+            throw new InvalidDataException("DesktopGraphHost requires a declared host binding");
         }
         if (contract.CppCliHelpers is not { Count: > 0 } || contract.TemporaryDirectories is { Length: > 0 } ||
             contract.Entries is { Length: > 1 } || !OperatingSystem.IsWindows())

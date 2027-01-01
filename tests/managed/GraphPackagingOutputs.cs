@@ -24,6 +24,7 @@ public sealed class GraphPackagingOutputs : ToolFixture
         var projects = new Dictionary<string, object> { ["App.csproj"] = project };
         if (library != null) projects["Library.csproj"] = library;
         Json("contract.json", new { Version = version, Entry = "App.csproj", SdkVersion,
+            RestorePlan = "ProjectOnly", RestoreLockedMode = Array.Empty<string>(), ExecutionEngine = "InProcess",
             Properties = new { }, SharedInputs = Array.Empty<string>(), Projects = projects, ExternalProjects = external });
     }
     private void ExternalLibrary(string producer, string symbols = "", string reference = "")
