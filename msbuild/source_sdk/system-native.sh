@@ -47,6 +47,8 @@ config=net11.0-linux-Release-$arch
 ./src/native/libs/build-native.sh "$arch" Release outconfig "$config" -os linux \
     /p:OfficialBuildId=20261119.104 ninja -numproc 2 -portablebuild=false -keepnativesymbols -configureonly
 obj=artifacts/obj/native/$config
+# Object-level builds consume the evaluated Ninja model at this point.
+if [[ ${1:-} == --configure-only ]]; then return; fi
 cmake --build "$obj" --target System.Native System.Native-Static --parallel 2
 mkdir "$root/result"
 cp "$obj"/System.Native/libSystem.Native.{so,a} "$root/result/"
