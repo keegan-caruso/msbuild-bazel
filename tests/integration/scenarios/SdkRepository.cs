@@ -12,6 +12,84 @@ internal sealed partial class Scenario
         SdkExtension();
         RestoreFixture();
         RuntimeRepository();
+        RestoreFixture();
+        SdkPublication();
+    }
+
+    private void SdkPublication()
+    {
+        // The test server exposes immutable blobs without a file extension.
+        // These tiny layout markers are never executed.
+        const string sdk = "11.0.101", runtime = "11.0.1", rid = "linux-x64";
+        var store = Scratch + "/published";
+        using var feed = CacheServer.Local(store, 1L << 20);
+        JsonObject Publish(string id)
+        {
+            var path = Path.Combine(Scratch, id + ".tar.gz");
+            WriteTarGz(path, TarEntryFormat.Gnu, [("dotnet", id, true), ($"sdk/{sdk}/version.txt", sdk, false),
+                ($"shared/Microsoft.NETCore.App/{runtime}/version.txt", runtime, false)]);
+            var digest = Hash(path);
+            Copy(path, Path.Combine(store, "cas", digest));
+            var sha = Convert.ToHexStringLower(SHA512.HashData(File.ReadAllBytes(path)));
+            var file = ReleaseFile(rid, $"dotnet-sdk-{sdk}-{rid}.tar.gz", $"{feed.Url}/cas/{digest}", sha);
+            return ReleaseMetadata(SyntheticRelease("sdk", sdk, new JsonArray(file), runtime));
+        }
+        var first = Publish("stable");
+        var second = Publish("candidate");
+        Save("stable.json", first);
+        Save("next.json", second);
+        Write("global.json", """{"sdk":{"version":"11.0.101","rollForward":"disable"}}""");
+        Write(ModuleFile, "bazel_dep(name=\"platforms\", version=\"1.1.0\")\n" + SdkExtensionModule + """
+            dotnet.sdk(name="producer", version="11.0.101", platforms=["linux-x64"], source=True, register=False)
+            dotnet.sdk(name="preview", version="11.0.101", platforms=["linux-x64"], releases_json="//:next.json", register=False)
+            dotnet.sdk(global_json="//:global.json", platforms=["linux-x64"], releases_json="//:stable.json")
+            use_repo(dotnet, "producer", "preview", "dotnet_toolchains")
+            """);
+        Write("identity.bzl", """
+            _sdk = "@rules_msbuild//msbuild:toolchain_type"
+            _runtime = "@rules_msbuild//msbuild:runtime_toolchain_type"
+            def _impl(ctx):
+                host = ctx.toolchains[_runtime].runtime.runfiles_host.dotnet
+                if "dotnet_linux_x64" not in host.path:
+                    fail("unexpected runtime: " + host.path)
+                out = ctx.actions.declare_file(ctx.label.name + ".txt")
+                ctx.actions.write(out, ctx.toolchains[_sdk].dotnet.path)
+                return [DefaultInfo(files = depset([out]))]
+            identity = rule(implementation = _impl, toolchains = [_sdk, _runtime])
+            """);
+        Write(BuildFile, """
+            load(":identity.bzl", "identity")
+            exports_files(["global.json", "stable.json", "next.json"])
+            platform(name="linux", constraint_values=["@platforms//os:linux", "@platforms//cpu:x86_64"])
+            identity(name="selected")
+            """);
+        string[] request = ["build", "//:selected", "--extra_execution_platforms=//:linux", "--platforms=//:linux"];
+        void Verify(string marker, params string[] flags)
+        {
+            Bazel([.. request, .. flags]);
+            var root = BazelStdout("info", "execution_root").Trim();
+            Check(Read(Path.Combine(root, Read("bazel-bin/selected.txt"))) == marker, "Wrong SDK selected");
+            Check(!Directory.EnumerateDirectories(Path.Combine(OutputBase, "external"), "*+producer_inputs").Any(),
+                "Ordinary builds fetched source inputs");
+        }
+
+        var hub = BazelStdout("query", "@dotnet_toolchains//:all", "--output=build");
+        Check(!hub.Contains("producer") && !hub.Contains("preview"), hub);
+        Verify("stable");
+        Verify("candidate", "--extra_toolchains=@preview//:sdk_linux_x64");
+        Verify("stable");
+        Check(feed.Counts.GetValueOrDefault("GET200") >= 2, "Expected both archives over HTTP");
+
+        // A new pin for the same version takes effect even with frozen lockfile facts.
+        Save("stable.json", second);
+        Shutdown();
+        OutputBase = Path.Combine(Scratch, "fresh-consumer");
+        Verify("candidate", StrictLock);
+        second["releases"]![0]!["sdk"]!["files"]![0]!["hash"] = new string('0', 128);
+        Save("stable.json", second);
+        Contains(Fails(request), "Checksum");
+        Replace(ModuleFile, "releases_json=\"//:stable.json\"", "source=True, releases_json=\"//:stable.json\"");
+        Contains(Fails(request), "cannot be combined");
     }
 
     public void SdkExtension()
