@@ -1,5 +1,6 @@
 """Debian filesystem overlays for the graph, test, native and debugger layers."""
 
+load("@repo_toolchain_pins//:pins.bzl", "LLVM_VERSION")
 load("@rules_distroless//distroless:defs.bzl", "cacerts")
 load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
@@ -63,18 +64,20 @@ def _llvm_files(names):
     })
 
 def _llvm():
+    major = LLVM_VERSION.split(".")[0]
+    root = "usr/lib/llvm-" + major
     pkg_files(
         name = "llvm_binaries",
         srcs = _llvm_files(["bin/" + tool for tool in _LLVM_BINARIES]),
         attributes = pkg_attributes(mode = "0755"),
-        prefix = "usr/lib/llvm-22/bin",
+        prefix = root + "/bin",
         tags = ["manual"],
     )
     pkg_files(
         name = "clang_resources",
         srcs = _llvm_files(["include", "lib_legacy"]),
         excludes = _llvm_files(["all_includes"]),
-        prefix = "usr/lib/llvm-22",
+        prefix = root,
         strip_prefix = strip_prefix.from_root(),
         tags = ["manual"],
     )
@@ -87,12 +90,15 @@ def _llvm():
     pkg_tar(
         name = "llvm",
         extension = "tar.gz",
+        mtime = 0,
+        portable_mtime = False,
+        stamp = 0,
         srcs = [":llvm_binaries", ":clang_resources", ":llvm_license"],
         symlinks = {
-            "usr/lib/llvm-22/bin/" + link: tool
+            root + "/bin/" + link: tool
             for link, tool in _LLVM_LINKS.items()
         } | {
-            "usr/bin/" + tool + "-22": "../lib/llvm-22/bin/" + tool
+            "usr/bin/" + tool + "-" + major: "../lib/llvm-" + major + "/bin/" + tool
             for tool in _LLVM_BINARIES + _LLVM_LINKS.keys()
         },
         tags = ["manual"],
