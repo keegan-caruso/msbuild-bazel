@@ -88,12 +88,9 @@ internal sealed partial class Scenario
             env["DOTNET_HOST_PATH"] = hostile + "/dotnet";
             env["DOTNET_ROOT"] = env["DOTNET_ROOT_X64"] = env["DOTNET_ROOT_ARM64"] = env["CORE_ROOT"] = hostile;
             env["DOTNET_MULTILEVEL_LOOKUP"] = "1";
-            if (Windows)
-            {
-                env["RUNFILES_MANIFEST_FILE"] = manifest;
-                env["RUNFILES_MANIFEST_ONLY"] = "1";
-            }
-            else env["RUNFILES_DIR"] = tree;
+            // A Windows PE can bootstrap its runtime and find its sibling request
+            // and manifest even when invoked directly outside Bazel.
+            if (!Windows) env["RUNFILES_DIR"] = tree;
             string output = Complete(WithEnvironment(info, flags), status, error);
             Check(!File.Exists(marker), "Ambient dotnet executed");
             if (error == null) return JsonNode.Parse(output.Split('\n').Single(l => l.StartsWith("SMOKE_PROBE=", StringComparison.Ordinal))[12..])!;
@@ -113,11 +110,12 @@ internal sealed partial class Scenario
                 string target = line.TrimStart().Split(' ', 2)[1];
                 return line.StartsWith(' ') ? target.Replace("\\s", " ").Replace("\\n", "\n").Replace("\\b", "\\") : target;
             }
-            var remaining = entries.Where(line => !string.Equals(Canonical(Target(line)), Canonical(selected), StringComparison.OrdinalIgnoreCase)).ToArray();
-            Check(remaining.Length < entries.Length, selected);
+            string host = Canonical(data["host"]!.ToString());
+            var remaining = entries.Where(line => !string.Equals(Canonical(Target(line)), host, StringComparison.OrdinalIgnoreCase)).ToArray();
+            Check(remaining.Length < entries.Length, host);
             string missing = Scratch + "/missing-runtime.manifest";
             File.WriteAllLines(missing, remaining);
-            Probe([], 1, "declared runtime host", ("RUNFILES_MANIFEST_FILE", missing));
+            Probe([], 1, "Missing declared runfile", ("RUNFILES_MANIFEST_FILE", missing));
         }
         else
         {

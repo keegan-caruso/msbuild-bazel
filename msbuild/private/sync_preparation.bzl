@@ -4,7 +4,7 @@ load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 load(":closure.bzl", "closure_node")
 load(":defaults.bzl", "ACTION_ENV", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node", "single_node_resources")
 load(":group_metadata.bzl", "authored_paths", "group_scopes", "group_selection_errors", "source_sets")
-load(":native_tools.bzl", "managed_launcher_env", "target_sdk", "windows_launcher", "windows_tools")
+load(":native_tools.bzl", "managed_launcher_env", "target_sdk", "windows_launcher", "windows_target")
 load(":paths.bzl", "TOOLCHAIN", "quote", "runfile")
 load(":providers.bzl", "MSBuildCompileMembershipInfo", "MSBuildContractInfo")
 load(":shell_launcher.bzl", "runfiles_prelude", "shell_default_info")
@@ -270,14 +270,11 @@ def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = No
     transitive = depset(transitive = [tc.sdk] + ([files] if files != None else []) + ([validations] if validations != None else []))
     files = [tc.dotnet, payload] + [f for f in [prepared, manifest, mappings] if f]
     runner = runfile(ctx, payload) + "/ProjectSync.dll"
-    tools = windows_tools(ctx)
-
-    # The separate BuildLauncher in native-v0.1.1 predates Init and Update.
-    # Check the target launcher even when a unified helper runs on the worker.
-    if tools and (tools.unified or not ctx.attr.command):
+    if windows_target(ctx):
         request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
         request_data = {
             "mode": mode,
+            "portable": bool(launcher_env),
             "dotnet": runfile(ctx, tc.dotnet),
             "runner": runner,
             "version": tc.sdk_version,
@@ -292,7 +289,7 @@ def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = No
         content.add_joined(arguments, map_each = _argument_json, join_with = ",")
         content.add("]}")
         ctx.actions.write(request, content)
-        return windows_launcher(ctx, tools, request, files, transitive, outputs = depset([prepared]) if prepared else None, tool = "launcher", environment = launcher_env)
+        return windows_launcher(ctx, request, files, transitive, outputs = depset([prepared]) if prepared else None)
 
     setup = []
     for name, file in [("prepared", prepared), ("inputs", manifest), ("mappings", mappings)]:

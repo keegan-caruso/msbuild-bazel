@@ -2,6 +2,8 @@
 
 load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV")
+load(":graph_artifacts.bzl", "compose_artifacts")
+load(":paths.bzl", "TOOLCHAIN")
 load(":product.bzl", "product", "product_attrs")
 load(":providers.bzl", "MSBuildRuntimeInfo")
 load(":sdk_components.bzl", "sdk_components_for_target")
@@ -11,6 +13,7 @@ _RUNNER_FILES = [
     "ArtifactTools.dll",
     "ArtifactTools.deps.json",
     "ArtifactTools.runtimeconfig.json",
+    "Microsoft.NET.HostModel.dll",
     "NuGet.Versioning.dll",
     "System.CommandLine.dll",
 ]
@@ -198,15 +201,47 @@ sdk_runtime = rule(
     },
 )
 
+def _windows_launcher_runtime(ctx, host):
+    # The PE must start before managed code can read a runfiles manifest.
+    # Share one physical runtime and helper per target SDK across all launchers.
+    tc = ctx.toolchains[TOOLCHAIN]
+    if tc == None or tc.sdk_version != host.product.sdk_version:
+        return None
+    root = sdk_prefix(host.runfiles_host.dotnet)
+    rid = host.runtime_identifier
+    template = "packs/Microsoft.NETCore.App.Host.%s/%s/runtimes/%s/native/apphost.exe" % (rid, host.version, rid)
+    sdk = "sdk/" + tc.sdk_version + "/"
+    files = {f.basename: f for f in tc.runner_support.to_list() if f.basename.startswith("ArtifactTools.")}
+    files["ArtifactTools.dll"] = tc.runner
+
+    # Use the Windows SDK's ReadyToRun dependencies even for a Unix worker.
+    apphost = None
+    for f in host.runfiles_host.files.to_list():
+        path = f.path.removeprefix(root)
+        if path == template:
+            apphost = f
+        elif path.startswith(("host/fxr/", "shared/Microsoft.NETCore.App/")):
+            files[path] = f
+        elif path == sdk + f.basename and f.basename in _RUNNER_FILES:
+            files[f.basename] = f
+    if not apphost:
+        return None
+    output = ctx.actions.declare_directory(ctx.label.name + ".launcher")
+    compose_artifacts(ctx, output, [(source, destination, None) for destination, source in files.items()], "MSBuildWindowsLauncherRuntime")
+    return struct(template = apphost, directory = output)
+
 def _runtime_toolchain(ctx):
-    sdk_host = getattr(ctx.attr, "sdk_host", None)
+    sdk_target = getattr(ctx.attr, "sdk_host", None)
+    sdk_host = sdk_target[MSBuildRuntimeInfo] if sdk_target else None
     return [platform_common.ToolchainInfo(
         runtime = ctx.attr.runtime[MSBuildRuntimeInfo],
-        sdk_host = sdk_host[MSBuildRuntimeInfo] if sdk_host else None,
+        sdk_host = sdk_host,
+        windows_launcher = _windows_launcher_runtime(ctx, sdk_host) if sdk_host and sdk_host.runtime_identifier.startswith("win-") else None,
     )]
 
 sdk_runtime_toolchain = rule(
     implementation = _runtime_toolchain,
+    toolchains = ARTIFACT_TOOLCHAINS,
     attrs = {
         "runtime": attr.label(providers = [MSBuildRuntimeInfo], mandatory = True),
         "sdk_host": attr.label(providers = [MSBuildRuntimeInfo]),

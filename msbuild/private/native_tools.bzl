@@ -3,12 +3,7 @@
 load(":defaults.bzl", "ACTION_ENV")
 load(":paths.bzl", "RUNTIME_TOOLCHAIN", "TOOLCHAIN", "runfile")
 
-NATIVE_TOOLS_TYPE = Label("//msbuild:native_tools_type")
-NATIVE_TOOLS = config_common.toolchain_type(NATIVE_TOOLS_TYPE, mandatory = False)
-_TARGET_TOOLS_TYPE = Label("//msbuild:target_native_tools_type")
 LAUNCH_TOOLCHAINS = [
-    NATIVE_TOOLS,
-    config_common.toolchain_type(_TARGET_TOOLS_TYPE, mandatory = False),
     config_common.toolchain_type(RUNTIME_TOOLCHAIN, mandatory = False),
 ]
 ARTIFACT_TOOLCHAINS = [TOOLCHAIN]
@@ -121,74 +116,43 @@ def target_sdk(ctx, tc, purpose):
         runtime = runtime_host.files if runtime_host and runtime_host.dotnet == direct.dotnet else direct.files,
     )
 
-def target_native_tools(ctx):
-    """Select a target helper, retaining single-platform custom registrations.
+def windows_target(ctx):
+    """Check the launcher target, independently of the execution SDK."""
+    return ctx.target_platform_has_constraint(ctx.attr._launcher_windows_constraint[platform_common.ConstraintValueInfo])
+
+def windows_launcher(ctx, request, inputs, transitive, outputs = None, environment = {}):
+    """Bind the target apphost to the shared Windows launch runtime.
 
     Args:
-        ctx: Rule context.
-
-    Returns:
-        Matching native toolchain, or None for the managed fallback.
-    """
-    tools = ctx.toolchains[_TARGET_TOOLS_TYPE]
-    if not tools:
-        tools = ctx.toolchains[NATIVE_TOOLS_TYPE]
-
-        # Matching OS and CPU do not imply matching libc. Never bypass a
-        # failed target ABI check by reusing the worker's release binary.
-        if tools and getattr(tools, "requires_target_registration", False):
-            return None
-    return tools if tools and _matches_target(ctx, tools.rid) else None
-
-def windows_tools(ctx):
-    """Select a Windows launcher for the target platform.
-
-    Args:
-        ctx: Rule context.
-
-    Returns:
-        Matching native toolchain, or None for the shell fallback.
-    """
-    tools = target_native_tools(ctx)
-    return tools if tools and tools.rid.startswith("win-") else None
-
-def windows_launcher(ctx, tools, request, inputs, transitive, tool, outputs = None, environment = {}):
-    """Expose an unchanged PE and its runfile request to Bazel run or test.
-
-    Args:
-        ctx: Rule context.
-        tools: Compatible native toolchain.
+        ctx: Launcher rule context.
         request: Launch configuration file.
         inputs: Runfile inputs.
         transitive: Additional runfile depset.
-        tool: Explicit native helper ("artifact_tools" or "launcher").
         outputs: Default rule outputs if distinct from the launcher.
         environment: Extra test environment.
 
     Returns:
         Executable and launch environment providers.
     """
+    runtime = ctx.toolchains[RUNTIME_TOOLCHAIN]
+    host = getattr(runtime, "windows_launcher", None)
+    if not host or not _matches_target(ctx, runtime.sdk_host.runtime_identifier):
+        fail("Windows launchers require a matching target SDK with an apphost template and the same SDK version as the worker")
     executable = ctx.actions.declare_file(ctx.label.name + ".exe")
-    if tool == "launcher":
-        source = tools.launcher
-    elif tool == "artifact_tools":
-        source = tools.artifact_tools
-    else:
-        fail("Unknown Windows launcher tool: " + repr(tool))
 
-    # The PE is data. Only the execution-platform helper runs the copy.
+    # Bind paths only. The runtime tree is needed at launch, never by HostWriter.
     artifact_action(
         ctx,
-        arguments = ["install", source.path, executable.path],
-        inputs = [source],
+        arguments = ["windows-launcher", host.template.path, executable.path, host.directory.path],
+        inputs = [host.template],
         outputs = [executable],
-        mnemonic = "MSBuildNativeLauncher",
+        mnemonic = "MSBuildWindowsLauncher",
     )
 
     # Bazel emits an empty _main/.runfile entry for external-only trees.
     # Give the main workspace a real file for manifest-only PE launchers.
     aliases = {".rules_msbuild/" + runfile(ctx, request): request} if request.short_path.startswith("../") else {}
-    runfiles = ctx.runfiles(files = inputs + [request, executable], transitive_files = transitive, symlinks = aliases)
+    runfiles = ctx.runfiles(files = inputs + [request, executable, host.directory], transitive_files = transitive, symlinks = aliases)
     return [
         DefaultInfo(executable = executable, files = outputs, runfiles = runfiles),
         RunEnvironmentInfo(environment = dict(environment, RULES_MSBUILD_LAUNCH_REQUEST = runfile(ctx, request))),
