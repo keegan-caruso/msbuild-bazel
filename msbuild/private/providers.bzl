@@ -66,4 +66,4 @@ MSBuildGraphInfo = provider("A declared MSBuild graph workspace and its executio
     "sdk_identity": "Internal SDK identity.",
     "coverage_sources": "Internal coverage source rows.",
 })
-MSBuildGraphRestoreInfo = provider("An explicitly declared offline Restore artifact.", fields = ["directory", "contract", "runner", "sdk", "sdk_identity", "scope"])
+MSBuildGraphRestoreInfo = provider("An explicitly declared offline Restore artifact.", fields = ["restore_mode", "directory", "contract", "runner", "sdk", "sdk_identity", "scope"])

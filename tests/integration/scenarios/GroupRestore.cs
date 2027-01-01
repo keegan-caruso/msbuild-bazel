@@ -129,9 +129,14 @@ internal sealed partial class Scenario
         Assets(cleanTests, "tests", "Tests");
 
         Write(LibraryProject, PackageProject("2.0.0", expose: true));
-        Build(["app_graph_restore"]);
-        Check(!Cached("app") && Cached("tests"), "Package path exposure must use in-action Restore");
-        Check(BazelStdout("run", "//:app", "--jobs=1").Trim() == "2", "Fallback Build did not consume the package");
+        Contains(Fails("build", "//:app_graph", "--jobs=1"), "Set cache_restore = False");
+        var contract = Json("bazel-bin/app_sync.sync-groups/application/graph.generated.json");
+        Check((bool?)contract["GroupRestoreEligible"] == false && (string?)contract["RestorePlan"] == "PackageStore",
+            "Sync must reject managed-library projection for an exposed package path");
+        Replace(BuildFile, """contract=":" + name + "_sync")""", """contract=":" + name + "_sync", cache_restore=False if name == "app" else None)""");
+        Build([]);
+        Check(!Cached("app") && Cached("tests"), "Explicit inline Restore must not affect another group");
+        Check(BazelStdout("run", "//:app", "--jobs=1").Trim() == "2", "Inline Build did not consume the package");
 
         Append(BuildFile, "\nmsbuild_graph(name=\"forced\", contract=\":app_sync\", cache_restore=True)\n");
         Contains(Fails("build", "//:forced", "--jobs=1"), "cache_restore is not supported");

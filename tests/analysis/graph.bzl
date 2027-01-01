@@ -4,12 +4,18 @@ load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "MSBuildBindingInfo", "MSBuildLayoutInfo", "msbuild_graph_output", "msbuild_layout", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_restore_output", "msbuild_tool")
 load("//msbuild:graph.bzl", "graph_restore_rule", "msbuild_graph_generated")
 load("//msbuild/testing:defs.bzl", "msbuild_graph")
+load("//msbuild/testing:internal.bzl", "MSBuildGraphRestoreInfo")
 load(":graph_coverage.bzl", "coverage_tests")
 load(":graph_layouts.bzl", "layouts_tests")
 load(":graph_partitions.bzl", "partitions_tests")
 load(":graph_publication.bzl", "publication_tests")
 load(":graph_sdk.bzl", "sdk_tests")
 load(":helpers.bzl", "action", "assert_env", "assert_inputs", "failure_cases", "failure_test", "paths", "platform_config", "request")
+
+def _missing_restore_impl(_ctx):
+    return [MSBuildGraphRestoreInfo(restore_mode = "prepared", directory = None)]
+
+_missing_restore = rule(implementation = _missing_restore_impl)
 
 def _inputs(env, targets):
     runtime = ["tests/analysis/" + path for path in ["dotnet", "host/fxr/mock", "shared/Microsoft.NETCore.App/mock", "Runner.dll"]]
@@ -86,6 +92,9 @@ def graph_tests(name):
         ("input_escape", {"input_paths": {"payload.txt": "../outside"}}, "Graph input_paths requires safe"),
     ])
     graph_restore_rule(name = "safe_restore", **common)
+    _missing_restore(name = "missing_restore_tree", tags = ["manual"])
+    msbuild_graph_generated(name = "invalid_prepared", restore = ":missing_restore_tree", **common)
+    failure_test(name + "_missing_restore_tree", ":invalid_prepared", "prepared requires a Restore action with declared outputs")
     prepared = struct(sources = ["App.csproj"], input_paths = {})
     msbuild_graph_generated(name = "generated", prepared_restore = prepared, **common)
     msbuild_graph_generated(name = "debug", prepared_restore = prepared, debug_source_root = "/workspace", **common)

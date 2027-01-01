@@ -158,7 +158,7 @@ internal sealed partial class Qualification
             Declare(workspace);
             File.AppendAllText(build, "load(\"@rules_msbuild//msbuild:graph.bzl\",\"graph_restore_rule\")\n" +
                 "graph_restore_rule(name=\"unsupported_restore\",runner=\":graph_runner\",contract=\"graph.generated.json\"," +
-                $"srcs=[\"global.json\"],optional_restore=True,debug_source_root={Literal(workspace)})\n");
+                $"srcs=[\"global.json\"],debug_source_root={Literal(workspace)})\n");
             Reject("unsupported-restore", unsupported, "//:unsupported_restore");
             Declare(workspace);
             string manifest = Combine(workspace, "graph.generated.json");

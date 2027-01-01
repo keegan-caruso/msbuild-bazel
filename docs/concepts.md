@@ -27,7 +27,9 @@ With `split_outputs = True`, each build publishes implementation DLLs, reference
 
 ## Restore caching (`cache_restore`)
 
-On POSIX hosts, eligible locked graphs, project groups, and partitions cache offline Restore in a separate action and reuse it across qualified C# body edits. Ordinary package-free contracts, Windows builds, tool bindings, whole-graph mapped inputs, intermediate exports, and packages exposing local paths (e.g. `GeneratePathProperty="true"`) restore inside Build. Leave `cache_restore` unset to allow fallback, `False` to disable, or `True` to require a separate action (fails on unsupported graphs).
+On POSIX hosts, eligible locked graphs, project groups, and partitions cache offline Restore in a separate action and reuse it across qualified C# body edits. Ordinary package-free contracts, Windows builds, tool bindings, whole-graph mapped inputs, and intermediate exports restore inside Build. Leave `cache_restore` unset for platform defaults, use `False` to restore inside Build, or `True` to require a separate action. When a build-time Sync contract rejects the selected portable Restore (for example, a group exposes package paths with `GeneratePathProperty="true"`), the action fails. Set `cache_restore = False` on that graph.
+
+Rerun Sync to refresh existing contracts. Hand-authored graph JSON must include `RestorePlan` (`ProjectOnly`, `ManagedLibraries`, or `PackageStore`), `RestoreLockedMode` (an array of project or solution paths requiring locked Restore), and `ExecutionEngine` (`InProcess` or `DesktopGraphHost`). Changing these fields invalidates cached graph actions.
 
 ## Execution modes and toolchains
 
