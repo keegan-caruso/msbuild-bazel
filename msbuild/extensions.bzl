@@ -2,7 +2,7 @@
 
 load("//msbuild:nuget.bzl", _nuget = "nuget")
 load("//msbuild/private:global_json.bzl", "global_json_sdk")
-load("//msbuild/private:sdk_metadata.bzl", "resolve_runtime", "resolve_sdk", "runtime_selection", "sdk_platforms", "sdk_policy_version", "sdk_selection", "sdk_version", "select_sdk_version", "standalone_source")
+load("//msbuild/private:sdk_metadata.bzl", "resolve_runtime", "resolve_sdk", "runtime_selection", "sdk_platforms", "sdk_policy_version", "sdk_selection", "sdk_version", "select_sdk_version", "standalone_source", "validate_sdk_tag")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS", "reserve_repository", "sdk_archive", "sdk_constraint_names", "sdk_toolchain_hub", "sdk_toolchains")
 load("//msbuild/source_runtime:developer_sdk.bzl", "developer_sdk")
 load("//msbuild/source_runtime:repositories.bzl", "standalone_repositories")
@@ -135,6 +135,11 @@ def _selection(ctx, declaration, version, platforms, facts, kind, metadata = Non
     return selected
 
 def _runtimes(ctx):
+    # Reject conflicting declarations before reading pins or downloading metadata.
+    for mod in ctx.modules:
+        for sdk in mod.tags.sdk:
+            validate_sdk_tag(sdk)
+
     names = {}
     facts = dict(ctx.facts.get("sdk-v1", {}))
     runtime_facts = dict(ctx.facts.get("runtime-v1", {}))
@@ -150,13 +155,7 @@ def _runtimes(ctx):
     for mod in ctx.modules:
         for sdk in mod.tags.sdk:
             reserve_repository(names, sdk.name)
-            if bool(sdk.version) == bool(sdk.global_json):
-                fail("Specify exactly one of sdk.version or sdk.global_json")
-            if not sdk.source and (sdk.components or sdk.split_fsharp):
-                fail("components and split_fsharp require source = True")
             updating = mod.is_root and sdk.name == update
-            if sdk.releases_json and (sdk.source or sdk.runtime == "standalone" or sdk.metadata_urls):
-                fail("releases_json selects a pinned, downloaded SDK and cannot be combined with source, standalone runtime or metadata_urls")
             if sdk.source or sdk.runtime == "standalone":
                 if updating:
                     fail("Source SDK and runtime pins cannot roll forward. Edit the exact version instead.")

@@ -15,8 +15,6 @@ def developer_sdk(ctx, sdk, platforms, names):
         platforms: Resolved target platforms.
         names: Repository names reserved by the dotnet extension.
     """
-    if sdk.metadata_urls:
-        fail("Source builds use pinned inputs. Remove metadata_urls or use the downloaded SDK.")
     standalone = sdk.runtime == "standalone"
     compiler = sdk.name + "_compiler" if standalone else sdk.name
     source = struct(
