@@ -1,6 +1,7 @@
 # Select the runtime closure using the VMR's own repository references.
 disable_vmr_publish
 select_vmr_entry runtime
+pin_otel_sources
 
 finish_component() {
     grep -F 'Building runtime...done' repositories.log

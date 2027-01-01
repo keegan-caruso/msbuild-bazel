@@ -12,6 +12,34 @@ assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" 
     assert_contains "$TEST_TMPDIR/preflight.log" "Use the Debian 13 x64 or ARM64 source-build image."
 )
 
+# The README rewrite and release notes survive the removal of Git discovery.
+(
+    cd "$TEST_TMPDIR"
+    source "$sdk_dir/build-native.sh"
+    mkdir -p example/build
+    props=example/build/Common.prod.props
+    cat > "$props" <<'PROPS'
+<Project>
+  <Target Name="IncludeReadmeAndReleaseNotesInPackages">
+    <Exec Command="git rev-parse HEAD" />
+    <PropertyGroup>
+      <MarkdownCommentRegex>pattern</MarkdownCommentRegex>
+      <GitHubPermalinkUrl>$(GitCommitConsoleOutput)</GitHubPermalinkUrl>
+    </PropertyGroup>
+    <Message Text="**GitInformationDebug**" />
+    <Message Text="$(GitHubPermalinkUrl)/CHANGELOG.md" />
+  </Target>
+</Project>
+PROPS
+    pin_otel_links example abc123
+    assert_contains "$props" "https://github.com/open-telemetry/example"
+    assert_contains "$props" "!= 'abc123'"
+    assert_contains "$props" '$(RepositoryUrl)/blob/$(SourceRevisionId)'
+    assert_contains "$props" '<MarkdownCommentRegex>pattern</MarkdownCommentRegex>'
+    assert_contains "$props" '$(GitHubPermalinkUrl)/CHANGELOG.md'
+    if grep -E 'git rev-parse|GitCommitConsoleOutput|GitInformationDebug|PackTag' "$props"; then exit 1; fi
+)
+
 # Simulate the supported host and verify that startup options precede info.
 (
     uname() { if [[ $1 == -s ]]; then echo Linux; else echo aarch64; fi; }
