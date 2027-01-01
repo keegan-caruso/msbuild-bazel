@@ -41,6 +41,7 @@ internal static partial class Desktop
         string root = temp.FullName;
         Put(Combine(root, "NuGet.Config"), ClearNuget);
         TestHarness(root);
+        TestFixtureHost(root);
         string selector = CheckToolBuild(root);
         string graph = Fresh(Combine(root, "graph"));
         var request = CreateSelection(graph, root);
