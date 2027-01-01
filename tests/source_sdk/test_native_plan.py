@@ -95,6 +95,24 @@ class NativePlanTests(unittest.TestCase):
             plan.run(self.plans / "shared", library, [archive, obj.parent], link_root)
         self.assertEqual(library.read_text(), "linked")
 
+    def test_projection_through_symlinked_root(self):
+        alias = self.root.parent / "src-link"
+        try:
+            alias.symlink_to(self.root, target_is_directory=True)
+        except OSError as error:
+            if getattr(error, "winerror", None) != 1314:
+                raise
+            self.skipTest("Creating a directory symlink requires Windows developer mode or privilege")
+        self.commands[1] = self.commands[1].replace(str(self.root), str(alias))
+        with patch.object(plan.subprocess, "check_output", self._evaluate):
+            plan.main("project", alias, alias / self.cwd.relative_to(self.root), self.plans)
+        for path in self.plans.rglob("command.json"):
+            self.assertNotIn(str(self.root.parent), path.read_text())
+
+    def test_unknown_mode_is_rejected_before_reading_inputs(self):
+        with self.assertRaisesRegex(ValueError, "Unknown native plan mode"):
+            plan.main("typo")
+
     def test_unexpected_ninja_edges_fail_closed(self):
         for changes in [[self.commands[0]], ["ninja -t clean"], ["clang -shared -o other.so"]]:
             with self.assertRaises(ValueError):

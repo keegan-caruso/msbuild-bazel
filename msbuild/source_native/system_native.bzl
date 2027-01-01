@@ -1,7 +1,7 @@
 """Experimental System.Native translation units from the signed .NET 11 VMR."""
 
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
-load(":worker.bzl", "worker_constraints")
+load(":worker.bzl", "DEBIAN_ARCHES", "worker_constraints")
 
 _ENV = {
     "LANG": "C.UTF-8",
@@ -129,7 +129,7 @@ _native_objects = rule(
     attrs = {
         "prepare": attr.label(cfg = "exec", providers = [OutputGroupInfo], mandatory = True),
         "pal_time": attr.label(allow_single_file = [".c"], mandatory = True),
-        "rid": attr.string(mandatory = True),
+        "rid": attr.string(values = DEBIAN_ARCHES.keys(), mandatory = True),
         "_pin": attr.label(default = Label("//msbuild:debian-trixie.sha256"), allow_single_file = True),
         "_recipe": attr.label(default = Label("//msbuild/source_sdk:system-native.sh"), allow_single_file = True),
         "_driver": attr.label(default = Label(":native_plan.py"), allow_single_file = True),
