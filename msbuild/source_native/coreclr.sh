@@ -9,7 +9,21 @@ mode=$4
 destination="$PWD/$5"
 recipe="$PWD/$6"
 driver="$PWD/$7"
-scratch=$(mktemp -d)
+case "$component" in
+    jit) unit=jit/abi.cpp; library=jit/libclrjit.so ;;
+    coreclr) unit=vm/array.cpp; library=dlls/mscoree/coreclr/libcoreclr.so ;;
+    *) exit 1 ;;
+esac
+# Clang embeds the configure path in PCHs. Use a stable root in the
+# worker's private /tmp and only clean up a directory we claimed.
+case "$mode" in
+    project)
+        scratch=/tmp/rules-msbuild-"$component"-"$2"
+        mkdir -m 700 "$scratch"
+        ;;
+    reference) scratch=$(mktemp -d) ;;
+    *) exit 1 ;;
+esac
 trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/source"
 tar -xkf "$8" -C "$scratch/source" src/runtime/eng/{common/native,native}
@@ -23,11 +37,6 @@ if [[ $# == 1 ]]; then replacement="$PWD/$1"; fi
 export HOME="$scratch" TMPDIR="$scratch"
 cd -P "$scratch/source"
 source "$recipe" --version-only
-case "$component" in
-    jit) unit=jit/abi.cpp; library=jit/libclrjit.so ;;
-    coreclr) unit=vm/array.cpp; library=dlls/mscoree/coreclr/libcoreclr.so ;;
-    *) exit 1 ;;
-esac
 if [[ -n ${replacement:-} ]]; then cp "$replacement" "src/coreclr/$unit"; fi
 obj=artifacts/obj/coreclr/linux.$arch.Release
 flags=(-cmakeargs "-DCLR_DOTNET_RID=linux-$arch")
