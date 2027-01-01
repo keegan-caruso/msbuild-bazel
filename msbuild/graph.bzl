@@ -19,7 +19,6 @@ load("//msbuild/private:graph_artifacts.bzl", "compose_workspace", "declare_arti
 load("//msbuild/private:graph_execution.bzl", "graph_environment", "run_direct_graph", "run_staged_graph")
 load("//msbuild/private:graph_outputs.bzl", _graph_test_rule = "graph_test_rule", _msbuild_graph_binary = "msbuild_graph_binary", _msbuild_graph_layout = "msbuild_graph_layout", _msbuild_graph_output = "msbuild_graph_output", _msbuild_graph_test = "msbuild_graph_test")
 load("//msbuild/private:macro.bzl", "require_static")
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS")
 load("//msbuild/private:packages.bzl", "package_archive_staging")
 load("//msbuild/private:partitions.bzl", "partition_targets")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _TOOLCHAIN = "TOOLCHAIN")
@@ -415,7 +414,6 @@ def _register_graph(ctx, prepare):
         }
 
     def stage(file, destination):
-        # The native launcher reads one argument per line.
         if "\n" in destination or "\r" in destination:
             fail("Line break in graph staging path: " + repr(destination))
         sources.append(file)
@@ -661,13 +659,13 @@ _RESTORE_ATTRS = {
 _msbuild_graph = rule(
     implementation = _build_action,
     attrs = _COMMON_GRAPH_ATTRS | _BUILD_ATTRS,
-    toolchains = [NATIVE_TOOLS, _TOOLCHAIN, config_common.toolchain_type(_APPHOST_TOOLCHAIN, mandatory = False)] + EXECUTION_TOOLCHAINS,
+    toolchains = [_TOOLCHAIN, config_common.toolchain_type(_APPHOST_TOOLCHAIN, mandatory = False)] + EXECUTION_TOOLCHAINS,
 )
 
 graph_restore_rule = rule(
     implementation = _restore_action,
     attrs = _COMMON_GRAPH_ATTRS | _RESTORE_ATTRS,
-    toolchains = [NATIVE_TOOLS, _TOOLCHAIN] + EXECUTION_TOOLCHAINS,
+    toolchains = [_TOOLCHAIN] + EXECUTION_TOOLCHAINS,
 )
 
 def _partitioned_graph_impl(ctx):
@@ -719,7 +717,7 @@ _partitioned_graph = rule(
         "contract": attr.label(allow_single_file = True, mandatory = True),
         "project_outputs": attr.string_list_dict(mandatory = True),
     },
-    toolchains = [NATIVE_TOOLS, _TOOLCHAIN],
+    toolchains = [_TOOLCHAIN],
 )
 
 def _manual_attrs(attrs):

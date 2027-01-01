@@ -75,9 +75,9 @@ public sealed class GraphPackagingOutputs : ToolFixture
         .Select(p => Path.GetRelativePath(PathOf(path), p).Replace('\\', '/')).Order(StringComparer.Ordinal).ToArray() : [];
 
     [Fact]
-    public void ReleasedLauncherBorrowsOnlyItsOwnStagingDirectory()
+    public void GraphPublicationUsesTheProvidedStagingDirectory()
     {
-        const string staging = "out/.stage.random", root = staging + "/workspace";
+        const string staging = "out/.stage", root = staging + "/workspace";
         Write(root + "/Lib/Lib.csproj", """
             <Project Sdk="Microsoft.NET.Sdk">
               <PropertyGroup>
@@ -90,20 +90,11 @@ public sealed class GraphPackagingOutputs : ToolFixture
         Write(root + "/Lib/Code.cs", "public class Lib {}");
         Invoke(Runner, true, PathOf(root), SelectedSdk, "Lib/Lib.csproj");
         File.Copy(PathOf(root + "/graph.generated.json"), PathOf("contract.json"));
-        ToolResult Build(string declared = "out", string contract = "contract.json") =>
+        ToolResult Build(string contract = "contract.json") =>
             DotnetRun([GraphRunner, "action", Path.GetFullPath(PathOf(root)), PathOf(contract), Path.GetFullPath(PathOf(staging + "/report.json")),
-                "Build", "--publish", PathOf("out"), "0"], env: new Dictionary<string, string?>
-                {
-                    ["RULES_MSBUILD_RELEASED_GRAPH_OUTPUT"] = PathOf(declared)
-                });
+                "Build", "--publish", PathOf("out"), "0"]);
 
-        Assert.Contains("Unexpected released graph staging", Build("another").Stderr);
-        Write("out/.stage/occupied", "other action");
-        Assert.NotEqual(0, Build().Code);
-        Assert.Equal("other action", Read("out/.stage/occupied"));
-        Directory.Move(PathOf("out/.stage"), PathOf("occupied"));
-        Assert.NotEqual(0, Build(contract: "missing.json").Code);
-        Assert.False(Directory.Exists(PathOf("out/.stage")));
+        Assert.NotEqual(0, Build("missing.json").Code);
         Assert.True(File.Exists(PathOf(root + "/Lib/Code.cs")));
         var result = Build();
         result.Check();
@@ -112,7 +103,6 @@ public sealed class GraphPackagingOutputs : ToolFixture
             Assert.Contains(".stage/workspace/Lib/bin/Release/net11.0/Lib.dll", result.Stdout.Replace('\\', '/'));
         Assert.True(File.Exists(PathOf("out/workspace/Lib/bin/Release/net11.0/Lib.dll")));
         Assert.True(Directory.Exists(PathOf(staging)));
-        Assert.False(Directory.Exists(PathOf("out/.stage")));
     }
 
     [Fact]

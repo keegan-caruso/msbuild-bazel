@@ -56,7 +56,6 @@ def project_layout(ctx, runtime, entry = None, launch = None):
     }))
     artifact_action(
         ctx,
-        mode = "unified",
         arguments = ["graph-output", request.path],
         inputs = [graph.directory, graph.contract, request],
         outputs = [runtime, entry] if entry else [runtime],

@@ -3,7 +3,7 @@
 load("//msbuild:groups.bzl", "ProjectGroupInfo")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "EXECUTION_TOOLCHAINS", "SingleNodeSettingInfo", "shell_env_exports")
 load("//msbuild/private:macro.bzl", "require_static")
-load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "LAUNCH_TOOLCHAINS", "NATIVE_TOOLS", "managed_launcher_env", "target_native_tools", "target_sdk", "windows_launcher", "windows_tools")
+load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "LAUNCH_TOOLCHAINS", "managed_launcher_env", "target_native_tools", "target_sdk", "windows_launcher", "windows_tools")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _TOOLCHAIN = "TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load("//msbuild/private:providers.bzl", "MSBuildBindingInfo", "MSBuildPackageInfo", "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
@@ -238,7 +238,7 @@ _SYNC_ATTRS = {
 _sync = rule(
     implementation = _sync_impl,
     executable = True,
-    toolchains = [NATIVE_TOOLS, _TOOLCHAIN] + LAUNCH_TOOLCHAINS + _SHELL_LAUNCHER_TOOLCHAINS + EXECUTION_TOOLCHAINS,
+    toolchains = [_TOOLCHAIN] + LAUNCH_TOOLCHAINS + _SHELL_LAUNCHER_TOOLCHAINS + EXECUTION_TOOLCHAINS,
     attrs = _SYNC_ATTRS | _shell_launcher_attrs() | {"_publish": attr.bool(default = True)},
 )
 

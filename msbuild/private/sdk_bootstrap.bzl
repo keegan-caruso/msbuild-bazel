@@ -154,7 +154,7 @@ def _runtime(ctx):
     output = ctx.actions.declare_directory(ctx.label.name + ".runtime")
     args = ctx.actions.args()
 
-    # Use an explicit ./ prefix for root-package files, including for released native helpers.
+    # Use an explicit ./ prefix for root-package files.
     args.add(root.removesuffix("/") or ".")
     args.add(output.path)
     args.add_all(files, format_each = "%s" if root else "./%s")
@@ -164,7 +164,6 @@ def _runtime(ctx):
     # The target SDK can belong to a different OS. Only run execution tools.
     artifact_action(
         ctx,
-        mode = "launcher",
         inputs = [],
         transitive = [files],
         outputs = [output],

@@ -1,6 +1,6 @@
 """Verify and stage native products for framework-dependent VMR execution."""
 
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "controller_action", "controller_attrs")
+load("//msbuild/private:native_tools.bzl", "controller_action", "controller_attrs")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_layout_info")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
@@ -225,7 +225,6 @@ _native_layout = rule(
         "component": attr.string(values = _PRODUCTS.keys(), mandatory = True),
         "rid": attr.string(values = ["linux-arm64", "linux-x64"], mandatory = True),
     },
-    toolchains = [NATIVE_TOOLS],
 )
 
 def system_native_sdk(name, sdk, prepare, controller, pal_time, rid, **kwargs):

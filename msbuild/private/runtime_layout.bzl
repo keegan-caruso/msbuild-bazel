@@ -146,8 +146,6 @@ def _runtime_layout(ctx):
         inputs = products + [graph.contract, request] + [file for file, _path in layout_entries],
         transitive = transitive,
         outputs = [output],
-        # Released layout helpers ignore receipts. The graph contract can be a generated file.
-        mode = "managed",
         mnemonic = "MSBuildRuntimeLayout",
     )
     identity = MSBuildProductInfo(

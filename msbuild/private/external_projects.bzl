@@ -189,14 +189,12 @@ def _select_contract(contract, selection, coordinated = False):
 def _source_json(file):
     return json.encode(file.short_path)
 
-def _select_contract_action(ctx, contract_file, plan, outputs, grouped = False):
+def _select_contract_action(ctx, contract_file, plan, outputs):
     artifact_action(
         ctx,
         arguments = ["select", contract_file.path, plan.path],
         inputs = [contract_file, plan],
         outputs = outputs,
-        # Released native-v0.1.1 helpers predate contract selection.
-        mode = "managed" if grouped else "unified",
         mnemonic = "MSBuildGraphContract",
     )
 
@@ -404,7 +402,7 @@ def _group_selection_contract(ctx, info):
     content.add_joined(group.source_set.build_files, map_each = _source_json, join_with = ",", expand_directories = False, omit_if_empty = False)
     content.add("]}}")
     ctx.actions.write(plan, content)
-    _select_contract_action(ctx, info.contract_file, plan, [contract], grouped = True)
+    _select_contract_action(ctx, info.contract_file, plan, [contract])
     return contract
 
 def select_projects(ctx, graphs, tc, group = None):

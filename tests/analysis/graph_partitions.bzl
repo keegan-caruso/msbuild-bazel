@@ -33,8 +33,8 @@ def _processor_budget(env, target, expected):
     assert_env(env, build, {"RULES_MSBUILD_GRAPH_ARGS": json.encode(["-p:Sample=direct"])}, absent = ["UNRELATED_ACTION_SETTING"])
 
 def _unified_cache_restore_package_free(env, targets):
-    for step, mode in [(action(targets.restore, "MSBuildGraphRestore"), "create"), (action(targets.app), "apply")]:
-        assert_env(env, step, {"RULES_MSBUILD_PARTITION_RESTORE": mode})
+    for target, mode in [(targets.restore, "create"), (targets.app, "apply")]:
+        env.expect.that_str(request(target, ".graph-request.json")["partitionRestore"]).equals(mode)
 
 def _independent_partition(env, targets):
     assert_inputs(env, targets.restore, ["tests/analysis/App.csproj", "tests/analysis/sdk.txt"], ["tests/analysis/Source.cs"], "MSBuildGraphRestore")
@@ -70,7 +70,7 @@ def _external_projects(env, targets):
 
 def _partitions(env, targets):
     prefix = "tests/analysis/grouped__"
-    env.expect.that_str(action(targets.app).env.get("RULES_MSBUILD_GRAPH_SINGLE_NODE", "")).equals("1")
+    env.expect.that_bool(request(targets.app, ".graph-request.json")["singleNode"]).equals(True)
     lib = prefix + "lib.graph/files/obj/ref/Library.dll"
     impl = prefix + "lib.graph/files/lib/Library.dll"
     app = prefix + "app.graph/files/app/App.dll"

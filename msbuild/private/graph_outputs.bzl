@@ -81,7 +81,6 @@ def _native_runtime(ctx, graph, directory, assembly, data):
         arguments = ["metadata", tree.path, index.path if index else "", json.encode(sorted(copies)), original.path, entry.dirname] + [f.basename for f in metadata],
         inputs = [tree, original] + ([index] if index else []),
         outputs = metadata + [entry],
-        mode = "launcher",
         mnemonic = "MSBuildRunfilesMetadata",
     )
     files[assembly] = entry
