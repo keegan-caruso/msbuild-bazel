@@ -434,6 +434,15 @@ def _source_tests(name):
             impl = lambda env, targets, direct = direct: _restore_sources(env, targets, direct),
         )
 
+    # The synthetic contract does not qualify its layout for direct reads.
+    msbuild_graph(name = "source_ineligible", cache_restore = True, **dict(root, runner = ":osx_runner"))
+    analysis_test(
+        name = name + "_sources_ineligible_layout",
+        targets = {"build": ":source_ineligible", "restore": ":source_ineligible_restore"},
+        config_settings = platform_config(toolchains = [":osx_toolchain"]) | {str(Label("//msbuild:sandbox_inputs")): True},
+        impl = lambda env, targets: _restore_sources(env, targets, False),
+    )
+
 def _managed_sdk_inputs(env, targets, managed):
     for step in [action(targets.graph, "MSBuildGraph"), action(targets.restore, "MSBuildGraphRestore")]:
         inputs = paths(step.inputs)

@@ -377,9 +377,10 @@ def _register_graph(ctx, prepare):
     # Direct Builds require a matching runner SDK; Bazel keys the actual SDK inputs.
     automatic = (ctx.attr.automatic_sandbox_inputs and
                  ctx.attr._sandbox_inputs_setting[SandboxInputsSettingInfo].enabled and
-                 selection and not ctx.attr.restore and
-                 # Direct sandbox reads require one standard configuration per project.
-                 not (group and (group.group.custom_outputs or group.group.multiple_frameworks)) and
+                 ctx.attr.target == "Build" and selection and not ctx.attr.restore and
+                 # Groups need portable Restore and one standard configuration per project.
+                 (group == None or (cached and group.sandbox_layout and
+                                    not group.group.custom_outputs and not group.group.multiple_frameworks)) and
                  tc.runtime_identifier in ["osx-arm64", "linux-arm64", "linux-x64"] and not ctx.attr.source_root and
                  not ctx.attr.debug_source_root and (group != None or all([file.is_source and not file.is_directory and file.path == file.short_path for file in authored])))
     matching_sdk = False
