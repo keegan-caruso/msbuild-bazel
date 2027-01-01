@@ -20,10 +20,10 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         }
     }
 
-    private ToolResult Artifact(params string[] arguments) => DotnetRun([ArtifactRunner, .. arguments], Root);
+    private ToolResult SourceTool(params string[] arguments) => DotnetRun([SourceRunner, .. arguments], Root);
 
     private ToolResult Prepare() =>
-        Artifact("prepare-sdk", "vmr.gz", "rc.gz", "raw.gz", "script", "pin.json",
+        SourceTool("prepare-sdk", "vmr.gz", "rc.gz", "raw.gz", "script", "pin.json",
             "source.tar", "bootstrap.tar", "a.nupkg");
 
     public SourceSdkArchiveTests()
@@ -103,7 +103,7 @@ public sealed class SourceSdkArchiveTests : ToolFixture
                 ("vmr/src/winforms/src/template", "template"), ("vmr/src/wpf/src/tool", "tool"),
                 ("vmr/src/roslyn/src/compiler", Content("compiler")), ("vmr/src/fsharp/src/file", Content("fsharp")),
                 ("vmr/src/fsharp/tests/file", "test"), ("vmr/src/sdk/src/targets", "packaging"));
-            Artifact("prepare-sdk", "vmr.gz", "rc.gz", "raw.gz", "script", "pin.json",
+            SourceTool("prepare-sdk", "vmr.gz", "rc.gz", "raw.gz", "script", "pin.json",
                 "source.tar", "bootstrap.tar", "--split-sources", "a.nupkg").Check();
         }
 
@@ -130,7 +130,7 @@ public sealed class SourceSdkArchiveTests : ToolFixture
     }
 
     private void Package(params string[] arguments) =>
-        DotnetRun([ArtifactRunner, .. arguments], Root, new Dictionary<string, string?> { ["PATH"] = "" }).Check();
+        DotnetRun([SourceRunner, .. arguments], Root, new Dictionary<string, string?> { ["PATH"] = "" }).Check();
 
     [Fact]
     public void InstallerUsesOriginalModesAndRelativeLinks()
@@ -207,7 +207,7 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         }
         File.WriteAllLines(PathOf("modes"), rows);
         File.WriteAllLines(PathOf("reference"), rows.Reverse());
-        ToolResult Verify(string root = "fresh") => Artifact("sdk-native-parity", "linux-" + arch,
+        ToolResult Verify(string root = "fresh") => SourceTool("sdk-native-parity", "linux-" + arch,
             "candidate", "modes", "relinked", "modes", root, "reference", "results");
         Verify().Check();
         Assert.Equal($"Matched 6 regular files and {rows.Count} installer entries, including 4 static consumers.\n", Read("results"));
@@ -279,8 +279,8 @@ public sealed class SourceSdkArchiveTests : ToolFixture
             Assert.Equal("unchanged", Read(component + "/" + shared + "System.Private.CoreLib.dll"));
         }
         Elf("foreign", arch == "x64" ? "arm64" : "x64", "jit");
-        Artifact("sdk-native-edit", "vmr", "modes", "foreign-sdk", "linux-" + arch, "jit", "foreign").Reject("ELF binary");
-        Artifact("sdk-native-base", "vmr", "modes", "bad-sdk", "linux-" + arch, "jit", "before.coreclr", "bad.modes").Reject("differs from the VMR SDK");
+        SourceTool("sdk-native-edit", "vmr", "modes", "foreign-sdk", "linux-" + arch, "jit", "foreign").Reject("ELF binary");
+        SourceTool("sdk-native-base", "vmr", "modes", "bad-sdk", "linux-" + arch, "jit", "before.coreclr", "bad.modes").Reject("differs from the VMR SDK");
     }
 
     [Theory]
@@ -316,7 +316,7 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         Elf("edit.so", arch, "new");
         Write("edit.a", "!<arch>\nnew-static");
         ToolResult Project(string root) =>
-            Artifact("sdk-native-base", "sdk", "modes", root, "linux-" + arch, "system_native", "clean.so", "clean.a", root + ".modes");
+            SourceTool("sdk-native-base", "sdk", "modes", root, "linux-" + arch, "system_native", "clean.so", "clean.a", root + ".modes");
         Package("sdk-archive", "sdk", "original.tar.gz", "modes");
         foreach (var (root, input) in new[] { ("noop", "clean"), ("change", "edit"), ("revert", "clean") })
         {
@@ -360,7 +360,7 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         if (OperatingSystem.IsWindows()) return;
         Write("sdk/tool", "binary");
         Write("modes", "tool\t744\t\tf\n" + entry + "\n");
-        Artifact("sdk-archive", "sdk", "out.tar.gz", "modes").Reject(message);
+        SourceTool("sdk-archive", "sdk", "out.tar.gz", "modes").Reject(message);
     }
 
     [Fact]
@@ -434,10 +434,10 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(PathOf("source host"), (UnixFileMode)0x1ed);
         Json("request.json", new { output = "apphost" });
         Write("params", Serialize(new { source = "source host", path = member }) + "\n");
-        Artifact("layout", "request.json", "@params").Check();
+        DotnetRun([ArtifactRunner, "layout", "request.json", "@params"], Root).Check();
         foreach (var kind in new[] { "file", "tree" })
         {
-            var result = Artifact("pack-sdk-layout", "compiler", kind, member, kind,
+            var result = SourceTool("pack-sdk-layout", "compiler", kind, member, kind,
                 "ref", "runtime", kind == "file" ? "source host" : "apphost");
             if (!valid)
             {
@@ -467,7 +467,7 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         {
             Write(core, (error == core ? "wrong" : "revision") + "\n11.0.1\n");
             Write(web, "revision\n" + (error == web ? "11.0.0" : "11.0.1") + "\n");
-            var result = Artifact("source-runtime-layout", error == "" ? "ok" : error == core ? "core" : "web",
+            var result = SourceTool("source-runtime-layout", error == "" ? "ok" : error == core ? "core" : "web",
                 "revision", "dotnet", "host", "shared", "LICENSE.txt", "ThirdPartyNotices.txt");
             if (error == "")
             {
@@ -515,7 +515,7 @@ public sealed class SourceSdkArchiveTests : ToolFixture
 
         File.CreateSymbolicLink(PathOf("input.tar.zst"), "first.tar.zst");
         ToolResult Extract(string output) =>
-            DotnetRun([ArtifactRunner, "sdk-layout", "input.tar.zst", output, "full", "", "", "", "", "", ""],
+            DotnetRun([SourceRunner, "sdk-layout", "input.tar.zst", output, "full", "", "", "", "", "", ""],
                 Root, new Dictionary<string, string?> { ["SDK_ZSTD"] = tool, ["PATH"] = "" });
         Extract("layout").Check();
         Assert.Equal("host", Read("layout/sdk/link"));
@@ -534,7 +534,7 @@ public sealed class SourceSdkArchiveTests : ToolFixture
         WritePackage(PathOf("pack.nupkg"), ("ref/demo", "overlay"));
         foreach (var unsafePath in new[] { false, true })
         {
-            var result = Artifact("sdk-layout", "rc.gz", unsafePath ? "bad" : "layout",
+            var result = SourceTool("sdk-layout", "rc.gz", unsafePath ? "bad" : "layout",
                 "full", "Ref", "", "", "", "", "", "pack.nupkg", unsafePath ? "../outside" : "packs/Ref");
             if (unsafePath)
             {
@@ -567,10 +567,10 @@ public sealed class SourceSdkArchiveTests : ToolFixture
             (prefix + "src/native/BUILD", "nested"),
             (prefix + "src/coreclr/file", "coreclr"),
             (prefix + "src/unrelated", "skip"));
-        Artifact("runtime-native-sources", "runtime.gz", revision, "11.0.2", "bad.tar").Reject("Native product version differs");
+        SourceTool("runtime-native-sources", "runtime.gz", revision, "11.0.2", "bad.tar").Reject("Native product version differs");
         foreach (var dest in new[] { "first.tar", "second.tar" })
         {
-            Artifact("runtime-native-sources", "runtime.gz", revision, "11.0.1", dest).Check();
+            SourceTool("runtime-native-sources", "runtime.gz", revision, "11.0.1", dest).Check();
         }
         Assert.Equal(Bytes("first.tar"), Bytes("second.tar"));
         using var reader = new TarReader(File.OpenRead(PathOf("first.tar")));

@@ -91,6 +91,7 @@ def _sdk_args(env, target, large):
     env.expect.that_str(args[6]).equals("DotnetTools FSharp" if large else "")
     env.expect.that_str(args[7]).equals("")
     env.expect.that_str(args[8]).equals("")
+    env.expect.that_bool(build.argv[1].endswith("/SourceTools.dll")).equals(True)
     env.expect.that_str(build.argv[2]).equals("sdk-layout")
     env.expect.that_int(len(args)).equals(11 if large else 9)
     if large:

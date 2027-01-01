@@ -13,7 +13,7 @@
     <Compile Include="*.cs" />
     <Compile Include="../../graph_build/upstream/verifier/Program.cs" />
     <Compile Include="../../../tools/ProjectSync/StarlarkLiteral.cs" />
-    <Compile Include="../../../tools/ArtifactTools/NativeVersions.cs" />
+    <Compile Include="../../../tools/SourceTools/NativeVersions.cs" />
     <Compile Include="../../support/*.cs" />
   </ItemGroup>
 </Project>

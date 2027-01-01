@@ -2,7 +2,7 @@ using System.CommandLine;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
-namespace RulesMSBuild.ArtifactTools;
+namespace RulesMSBuild.SourceTools;
 
 internal static class SourceLayouts
 {

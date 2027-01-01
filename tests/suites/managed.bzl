@@ -10,7 +10,7 @@ _CASES = {
     "RuntimeLayouts": ["ArtifactTools"],
     "RuntimeRecipes": ["ProjectSync"],
     "PackageExtraction": ["ArtifactTools"],
-    "SourceSdkArchiveTests": ["ArtifactTools"],
+    "SourceSdkArchiveTests": ["ArtifactTools", "SourceTools"],
     "Coverage": ["ArtifactTools"],
     "CodeStyle": [],
     "NuGetUpdate": ["ProjectSync", "GraphBuild"],

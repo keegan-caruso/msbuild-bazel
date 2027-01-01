@@ -211,6 +211,7 @@ def _runtime_layout(env, target):
 
 def _native_sources(env, target):
     build = action(target, "RuntimeNativeSources")
+    env.expect.that_bool(build.argv[1].endswith("/SourceTools.dll")).equals(True)
     env.expect.that_str(build.argv[2]).equals("runtime-native-sources")
     env.expect.that_str(build.argv[3]).equals("tests/analysis/dotnet")
     env.expect.that_collection(build.argv[4:6]).contains_exactly(["rev", "11.0.1"])

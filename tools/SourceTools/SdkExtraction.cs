@@ -3,7 +3,7 @@ using System.Formats.Tar;
 using System.IO.Compression;
 using System.Text.Json.Nodes;
 
-namespace RulesMSBuild.ArtifactTools;
+namespace RulesMSBuild.SourceTools;
 
 internal static class SdkExtraction
 {
@@ -40,7 +40,7 @@ internal static class SdkExtraction
         }
         finally
         {
-            ProcessRunner.TryKillTree(process);
+            ProcessTree.TryKillTree(process);
         }
         var provenance = new JsonObject
         {
@@ -215,7 +215,7 @@ internal static class SdkExtraction
             }
             finally
             {
-                ProcessRunner.TryKillTree(process);
+                ProcessTree.TryKillTree(process);
             }
         }
         else

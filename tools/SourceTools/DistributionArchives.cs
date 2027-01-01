@@ -3,7 +3,7 @@ using System.Formats.Tar;
 using System.IO.Compression;
 using System.Runtime.Versioning;
 
-namespace RulesMSBuild.ArtifactTools;
+namespace RulesMSBuild.SourceTools;
 
 internal static partial class DistributionArchives
 {

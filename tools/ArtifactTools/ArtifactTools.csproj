@@ -5,6 +5,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../FileDigests.cs" />
+    <Compile Include="../Staging.cs" />
+    <Compile Include="../ProcessTree.cs" />
     <Compile Include="../RelativePathComponents.cs" />
     <Compile Include="../PackageContents.cs" />
     <Compile Include="../Runfiles.cs" />

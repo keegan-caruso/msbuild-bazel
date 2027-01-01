@@ -109,6 +109,8 @@ filegroup(
         "//tools/GraphBuild:sources",
         "//tools/ProjectSync:BUILD.bazel",
         "//tools/ProjectSync:sources",
+        "//tools/SourceTools:BUILD.bazel",
+        "//tools/SourceTools:sources",
     ],
     visibility = [
         "//tests/integration:__pkg__",
@@ -201,6 +203,7 @@ filegroup(
         "//tools/DesktopGraphHost:BUILD.bazel",
         "//tools/GraphBuild:BUILD.bazel",
         "//tools/ProjectSync:BUILD.bazel",
+        "//tools/SourceTools:BUILD.bazel",
     ],
     visibility = ["//tests/suites:__pkg__"],
 )

@@ -8,47 +8,38 @@ LAUNCH_TOOLCHAINS = [
 ]
 ARTIFACT_TOOLCHAINS = [TOOLCHAIN]
 
-def artifact_action(ctx, arguments, inputs, transitive = [], extra_tools = depset(), env = {}, controller = None, **kwargs):
-    """Run ArtifactTools built by the execution SDK.
+def artifact_action(ctx, **kwargs):
+    """Run ArtifactTools on the resolved execution SDK.
 
     Args:
         ctx: Rule context.
-        arguments: ArtifactTools command and parameters.
+        **kwargs: Arguments for managed_action.
+    """
+    managed_action(ctx, ctx.toolchains[TOOLCHAIN], TOOLCHAIN, **kwargs)
+
+def managed_action(ctx, sdk, toolchain, arguments, inputs, transitive = [], extra_tools = depset(), env = {}, **kwargs):
+    """Run a managed tool with its own declared runtime closure.
+
+    Args:
+        ctx: Rule context.
+        sdk: Host and selected managed runner.
+        toolchain: Resolving toolchain type or None for a controller.
+        arguments: Command and parameters.
         inputs: Direct request and data files.
         transitive: Additional input depsets.
-        extra_tools: Additional execution-platform tools invoked by ArtifactTools.
+        extra_tools: Additional execution-platform tools invoked by the runner.
         env: Additional action-specific environment variables.
-        controller: Explicit SDK for actions that produce the registered SDK.
         **kwargs: Remaining ctx.actions.run options.
     """
-    sdk = controller or ctx.toolchains[TOOLCHAIN]
     ctx.actions.run(
         executable = sdk.dotnet,
-        toolchain = None if controller else TOOLCHAIN,
+        toolchain = toolchain,
         env = env | ACTION_ENV,
         tools = depset([sdk.runner], transitive = [sdk.runtime, sdk.runner_support, extra_tools]),
         arguments = [sdk.runner.path] + arguments,
         inputs = depset(inputs, transitive = transitive),
         **kwargs,
     )
-
-def controller_attrs():
-    """Require a bootstrap SDK independently of consumer toolchain resolution."""
-    return {"controller": attr.label(cfg = "exec", providers = [platform_common.ToolchainInfo], mandatory = True)}
-
-def controller_labels(controller):
-    """Bind a producer to the bootstrap SDK repository's managed helper."""
-    label = controller.same_package_label("sdk_toolchain") if type(controller) == "Label" else controller + "sdk_toolchain"
-    return {"controller": label}
-
-def controller_action(ctx, **kwargs):
-    """Use the controller SDK before a source-built compiler is available.
-
-    Args:
-        ctx: Rule with controller_attrs.
-        **kwargs: artifact_action arguments, including inputs and outputs.
-    """
-    artifact_action(ctx, controller = ctx.attr.controller[platform_common.ToolchainInfo], **kwargs)
 
 _OS_CONSTRAINTS = {
     "linux": "_launcher_linux_constraint",

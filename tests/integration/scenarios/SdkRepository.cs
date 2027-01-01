@@ -269,14 +269,16 @@ internal sealed partial class Scenario
         foreach (var (name, data) in sdkFiles)
             Check(File.ReadAllBytes(Path.Combine(tree, name)).SequenceEqual(data), $"Mismatched payload for {name}");
 
-        // The SDK runner executes dotnet, while both runtime projections only stage target files.
+        // Both tool payloads execute dotnet. Runtime projections only stage target files.
         var projections = Bazel("query",
             """kind("sdk_runner rule|sdk_runtime rule", siblings(kind("sdk_runtime rule", deps(@downloaded//:runtime, 2))))""",
             "--output=build", "--lockfile_mode=update");
-        foreach (var (attribute, count) in new[] { ("exec_compatible_with", 1), ("target_compatible_with", 2) })
+        foreach (var tool in new[] { "ArtifactTools", "SourceTools" })
+            Contains(projections, $"//tools/{tool}:{tool}.csproj");
+        foreach (var attribute in new[] { "exec_compatible_with", "target_compatible_with" })
         {
             var constraints = projections.Split('\n').Where(line => line.TrimStart().StartsWith(attribute + " =", StringComparison.Ordinal)).ToArray();
-            Check(constraints.Length == count, $"Unexpected {attribute} declarations in {projections}");
+            Check(constraints.Length == 2, $"Unexpected {attribute} declarations in {projections}");
             foreach (var line in constraints)
             {
                 Contains(line, "//os:windows");

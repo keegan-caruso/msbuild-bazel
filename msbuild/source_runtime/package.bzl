@@ -1,6 +1,6 @@
 """Distribution archive and independent inventory for a declared Linux runtime tree."""
 
-load("//msbuild/private:artifact_tools.bzl", "controller_action", "controller_attrs", "controller_labels")
+load("//msbuild/private:source_tools.bzl", "controller_action", "controller_attrs", "controller_labels")
 
 def _runtime_output(ctx):
     inventory = ctx.attr.inventory

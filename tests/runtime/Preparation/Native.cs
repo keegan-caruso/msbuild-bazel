@@ -7,7 +7,7 @@ internal static partial class Preparation
     static void Versions(string root, string output, string commit)
     {
         string inputs = Combine(root, "eng/native/version");
-        RulesMSBuild.ArtifactTools.NativeVersions.Write([Combine(root, "eng/Versions.props"), Combine(inputs, "_version.h"),
+        RulesMSBuild.SourceTools.NativeVersions.Write([Combine(root, "eng/Versions.props"), Combine(inputs, "_version.h"),
             Combine(inputs, "runtime_version.h"), Combine(inputs, "_version.c"), commit,
             Combine(output, "_version.h"), Combine(output, "runtime_version.h"), Combine(output, "_version.c")]);
     }

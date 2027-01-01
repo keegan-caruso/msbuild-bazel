@@ -1,6 +1,6 @@
 using System.Formats.Tar;
 
-namespace RulesMSBuild.ArtifactTools;
+namespace RulesMSBuild.SourceTools;
 
 internal enum NativeStage
 {

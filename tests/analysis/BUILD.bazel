@@ -30,6 +30,7 @@ msbuild_toolchain(
     runtime_identifier = "linux-arm64",
     runtime_version = "11.0.0",
     sdk = ":sdk_files",
+    source_runner = "SourceTools.dll",
     tags = ["manual"],
 )
 

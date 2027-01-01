@@ -5,10 +5,10 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_runtime")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
-load("//msbuild/private:artifact_tools.bzl", "controller_action", "controller_attrs", "controller_labels")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
+load("//msbuild/private:source_tools.bzl", "controller_action", "controller_attrs", "controller_labels", "controller_tool")
 load("//msbuild/source_runtime:package.bzl", "runtime_package")
 load(":runtime_views.bzl", "NativeRuntimeInfo")
 load(":source_action.bzl", "source_sdk")
@@ -20,7 +20,7 @@ def _prepare(ctx):
     common_inputs = [ctx.file.source, ctx.file.signature, ctx.file.key, ctx.file.sdk, ctx.file.raw, ctx.file.script, ctx.file.pin]
     packages = ctx.attr.packages[DefaultInfo].files
 
-    controller = ctx.attr.controller[platform_common.ToolchainInfo]
+    controller = controller_tool(ctx)
     tools = depset([controller.dotnet, controller.runner], transitive = [controller.runtime, controller.runner_support])
     arguments = ctx.actions.args()
     arguments.add_all([ctx.file.key, ctx.file.signature, controller.dotnet, controller.runner], expand_directories = False)

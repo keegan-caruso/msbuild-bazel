@@ -1,9 +1,9 @@
 """Verify and stage native products for framework-dependent VMR execution."""
 
-load("//msbuild/private:artifact_tools.bzl", "controller_action", "controller_attrs")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_layout_info")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
+load("//msbuild/private:source_tools.bzl", "controller_action", "controller_attrs")
 load("//msbuild/source_native:native_action.bzl", "native_runtime")
 load("//msbuild/source_native:worker.bzl", "worker_constraints")
 load(":producer.bzl", "source_runtime_layout")

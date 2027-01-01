@@ -42,15 +42,15 @@ internal sealed partial class Qualification
         string[] framework = ["shared/Microsoft.NETCore.App", "shared/Microsoft.AspNetCore.App"];
         string Work() => Combine(root, GetRandomFileName());
 
-        var artifacts = Env("RULES_MSBUILD_ARTIFACTTOOLS", "");
+        var artifacts = Env("RULES_MSBUILD_SOURCETOOLS", "");
         if (artifacts.Length == 0)
         {
             // Standalone self-test uses the same SDK as the qualification driver.
             var output = Work();
-            new Qualification().Run(Rules, ["build", "tools/ArtifactTools/ArtifactTools.csproj", "--artifacts-path",
+            new Qualification().Run(Rules, ["build", "tools/SourceTools/SourceTools.csproj", "--artifacts-path",
                 output, "-c", "Release", "-o", Combine(output, "app"), "-p:UseSharedCompilation=false", "-p:NuGetAudit=false"],
                 executable: Environment.ProcessPath!);
-            artifacts = Combine(output, "app/ArtifactTools.dll");
+            artifacts = Combine(output, "app/SourceTools.dll");
         }
 
         var directories = string.Join(" ", tools);
