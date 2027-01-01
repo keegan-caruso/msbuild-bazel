@@ -25,6 +25,7 @@ _NATIVE = [
 _INPUTS = {
     "benchmarks/measure": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/snapshot.py"],
     "benchmarks/sustained": [_FIXTURE_HOST, ".bazelversion", "benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
+    "source_sdk/coreclr_plan": ["//msbuild/source_native:coreclr_plan.py", "//msbuild/source_native:native_plan.py"],
     "source_sdk/native_plan": ["//msbuild/source_native:native_plan.py"],
     "source_sdk/worker_layer": ["//containers:glibc.py", "//containers:worker_layer.py"],
 }
