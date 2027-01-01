@@ -164,6 +164,7 @@ def _sdk_toolchains(ctx):
     choices = {}
     sdk_hosts = {}
     sdk_files = {}
+    sdk_toolchains = {}
     executables = {}
     for platform, repo in ctx.attr.repositories.items():
         constraints = json.encode(sdk_constraint_names(platform))
@@ -173,10 +174,12 @@ def _sdk_toolchains(ctx):
         choices[":" + name] = "@" + repo + "//:sdk_runtime"
         sdk_hosts[":" + name] = "@" + repo + "//:sdk_host"
         sdk_files[":" + name] = "@" + repo + "//:files"
+        sdk_toolchains[":" + name] = "@" + repo + "//:sdk_toolchain"
         executables[":" + name] = "@" + repo + "//:sdk/" + ("dotnet.exe" if platform.startswith("win-") else "dotnet")
     rows.append("alias(name=\"runtime\", actual=select(%s, no_match_error=\"No SDK runtime for the target platform\"))" % json.encode(choices))
     rows.append("alias(name=\"sdk_host\", actual=select(%s, no_match_error=\"No SDK host for the target platform\"))" % json.encode(sdk_hosts))
     rows.append("alias(name=\"files\", actual=select(%s))" % json.encode(sdk_files))
+    rows.append("alias(name=\"sdk_toolchain\", actual=select(%s))" % json.encode(sdk_toolchains))
     rows.append("alias(name=\"dotnet\", actual=select(%s))" % json.encode(executables))
     ctx.file("BUILD.bazel", "\n".join(rows) + "\n")
     return ctx.repo_metadata(reproducible = True)
