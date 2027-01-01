@@ -20,6 +20,7 @@ load(":worker.bzl", "DEBIAN_ARCHES", "WORKER_TIERS", "worker_constraints")
 _FILES = glob([
     "*.bzl",
     "*.sh",
+    "*.py",
 ])
 
 exports_files(_FILES)

@@ -9,6 +9,7 @@ load(":graph.bzl", "graph_tests")
 load(":graph_project_selection.bzl", "graph_project_selection_tests")
 load(":macro_errors.bzl", "macro_error_tests")
 load(":native_launcher.bzl", "native_launcher_tests")
+load(":native_objects.bzl", "native_object_tests")
 load(":ordinary_partitions.bzl", "ordinary_partition_tests")
 load(":packages.bzl", "packages_tests")
 load(":sdk_identity.bzl", "sdk_identity_tests")
@@ -86,6 +87,8 @@ filegroup(
 )
 
 native_launcher_tests(name = "native_launcher")
+
+native_object_tests(name = "native_objects")
 
 ordinary_partition_tests(name = "ordinary_partitions")
 
