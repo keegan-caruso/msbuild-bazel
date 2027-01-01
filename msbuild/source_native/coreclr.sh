@@ -26,7 +26,9 @@ case "$mode" in
 esac
 trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/source"
-tar -xkf "$8" -C "$scratch/source" src/runtime/eng/{common/native,native}
+shared=(src/runtime/eng/{common/native,native})
+if [[ $component == coreclr ]]; then shared+=(src/runtime/docs/design/datacontracts/data); fi
+tar -xkf "$8" -C "$scratch/source" "${shared[@]}"
 tar -xkf "$9" -C "$scratch/source" src/runtime/src/{native,coreclr}
 shift 9
 if [[ $component == coreclr ]]; then
