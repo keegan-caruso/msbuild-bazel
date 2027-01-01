@@ -4,6 +4,7 @@ load(":paths.bzl", "safe_relative_path")
 load(":providers.bzl", "MSBuildPackageInfo", "MSBuildRuntimeInfo")
 
 TEST_OPTIONS_ATTRS = {
+    "adapter_host": attr.label(providers = [MSBuildRuntimeInfo], doc = "Explicit dotnet host for the managed test adapter. Required for corerun MTP."),
     "test_coverage_collector": attr.label_keyed_string_dict(providers = [MSBuildPackageInfo], doc = "Single locked package mapped to the VSTest coverage data-collector directory; searched in place without copying framework dependencies."),
     "test_coverage": attr.string(values = ["", "coverlet"], doc = "Coverage collector registered by the declared MTP extension or VSTest adapter; enabled only by bazel coverage."),
     "test_protocol": attr.string(default = "executable", values = ["executable", "mtp", "vstest"]),
@@ -38,7 +39,7 @@ def validate_test(ctx):
     _validate_tool_paths("test_adapters", ctx.attr.test_adapters)
     if ctx.attr.test_coverage_collector and not ctx.attr.test_coverage:
         fail("test_coverage_collector requires test_coverage = 'coverlet'")
-    if ctx.attr.test_coverage_collector and (ctx.attr.test_protocol != "vstest" or ctx.attr.test_coverage != "coverlet"):
+    if ctx.attr.test_coverage_collector and ctx.attr.test_protocol != "vstest":
         fail("test_coverage_collector requires VSTest Coverlet coverage")
     if ctx.attr.test_protocol == "vstest" and ctx.attr.test_coverage == "coverlet" and not ctx.attr.test_coverage_collector:
         fail("VSTest Coverlet coverage requires test_coverage_collector")
@@ -64,6 +65,8 @@ def validate_test(ctx):
         if any(["/".join(parts[:i]) in directories for i in range(1, len(parts))]):
             fail("test_output_dirs cannot contain nested directories: " + path)
     if ctx.attr.test_protocol == "executable":
+        if ctx.attr.adapter_host:
+            fail("adapter_host requires the mtp or vstest test protocol")
         if ctx.attr.shard_count > 1:
             fail("Executable tests do not yet support sharding")
         if ctx.attr.test_filter_argument or ctx.attr.allow_empty_tests:
@@ -73,8 +76,6 @@ def validate_test(ctx):
     if ctx.attr.test_protocol == "vstest":
         if not ctx.attr.test_runner:
             fail("VSTest requires test_runner with one locked package mapped to the console DLL")
-        if ctx.attr.runtime_host and ctx.attr.runtime_host[MSBuildRuntimeInfo].launch_mode == "corerun":
-            fail("VSTest requires a dotnet runtime host")
         if ctx.attr.test_filter_argument:
             fail("VSTest uses TestCaseFilter syntax; test_filter_argument is only for MTP")
     elif ctx.attr.test_runner or ctx.attr.test_adapters:

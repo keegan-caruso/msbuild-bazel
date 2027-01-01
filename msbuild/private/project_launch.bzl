@@ -1,11 +1,12 @@
 """Create launchers for explicit executable and test projects."""
 
-load(":artifact_tools.bzl", "artifact_action", "managed_launcher_env", "target_sdk", "windows_launcher", "windows_target")
+load(":artifact_tools.bzl", "artifact_action", "managed_launcher_env", "validate_adapter", "windows_launcher", "windows_target")
 load(":coverage.bzl", "coverage_source_map")
 load(":defaults.bzl", "shell_env_exports")
 load(":graph_artifacts.bzl", "runtime_copy_candidate")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load(":providers.bzl", "MSBuildGraphInfo", "MSBuildPackageInfo", "MSBuildRuntimeInfo")
+load(":sdk_bootstrap.bzl", "windows_launcher_runtime")
 load(":shell_launcher.bzl", "bash_dotnet_host_prelude", "resolve_host_inputs", "runfiles_prelude", "shell_default_info", "write_shell_script")
 
 def _runtime_entry(context, file, destination, index):
@@ -96,20 +97,19 @@ def _host_request(ctx, host, direct = None):
     return request
 
 def _runtime_host(ctx):
-    host = ctx.attr.runtime_host[MSBuildRuntimeInfo] if ctx.attr.runtime_host else None
-    if host == None and ctx.toolchains[_RUNTIME_TOOLCHAIN] != None:
-        host = ctx.toolchains[_RUNTIME_TOOLCHAIN].runtime
-    if host == None:
-        fail("No SDK runtime matches the target platform; declare a compatible SDK platform or runtime_host")
-    return host
+    if hasattr(ctx.attr, "runtime_host"):
+        return ctx.attr.runtime_host[MSBuildRuntimeInfo]
+    return ctx.toolchains[_RUNTIME_TOOLCHAIN].runtime
 
 def _adapter_host(ctx, host):
-    toolchain = ctx.toolchains[_RUNTIME_TOOLCHAIN]
-    if toolchain != None and toolchain.runtime.launch_mode == "dotnet":
-        return toolchain.runtime
-    if host.launch_mode == "dotnet":
-        return host
-    fail("MTP/VSTest requires a target-compatible dotnet runtime toolchain or runtime_host to run the test adapter")
+    if host.launch_mode == "corerun":
+        if ctx.attr.test_protocol == "vstest":
+            fail("VSTest requires a dotnet runtime host")
+        if not ctx.attr.adapter_host:
+            fail("MTP with corerun requires an explicit dotnet adapter_host")
+    adapter = ctx.attr.adapter_host[MSBuildRuntimeInfo] if ctx.attr.adapter_host else host
+    validate_adapter(ctx, adapter)
+    return adapter
 
 _WRITABLE_OPTIONS = ["test_settings", "test_settings_output", "test_filter_argument", "allow_empty_tests", "test_diagnostics", "test_output_dirs", "test_working_directory", "test_runner", "test_adapters"]
 
@@ -308,13 +308,17 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
     }
     _write_launch_request(ctx, launch_request, request_data, split_inputs, runtime)
     data_files = [row.file for row in runtime_data] + ([ctx.file.test_settings] if ctx.file.test_settings else [])
+    adapter_host = _adapter_host(ctx, host)
     if windows_target(ctx):
+        adapter = None
+        if ctx.attr.adapter_host:
+            adapter = windows_launcher_runtime(ctx, adapter_host)
+            if not adapter:
+                fail("Windows adapter_host requires a matching full target SDK with an apphost template")
         files = [host_inputs.input] + data_files
         transitive = depset(transitive = [host_inputs.files, runtime_files] + runner_files)
-        return windows_launcher(ctx, launch_request, files, transitive, outputs = runtime_files, environment = ctx.attr.env)
-    target_sdk(ctx, tc, "Managed MTP/VSTest adapter")
+        return windows_launcher(ctx, launch_request, files, transitive, outputs = runtime_files, environment = ctx.attr.env, adapter = adapter)
     launcher_env = managed_launcher_env(ctx, tc)
-    adapter_host = _adapter_host(ctx, host)
     adapter_inputs = resolve_host_inputs(adapter_host)
     launcher = ctx.actions.declare_file(ctx.label.name)
     script = """#!/usr/bin/env bash
