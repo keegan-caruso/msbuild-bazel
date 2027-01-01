@@ -72,10 +72,10 @@ def native_sdk_baseline(name, archive, sha256, rid, **kwargs):
         **kwargs,
     )
 
-# Output group names match native_runtime. A runtime-pack symlink to a shared
-# object does not make the packs tree mutable unless it has real copies too.
+# Output group names match native_runtime. The second list covers runtime roots.
+# Diagnostic packs are staged separately so no runtime action emits pack links.
 _PRODUCTS = {
-    "system_native": (["system_native", "system_native_static"], ["shared", "packs"]),
+    "system_native": (["system_native", "system_native_static"], ["shared"]),
     "jit": (["jit"], ["shared"]),
     "coreclr": (["coreclr"], ["shared"]),
     "fxr": (["fxr"], ["host"]),
@@ -166,8 +166,7 @@ def _reassemble(ctx):
     if len(manifest) != 1:
         fail("Expected the VMR installer modes manifest")
 
-    # Keep all products under one path for muxer discovery. The second action
-    # only needs to rematerialize trees containing the changed payloads.
+    # Keep all products under one path for muxer discovery.
     products = {}
     for file in roots:
         path = ctx.label.name + "/" + file.basename
@@ -175,21 +174,36 @@ def _reassemble(ctx):
     dotnet = products["dotnet"]
     modes = ctx.actions.declare_file(ctx.label.name + ".generated/sdk.modes")
     baseline = _libraries(ctx.attr.baseline, names)
+    packs = [file for file in roots if file.basename == "packs"]
+    if len(packs) != 1 or not packs[0].is_directory:
+        fail("Expected the VMR installer packs tree")
     controller_action(
         ctx,
         inputs = roots + manifest + baseline,
-        outputs = [products[file.basename] for file in roots if file not in mutable] + [modes],
+        outputs = [products[file.basename] for file in roots if file not in mutable + packs] + [modes],
         arguments = ["sdk-native-base", original, manifest[0].path, dotnet.dirname, ctx.attr.rid, component] + [f.path for f in baseline] + [modes.path],
         mnemonic = "SourceSdkNativeBase",
         execution_requirements = {"block-network": "1"},
     )
     edit = _libraries(ctx.attr.edit, names)
+    args = [original, modes.path, dotnet.dirname, ctx.attr.rid, component] + [f.path for f in edit]
     controller_action(
         ctx,
         inputs = mutable + [modes] + edit,
         outputs = [products[file.basename] for file in mutable],
-        arguments = ["sdk-native-edit", original, modes.path, dotnet.dirname, ctx.attr.rid, component] + [f.path for f in edit],
+        arguments = ["sdk-native-edit"] + args,
         mnemonic = "SourceSdkNativeEdit",
+        execution_requirements = {"block-network": "1"},
+    )
+
+    # Pack links address both host and shared. Request both as inputs when
+    # staging the diagnostic packs, even with top-level-only cache downloads.
+    controller_action(
+        ctx,
+        inputs = packs + [products["host"], products["shared"], modes] + edit,
+        outputs = [products["packs"]],
+        arguments = ["sdk-native-packs"] + args,
+        mnemonic = "SourceSdkNativePacks",
         execution_requirements = {"block-network": "1"},
     )
 
