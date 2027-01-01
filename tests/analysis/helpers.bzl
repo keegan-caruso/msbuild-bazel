@@ -3,6 +3,7 @@
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("@rules_testing//lib:truth.bzl", "matching")
 load("@rules_testing//lib:util.bzl", "TestingAspectInfo")
+load("//msbuild/testing:internal.bzl", "sdk_layout_info")
 
 VSTEST_RUNNER = {":vstest_cli": "contentFiles/any/net10.0/vstest.console.dll"}
 VSTEST_PATH = "_main/tests/analysis/vstest_cli.package/" + VSTEST_RUNNER[":vstest_cli"]
@@ -122,6 +123,7 @@ def _synthetic_sdk(ctx):
     files = fixture_files(ctx, runtime + extra)
     return [
         DefaultInfo(files = depset(files.values()), executable = files[host]),
+        sdk_layout_info(files[host], files.values()),
         OutputGroupInfo(dotnet = depset([files[host]]), host_runtime = depset([files[path] for path in runtime])),
     ]
 

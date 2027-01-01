@@ -1,5 +1,6 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
+load("//msbuild/testing:defs.bzl", "sdk_fixture")
 
 # Exercise SDK runtime assembly without executing the fake SDK.
 load("//msbuild/testing:internal.bzl", "sdk_runtime", "sdk_runtime_toolchain")
@@ -29,12 +30,12 @@ msbuild_toolchain(
     runner = "Runner.dll",
     runtime_identifier = "linux-arm64",
     runtime_version = "11.0.0",
-    sdk = ":sdk_files",
+    sdk = ":sdk_files_components",
     source_runner = "SourceTools.dll",
     tags = ["manual"],
 )
 
-filegroup(
+sdk_fixture(
     name = "sdk_files",
     srcs = [
         "dotnet",
@@ -43,7 +44,7 @@ filegroup(
         "shared/Microsoft.AspNetCore.App/mock",
         "shared/Microsoft.NETCore.App/mock",
     ],
-    tags = ["manual"],
+    dotnet = "dotnet",
 )
 
 toolchain(
