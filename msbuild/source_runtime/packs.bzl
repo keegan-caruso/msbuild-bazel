@@ -15,41 +15,55 @@ _TOOLCHAIN = Label("//msbuild:toolchain_type")
 def _apphost_path(rid):
     return "11.0.1/runtimes/%s/native/apphost" % rid
 
-def _pack(ctx):
+def _pack(ctx, kind, source, inputs, arguments):
     sdk = ctx.toolchains[_TOOLCHAIN]
     driver = ctx.attr.driver[MSBuildLayoutInfo].directory
     output = ctx.actions.declare_directory(ctx.label.name)
-    source = ctx.attr.graph[MSBuildGraphInfo].directory if ctx.attr.graph else ctx.attr.layout[MSBuildLayoutInfo].directory
-    metadata = [ctx.file.manifest] if ctx.attr.graph else []
-    if ctx.attr.graph:
-        require_output_layout(ctx.attr.graph[MSBuildGraphInfo].artifacts, "", directory = True)
-        if source == None:
-            fail("Source runtime packs require a complete graph workspace")
-        selection = ctx.actions.declare_file(ctx.label.name + ".json")
-        ctx.actions.write(selection, json.encode(ctx.attr.graph[MSBuildGraphInfo].projects))
-        metadata.insert(0, selection)
     ctx.actions.run(
         executable = sdk.dotnet,
-        inputs = [source] + metadata,
+        inputs = [source] + inputs,
         toolchain = _TOOLCHAIN,
         tools = depset([driver], transitive = [sdk.runtime]),
         env = DOTNET_ISOLATED_ENV,
         execution_requirements = {"block-network": "1"},
         outputs = [output],
-        arguments = [driver.path + "/Packs.dll", ctx.attr.kind, output.path, source.path] + ([ctx.attr.rid] if ctx.attr.kind == "runtime" else [f.path for f in metadata]),
+        arguments = [driver.path + "/Packs.dll", kind, output.path, source.path] + arguments,
         mnemonic = "SourceRuntimePack",
     )
     return [DefaultInfo(files = depset([output])), MSBuildLayoutInfo(directory = output)]
 
-_build_pack = rule(
-    implementation = _pack,
+def _graph_pack_impl(ctx):
+    graph = ctx.attr.graph[MSBuildGraphInfo]
+    require_output_layout(graph.artifacts, "", directory = True)
+    if graph.directory == None:
+        fail("Source runtime packs require a complete graph workspace")
+    selection = ctx.actions.declare_file(ctx.label.name + ".json")
+    ctx.actions.write(selection, json.encode(graph.projects))
+    metadata = [selection, ctx.file.manifest]
+    return _pack(ctx, ctx.attr.kind, graph.directory, metadata, [f.path for f in metadata])
+
+def _layout_pack_impl(ctx):
+    return _pack(ctx, "runtime", ctx.attr.layout[MSBuildLayoutInfo].directory, [], [ctx.attr.rid])
+
+_DRIVER = attr.label(providers = [MSBuildLayoutInfo], cfg = "exec", mandatory = True)
+
+_graph_pack = rule(
+    implementation = _graph_pack_impl,
     attrs = {
-        "kind": attr.string(mandatory = True, values = ["ref", "runtime", "aspnet"]),
-        "rid": attr.string(),
-        "driver": attr.label(providers = [MSBuildLayoutInfo], cfg = "exec", mandatory = True),
-        "graph": attr.label(providers = [MSBuildGraphInfo]),
-        "layout": attr.label(providers = [MSBuildLayoutInfo]),
-        "manifest": attr.label(allow_single_file = True),
+        "driver": _DRIVER,
+        "kind": attr.string(mandatory = True, values = ["ref", "aspnet"]),
+        "graph": attr.label(providers = [MSBuildGraphInfo], mandatory = True),
+        "manifest": attr.label(allow_single_file = True, mandatory = True),
+    },
+    toolchains = [_TOOLCHAIN],
+)
+
+_layout_pack = rule(
+    implementation = _layout_pack_impl,
+    attrs = {
+        "driver": _DRIVER,
+        "rid": attr.string(mandatory = True, values = ["linux-arm64", "linux-x64"]),
+        "layout": attr.label(providers = [MSBuildLayoutInfo], mandatory = True),
     },
     toolchains = [_TOOLCHAIN],
 )
@@ -123,7 +137,7 @@ def runtime_packs(name, bootstrap, prefix, rid, web = None):
         project = "Packs.csproj",
     )
     common = dict(exec_compatible_with = constraints, target_compatible_with = constraints)
-    _build_pack(
+    _graph_pack(
         name = "Microsoft.NETCore.App.Ref",
         kind = "ref",
         driver = ":pack_driver",
@@ -131,9 +145,8 @@ def runtime_packs(name, bootstrap, prefix, rid, web = None):
         manifest = native.package_relative_label("src/installer/pkg/sfx/Microsoft.NETCore.App/PackageOverrides.txt"),
         **common,
     )
-    _build_pack(
+    _layout_pack(
         name = "Microsoft.NETCore.App.Runtime." + rid,
-        kind = "runtime",
         rid = rid,
         driver = ":pack_driver",
         layout = ":product_layout",
@@ -152,7 +165,7 @@ def runtime_packs(name, bootstrap, prefix, rid, web = None):
         bootstrap_product(name = target, actual = ":" + pack, bootstrap = bootstrap)
 
     if web:
-        _build_pack(
+        _graph_pack(
             name = "Microsoft.AspNetCore.App.Ref",
             kind = "aspnet",
             driver = ":pack_driver",
