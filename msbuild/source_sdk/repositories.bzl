@@ -1,6 +1,7 @@
 """Pinned Linux VMR inputs for source-built SDKs and runtimes."""
 
-load("//msbuild/private:sdk_repositories.bzl", "sdk_archive", "sdk_doctor")
+load("//msbuild/private:paths.bzl", "quote")
+load("//msbuild/private:sdk_repositories.bzl", "SH_BINARY_LOAD", "reserve_repository", "sdk_archive", "sdk_doctor_script")
 
 _FEEDS = {
     "dotnet11": "2303eb2b-8177-4b47-977a-e7278e3abf72",
@@ -64,10 +65,29 @@ _inputs_repo = repository_rule(
     },
 )
 
+def source_doctor(ctx, runtime, rid, selection):
+    """Embed the pinned Debian worker checks for source-backed SDKs.
+
+    Args:
+        ctx: SDK repository context.
+        runtime: Runtime version and optional standalone designation.
+        rid: Linux worker platform.
+        selection: SDK build mode.
+
+    Returns:
+        The shell rule load for the generated doctor target.
+    """
+    script = sdk_doctor_script(ctx, "11.0.101", runtime, [rid], selection)
+    digest = ctx.read(Label("//msbuild:debian-trixie.sha256")).strip()
+    ctx.template("doctor.sh", Label(":preflight.sh"), {
+        "# BAZEL_SDK_SELECTION": script + "\ntoolchain_sha256=" + quote(digest),
+    }, executable = True)
+    return SH_BINARY_LOAD
+
 def _producer(ctx):
     revision = json.decode(ctx.read(ctx.attr._pin))["sourceRevision"]
     rid = ctx.attr.rid
-    doctor = sdk_doctor(ctx, "11.0.101", "11.0.1", [rid], "components" if ctx.attr.components else "source")
+    doctor = source_doctor(ctx, "11.0.1", rid, "components" if ctx.attr.components else "source")
     ctx.template("build-native.sh", ctx.attr._script, {"@SDK_ARCH@": rid.removeprefix("linux-")})
     ctx.file("BUILD.bazel", doctor + """load(%s, "source_sdk_toolchain")
 package(default_visibility = ["//visibility:public"])
@@ -103,9 +123,7 @@ def source_repositories(tag, runtime_only, names):
     controller = name + "_controller"
     inputs = name + "_inputs"
     for repo in [controller, inputs]:
-        if repo in names:
-            fail("Duplicate SDK/runtime repository name: " + repo)
-        names[repo] = True
+        reserve_repository(names, repo)
     _inputs_repo(name = inputs, rid = rid)
     sdk_archive(
         name = controller,

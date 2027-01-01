@@ -38,6 +38,7 @@ exports_files(
     [
         "defaults.bzl",
         "graph_execution.bzl",
+        "sdk-doctor.sh",
         "sdk_components.bzl",
         "sync_preparation.bzl",
     ],
