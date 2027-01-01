@@ -4,7 +4,7 @@ Build the `DesktopQualification` driver first (see [DesktopQualification/README.
 
 ## Direct WinForms graph, packs, and consumer
 
-In Git Bash, set `RULES` to this checkout, `WINFORMS` to a dotnet/winforms clone, and `PRODUCER`, `INIT_BASE`, and `CONSUMER` to separate new Windows paths. The [solution](../../desktop/Desktop.slnx) includes the design facades and every dependency so MSBuild selects Release for all projects.
+In Git Bash, set `RULES` to this checkout, `WINFORMS` to a dotnet/winforms clone, and `PRODUCER`, `INIT_BASE`, and `CONSUMER` to separate new Windows paths. The [solution](../../desktop/Desktop.slnx) includes the design facades and every dependency so MSBuild selects Release for all projects. The SDK repository name `winforms_sdk` keeps this producer distinct from WPF in combined builds.
 
 ```sh
 export BAZEL_SH='C:/Program Files/Git/usr/bin/bash.exe'
@@ -20,8 +20,8 @@ module(name = "winforms_live")
 bazel_dep(name = "rules_msbuild", version = "0.0.0")
 local_path_override(module_name = "rules_msbuild", path = "$(cygpath -am "$RULES")")
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
-dotnet.sdk(name = "dotnet", version = "11.0.100-rc.1.26425.128", platforms = ["win-x64"])
-use_repo(dotnet, "dotnet")
+dotnet.sdk(name = "winforms_sdk", version = "11.0.100-rc.1.26425.128", platforms = ["win-x64"])
+use_repo(dotnet, dotnet = "winforms_sdk")
 register_toolchains("@dotnet//:all")
 EOF
 "$RULES_MSBUILD_BAZELISK" build //tests/desktop:win_System.Windows.Forms
