@@ -91,6 +91,12 @@ toolchain_pins(
 )
 
 bazel_dep(name = "jq.bzl", version = "0.1.0", dev_dependency = True)
+bazel_dep(name = "aspect_bazel_lib", version = "2.22.4", dev_dependency = True)
+
+# Run the worker wrapper with the same jq toolchain used for image assembly.
+bazel_lib_tools = use_extension("@aspect_bazel_lib//lib:extensions.bzl", "toolchains", dev_dependency = True)
+use_repo(bazel_lib_tools, "jq_toolchains")
+
 bazel_dep(name = "toolchains_llvm", version = "1.15.0", dev_dependency = True)
 
 # Image assembly runs on macOS too. Always fetch the Linux worker distribution.

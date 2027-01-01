@@ -46,6 +46,7 @@ exports_files(
     [
         "infra/azure/rbe/sdk-worker.sh",
         "infra/azure/rbe/smoke.json",
+        "infra/azure/rbe/worker-cas.jq",
     ],
     visibility = ["//infra/azure/rbe/helper:__pkg__"],
 )

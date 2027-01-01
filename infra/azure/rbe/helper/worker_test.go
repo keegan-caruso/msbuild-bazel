@@ -62,12 +62,28 @@ kill "$(cat "$fixture/proxy.pid")"
 grep -qx ready "$fixture/events"
 echo native >> "$fixture/events"
 `)
-			environment := write("env", `docker() {
+			environment := write("env", `hash -p "$fixture_jq" jq
+docker() {
     if [[ $1 == image ]]; then
         if [[ $* == *Architecture* ]]; then echo arm64; else echo image-id; fi
         return
     fi
     [[ $1 == run && $* == *--network=none* && $* == *--cap-drop=ALL* ]] || return 1
+    local config arg
+    for arg in "$@"; do
+        if [[ $arg == *:/worker.json:ro ]]; then config=${arg%:/worker.json:ro}; fi
+    done
+    jq -e --arg mode "$scenario" '
+        .stores[0].grpc.endpoints[0].address == "grpc://127.0.0.1:50051" and
+        .workers[0].local.worker_api_endpoint.uri == "grpc://127.0.0.1:50061" and
+        (.stores[1].fast_slow.slow |
+            if $mode == "host" then
+                .fast_slow.fast.verify.verify_hash and
+                .fast_slow.slow.grpc.endpoints[0].address == "grpc://127.0.0.1:50052"
+            else
+                .grpc.endpoints[0].address == "grpc://127.0.0.1:50051"
+            end)
+    ' "$config" || return 1
     while [[ $# -gt 0 && $1 != -ec ]]; do shift; done
     [[ $1 == -ec ]] || return 1
     local body=$2
@@ -76,22 +92,17 @@ echo native >> "$fixture/events"
     bash -ec "$body" "${@:3}"
 }
 curl() { [[ $scenario == host && $* == *"$fixture/50052"* ]]; }
-jq() {
-    if [[ ${!#} == */worker-cas.jq ]]; then
-        cat
-    else
-        echo '{}'
-    fi
-}
 sha256sum() { cat > /dev/null; }
-export -f docker curl jq sha256sum
+export -f docker curl sha256sum
 `)
 			cmd := exec.Command("bash", script, "fixture-image", native, dir, helper)
 			cache := "0"
 			if scenario == "host" {
 				cache = "1"
 			}
-			cmd.Env = append(os.Environ(), "SDK_HOST_CAS="+cache, "BASH_ENV="+environment, "fixture="+dir, "helper="+helper, "native="+native, "scenario="+scenario)
+			cmd.Env = append(os.Environ(), "SDK_HOST_CAS="+cache, "BASH_ENV="+environment,
+				"fixture_jq="+filepath.Join(root, os.Getenv("JQ_BIN")), "fixture="+dir,
+				"helper="+helper, "native="+native, "scenario="+scenario)
 			output, err := cmd.CombinedOutput()
 			if (err == nil) != (scenario != "failed") {
 				t.Fatalf("%s: %v\n%s", scenario, err, output)

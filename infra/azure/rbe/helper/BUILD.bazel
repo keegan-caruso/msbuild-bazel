@@ -17,6 +17,9 @@ go_test(
     data = [
         "//:infra/azure/rbe/sdk-worker.sh",
         "//:infra/azure/rbe/smoke.json",
+        "//:infra/azure/rbe/worker-cas.jq",
         "//msbuild:debian-trixie.sha256",
+        "@jq_toolchains//:resolved_toolchain",
     ],
+    env = {"JQ_BIN": "$(rootpath @jq_toolchains//:resolved_toolchain)"},
 )
