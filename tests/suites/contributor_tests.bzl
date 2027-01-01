@@ -26,7 +26,7 @@ _INPUTS = {
     "benchmarks/measure": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/snapshot.py"],
     "benchmarks/sustained": [_FIXTURE_HOST, ".bazelversion", "benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
     "source_sdk/coreclr_plan": ["//msbuild/source_native:coreclr_plan.py", "//msbuild/source_native:native_plan.py"],
-    "source_sdk/native_metrics": [_SDK + "native_metrics.py", _SDK + "qualify_native_objects.py"],
+    "source_sdk/native_metrics": [_SDK + "native_metrics.py", _SDK + "qualify_native_objects.py", _SDK + "qualify_runtime_views.py", _SDK + "test_runtime_views.py"],
     "source_sdk/native_plan": ["//msbuild/source_native:native_plan.py"],
     "source_sdk/runtime_views": ["//tests/source_sdk:qualify_native_objects.py", "//tests/source_sdk:qualify_runtime_views.py"],
     "source_sdk/worker_layer": ["//containers:glibc.py", "//containers:worker_layer.py"],

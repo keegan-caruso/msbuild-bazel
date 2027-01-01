@@ -33,7 +33,7 @@ def check_inputs(name, paths):
             raise ValueError(f"{name}: unexpected candidate libraries {libraries}")
 
 
-def check_spawns(rows, phase, remote):
+def check_spawns(rows, phase, remote, *, verbose=True):
     recover = phase == "recover"
     runner = "remote cache hit" if recover else "remote" if remote else "linux-sandbox"
     counts = Counter()
@@ -58,7 +58,8 @@ def check_spawns(rows, phase, remote):
             if phase != "missing":
                 check_inputs(name, paths)
             tested[name] += 1
-    print(phase, runner, dict(counts), sorted(tested), flush=True)
+    if verbose:
+        print(phase, runner, dict(counts), sorted(tested), flush=True)
     if phase == "missing":
         if failures != [("TestRunner", "//native_probe:missing", 1)] or tested != Counter(missing=1):
             raise ValueError("Expected only the missing-library test to fail")
