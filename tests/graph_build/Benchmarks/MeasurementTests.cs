@@ -31,7 +31,7 @@ internal sealed partial class Qualification
             File.WriteAllText(csv, "bazel_commit,wall,exit_status\na," + wall + ",0\n");
             Reject(() => Summarize(csv, 1, 1), "Invalid");
         }
-        File.WriteAllText(csv, "bazel_commit,wall,exit_status\n\"a,b\",1,0\n\"a,b\",3,0\n");
+        File.WriteAllText(csv, "bazel_commit,wall,exit_status\r\n\"a,b\",1,00\r\n\r\n\"a,b\",3,0\n");
         Require(Summarize(csv, 2, 1).ContainsKey("a,b"), "Quoted CSV unit");
         File.WriteAllText(csv, "bazel_commit,wall,exit_status\na,1,0\nb,3,0\n");
         Reject(() => Summarize(csv, 2, 1), "repetition");

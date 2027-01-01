@@ -23,7 +23,6 @@ exports_files(
         "strip_debug.c",
     ] + glob([
         "*.json",
-        "*.py",
         "patches/*.patch",
     ]),
     visibility = ["//tests/suites:__pkg__"],

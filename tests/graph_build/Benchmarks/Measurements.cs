@@ -42,8 +42,9 @@ internal sealed partial class Qualification
         Require(rows.Count - 1 == runs * units, "Missing or failed benchmark samples; inspect raw.csv and benchmark.log");
         foreach (var row in rows.Skip(1))
         {
-            Require(row.Length > Math.Max(key, Math.Max(wall, status)) && row[status] == "0", "Missing or failed benchmark samples");
-            Require(double.TryParse(row[wall], CultureInfo.InvariantCulture, out double value) && double.IsFinite(value) && value >= 0,
+            Require(row.Length > Math.Max(key, Math.Max(wall, status)) &&
+                int.TryParse(row[status], CultureInfo.InvariantCulture, out int exit) && exit == 0, "Missing or failed benchmark samples");
+            Require(double.TryParse(row[wall], NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && double.IsFinite(value) && value >= 0,
                 "Invalid wall-time sample");
             if (!groups.TryGetValue(row[key], out var values)) groups[row[key]] = values = [];
             values.Add(value);
@@ -71,6 +72,7 @@ internal sealed partial class Qualification
             }
             else if (!quoted && c is ',' or '\n')
             {
+                if (c == '\n' && row.Count == 0 && field.ToString().TrimEnd('\r').Length == 0) { field.Clear(); continue; }
                 row.Add(field.ToString().TrimEnd('\r')); field.Clear();
                 if (c == '\n') { rows.Add([.. row]); row.Clear(); }
             }

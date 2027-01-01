@@ -1,6 +1,5 @@
 """Build the repository test tools without registering the SDK for analysis tests."""
 
-load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//msbuild/testing:internal.bzl", "bootstrap_project", "sdk_components")
 
@@ -105,13 +104,14 @@ def _fixture_label(path):
         return "//tests/" + package + ":" + file
     return "//:" + path
 
-def fixture_test(name, project, data, source_tools = False):
+def fixture_test(name, project, data, source_tools = False, buildifier = False):
     """Run a managed self-test in a writable copy of its declared inputs.
 
     Args:
         name: Bazel test name.
         project: Repository-relative project with a matching sources group.
         data: Workspace files or filegroup labels.
+        buildifier: Parse generated BUILD files with the pinned Buildifier.
         source_tools: Supply the managed SourceTools commands.
     """
     tool = name + "_tool"
@@ -124,6 +124,9 @@ def fixture_test(name, project, data, source_tools = False):
         "$(rootpath :%s)/%s.dll" % (tool, project.split("/")[-1].removesuffix(".csproj")),
         "self-test",
     ]
+    if buildifier:
+        inputs.append("@starlark_tools//:buildifier")
+        args.append("RULES_MSBUILD_BUILDIFIER=$(rootpath @starlark_tools//:buildifier)")
     if source_tools:
         inputs.append(":SourceTools")
         args.append("RULES_MSBUILD_SOURCETOOLS=$(rootpath :SourceTools)/SourceTools.dll")
@@ -132,25 +135,5 @@ def fixture_test(name, project, data, source_tools = False):
         srcs = ["run_managed.sh"],
         args = args + ["--"] + ["$(rootpaths %s)" % label for label in files],
         data = inputs + files,
-        size = "medium",
-    )
-
-def python_fixture_test(name, src, data):
-    """Run one Python unittest module with only its declared inputs.
-
-    Args:
-        name: Bazel test name.
-        src: Python entry point relative to the workspace.
-        data: Workspace files or filegroup labels.
-    """
-    files = [_fixture_label(path) for path in [src] + data]
-    py_test(
-        name = name,
-        srcs = ["run_fixture.py"],
-        main = "run_fixture.py",
-        args = [src] + ["$(rootpaths %s)" % label for label in files],
-        data = files,
-        legacy_create_init = False,
-        python_version = "3.15",
         size = "medium",
     )

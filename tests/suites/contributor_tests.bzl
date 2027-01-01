@@ -2,12 +2,11 @@
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//tests/source_sdk:strip_fixture.bzl", "runtime_strip_test")
-load(":test_support.bzl", "fixture_test", "python_fixture_test")
+load(":test_support.bzl", "fixture_test")
 
 _SDK = "tests/source_sdk/"
 _GRAPH = "tests/graph_build/"
 _UPSTREAM = _GRAPH + "upstream/"
-_FIXTURE_HOST = _GRAPH + "fixture_host.py"
 
 _TEMPLATES = ["//msbuild/source_sdk:pin-linux-11.json"] + [_SDK + file for file in [
     "pin.json",
@@ -21,13 +20,6 @@ _NATIVE = [
     "//msbuild:debian-trixie.sha256",
     "//tests/runtime:native_preparation_sources",
 ]
-
-_INPUTS = {
-    "benchmarks/measure": ["benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/snapshot.py"],
-    "benchmarks/sustained": [_FIXTURE_HOST, ".bazelversion", "benchmarks/__init__.py", "benchmarks/measure.py", "benchmarks/resources.py", "benchmarks/sustained.py"],
-    "source_sdk/native_metrics": [_SDK + "native_metrics.py", _SDK + "qualify_native_objects.py", _SDK + "qualify_runtime_views.py", _SDK + "test_runtime_views.py"],
-    "source_sdk/runtime_views": ["//tests/source_sdk:qualify_native_objects.py", "//tests/source_sdk:qualify_runtime_views.py"],
-}
 
 _PREPARATION = [".bazelversion", "//:runtime_preparation_fixtures", "//tests/runtime:subset_slices.json", "//tests/graph_build:runtime_fixtures"]
 
@@ -74,7 +66,7 @@ def contributor_tests(name = "contributor_tests"):
         ("application_qualification", _GRAPH + "Applications", [".bazelversion", "examples/graph-editor/server.sh"]),
         ("cache_recovery", _GRAPH + "Cache", [".bazelversion"]),
     ]:
-        fixture_test(name = target, project = project + "/" + project.split("/")[-1] + ".csproj", data = inputs, source_tools = target == "source_sdk_qualification")
+        fixture_test(name = target, project = project + "/" + project.split("/")[-1] + ".csproj", data = inputs, source_tools = target == "source_sdk_qualification", buildifier = target == "source_sdk_sdk_benchmark")
     runtime_strip_test(name = "source_sdk_runtime_strip")
     suites = {
         "host_tooling": [":cache_recovery", ":runtime_host"],
@@ -83,15 +75,6 @@ def contributor_tests(name = "contributor_tests"):
         "source_sdk": [":source_sdk_runtime_strip", ":source_sdk_qualification", ":source_sdk_sdk_benchmark", ":managed_SourceSdkArchiveTests", "//tests/analysis:sdk_declarations", "//tests/analysis:sdk_layouts"],
         "sdk_contracts": [":sdk_contracts_sdk_bootstrap"],
     }
-    for key, data in _INPUTS.items():
-        directory, stem = key.split("/")
-        target = directory + "_" + stem
-        python_fixture_test(
-            name = target,
-            src = "tests/%s/test_%s.py" % (directory, stem),
-            data = data,
-        )
-        suites.setdefault(directory, []).append(":" + target)
     for directory, tests in suites.items():
         native.test_suite(name = directory + "_tests", tests = tests)
     native.test_suite(name = name, tests = [":" + directory + "_tests" for directory in suites])
