@@ -23,20 +23,6 @@ switch (args)
             File.WriteAllText(output, JsonSerializer.Serialize(metadata, format) + "\n");
         }
         break;
-    case ["checksums", var output, var binaries]:
-        var files = Directory.EnumerateFiles(binaries).Order(StringComparer.Ordinal);
-        File.WriteAllText(output, string.Concat(files.Select(file => $"{FileDigests.Sha256Lower(file)}  {GetFileName(file)}\n")));
-        break;
-    case ["native", var output, var archive, var rid, var binaries, var licenses, var sums]:
-        Directory.CreateDirectory(output);
-        File.WriteAllBytes(Combine(output, "RID"), File.ReadAllBytes(rid));
-        CopyFiles(binaries, Combine(output, "bin"));
-        CopyFiles(licenses, Combine(output, "licenses"));
-        File.WriteAllBytes(Combine(output, "bin/SHA256SUMS"), File.ReadAllBytes(sums));
-        var nativeName = $"rules-msbuild-tools-{File.ReadAllText(rid).Trim()}.tar.gz";
-        var nativeDigest = CopyArchive(archive, Combine(output, nativeName));
-        File.WriteAllText(Combine(output, nativeName + ".sha256"), $"{nativeDigest}  {nativeName}\n");
-        break;
     case ["bundle", var output, .. var archives]:
         Directory.CreateDirectory(output);
         using (var sums = File.CreateText(Combine(output, "SHA256SUMS")))
@@ -52,9 +38,6 @@ switch (args)
     case ["check-source", var bundle, var version, .. var sources]:
         BundleTests.Source(bundle, version, sources);
         break;
-    case ["check-native", var bundle]:
-        BundleTests.Native(bundle);
-        break;
     default:
         throw new ArgumentException("Invalid release command or arguments");
 }
@@ -65,11 +48,4 @@ static string CopyArchive(string source, string destination)
     using var input = File.OpenRead(source);
     using var output = File.Open(destination, FileMode.CreateNew, FileAccess.Write);
     return FileDigests.CopyAndSha256Lower(input, output);
-}
-
-static void CopyFiles(string source, string destination)
-{
-    Directory.CreateDirectory(destination);
-    foreach (var path in Directory.EnumerateFiles(source))
-        File.Copy(path, Combine(destination, GetFileName(path)));
 }

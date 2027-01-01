@@ -1,6 +1,6 @@
 """SDK source producer shared by the public toolchain and qualification workspaces."""
 
-load("@rules_msbuild//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "controller_action", "controller_attrs")
+load("@rules_msbuild//msbuild/private:artifact_tools.bzl", "controller_action", "controller_attrs")
 load("@rules_msbuild//msbuild/private:sdk_layout_files.bzl", "sdk_layout_info")
 load("@rules_msbuild//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("@rules_msbuild//msbuild/source_native:native_action.bzl", "worker_action", "worker_attrs")
@@ -117,7 +117,7 @@ def _sdk_zstd(ctx):
     provenance = ctx.actions.declare_file(ctx.label.name + ".provenance.json")
     controller_action(
         ctx,
-        extra_tools = [ctx.executable.compressor],
+        extra_tools = depset([ctx.executable.compressor]),
         inputs = [ctx.file.archive],
         outputs = [archive, provenance],
         arguments = ["sdk-zstd", ctx.executable.compressor.path, ctx.file.archive.path, archive.path, provenance.path],
@@ -128,7 +128,6 @@ def _sdk_zstd(ctx):
 
 sdk_zstd = rule(
     implementation = _sdk_zstd,
-    toolchains = [NATIVE_TOOLS],
     attrs = controller_attrs() | {
         "archive": attr.label(allow_single_file = [".tar.gz"], mandatory = True),
         "compressor": attr.label(executable = True, cfg = "exec", mandatory = True),
@@ -213,7 +212,7 @@ def _sdk_layout(ctx):
     controller_action(
         ctx,
         inputs = [ctx.file.archive] + packages,
-        extra_tools = layout_tools,
+        extra_tools = depset(layout_tools),
         outputs = files + directories,
         env = env,
         execution_requirements = {"block-network": "1"},
@@ -234,7 +233,6 @@ def _sdk_layout(ctx):
 
 sdk_layout = rule(
     implementation = _sdk_layout,
-    toolchains = [NATIVE_TOOLS],
     attrs = controller_attrs() | {
         "archive": attr.label(allow_single_file = [".tar.gz", ".tar.zst"], mandatory = True, cfg = "exec"),
         "compressor": attr.label(executable = True, cfg = "exec"),

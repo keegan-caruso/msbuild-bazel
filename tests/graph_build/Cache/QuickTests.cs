@@ -12,11 +12,12 @@ internal sealed partial class Qualification
         })
         {
             var action = new JsonObject { ["mnemonic"] = "MSBuildGraph", ["runner"] = graphRunner, ["digest"] = new JsonObject { ["hash"] = "key" } };
+            action["commandArgs"] = new JsonArray(OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet", "ArtifactTools.dll", "graph");
             var forced = new JsonObject { ["mnemonic"] = "TestRunner", ["runner"] = testRunner };
             if (graphRunner == hit) action["cacheHit"] = true;
             if (cached.HasValue) forced["cacheHit"] = cached.Value;
             File.WriteAllText(execution, action.ToJsonString() + "\n" + forced.ToJsonString());
-            string Validate() => RemoteActions(execution, strategy, true, false);
+            string Validate() => RemoteActions(execution, strategy, cold: false);
             if (error == null) Require(Validate() == "key", "Remote graph digest omitted for " + strategy);
             else Reject(() => Validate(), "unexpected " + error);
         }

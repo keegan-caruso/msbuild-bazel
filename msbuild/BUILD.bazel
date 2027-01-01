@@ -5,7 +5,6 @@ load(
     "sandbox_inputs_setting",
     "single_node_setting",
 )
-load(":native_tools.bzl", "released_toolchains")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -15,14 +14,9 @@ toolchain_type(name = "runtime_toolchain_type")
 
 toolchain_type(name = "apphost_toolchain_type")
 
-toolchain_type(name = "native_tools_type")
-
-toolchain_type(name = "target_native_tools_type")
-
 exports_files([
     "debian-trixie.sha256",
     "defs.bzl",
-    "native_tools.bzl",
     "graph.bzl",
     "groups.bzl",
     "extensions.bzl",
@@ -90,8 +84,6 @@ toolchain(
     toolchain = ":restricted_ipc_capability",
     toolchain_type = ":restricted_ipc_toolchain_type",
 )
-
-released_toolchains(name = "native_helpers")
 
 sandbox_inputs_setting(
     name = "sandbox_inputs",

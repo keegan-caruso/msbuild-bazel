@@ -10,7 +10,7 @@ load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 load("//msbuild/private:group_metadata.bzl", "declare_group", "group_scopes", "group_selection_errors")
 load("//msbuild/testing:defs.bzl", "msbuild_graph")
 load(":graph_output_selection.bzl", "graph_output_selection_tests")
-load(":helpers.bzl", "action", "action_names", "assert_inputs", "dual_mode_test", "failure_cases", "failure_test", "paths", "platform_config", "request")
+load(":helpers.bzl", "action", "action_names", "assert_inputs", "failure_cases", "failure_test", "paths", "platform_config", "request")
 
 _PROJECTS = ["App/App.csproj", "Library/Library.csproj"]
 _DIRECTORIES = ["App/bin/Release/net11.0", "Library/bin/Release/net11.0"]
@@ -272,7 +272,7 @@ def _shared_products(env, targets):
     env.expect.that_collection(ordinary.keys()).contains_exactly(["Leaf/Leaf.csproj", "Consumer/Consumer.csproj"])
     env.expect.that_collection(paths(action(targets.ordinary).inputs)).contains(leaf.compile.reference.short_path)
 
-def _compiler_staging(env, target, unified):
+def _compiler_staging(env, target):
     build = action(target)
     products = dict(target[MSBuildGraphInfo].boundary.product_rows.to_list())
     expected = {}
@@ -282,7 +282,7 @@ def _compiler_staging(env, target, unified):
         expected[destination] = product.compile.reference.path
         if product.compile.dependencies:
             expected[destination + ".references.json"] = product.compile.dependencies.path
-    env.expect.that_int(len(build.argv)).equals(3 if unified else 4)
+    env.expect.that_int(len(build.argv)).equals(4)
     data = request(target, ".graph-request.json")
     actual = {item["destination"]: item["source"] for item in data["inputs"] if item["destination"].startswith(".graph-refs/")}
     env.expect.that_dict(actual).contains_exactly(expected)
@@ -337,7 +337,7 @@ def _product_tests(name):
     ordinary_consumer("product_ordinary", ":product_leaf")
     analysis_test(name = name + "_shared_products", targets = {"root": ":product_root", "leaf": ":product_leaf", "ordinary": ":product_ordinary"}, impl = _shared_products)
     analysis_test(name = name + "_group_metadata", targets = {"root": ":product_root", "leaf": ":product_leaf"}, impl = _group_metadata)
-    dual_mode_test(name + "_compiler_staging_{mode}", _compiler_staging, target = ":product_root")
+    analysis_test(name = name + "_compiler_staging", impl = _compiler_staging, target = ":product_root")
     for case, deps, message in [
         ("conflict", [":product_left", ":product_conflicting_right"], "Multiple producers for external project: Leaf/Leaf.csproj"),
         ("missing", [":product_left"], "Missing direct external project group builds:"),
@@ -364,7 +364,7 @@ _SOURCE_BUILD = _SOURCE_CONTENT + ["Source.cs", "Group shared's file.cs"]
 def _source_paths(names):
     return ["tests/analysis/" + name for name in names]
 
-def _source_inputs(env, targets, unified):
+def _source_inputs(env, targets):
     group = targets.contract[ProjectGroupInfo]
     source_set = group.source_set
     env.expect.that_collection(paths(group.closure_srcs)).contains_exactly(_source_paths(_SOURCE_COMPILE + _SOURCE_CONTENT))
@@ -377,7 +377,7 @@ def _source_inputs(env, targets, unified):
     selected = request(targets.root, ".selection.json").values()[0]
     env.expect.that_collection(selected["StagedSources"]).contains_exactly(_source_paths(_SOURCE_BUILD))
     build = assert_inputs(env, targets.root, _source_paths(_SOURCE_BUILD), ["tests/analysis/Library.cs"])
-    env.expect.that_int(len(build.argv)).equals(3 if unified else 4)
+    env.expect.that_int(len(build.argv)).equals(4)
     data = request(targets.root, ".graph-request.json")
     actual = {item["destination"]: item["source"] for item in data["inputs"] if item["destination"].startswith("tests/analysis/")}
     env.expect.that_dict(actual).contains_exactly({path: path for path in _source_paths(_SOURCE_BUILD)})
@@ -406,18 +406,19 @@ def _source_tests(name):
         msbuild_graph(name = target, srcs = srcs, **root)
         failure_test(name + "_" + target, ":" + target, "Group graph srcs must match the selected closure")
     msbuild_graph(name = "grouped_explicit_root", srcs = explicit, **root)
-    dual_mode_test(
-        name + "_sources_{mode}",
-        _source_inputs,
-        targets = lambda unified: {"root": ":grouped_explicit_root" if unified else ":grouped_source_root", "contract": ":source_root_contract"},
-    )
+    for case, target in [("explicit", ":grouped_explicit_root"), ("inferred", ":grouped_source_root")]:
+        analysis_test(
+            name = name + "_sources_" + case,
+            impl = _source_inputs,
+            targets = {"root": target, "contract": ":source_root_contract"},
+        )
     for direct in [False, True]:
         target = "source_" + ("direct" if direct else "cached")
         msbuild_graph(name = target, cache_restore = False if direct else None, sandbox_inputs = direct, **dict(root, runner = ":osx_runner"))
         analysis_test(
             name = name + "_sources_restore_" + ("direct" if direct else "staged"),
             targets = {"build": ":" + target, "restore": ":source_cached_restore"},
-            config_settings = platform_config(toolchains = [":osx_toolchain"], native_helpers = False),
+            config_settings = platform_config(toolchains = [":osx_toolchain"]),
             impl = lambda env, targets, direct = direct: _restore_sources(env, targets, direct),
         )
 

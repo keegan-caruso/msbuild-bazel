@@ -8,40 +8,33 @@ internal static class ExecutionLogs
     internal static bool IsTest(JsonObject row) =>
         Kind(row) == "TestRunner" && row["commandArgs"] is JsonArray { Count: > 0 } args && IsTest(Kind(row), (string?)args[0]);
 
-    // Native bundle checks compare logical tool names. Remote execution checks the exact platform filename.
-    internal static void ExpectNativeTools(string log, IEnumerable<JsonObject> rows, string launcher, bool cold, bool remote)
+    internal static void ExpectArtifactTools(string log, IEnumerable<JsonObject> rows, bool cold, bool remote)
     {
         var byKind = rows.ToLookup(Kind);
-        void Expect(string name, string? tool)
+        string dotnet = OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
+        void Expect(string name, params string[] arguments)
         {
             var commands = byKind[name];
-            string? Executable(JsonObject row)
-            {
-                var path = (string)row["commandArgs"]![0]!;
-                return remote ? GetFileName(path) : GetFileNameWithoutExtension(path);
-            }
-            Harness.Require(tool == null ? !commands.Any() : commands.Any() && commands.All(row => Executable(row) == tool),
-                $"Unexpected execution of {name}, expected {tool ?? "none"} in {log}");
+            string[] expected = [dotnet, .. arguments];
+            bool Matches(JsonObject row) => row["commandArgs"] is JsonArray args &&
+                args.Take(expected.Length).Select(arg => GetFileName((string)arg!)).SequenceEqual(expected);
+            Harness.Require(commands.Any() && commands.All(Matches),
+                $"Expected {name} via {string.Join(' ', expected)} in {log}");
         }
-        Expect("MSBuildGraph", launcher);
-        Expect("MSBuildRunnerBootstrap", null);
+        Expect("MSBuildGraph", "ArtifactTools.dll", "graph");
         if (!cold) return;
-        bool windows = OperatingSystem.IsWindows();
-        string suffix = windows && remote ? ".exe" : "";
-        Expect("MSBuildGraphRuntime", "ArtifactTools" + suffix);
-        Expect("MSBuildGraphBootstrap", "dotnet" + suffix);
-        Expect("MSBuildSyncBootstrap", "dotnet" + suffix);
-        Expect("MSBuildLayout", "ArtifactTools" + suffix);
-        if (remote && windows) Expect("DotnetSdkRuntime", launcher);
+        foreach (var name in new[] { "MSBuildRunnerBootstrap", "MSBuildGraphBootstrap", "MSBuildSyncBootstrap" })
+            Expect(name, "exec", "MSBuild.dll");
+        Expect("MSBuildGraphRuntime", "ArtifactTools.dll", "graph-output");
+        Expect("MSBuildLayout", "ArtifactTools.dll", "layout");
+        Expect("MSBuildSyncPrepare", "ProjectSync.dll", "prepare");
         if (remote) return;
-        Expect("DotnetSdkRuntime", windows && launcher == "BuildLauncher" ? launcher : null);
-        if (windows)
+        if (OperatingSystem.IsWindows())
         {
-            Expect("MSBuildNativeLauncher", launcher);
-            Expect("MSBuildSyncPrepare", "dotnet");
-            Expect("MSBuildShellLauncher", null);
+            Expect("MSBuildWindowsLauncher", "ArtifactTools.dll");
+            Expect("MSBuildWindowsLauncherRuntime", "ArtifactTools.dll");
         }
-        else Expect("MSBuildRunfilesMetadata", launcher);
+        else Expect("MSBuildRunfilesMetadata", "ArtifactTools.dll", "metadata");
     }
 
     // Execution logs are consecutive JSON documents. Drop large input trees before retaining rows.

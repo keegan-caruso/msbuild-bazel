@@ -52,31 +52,25 @@ internal sealed partial class Qualification
             Reject(() => Stage("link", "outside", "x"));
         }
 
-        if (!OperatingSystem.IsWindows())
-        {
-            var tools = Directory.CreateDirectory(Combine(temp, "tools")).FullName;
-            List<string> sums = [];
-            foreach (string name in new[] { "ArtifactTools", "Tooling", "BuildLauncher" })
-            {
-                string path = Combine(tools, name);
-                File.WriteAllText(path, name);
-                sums.Add(Digest(path) + "  " + name);
-                File.WriteAllLines(Combine(tools, "SHA256SUMS"), sums);
-                Require(VerifyTools(tools, "linux-x64") == (name == "BuildLauncher" ? name : "ArtifactTools"), name);
-                File.AppendAllText(path, "tampered");
-                Reject(() => VerifyTools(tools, "linux-x64"));
-                File.WriteAllText(path, name);
-            }
-        }
-
-        string log = Combine(temp, "native.json");
-        string[] actions = ["MSBuildGraph", "MSBuildGraphBootstrap", "MSBuildSyncBootstrap", "MSBuildGraphRuntime",
-            .. OperatingSystem.IsWindows() ? new[] { "MSBuildNativeLauncher", "MSBuildSyncPrepare", "DotnetSdkRuntime" } : ["MSBuildRunfilesMetadata"], "MSBuildLayout"];
-        File.WriteAllLines(log, actions.Select(mnemonic => Literal(new { mnemonic,
-            commandArgs = new[] { mnemonic switch { "MSBuildSyncPrepare" or "MSBuildGraphBootstrap" or "MSBuildSyncBootstrap" => "dotnet", "MSBuildLayout" or "MSBuildGraphRuntime" => "ArtifactTools", _ => "BuildLauncher" } } })));
-        CheckActions(log, "BuildLauncher");
-        File.AppendAllText(log, """{"mnemonic":"MSBuildGraph","commandArgs":["dotnet"]}""");
-        Reject(() => CheckActions(log, "BuildLauncher"));
-        Console.WriteLine("Passed editor isolation, asset paths and native command checks");
+        string log = Combine(temp, "actions.json");
+        string dotnet = OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
+        string Action(string mnemonic, params string[] arguments) => Literal(new { mnemonic, commandArgs = (string[])[dotnet, .. arguments] });
+        File.WriteAllLines(log, [
+            Action("MSBuildGraph", "ArtifactTools.dll", "graph"),
+            Action("MSBuildGraphBootstrap", "exec", "MSBuild.dll"),
+            Action("MSBuildSyncBootstrap", "exec", "MSBuild.dll"),
+            Action("MSBuildRunnerBootstrap", "exec", "MSBuild.dll"),
+            Action("MSBuildGraphRuntime", "ArtifactTools.dll", "graph-output"),
+            Action("MSBuildSyncPrepare", "ProjectSync.dll", "prepare"),
+            Action("MSBuildLayout", "ArtifactTools.dll", "layout"),
+            .. OperatingSystem.IsWindows() ? new[] {
+                Action("MSBuildWindowsLauncher", "ArtifactTools.dll", "install"),
+                Action("MSBuildWindowsLauncherRuntime", "ArtifactTools.dll", "layout")
+            } : [Action("MSBuildRunfilesMetadata", "ArtifactTools.dll", "metadata")]
+        ]);
+        CheckActions(log);
+        File.AppendAllText(log, Action("MSBuildGraph", "wrong.dll", "graph"));
+        Reject(() => CheckActions(log));
+        Console.WriteLine("Passed editor isolation, asset paths and managed command checks");
     }
 }

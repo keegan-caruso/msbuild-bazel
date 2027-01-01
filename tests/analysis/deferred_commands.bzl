@@ -1,8 +1,8 @@
-"""Ordered managed/native graph arguments and large SDK extraction inventories."""
+"""Ordered graph arguments and large SDK extraction inventories."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild/source_sdk:source_action.bzl", "sdk_layout", "sdk_zstd", "source_sdk")
-load("//msbuild/testing:internal.bzl", "NATIVE_TOOLS", "SHELL_TOOLCHAIN", "run_staged_graph")
+load("//msbuild/testing:internal.bzl", "run_staged_graph")
 load(":helpers.bzl", "action", "expose_output_groups", "failure_test", "request")
 
 _CommandInfo = provider("Files used by the graph command fixture.", fields = ["source", "tree", "output"])
@@ -53,13 +53,12 @@ _graph_command_rule = rule(
         "placeholder": attr.bool(),
         "partition_contracts": attr.label(),
     },
-    toolchains = [NATIVE_TOOLS, SHELL_TOOLCHAIN, "//msbuild:toolchain_type"],
+    toolchains = [Label("@rules_shell//shell:toolchain_type"), "//msbuild:toolchain_type"],
 )
 
-def _graph_args(env, target, direct, deferred, native, placeholder = False):
+def _graph_args(env, target, direct, deferred, placeholder = False):
     info = target[_CommandInfo]
     build = action(target, "MSBuildGraph")
-    env.expect.that_bool("RULES_MSBUILD_RELEASED_GRAPH_OUTPUT" in build.env).equals(False)
     expected = [("" if placeholder and index == 1 else info.source.path, "direct ' $path" + str(index)) for index in range(direct)]
     expected += [(info.tree.path if index == 0 else ("" if placeholder else info.source.path), "deferred ' $path" + str(index)) for index in range(deferred)]
     data = request(target, ".graph-request.json")
@@ -67,7 +66,10 @@ def _graph_args(env, target, direct, deferred, native, placeholder = False):
     env.expect.that_str(data["runner"]).equals(info.source.path)
     env.expect.that_str(data["output"]).equals(info.output.path)
     env.expect.that_str(build.argv[-2]).equals("graph")
-    env.expect.that_int(len(build.argv)).equals(3 if native else 4)
+    env.expect.that_int(len(build.argv)).equals(4)
+    env.expect.that_str(build.argv[0]).contains("dotnet")
+    env.expect.that_str(build.argv[1]).contains("Runner.dll")
+    env.expect.that_collection([file.path for file in build.inputs.to_list()]).contains_at_least([build.argv[0], build.argv[1], build.argv[3]])
 
 def _archive(ctx):
     archive = ctx.actions.declare_file(ctx.label.name + ".tar.gz")
@@ -159,16 +161,11 @@ def deferred_command_tests(name):
     for case, direct, deferred, absent in [("none", 2, 0, True), ("empty", 0, 0, False), ("direct", 2, 0, False), ("deferred", 0, 2, False), ("mixed", 2, 2, False), ("placeholder", 2, 2, False)]:
         target = name + "_" + case
         _graph_command_rule(name = target, direct = direct, deferred = deferred, absent = absent, placeholder = case == "placeholder", tags = ["manual"])
-        for enabled in [False, True]:
-            analysis_test(
-                name = target + ("_native" if enabled else "_managed"),
-                target = ":" + target,
-                config_settings = {
-                    "//command_line_option:extra_toolchains": [str(Label(":native_launcher_unified_" + rid)) for rid in ["osx", "linux_arm64", "linux_x64"]] if enabled else [],
-                    str(Label("//msbuild:native_helpers")): False,
-                },
-                impl = lambda env, target, direct = direct, deferred = deferred, native = enabled, placeholder = case == "placeholder": _graph_args(env, target, direct, deferred, native, placeholder),
-            )
+        analysis_test(
+            name = target + "_managed",
+            target = ":" + target,
+            impl = lambda env, target, direct = direct, deferred = deferred, placeholder = case == "placeholder": _graph_args(env, target, direct, deferred, placeholder),
+        )
     _archive_rule(name = "command_archive_input", tags = ["manual"])
     expose_output_groups("command_archive_input", ["archive", "package"], prefix = "command")
     for large in [False, True]:

@@ -20,12 +20,12 @@ internal sealed partial class Qualification
         return result;
     }
 
-    static string RemoteActions(string log, string strategy, bool cold, bool native)
+    static string RemoteActions(string log, string strategy, bool cold)
     {
         var rows = ExecutionLogs.ExecutionLog(log, [], ["mnemonic", "runner", "cacheHit", "exitCode", "commandArgs", "digest"]).ToArray();
         var graph = rows.Single(r => Kind(r) == "MSBuildGraph");
         Require(rows.Any(r => Kind(r) == "TestRunner"), "No forced test in " + log);
-        if (native) ExpectNativeTools(log, rows, OperatingSystem.IsWindows() ? "BuildLauncher.exe" : "ArtifactTools", cold, remote: true);
+        ExpectArtifactTools(log, rows, cold, remote: true);
         foreach (var row in rows)
         {
             var kind = Kind(row);
@@ -40,37 +40,21 @@ internal sealed partial class Qualification
         return key ?? "";
     }
 
-    static JsonObject ConfigureRemote(string client, string? tools)
-    {
-        var hashes = new JsonObject();
-        var build = Combine(client, "BUILD.bazel");
-        // The released Windows remote worker uses native helpers only.
-        if (OperatingSystem.IsWindows())
-            File.WriteAllText(build, File.ReadAllText(build).Replace("project = \"Tests/Tests.csproj\"",
-                "assembly = \"Tests/bin/Release/net11.0/Tests.dll\""));
-        if (tools != null || OperatingSystem.IsWindows()) WorkspaceFixtures.AddLayout(client);
-        if (tools != null)
-            hashes["ArtifactTools"] = Digest(WorkspaceFixtures.AddNativeTools(client, tools, RuntimeInformation.RuntimeIdentifier, "ArtifactTools"));
-        return hashes;
-    }
-
     internal static int Remote(string[] args)
     {
         var options = new Options(args);
         var executor = options.Required("executor");
         var bazel = Resolved(options.Required("bazel"));
-        var tools = options.Value("native-tools");
         var seed = options.Value("recover") is string receipt ? Read(receipt) : null;
         var output = options.Paths(1).Single();
-        bool windows = OperatingSystem.IsWindows(), native = windows || tools != null;
-        if (windows ? RuntimeInformation.OSArchitecture != Architecture.X64 || tools != null || seed != null : !OperatingSystem.IsLinux())
-            throw new ArgumentException("Expected Linux or Windows x64 with released helpers and no recovery seed");
+        bool windows = OperatingSystem.IsWindows();
+        if (windows ? RuntimeInformation.OSArchitecture != Architecture.X64 || seed != null : !OperatingSystem.IsLinux())
+            throw new ArgumentException("Expected Linux or Windows x64. Recovery requires Linux.");
         var boot = windows ? null : File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim();
         if (seed != null && (string?)seed["boot"] == boot) throw new ArgumentException("Recovery requires a separate client boot");
         Fresh(output);
         var client = WorkspaceFixtures.QuickstartWorkspace(Rules, Combine(output, "client"));
-        var hashes = ConfigureRemote(client, tools);
-        if (seed != null) Require(JsonNode.DeepEquals(hashes, seed["tools"]), "Native tool mismatch");
+        WorkspaceFixtures.AddLayout(client);
         var nonce = seed == null ? Guid.NewGuid() : Guid.Parse((string)seed["nonce"]!);
         var source = Combine(client, "Library/Message.cs");
         var initial = $"// RBE fixture {nonce}\n" + File.ReadAllText(source);
@@ -90,7 +74,7 @@ internal sealed partial class Qualification
                 List<string> command = ["--ignore_all_rc_files", "--max_idle_secs=120", "--host_jvm_args=-Xmx1024m",
                     "--output_base=" + Combine(output, strategy), "test", "//:tests", "--jobs=2", "--nocache_test_results",
                     "--test_output=errors", "--execution_log_json_file=" + log,
-                    native ? "//:layout" : "--@rules_msbuild//msbuild:native_helpers=false"];
+                    "//:layout"];
                 if (strategy == "local") command.Add(windows ? "--spawn_strategy=local" : "--spawn_strategy=sandboxed");
                 else
                 {
@@ -106,8 +90,8 @@ internal sealed partial class Qualification
                 var start = new ProcessStartInfo(bazel, command) { WorkingDirectory = client };
                 start.Environment["USE_BAZEL_VERSION"] = QuickBazel;
                 Invoke(start, prefix + ".log", 600);
-                var key = RemoteActions(log, strategy, phase == "cold", native);
-                if (native) Require(Digest(Combine(client, "bazel-bin/layout.layout/sdk.json")) == Digest(Combine(client, "global.json")), "Incorrect layout");
+                var key = RemoteActions(log, strategy, phase == "cold");
+                Require(Digest(Combine(client, "bazel-bin/layout.layout/sdk.json")) == Digest(Combine(client, "global.json")), "Incorrect layout");
                 var products = RemoteProducts(Combine(client, "bazel-bin/graph.graph/workspace"));
                 Write(prefix + ".products.json", products);
                 if (seed != null)
@@ -120,7 +104,7 @@ internal sealed partial class Qualification
                 Require(keys.Add(key), "Repeated remote graph action digest");
                 Compare(local!, products);
                 if (previous == null)
-                    Write(Combine(output, "seed.json"), new { nonce, boot, graph = key, products, tools = hashes });
+                    Write(Combine(output, "seed.json"), new { nonce, boot, graph = key, products });
                 else
                     Require((string)previous[Library]![0]! != (string)products[Library]![0]! &&
                         ((string)previous[Reference]![0]! == (string)products[Reference]![0]!) == (phase == "body"),

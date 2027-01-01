@@ -175,7 +175,6 @@ def contract_tests(name):
     analysis_test(
         name = "windows_sdk_runtime",
         target = ":windows_sdk_host",
-        config_settings = {str(Label("//msbuild:native_helpers")): False},
         impl = _windows_sdk_runtime,
     )
     analysis_test(name = "sdk_component_sets", target = ":sdk_files", impl = _components)

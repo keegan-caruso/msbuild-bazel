@@ -64,12 +64,11 @@ public sealed class ToolChecks : ToolFixture
     }
 
     [Fact]
-    public void ManagedAndReleaseScriptsHandleNoisyStdoutCrlfAndWindowsDotnetExe()
+    public void ManagedScriptHandlesNoisyStdoutCrlfAndWindowsDotnetExe()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Uses POSIX shell stubs for uname and bazel.");
         Directory.CreateDirectory(PathOf("scripts"));
         File.Copy(Path.Combine(Repository, "scripts/managed.sh"), PathOf("scripts/managed.sh"));
-        File.Copy(Path.Combine(Repository, "scripts/release-native-tools.sh"), PathOf("scripts/release-native-tools.sh"));
         // 1. managed.sh selects the last non-empty line without CR from Bazelisk stdout.
         Executable("fake-sdk/dotnet", """printf '%s\n' "$@" > "$CAPTURE" """);
         Executable("fake-bazel", $$"""printf 'Downloading Bazel...\r\n\r\n%s\r\n' '{{PathOf("fake-sdk")}}' """);
@@ -94,18 +93,5 @@ public sealed class ToolChecks : ToolFixture
         };
         Run("bash", [PathOf("scripts/managed.sh"), "tests/managed/ManagedTests.csproj", "-class", "Observations"], Root, winEnv).Check();
         Assert.Contains("win-exe:run --project tests/managed/ManagedTests.csproj", Read("win-args"));
-
-        // 3. release-native-tools.sh strips CR from cquery output and RID.
-        Write("bundle/RID", "win-x64\r\n");
-        Write("bundle/rules-msbuild-tools-win-x64.tar.gz", "archive");
-        Executable("fake-release-bazel", $$"""
-            if [[ "$1" == cquery ]]; then
-                printf '%s\r\n' '{{PathOf("bundle")}}'
-            fi
-            """);
-        var releaseOut = PathOf("release-out");
-        Run("bash", [PathOf("scripts/release-native-tools.sh"), releaseOut], Root,
-            new Dictionary<string, string?> { ["RULES_MSBUILD_BAZEL"] = PathOf("fake-release-bazel") }).Check();
-        Assert.True(File.Exists(Path.Combine(releaseOut, "rules-msbuild-tools-win-x64.tar.gz")));
     }
 }

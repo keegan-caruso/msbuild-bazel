@@ -63,7 +63,7 @@ public sealed class LauncherStaging : ToolFixture
         var output = PathOf("output");
         using (var scratch = Scratch.ForAction(output, ".bootstrap"))
         {
-            Assert.Equal(PathOf("output/.bootstrap"), scratch.Root);
+            Assert.Equal(Path.Combine(output, ".bootstrap"), scratch.Root);
             Write("output/.bootstrap/owned", "data");
             Assert.Throws<IOException>(() => Scratch.ForAction(output, ".bootstrap"));
             Assert.Equal("data", Read("output/.bootstrap/owned"));

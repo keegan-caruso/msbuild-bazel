@@ -3,68 +3,31 @@
 load(":defaults.bzl", "ACTION_ENV")
 load(":paths.bzl", "RUNTIME_TOOLCHAIN", "TOOLCHAIN", "runfile")
 
-NATIVE_TOOLS_TYPE = Label("//msbuild:native_tools_type")
-NATIVE_TOOLS = config_common.toolchain_type(NATIVE_TOOLS_TYPE, mandatory = False)
-_TARGET_TOOLS_TYPE = Label("//msbuild:target_native_tools_type")
 LAUNCH_TOOLCHAINS = [
-    config_common.toolchain_type(_TARGET_TOOLS_TYPE, mandatory = False),
     config_common.toolchain_type(RUNTIME_TOOLCHAIN, mandatory = False),
 ]
-OPTIONAL_SDK_TOOLCHAIN = config_common.toolchain_type(TOOLCHAIN, mandatory = False)
-ARTIFACT_TOOLCHAINS = [NATIVE_TOOLS, OPTIONAL_SDK_TOOLCHAIN]
+ARTIFACT_TOOLCHAINS = [TOOLCHAIN]
 
-def build_launcher(ctx):
-    tools = ctx.toolchains[NATIVE_TOOLS_TYPE]
-    return tools.launcher if tools else None
-
-def unified_native_tools(ctx):
-    """Return whether the bound native toolchain uses unified ArtifactTools."""
-    tools = ctx.toolchains[NATIVE_TOOLS_TYPE]
-    return bool(tools and getattr(tools, "unified", False))
-
-def unified_artifact_tools(ctx):
-    """Return the native ArtifactTools binary when unified native tools are bound."""
-    tools = ctx.toolchains[NATIVE_TOOLS_TYPE]
-    return tools.artifact_tools if tools and getattr(tools, "unified", False) else None
-
-def artifact_action(ctx, arguments, inputs, transitive = [], mode = "artifact_tools", extra_tools = [], env = {}, controller = None, **kwargs):
-    """Run the selected ArtifactTools implementation.
+def artifact_action(ctx, arguments, inputs, transitive = [], extra_tools = depset(), env = {}, controller = None, **kwargs):
+    """Run ArtifactTools built by the execution SDK.
 
     Args:
         ctx: Rule context.
         arguments: ArtifactTools command and parameters.
         inputs: Direct request and data files.
         transitive: Additional input depsets.
-        mode: Select "artifact_tools", "launcher", or "unified" for commands that
-            require unified native tools or the in-tree managed helper. Use "managed" for in-tree changes.
         extra_tools: Additional execution-platform tools invoked by ArtifactTools.
         env: Additional action-specific environment variables.
         controller: Explicit SDK for actions that produce the registered SDK.
         **kwargs: Remaining ctx.actions.run options.
     """
-    tools = ctx.toolchains[NATIVE_TOOLS_TYPE]
-    if mode not in ["artifact_tools", "launcher", "unified", "managed"]:
-        fail("Unknown ArtifactTools action mode: " + repr(mode))
-    toolchain = NATIVE_TOOLS_TYPE
-    runtime = depset()
-    if tools and mode == "launcher":
-        executable = tools.launcher
-    elif tools and (mode == "artifact_tools" or mode == "unified" and getattr(tools, "unified", False)):
-        executable = tools.artifact_tools
-    else:
-        sdk = controller or ctx.toolchains[TOOLCHAIN]
-        if sdk == None:
-            fail("No ArtifactTools native helper or MSBuild SDK toolchain is registered for this execution platform")
-        toolchain = None if controller else TOOLCHAIN
-        executable = sdk.dotnet
-        arguments = [sdk.runner.path] + arguments
-        runtime = depset([sdk.runner], transitive = [sdk.runtime, sdk.runner_support])
+    sdk = controller or ctx.toolchains[TOOLCHAIN]
     ctx.actions.run(
-        executable = executable,
-        toolchain = toolchain,
+        executable = sdk.dotnet,
+        toolchain = None if controller else TOOLCHAIN,
         env = env | ACTION_ENV,
-        tools = depset(extra_tools, transitive = [runtime]),
-        arguments = arguments,
+        tools = depset([sdk.runner], transitive = [sdk.runtime, sdk.runner_support, extra_tools]),
+        arguments = [sdk.runner.path] + arguments,
         inputs = depset(inputs, transitive = transitive),
         **kwargs,
     )
@@ -82,10 +45,10 @@ def controller_action(ctx, **kwargs):
     """Use the controller SDK before a source-built compiler is available.
 
     Args:
-        ctx: Rule with controller_attrs and NATIVE_TOOLS.
+        ctx: Rule with controller_attrs.
         **kwargs: artifact_action arguments, including inputs and outputs.
     """
-    artifact_action(ctx, mode = "managed", controller = ctx.attr.controller[platform_common.ToolchainInfo], **kwargs)
+    artifact_action(ctx, controller = ctx.attr.controller[platform_common.ToolchainInfo], **kwargs)
 
 _OS_CONSTRAINTS = {
     "linux": "_launcher_linux_constraint",
@@ -153,75 +116,49 @@ def target_sdk(ctx, tc, purpose):
         runtime = runtime_host.files if runtime_host and runtime_host.dotnet == direct.dotnet else direct.files,
     )
 
-def target_native_tools(ctx):
-    """Select a target helper, retaining single-platform custom registrations.
+def windows_target(ctx):
+    """Check the launcher target, independently of the execution SDK."""
+    return ctx.target_platform_has_constraint(ctx.attr._launcher_windows_constraint[platform_common.ConstraintValueInfo])
+
+def windows_launcher(ctx, request, inputs, transitive, outputs = None, environment = {}):
+    """Bind the target apphost to the shared Windows launch runtime.
 
     Args:
-        ctx: Rule context.
-
-    Returns:
-        Matching native toolchain, or None for the managed fallback.
-    """
-    tools = ctx.toolchains[_TARGET_TOOLS_TYPE]
-    if not tools:
-        tools = ctx.toolchains[NATIVE_TOOLS_TYPE]
-
-        # Matching OS and CPU do not imply matching libc. Never bypass a
-        # failed target ABI check by reusing the worker's release binary.
-        if tools and getattr(tools, "requires_target_registration", False):
-            return None
-    return tools if tools and _matches_target(ctx, tools.rid) else None
-
-def windows_tools(ctx):
-    """Select a Windows launcher for the target platform.
-
-    Args:
-        ctx: Rule context.
-
-    Returns:
-        Matching native toolchain, or None for the shell fallback.
-    """
-    tools = target_native_tools(ctx)
-    return tools if tools and tools.rid.startswith("win-") else None
-
-def windows_launcher(ctx, tools, request, inputs, transitive, tool, outputs = None, environment = {}):
-    """Expose an unchanged PE and its runfile request to Bazel run or test.
-
-    Args:
-        ctx: Rule context.
-        tools: Compatible native toolchain.
+        ctx: Launcher rule context.
         request: Launch configuration file.
         inputs: Runfile inputs.
         transitive: Additional runfile depset.
-        tool: Explicit native helper ("artifact_tools" or "launcher").
         outputs: Default rule outputs if distinct from the launcher.
         environment: Extra test environment.
 
     Returns:
         Executable and launch environment providers.
     """
+    runtime = ctx.toolchains[RUNTIME_TOOLCHAIN]
+    host = getattr(runtime, "windows_launcher", None)
+    if not host or not _matches_target(ctx, runtime.sdk_host.runtime_identifier):
+        fail("Windows launchers require a matching target SDK with an apphost template and the same SDK version as the worker")
     executable = ctx.actions.declare_file(ctx.label.name + ".exe")
-    if tool == "launcher":
-        source = tools.launcher
-    elif tool == "artifact_tools":
-        source = tools.artifact_tools
-    else:
-        fail("Unknown Windows launcher tool: " + repr(tool))
 
-    # The PE is data. Only the execution-platform helper runs the copy.
+    # Bind paths only. The runtime tree is needed at launch, never by HostWriter.
     artifact_action(
         ctx,
-        mode = "launcher",
-        arguments = ["install", source.path, executable.path],
-        inputs = [source],
+        arguments = ["windows-launcher", host.template_path, executable.path, host.directory.path],
+        inputs = [host.template],
         outputs = [executable],
-        mnemonic = "MSBuildNativeLauncher",
+        mnemonic = "MSBuildWindowsLauncher",
     )
 
     # Bazel emits an empty _main/.runfile entry for external-only trees.
     # Give the main workspace a real file for manifest-only PE launchers.
     aliases = {".rules_msbuild/" + runfile(ctx, request): request} if request.short_path.startswith("../") else {}
-    runfiles = ctx.runfiles(files = inputs + [request, executable], transitive_files = transitive, symlinks = aliases)
+
+    # A launcher in the main repository addresses a downloaded SDK via
+    # bin/external/<repo>. Mirror that relative path when the PE is run
+    # inside its runfiles tree, before managed runfile resolution starts.
+    if not executable.short_path.startswith("../") and host.directory.short_path.startswith("../"):
+        aliases["external/" + host.directory.short_path[3:]] = host.directory
+    runfiles = ctx.runfiles(files = inputs + [request, executable, host.directory], transitive_files = transitive, symlinks = aliases)
     return [
         DefaultInfo(executable = executable, files = outputs, runfiles = runfiles),
         RunEnvironmentInfo(environment = dict(environment, RULES_MSBUILD_LAUNCH_REQUEST = runfile(ctx, request))),

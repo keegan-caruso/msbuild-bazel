@@ -1,15 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="../MSBuildTool.props" />
   <PropertyGroup>
-    <UseAppHost Condition="'$(PublishAot)' != 'true'">false</UseAppHost>
-    <!-- Compile portable IL against the SDK's ReadyToRun NuGet.Versioning. The RID selects the native image. -->
-    <PlatformTarget Condition="'$(PublishAot)' == 'true'">AnyCPU</PlatformTarget>
+    <UseAppHost>false</UseAppHost>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../FileDigests.cs" />
     <Compile Include="../RelativePathComponents.cs" />
     <Compile Include="../PackageContents.cs" />
     <Compile Include="../Runfiles.cs" />
+    <Reference Include="Microsoft.NET.HostModel" HintPath="$(RulesMSBuildEngineRoot)/Microsoft.NET.HostModel.dll" Private="true" />
     <Reference Include="NuGet.Versioning" HintPath="$(RulesMSBuildEngineRoot)/NuGet.Versioning.dll" Private="true" />
   </ItemGroup>
 </Project>

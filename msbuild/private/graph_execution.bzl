@@ -1,7 +1,7 @@
-"""Graph action execution dispatch: direct sandbox, BuildLauncher, and managed ArtifactTools."""
+"""Graph action execution dispatch: direct sandbox and managed ArtifactTools."""
 
+load(":artifact_tools.bzl", "artifact_action")
 load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV", "GraphOptionsInfo", "SINGLE_NODE_ENV")
-load(":native_tools.bzl", "NATIVE_TOOLS_TYPE", "build_launcher", "unified_native_tools")
 load(":paths.bzl", "TOOLCHAIN")
 
 # Keep environment overrides out of runner state, SDK selection, Restore
@@ -77,37 +77,9 @@ def _staging_json(row):
     source, destination = row
     return json.encode({"source": source.path if source else "", "destination": destination})
 
-def _input_source(item):
-    source = item["source"]
-    return source.path if type(source) == "File" else source
-
-def _input_arguments(item):
-    return [_input_source(item), item["destination"]]
-
 def _input_json(item):
-    return json.encode({"source": _input_source(item), "destination": item["destination"]})
-
-def _released_args(ctx, request, staging):
-    # The pinned v0.1.1 BuildLauncher uses positional parameters.
-    args = ctx.actions.args()
-    args.add_all([
-        request["dotnet"],
-        request["runner"],
-        request["output"],
-        request["contract"],
-        request["target"],
-        "0",  # Reserved by the v0.1.1 launcher.
-        "-",
-        "prepare" if request["prepare"] else "action",
-        request["prepared"] or "-",
-        "0",  # Reserved by the v0.1.1 launcher.
-        "1" if request["retain"] else "0",
-        request["plan"] or "-",
-    ])
-    args.add_all(request["inputs"], map_each = _input_arguments, expand_directories = False)
-    if staging != None:
-        args.add_all(staging, map_each = _staging_arguments, expand_directories = False)
-    return args
+    source = item["source"]
+    return json.encode({"source": source.path if type(source) == "File" else source, "destination": item["destination"]})
 
 def run_direct_graph(ctx, plan, exec_spec):
     """Run GraphBuild directly inside a local Bazel symlink sandbox.
@@ -166,87 +138,59 @@ def run_direct_graph(ctx, plan, exec_spec):
     )
 
 def run_staged_graph(ctx, plan, exec_spec):
-    """Run a staged graph or Restore action via native or managed dispatch.
+    """Run a staged graph or Restore action using a deferred JSON request.
 
     Args:
       ctx: Graph rule context.
       plan: Resolved Restore inputs and project selection.
       exec_spec: Toolchain, arguments, action inputs, outputs and execution settings.
     """
-    tc = exec_spec.tc
     args = exec_spec.args
-    action_inputs = exec_spec.inputs
-    outputs = exec_spec.outputs
-    unused = exec_spec.unused
     action_env = exec_spec.env | DETERMINISTIC_BUILD_ENV
-    resources = exec_spec.resources
     prepare = exec_spec.prepare
-    shared = plan.shared
-    cached = plan.cached
-    scope = plan.scope
-    if scope and cached:
-        action_env["RULES_MSBUILD_SCOPED_RESTORE"] = "1"
-
-    prepared_restore = not (shared or cached) and (prepare or args["prepared"] != None)
+    partitioned = plan.shared or plan.cached
+    prepared_restore = not partitioned and (prepare or args["prepared"] != None)
     if prepared_restore:
         # Bazel keys the SDK payload for both producer and consumer.
         action_env["RULES_MSBUILD_GRAPH_TRUSTED_SDK"] = "1"
-    if shared or cached:
-        action_env["RULES_MSBUILD_PARTITION_RESTORE"] = "create" if prepare else "apply"
-    action = dict(
-        resource_set = resources if prepare or args["prepared"] or ctx.attr.partition_contracts or shared or cached else None,
-        inputs = action_inputs,
-        tools = exec_spec.tools,
-        outputs = outputs,
-        env = action_env,
-        execution_requirements = {"block-network": "1"},
-        mnemonic = "MSBuildGraphRestore" if prepare else "MSBuildGraph",
-    )
-    native_launcher = build_launcher(ctx)
-    if unused:
-        action["unused_inputs_list"] = unused
+
+    if exec_spec.graph_args:
+        args["args"] = exec_spec.graph_args
+    args.update({
+        "partitionRestore": ("create" if prepare else "apply") if partitioned else None,
+        "singleNode": action_env.pop(SINGLE_NODE_ENV, None) == "1",
+        "scopedRestore": bool(plan.scope and plan.cached),
+    })
 
     deferred = [rows for rows in [exec_spec.source_staging, exec_spec.package_staging] if rows != None]
     if getattr(plan.selection, "group", None) and plan.selection.has_external:
         deferred.append(plan.selection.compiler_staging)
     staging = depset(transitive = deferred) if deferred else None
-    unified = unified_native_tools(ctx)
-    if unified or not native_launcher or prepared_restore:
-        if exec_spec.graph_args:
-            args["args"] = exec_spec.graph_args
-        request = ctx.actions.declare_file(ctx.label.name + ".graph-request.json")
-        args.update({
-            "partitionRestore": action_env.pop("RULES_MSBUILD_PARTITION_RESTORE", None),
-            "singleNode": action_env.pop(SINGLE_NODE_ENV, None) == "1",
-            "scopedRestore": action_env.pop("RULES_MSBUILD_SCOPED_RESTORE", None) == "1",
-        })
 
-        # Keep direct Files and transitive source/package/compiler rows in
-        # Args until request expansion. Empty segments contribute no commas.
-        content = ctx.actions.args()
-        content.set_param_file_format("multiline")
-        header = json.encode({key: value for key, value in args.items() if key != "inputs"})[:-1] + ',"inputs":['
-        content.add(header)
-        content.add_joined(args["inputs"], map_each = _input_json, join_with = ",", expand_directories = False)
-        if staging != None:
-            content.add_joined(staging, map_each = _staging_json, join_with = ",", format_joined = ",%s" if args["inputs"] else "%s", expand_directories = False)
-        content.add("]}")
-        ctx.actions.write(request, content)
-        action["inputs"] = depset([request], transitive = [action_inputs])
-        if unified:
-            ctx.actions.run(executable = native_launcher, toolchain = NATIVE_TOOLS_TYPE, arguments = ["graph", request.path], **action)
-        else:
-            action["tools"] = depset([tc.runner], transitive = [exec_spec.tools, tc.runner_support, tc.runtime])
-            ctx.actions.run(executable = tc.dotnet, toolchain = TOOLCHAIN, arguments = [tc.runner.path, "graph", request.path], **action)
-        return
+    request = ctx.actions.declare_file(ctx.label.name + ".graph-request.json")
 
-    # The released launcher supports ordinary and partitioned builds. For
-    # in-process publication GraphBuild owns the stable staging directory.
-    if exec_spec.graph_args:
-        action_env["RULES_MSBUILD_GRAPH_ARGS"] = json.encode(exec_spec.graph_args)
-    params = _released_args(ctx, args, staging)
-    params.set_param_file_format("multiline")
-    params.use_param_file("@%s", use_always = True)
-    if not prepare and args["target"] != "DesignTimeBuild":
-        action_env["RULES_MSBUILD_RELEASED_GRAPH_OUTPUT"] = args["output"]
-    ctx.actions.run(executable = native_launcher, toolchain = NATIVE_TOOLS_TYPE, arguments = ["graph", params], **action)
+    # Keep direct Files and transitive source/package/compiler rows in
+    # Args until request expansion. Empty segments contribute no commas.
+    content = ctx.actions.args()
+    content.set_param_file_format("multiline")
+    header = json.encode({key: value for key, value in args.items() if key != "inputs"})[:-1] + ',"inputs":['
+    content.add(header)
+    content.add_joined(args["inputs"], map_each = _input_json, join_with = ",", expand_directories = False)
+    if staging != None:
+        content.add_joined(staging, map_each = _staging_json, join_with = ",", format_joined = ",%s" if args["inputs"] else "%s", expand_directories = False)
+    content.add("]}")
+    ctx.actions.write(request, content)
+
+    artifact_action(
+        ctx,
+        arguments = ["graph", request.path],
+        inputs = [request],
+        transitive = [exec_spec.inputs],
+        extra_tools = exec_spec.tools,
+        outputs = exec_spec.outputs,
+        env = action_env,
+        unused_inputs_list = exec_spec.unused,
+        resource_set = exec_spec.resources if prepared_restore or ctx.attr.partition_contracts or partitioned else None,
+        execution_requirements = {"block-network": "1"},
+        mnemonic = "MSBuildGraphRestore" if prepare else "MSBuildGraph",
+    )

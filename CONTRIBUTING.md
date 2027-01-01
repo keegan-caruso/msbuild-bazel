@@ -83,4 +83,4 @@ Review the generated manifest and commit the updated `MODULE.bazel.lock` and wor
 
 - **PRs:** Describe the problem, change, validation commands/results, and limits. For docs-only changes, check local links/anchors and `git diff --check`. Keep SDKs, packages, build outputs, and raw reports out of Git.
 - **Security:** Report vulnerabilities via [SECURITY.md](SECURITY.md).
-- **Source releases:** Update `MODULE.bazel`, `.bcr/metadata.json`, and `.bcr/smoke`, then verify with `bazelisk test //tests/suites:release_bundle_test` and `bazelisk build //tests/suites:release_bundle` (plus `//tests/suites:native_tools_bundle_test` for Native AOT tool releases).
+- **Source releases:** Update `MODULE.bazel`, `.bcr/metadata.json`, and `.bcr/smoke`, then verify with `bazelisk test //tests/suites:release_bundle_test` and `bazelisk build //tests/suites:release_bundle`.

@@ -10,7 +10,7 @@ bcr_test_module:
   module_path: .bcr/smoke
   tasks:
     layout:
-      name: Assemble files using the released helpers
+      name: Assemble files with the registered SDK
       platform: ubuntu2404
       bazel: 9.4.0
       build_targets:

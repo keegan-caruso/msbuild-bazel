@@ -1,6 +1,6 @@
 """Distribution archive and independent inventory for a declared Linux runtime tree."""
 
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "controller_action", "controller_attrs", "controller_labels")
+load("//msbuild/private:artifact_tools.bzl", "controller_action", "controller_attrs", "controller_labels")
 
 def _runtime_output(ctx):
     inventory = ctx.attr.inventory
@@ -19,7 +19,6 @@ def _runtime_output(ctx):
 def _runtime_rule(cfg):
     return rule(
         implementation = _runtime_output,
-        toolchains = [NATIVE_TOOLS],
         attrs = controller_attrs() | {
             "layout": attr.label(allow_single_file = True, mandatory = True, cfg = cfg),
             "out": attr.output(mandatory = True),

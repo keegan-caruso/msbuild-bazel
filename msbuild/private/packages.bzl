@@ -1,6 +1,6 @@
 """Locked NuGet extraction and package closures."""
 
-load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
+load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load(":providers.bzl", "MSBuildPackageInfo", "MSBuildPackageLockInfo")
 
 _LockedArchiveInfo = provider("Validation request for one locked archive without package dependencies.", fields = ["request", "archive"])

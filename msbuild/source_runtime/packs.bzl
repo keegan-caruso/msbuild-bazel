@@ -3,9 +3,9 @@
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_graph", "msbuild_graph_layout", "msbuild_layout")
 load("//msbuild:graph.bzl", "MSBuildGraphInfo")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
+load("//msbuild/private:artifact_tools.bzl", "controller_action", "controller_attrs")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV")
 load("//msbuild/private:graph_artifacts.bzl", "require_output_layout")
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "controller_action", "controller_attrs")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_layout_info")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load(":bootstrap.bzl", "bootstrap_product")
@@ -87,7 +87,6 @@ def _sdk_impl(ctx):
 
 _sdk_layout = rule(
     implementation = _sdk_impl,
-    toolchains = [NATIVE_TOOLS],
     attrs = controller_attrs() | {
         "rid": attr.string(mandatory = True, values = ["linux-arm64", "linux-x64"]),
         "base": attr.label(mandatory = True),

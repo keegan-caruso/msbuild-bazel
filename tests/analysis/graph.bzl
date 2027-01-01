@@ -12,14 +12,18 @@ load(":graph_sdk.bzl", "sdk_tests")
 load(":helpers.bzl", "action", "assert_env", "assert_inputs", "failure_cases", "failure_test", "paths", "platform_config", "request")
 
 def _inputs(env, targets):
-    for step in [action(targets.package, "MSBuildNugetExtract"), action(targets.layout, "MSBuildLayout")]:
+    runtime = ["tests/analysis/" + path for path in ["dotnet", "host/fxr/mock", "shared/Microsoft.NETCore.App/mock", "Runner.dll"]]
+    for target, mnemonic in [(targets.package, "MSBuildNugetExtract"), (targets.layout, "MSBuildLayout")]:
+        step = assert_inputs(env, target, runtime, ["tests/analysis/sdk.txt", "tests/analysis/shared/Microsoft.AspNetCore.App/mock"], mnemonic)
+        env.expect.that_str(step.argv[1]).contains("Runner.dll")
         assert_env(env, step, {"LANG": "C.UTF-8", "TZ": "UTC"})
 
     # Keep the archive and validation action without staging the expanded package.
     required = ["App.csproj", "Source.cs", "contract.json", "sdk.txt", "fixture.nupkg", "package.validated.json", "tree/bin"]
     build = assert_inputs(env, targets.graph, ["tests/analysis/" + path for path in required], ["tests/analysis/package.package"])
     env.expect.that_collection(paths(targets.graph[OutputGroupInfo].runner)).contains_exactly(["tests/analysis/Runner.dll"])
-    env.expect.that_collection(build.argv).contains("0")
+    env.expect.that_str(build.argv[1]).contains("Runner.dll")
+    env.expect.that_bool(request(targets.graph, ".graph-request.json")["retain"]).equals(False)
     env.expect.that_str(targets.tool[MSBuildBindingInfo].tool.entry_point).equals("Tasks.dll")
     env.expect.that_str(targets.tool[MSBuildBindingInfo].tool.directory.short_path).equals(targets.layout[MSBuildLayoutInfo].directory.short_path)
     env.expect.that_str(targets.tool[MSBuildBindingInfo].property_name).equals("TaskLocation")
@@ -33,7 +37,7 @@ def _options(env, targets):
     for target, mnemonic in [(targets.public, "MSBuildGraph"), (targets.build, "MSBuildGraph"), (targets.restore, "MSBuildGraphRestore")]:
         step = action(target, mnemonic)
         assert_env(env, step, {"TARGET": "value", "OVERRIDE": "last=one,two", "BLANK": ""})
-        args = request(target, ".graph-request.json")["args"] if step.argv[-1].endswith(".graph-request.json") else json.decode(step.env["RULES_MSBUILD_GRAPH_ARGS"])
+        args = request(target, ".graph-request.json")["args"]
         env.expect.that_str(json.encode(args)).equals(json.encode(["-p:TargetArg=a b", "-p:Flag=one", "-p:Flag=two"]))
 
 def _node_policy(env, targets, restricted):
@@ -41,11 +45,8 @@ def _node_policy(env, targets, restricted):
     restore = action(targets.restore, "MSBuildGraphRestore")
     for step in [restore, build]:
         assert_env(env, step, {"RULES_MSBUILD_GRAPH_TRUSTED_SDK": "1"}, absent = ["RULES_MSBUILD_PARTITION_RESTORE"])
-    for target, step in [(targets.graph, action(targets.graph)), (targets.restore, restore), (targets.prepared, build)]:
-        if step.argv[-1].endswith(".graph-request.json"):
-            env.expect.that_bool(request(target, ".graph-request.json")["singleNode"]).equals(restricted)
-        else:
-            env.expect.that_str(step.env.get("RULES_MSBUILD_GRAPH_SINGLE_NODE", "")).equals("1" if restricted else "")
+    for target in [targets.graph, targets.restore, targets.prepared]:
+        env.expect.that_bool(request(target, ".graph-request.json")["singleNode"]).equals(restricted)
 
 def graph_tests(name):
     """Declare graph analysis controls.

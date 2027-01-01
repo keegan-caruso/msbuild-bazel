@@ -247,7 +247,6 @@ exports_files(
         ".bazelversion",
         "scripts/build-apple-container-image.sh",
         "scripts/managed.sh",
-        "scripts/release-native-tools.sh",
         "scripts/run-apple-container.sh",
         "scripts/setup-source-runtime.sh",
         "scripts/setup-runtime-demo.sh",

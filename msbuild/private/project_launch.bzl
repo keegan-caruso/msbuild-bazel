@@ -1,9 +1,9 @@
 """Create launchers for explicit executable and test projects."""
 
+load(":artifact_tools.bzl", "artifact_action", "managed_launcher_env", "target_sdk", "windows_launcher", "windows_target")
 load(":coverage.bzl", "coverage_source_map")
 load(":defaults.bzl", "shell_env_exports")
 load(":graph_artifacts.bzl", "runtime_copy_candidate")
-load(":native_tools.bzl", "artifact_action", "managed_launcher_env", "target_native_tools", "target_sdk", "windows_launcher", "windows_tools")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load(":providers.bzl", "MSBuildGraphInfo", "MSBuildPackageInfo", "MSBuildRuntimeInfo")
 load(":shell_launcher.bzl", "bash_dotnet_host_prelude", "resolve_host_inputs", "runfiles_prelude", "shell_default_info", "write_shell_script")
@@ -36,7 +36,7 @@ def project_layout(ctx, runtime, entry = None, launch = None):
         ctx: Graph consumer rule context.
         runtime: Declared directory for the selected layout.
         entry: Optional launcher request or entry filename output.
-        launch: Optional native or managed launcher request template.
+        launch: Optional launcher request template.
     """
     graph = ctx.attr.graph[MSBuildGraphInfo]
     request = ctx.actions.declare_file(ctx.label.name + ".selection.json")
@@ -56,7 +56,6 @@ def project_layout(ctx, runtime, entry = None, launch = None):
     }))
     artifact_action(
         ctx,
-        mode = "unified",
         arguments = ["graph-output", request.path],
         inputs = [graph.directory, graph.contract, request],
         outputs = [runtime, entry] if entry else [runtime],
@@ -161,9 +160,8 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
     for path in [row.destination for row in runtime_data] + (ctx.attr.test_output_dirs if test else []):
         if not safe_relative_path(path):
             fail("Runtime destinations must be safe relative paths: " + path)
-    win_tools = windows_tools(ctx)
-    if win_tools:
-        host_inputs = resolve_host_inputs(host, allow_direct = win_tools.unified)
+    if windows_target(ctx):
+        host_inputs = resolve_host_inputs(host)
         runtime_files = _runtime_files(runtime, split_inputs)
         request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
         request_data = {
@@ -179,12 +177,11 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
             "data": [{"source": _runfile(ctx, row.file), "path": row.destination} for row in runtime_data],
         }
         _write_launch_request(ctx, request, request_data, split_inputs, runtime)
-        return windows_launcher(ctx, win_tools, request, [host_inputs.input] + [row.file for row in runtime_data], depset(transitive = [host_inputs.files, runtime_files]), tool = "artifact_tools", outputs = runtime_files, environment = ctx.attr.env if test else {})
+        return windows_launcher(ctx, request, [host_inputs.input] + [row.file for row in runtime_data], depset(transitive = [host_inputs.files, runtime_files]), outputs = runtime_files, environment = ctx.attr.env if test else {})
     if split_inputs != None:
-        fail("Split executable inputs require a compatible Windows native launcher")
+        fail("Split executable inputs require a Windows launcher")
     launcher = ctx.actions.declare_file(ctx.label.name)
     outputs = ["output_directory " + _quote(path) for path in ctx.attr.test_output_dirs] if test else []
-    collection = ["copy_output " + _quote(path) + " || copy_status=1" for path in ctx.attr.test_output_dirs] if test else []
     owned_environment = ["CORE_ROOT", "DOTNET_ROOT", "DOTNET_HOST_PATH", "DOTNET_MULTILEVEL_LOOKUP"] + ["DOTNET_ROOT_" + architecture for architecture in ["X64", "X86", "ARM", "ARM64"]]
     host_environment = " ".join([_quote(name + "=" + value) for name, value in host.environment.items() if name not in owned_environment])
 
@@ -220,25 +217,23 @@ assembly="$(<"$RULES_MSBUILD_RESOLVED_RUNFILE")" """ % _quote(_runfile(ctx, entr
         output = launcher,
         is_executable = True,
         substitutions = {
-            "@@RUNFILES@@": runfiles_prelude(ctx),
+            "@@RUNFILES@@": runfiles_prelude(),
             "@@HOST@@": bash_dotnet_host_prelude(
                 ctx,
                 host_inputs.input,
                 host_inputs.direct,
                 host.entry_point,
                 exe_var = "host",
-                native_exe_var = "native_host",
                 on_missing = "|| fail 'declared runtime host is missing or not executable'",
                 export_dotnet_root = False,
             ),
             "@@RESOLVE@@": resolve,
-            "@@COLLECT@@": "\n".join(collection) or ":",
             "@@IS_TEST@@": "1" if test else "0",
             "@@READONLY@@": "1" if app_files else "0",
             "@@ASSEMBLY@@": _quote(assembly) if assembly else '"$assembly"',
             "@@WORKING_DIRECTORY@@": _quote(ctx.attr.test_working_directory if test else ""),
             "@@SETUP@@": "\n".join(setup),
-            "@@CORE_ROOT@@": 'export CORE_ROOT="$native_host_root"' if host.launch_mode == "corerun" else "",
+            "@@CORE_ROOT@@": 'export CORE_ROOT="$host_root"' if host.launch_mode == "corerun" else "",
             "@@OUTPUTS@@": "\n".join(outputs),
             "@@HOST_ENV@@": host_environment,
             "@@EXPECTED@@": str(ctx.attr.expected_exit_code if test else 0),
@@ -291,8 +286,7 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
         runner = _runfile(ctx, sdk.dotnet).rsplit("/", 1)[0] + "/sdk/" + sdk.sdk_version + "/vstest.console.dll"
         runner_files.append(sdk.sdk)
     host = _runtime_host(ctx)
-    use_windows_native = windows_tools(ctx)
-    host_inputs = resolve_host_inputs(host, allow_direct = not use_windows_native or use_windows_native.unified)
+    host_inputs = resolve_host_inputs(host)
     runtime_files = _runtime_files(runtime, split_inputs)
     launch_request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
     request_data = {
@@ -318,34 +312,10 @@ def create_test_protocol_launcher(ctx, tc, name, runtime, runtime_data, coverage
     }
     _write_launch_request(ctx, launch_request, request_data, split_inputs, runtime)
     data_files = [row.file for row in runtime_data] + ([ctx.file.test_settings] if ctx.file.test_settings else [])
-    if use_windows_native:
+    if windows_target(ctx):
         files = [host_inputs.input] + data_files
         transitive = depset(transitive = [host_inputs.files, runtime_files] + runner_files)
-        return windows_launcher(ctx, use_windows_native, launch_request, files, transitive, tool = "artifact_tools", outputs = runtime_files, environment = ctx.attr.env)
-    native_tools = target_native_tools(ctx)
-    if native_tools and native_tools.unified:
-        launcher = ctx.actions.declare_file(ctx.label.name)
-        script = """#!/usr/bin/env bash
-set -euo pipefail
-export RULES_MSBUILD_RUNFILES="$runfiles_context"
-resolve_runfile %s
-artifact_tools="$RULES_MSBUILD_RESOLVED_RUNFILE"
-resolve_runfile %s
-request="$RULES_MSBUILD_NATIVE_RUNFILE"
-exec "$artifact_tools" test-protocol "$request" "$@"
-""" % (
-            _quote(_runfile(ctx, native_tools.artifact_tools)),
-            _quote(_runfile(ctx, launch_request)),
-        )
-        write_shell_script(ctx, launcher, script)
-        info = shell_default_info(
-            ctx,
-            launcher,
-            outputs = runtime_files,
-            files = [native_tools.artifact_tools, launch_request, host_inputs.input] + data_files,
-            transitive_files = depset(transitive = [host_inputs.files, runtime_files] + runner_files),
-        )
-        return [RunEnvironmentInfo(environment = ctx.attr.env), info]
+        return windows_launcher(ctx, launch_request, files, transitive, outputs = runtime_files, environment = ctx.attr.env)
     target_sdk(ctx, tc, "Managed MTP/VSTest adapter")
     launcher_env = managed_launcher_env(ctx, tc)
     adapter_host = _adapter_host(ctx, host)
@@ -356,9 +326,9 @@ set -euo pipefail
 export RULES_MSBUILD_RUNFILES="$runfiles_context"
 %s
 resolve_runfile %s
-runner="$RULES_MSBUILD_NATIVE_RUNFILE"
+runner="$RULES_MSBUILD_RESOLVED_RUNFILE"
 resolve_runfile %s
-request="$RULES_MSBUILD_NATIVE_RUNFILE"
+request="$RULES_MSBUILD_RESOLVED_RUNFILE"
 %s
 exec "$dotnet" "$runner" test-protocol "$request" "$@"
 """ % (
@@ -367,9 +337,6 @@ exec "$dotnet" "$runner" test-protocol "$request" "$@"
             adapter_inputs.input,
             adapter_inputs.direct,
             adapter_host.entry_point,
-            root_var = "adapter_root",
-            native_root_var = "adapter_native_root",
-            exe_var = "dotnet",
         ),
         _quote(_runfile(ctx, tc.runner)),
         _quote(_runfile(ctx, launch_request)),

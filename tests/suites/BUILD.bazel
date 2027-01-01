@@ -7,7 +7,7 @@ load("//tests/tooling:bazel_tests.bzl", "tooling_tests")
 load(":contributor_tests.bzl", "contributor_tests")
 load(":graph_probes.bzl", "graph_probes")
 load(":managed.bzl", "direct_probe", "managed_tests")
-load(":repo_checks.bzl", "dotnet_tool_check", "native_tools_bundle", "release_bundle")
+load(":repo_checks.bzl", "dotnet_tool_check", "release_bundle")
 load(":toolchain_tests.bzl", "toolchain_tests")
 
 TOOLS = [
@@ -181,21 +181,6 @@ test_suite(
         ":unit_tests",
         ":worker_glibc_test",
     ],
-)
-
-native_tools_bundle(
-    name = "native_tools",
-    srcs = [
-        "//tools/ArtifactTools:sources",
-    ],
-    license_files = [
-        "//:LICENSE",
-        "//:THIRD_PARTY_NOTICES.md",
-    ],
-    projects = [
-        "//tools/ArtifactTools:ArtifactTools.csproj",
-    ],
-    tags = ["manual"],
 )
 
 filegroup(

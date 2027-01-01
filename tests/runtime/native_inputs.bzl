@@ -2,16 +2,13 @@
 
 # Copied into the qualification workspace, outside //msbuild/testing:internal.bzl visibility.
 # buildifier: disable=bzl-visibility
-load("@rules_msbuild//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "artifact_action")
+load("@rules_msbuild//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-
-_TOOLCHAIN = "@rules_msbuild//msbuild:toolchain_type"
 
 def _versions(ctx):
     outputs = [ctx.actions.declare_file(ctx.label.name + "/" + name) for name in ["_version.h", "runtime_version.h", "_version.c"]]
     artifact_action(
         ctx,
-        mode = "managed",
         arguments = ["runtime-native-versions", ctx.file.properties.path, ctx.file.header.path, ctx.file.runtime_header.path, ctx.file.implementation.path, ctx.attr.commit] + [file.path for file in outputs],
         inputs = ctx.files.properties + ctx.files.header + ctx.files.runtime_header + ctx.files.implementation,
         outputs = outputs,
@@ -29,7 +26,7 @@ native_versions = rule(
         "implementation": attr.label(allow_single_file = True, mandatory = True),
         "commit": attr.string(mandatory = True),
     },
-    toolchains = [_TOOLCHAIN, NATIVE_TOOLS],
+    toolchains = ARTIFACT_TOOLCHAINS,
 )
 
 def native_inputs(name, commit):

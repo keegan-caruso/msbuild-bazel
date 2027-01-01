@@ -5,7 +5,7 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_runtime")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "controller_action", "controller_attrs", "controller_labels", "unified_artifact_tools")
+load("//msbuild/private:artifact_tools.bzl", "controller_action", "controller_attrs", "controller_labels")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
@@ -19,21 +19,10 @@ def _prepare(ctx):
     common_inputs = [ctx.file.source, ctx.file.signature, ctx.file.key, ctx.file.sdk, ctx.file.raw, ctx.file.script, ctx.file.pin]
     packages = ctx.attr.packages[DefaultInfo].files
 
-    # Released ArtifactTools versions predate the separate ASP.NET source archive.
-    native_tool = None if components else unified_artifact_tools(ctx)
+    controller = ctx.attr.controller[platform_common.ToolchainInfo]
+    tools = depset([controller.dotnet, controller.runner], transitive = [controller.runtime, controller.runner_support])
     arguments = ctx.actions.args()
-    arguments.add_all([ctx.file.key, ctx.file.signature], expand_directories = False)
-    if native_tool:
-        tools = [native_tool]
-        arguments.add(native_tool)
-        source_arg = "$4"
-        dispatch = 'tool="$3"; shift 3\n"$tool" prepare-sdk "$@"'
-    else:
-        controller = ctx.attr.controller[platform_common.ToolchainInfo]
-        tools = depset([controller.dotnet, controller.runner], transitive = [controller.runtime, controller.runner_support])
-        arguments.add_all([controller.dotnet, controller.runner], expand_directories = False)
-        source_arg = "$5"
-        dispatch = 'host="$3"; tool="$4"; shift 4\n"$host" "$tool" prepare-sdk "$@"'
+    arguments.add_all([ctx.file.key, ctx.file.signature, controller.dotnet, controller.runner], expand_directories = False)
     arguments.add_all([ctx.file.source, ctx.file.sdk, ctx.file.raw, ctx.file.script, ctx.file.pin, sources, bootstrap], expand_directories = False)
     if components:
         arguments.add("--split-sources")
@@ -49,10 +38,11 @@ def _prepare(ctx):
 export HOME=$(mktemp -d)
 trap 'rm -rf "$HOME"' EXIT
 gpg --batch --dearmor -o "$HOME/release.gpg" "$1"
-gpgv --keyring "$HOME/release.gpg" --status-fd 1 "$2" %s > "$HOME/signature"
+gpgv --keyring "$HOME/release.gpg" --status-fd 1 "$2" "$5" > "$HOME/signature"
 grep -F '[GNUPG:] VALIDSIG A30E1CAFB4BBD279FEC7E47CFDBF53C24DB4872E ' "$HOME/signature"
-%s
-""" % (source_arg, dispatch),
+host="$3"; tool="$4"; shift 4
+"$host" "$tool" prepare-sdk "$@"
+""",
         mnemonic = "SourceSdkPrepare",
         progress_message = "Verifying signed .NET source and preparing offline SDK bootstrap inputs",
         execution_requirements = {"block-network": "1"},
@@ -64,7 +54,7 @@ grep -F '[GNUPG:] VALIDSIG A30E1CAFB4BBD279FEC7E47CFDBF53C24DB4872E ' "$HOME/sig
 
 _prepare_sdk = rule(
     implementation = _prepare,
-    toolchains = [NATIVE_TOOLS, SHELL_TOOLCHAIN],
+    toolchains = [SHELL_TOOLCHAIN],
     attrs = controller_attrs() | {
         "components": attr.bool(),
         "source": attr.label(allow_single_file = True, mandatory = True),
@@ -112,7 +102,6 @@ def _archive(ctx):
 
 _sdk_archive = rule(
     implementation = _archive,
-    toolchains = [NATIVE_TOOLS],
     attrs = controller_attrs() | {"layout": attr.label(mandatory = True)},
 )
 
@@ -137,7 +126,6 @@ def _runtime_layout(ctx):
 
 source_runtime_layout = rule(
     implementation = _runtime_layout,
-    toolchains = [NATIVE_TOOLS],
     attrs = controller_attrs() | {
         "sdk": attr.label(providers = [MSBuildSdkLayoutInfo], mandatory = True),
         "revision": attr.string(mandatory = True),

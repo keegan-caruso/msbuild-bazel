@@ -76,20 +76,6 @@ managed_nuget.lock(
 )
 use_repo(managed_nuget, "managed_test_packages")
 
-released = use_extension("//msbuild:native_tools.bzl", "released_tools")
-use_repo(released, "msbuild_tools_linux_arm64", "msbuild_tools_linux_x64", "msbuild_tools_osx_arm64", "msbuild_tools_win_x64")
-
-register_toolchains(
-    "//msbuild:released_linux-arm64",
-    "//msbuild:released_linux-x64",
-    "//msbuild:released_osx-arm64",
-    "//msbuild:released_win-x64",
-    "//msbuild:released_target_linux-arm64",
-    "//msbuild:released_target_linux-x64",
-    "//msbuild:released_target_osx-arm64",
-    "//msbuild:released_target_win-x64",
-)
-
 desktop = use_extension("//tests/desktop:deps.bzl", "desktop_inputs", dev_dependency = True)
 use_repo(desktop, "desktop_sdk", "net_framework_48_ref_assemblies", "strawberry_perl", "windows_sdk_d3d_redist")
 

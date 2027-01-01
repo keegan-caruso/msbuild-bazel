@@ -30,47 +30,6 @@ def shell_env_exports(env):
     """
     return "export " + " ".join(["%s=%s" % (key, value) for key, value in sorted(env.items())])
 
-def windows_dotnet_shell_prelude(set_dotnet_root = False):
-    """Return shared Bash helpers for isolated Windows/POSIX dotnet execution.
-
-    Expects `rules_msbuild_platform`, `dotnet`, and `scratch` to be set.
-    Defines `native_path`, `native_scratch`, and `run_dotnet`.
-
-    Args:
-        set_dotnet_root: Also override DOTNET_ROOT, DOTNET_CLI_HOME, and HOME on Windows.
-
-    Returns:
-        A shell script fragment.
-    """
-    dotnet_root_exports = """export DOTNET_ROOT="$(native_path "$(dirname "$dotnet")")"
-            export DOTNET_CLI_HOME="$native_scratch" HOME="$native_scratch"
-            """ if set_dotnet_root else ""
-    return """native_path() {
-        if test "$1" = -; then echo -; return; fi
-        case "$rules_msbuild_platform" in
-            windows) cygpath -am "$1" ;;
-            *) printf '%s\\n' "$1" ;;
-        esac
-    }
-    case "$rules_msbuild_platform" in windows) export MSYS2_ARG_CONV_EXCL='*' ;; esac
-    native_scratch="$(native_path "$scratch")"
-    case "$rules_msbuild_platform" in
-        windows)
-            mkdir -p "$scratch/appdata" "$scratch/localappdata" "$scratch/programfiles" "$scratch/programfiles-x86"
-            __DOTNET_ROOT_EXPORTS__export USERPROFILE="$native_scratch" APPDATA="$native_scratch/appdata" LOCALAPPDATA="$native_scratch/localappdata"
-            export TEMP="$native_scratch" TMP="$native_scratch" SystemTemp="$native_scratch"
-            export NUGET_PACKAGES="$native_scratch/packages"
-            # NuGet constructs machine-wide settings even with an explicit config.
-            export PROGRAMFILES="$native_scratch/programfiles"
-            ;;
-    esac
-    run_dotnet() {
-        case "$rules_msbuild_platform" in
-            windows) env "PROGRAMFILES(X86)=$native_scratch/programfiles-x86" "$dotnet" "$@" ;;
-            *) "$dotnet" "$@" ;;
-        esac
-    }""".replace("__DOTNET_ROOT_EXPORTS__", dotnet_root_exports)
-
 def _restricted_ipc(_ctx):
     return [platform_common.ToolchainInfo(single_node = True)]
 

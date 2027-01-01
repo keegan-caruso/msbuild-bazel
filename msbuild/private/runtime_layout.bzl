@@ -1,7 +1,7 @@
 """Compose a shared framework from declared graph and native outputs."""
 
 load("//msbuild:graph.bzl", "MSBuildGraphInfo")
-load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
+load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load(":graph_artifacts.bzl", "runtime_layout_args", "workspace_selection_args")
 load(":layouts.bzl", "add_layout_input")
 load(":paths.bzl", "require_safe_relative_path")
@@ -146,8 +146,6 @@ def _runtime_layout(ctx):
         inputs = products + [graph.contract, request] + [file for file, _path in layout_entries],
         transitive = transitive,
         outputs = [output],
-        # Released layout helpers ignore receipts. The graph contract can be a generated file.
-        mode = "managed",
         mnemonic = "MSBuildRuntimeLayout",
     )
     identity = MSBuildProductInfo(

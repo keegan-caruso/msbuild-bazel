@@ -98,9 +98,9 @@ For ASP.NET Core, set `kind = "aspnetcore-standalone"` and register the runtime 
 
 ## Custom toolchains and cross-OS execution
 
-On Linux the released Native AOT helpers require a platform advertising glibc 2.34 or newer. The Debian platforms above declare this automatically. For local builds add `bazel_dep(name = "platforms_contrib", version = "1.0.0-alpha.0")` to your root `MODULE.bazel` and set `common --host_platform=@platforms_contrib//host:generic` in `.bazelrc` to detect host libc.
+Bazel builds `ArtifactTools.dll` from the rules source using the registered SDK. Actions use the execution platform’s SDK. Launchers use the target runtime.
 
-Bazel checks build tools against the execution platform and launchers against the target platform. Older or unspecified glibc and musl-only platforms use managed helpers where a compatible SDK is available. This fallback does not provide a musl SDK.
+When upgrading, remove the `--@rules_msbuild//msbuild:native_helpers` flag, any `native_tools_archive` or `msbuild_native_tools` declarations, and their toolchain registrations. Keep the .NET SDK registration.
 
 - **Custom SDKs:** Wrap a verified archive or Bazel-produced layout with `msbuild_sdk` and register `<name>_registered` and `<name>_runtime_registered`. Host-path SDK repositories are unsupported.
 - **Cross-OS builds:** Include both worker and target RIDs in `dotnet.sdk(platforms = ["linux-arm64", "osx-arm64"])`. The worker SDK runs actions; the target SDK supplies target launchers and `dotnet`.

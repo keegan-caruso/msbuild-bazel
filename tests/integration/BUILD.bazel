@@ -126,5 +126,9 @@ runfiles_library(
 launcher_fixtures(
     name = "launchers",
     testonly = True,
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
     visibility = ["//tests/suites:__pkg__"],
 )

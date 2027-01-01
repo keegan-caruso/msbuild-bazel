@@ -264,6 +264,7 @@ internal sealed partial class Scenario
         Reject(new(groups) { ["middle"] = [LeftProject] }, "Missing partition ownership");
         Reject(new() { ["outer"] = [AppProject, LeafProject], ["middle"] = [LeftProject, RightProject] }, "cycle in dependency graph");
         Reject(groups, "unexpected keyword argument", "entry_projects=[\"App/App.csproj\"]");
-        Reject(groups, "require Build", "target=\"Pack\"");
+        Reject(groups, "partitions require split_outputs", "target=\"Pack\"");
+        Reject(groups, "require Build", "target=\"Pack\", split_outputs=True");
     }
 }

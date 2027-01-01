@@ -243,7 +243,23 @@ internal sealed partial class Scenario
             platform(name="windows",constraint_values=["@platforms//os:windows","@platforms//cpu:x86_64"])
             inspect(name="inspect",host="@downloaded//:sdk_host")
             """);
-        var buildOut = Bazel("build", "//:inspect", "@downloaded//:dotnet", "--platforms=//:windows", "--lockfile_mode=update");
+        // Check the Windows-only archive facts before declaring a worker SDK.
+        Bazel("query", "@downloaded//:dotnet", "--lockfile_mode=update");
+        var lockText = Read(ModuleLock);
+        Contains(lockText, "sdk-v1");
+        Contains(lockText, "win-x64");
+        Check(!lockText.Contains("linux-arm64", StringComparison.Ordinal), "Unexpected linux-arm64 in win-x64 lockfile");
+
+        // The synthetic dotnet.exe is data. Build the staging tool with the
+        // pinned execution SDK even when the worker is also Windows x64.
+        var version = Json(Path.Combine(Rules, "global.json"))["sdk"]!["version"]!;
+        Append(ModuleFile, $$"""
+            dotnet.sdk(name="worker",version="{{version}}",platforms=["{{Rid}}"],register=False)
+            use_repo(dotnet,"worker")
+
+            """);
+        var buildOut = Bazel("build", "//:inspect", "@downloaded//:dotnet", "--platforms=//:windows",
+            $"--extra_toolchains=@worker//:sdk_{Rid.Replace('-', '_')}", "--lockfile_mode=update");
         Contains(buildOut, "Build completed successfully");
         var info = Json("bazel-bin/inspect.json");
         Check((string?)info["entry_point"] == "dotnet.exe", "Expected dotnet.exe entry point");
@@ -252,10 +268,6 @@ internal sealed partial class Scenario
         var tree = Path.Combine(execRoot, info["tree"]!.GetValue<string>());
         foreach (var (name, data) in sdkFiles)
             Check(File.ReadAllBytes(Path.Combine(tree, name)).SequenceEqual(data), $"Mismatched payload for {name}");
-        var lockText = Read(ModuleLock);
-        Contains(lockText, "sdk-v1");
-        Contains(lockText, "win-x64");
-        Check(!lockText.Contains("linux-arm64", StringComparison.Ordinal), "Unexpected linux-arm64 in win-x64 lockfile");
 
         // The SDK runner executes dotnet, while both runtime projections only stage target files.
         var projections = Bazel("query",

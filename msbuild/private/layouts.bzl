@@ -1,6 +1,6 @@
 """Artifact layouts, runtime hosts."""
 
-load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
+load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load(":graph_artifacts.bzl", "layout_param_args")
 load(":paths.bzl", "safe_relative_path")
 load(":product.bzl", "MSBuildProductInfo", "product", "product_attrs")

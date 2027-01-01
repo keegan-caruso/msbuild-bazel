@@ -1,7 +1,7 @@
 """Slow, explicit installer check for the System.Native edit experiment."""
 
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo")
-load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "controller_action", "controller_attrs")
+load("//msbuild/private:artifact_tools.bzl", "controller_action", "controller_attrs")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo")
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/source_native:worker.bzl", "worker_constraints")
@@ -87,7 +87,6 @@ _parity = rule(
         name: attr.label(providers = [MSBuildSdkLayoutInfo, OutputGroupInfo], mandatory = True)
         for name in ["diagnostic", "relinked", "reference"]
     },
-    toolchains = [NATIVE_TOOLS],
 )
 
 def system_native_parity(name, diagnostic, prepare, controller, pal_time, rid):

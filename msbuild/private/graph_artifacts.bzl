@@ -1,6 +1,6 @@
 """Declare configured Build products and compose selected layouts on demand."""
 
-load("//msbuild/private:native_tools.bzl", "artifact_action")
+load("//msbuild/private:artifact_tools.bzl", "artifact_action")
 
 def _safe(path):
     if not path or "\\" in path or any([part in ["", ".", ".."] for part in path.split("/")]):
@@ -436,9 +436,19 @@ def compose_artifacts(ctx, output, inputs, mnemonic):
       mnemonic: Bazel action mnemonic.
     """
     args, files = layout_args(ctx, inputs)
-    _compose(ctx, output, args, files, [], mnemonic)
+    compose_layout(ctx, output, args, files, [], mnemonic)
 
-def _compose(ctx, output, args, files, transitive, mnemonic):
+def compose_layout(ctx, output, args, files, transitive, mnemonic):
+    """Run a layout action with a preconfigured manifest.
+
+    Args:
+      ctx: Consumer rule context.
+      output: Declared layout tree.
+      args: Manifest arguments with deferred directory expansion.
+      files: Direct input files.
+      transitive: Transitive input depsets.
+      mnemonic: Bazel action mnemonic.
+    """
     request = ctx.actions.declare_file(ctx.label.name + ".composition.json")
     ctx.actions.write(request, json.encode({"output": output.path}))
     artifact_action(
@@ -473,7 +483,7 @@ def compose_workspace(ctx, output, artifacts):
         files.extend({index: True for _owner, _prefix, index in destinations}.keys())
         transitive.append(group.inputs)
         _add_runtime_copy_args(args, group.files, destinations)
-    _compose(ctx, output, args, files, transitive, "MSBuildGraphWorkspace")
+    compose_layout(ctx, output, args, files, transitive, "MSBuildGraphWorkspace")
 
 def compose_runtime(ctx, output, artifacts, selections, mnemonic):
     """Materialize complete runtime layouts with deferred candidate expansion.
@@ -486,4 +496,4 @@ def compose_runtime(ctx, output, artifacts, selections, mnemonic):
       mnemonic: Bazel action mnemonic.
     """
     args, files, transitive = runtime_layout_args(ctx, artifacts, selections)
-    _compose(ctx, output, args, files, transitive, mnemonic)
+    compose_layout(ctx, output, args, files, transitive, mnemonic)

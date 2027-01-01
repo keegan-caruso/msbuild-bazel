@@ -64,7 +64,7 @@ for test in qualify:GraphQualify sandbox_inputs:GraphSandboxInputs runfiles:Grap
 done
 
 check build "$dotnet" build tests/integration/Integration.csproj -c Release
-for name in tools native_tools protocols executable_smoke executable_launcher; do
+for name in tools native_tools protocols executable_smoke; do
     check "$name" "$dotnet" tests/integration/bin/Release/net11.0/Integration.dll \
         standalone "graph_$name" "${bazel[@]}"
 done
