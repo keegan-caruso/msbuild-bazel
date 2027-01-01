@@ -1,5 +1,7 @@
 # Check System.Native object builds
 
+For the runtime engine libraries, see [JIT and CoreCLR object builds](coreclr-objects.md).
+
 Use a fresh disposable [source SDK consumer](../../examples/source-sdk-app/README.md)
 with .NET 11.0.101 and its matching Debian 13 x64 or ARM64 execution platform.
 Run from the consumer root on that worker with `$repo` set to the rules
