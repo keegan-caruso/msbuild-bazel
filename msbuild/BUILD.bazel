@@ -30,6 +30,7 @@ exports_files([
     "nuget.bzl",
     "sdk.bzl",
     "toolchain.bzl",
+    "worker.bzl",
 ])
 
 filegroup(

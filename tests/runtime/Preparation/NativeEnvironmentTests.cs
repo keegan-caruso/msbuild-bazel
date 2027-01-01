@@ -3,7 +3,7 @@ internal static partial class Preparation
     // Exercise the actual worker declarations against disposable copies.
     static void TestNativeEnvironment()
     {
-        var manifest = Combine(Root, "containers/worker-manifest.json");
+        var manifest = Combine(Root, "msbuild/source_native/containers/worker-manifest.json");
         Require(Digest(manifest) == WorkerPin, "Debian image and action pin differ");
         var inventory = Read(manifest);
         Require((int?)inventory["version"] == 2, "Expected a rules_distroless v2 package lock");

@@ -9,13 +9,14 @@ command -v container >/dev/null || { echo 'Install Apple container first.' >&2; 
 bazelisk="${RULES_MSBUILD_BAZELISK:-bazelisk}"
 variant="${RULES_MSBUILD_CONTAINER_VARIANT:-full}"
 case "$variant" in
-    full) variant= ;;
-    managed|native) ;;
+    full) package=//msbuild/source_native/containers; variant= ;;
+    native) package=//msbuild/source_native/containers ;;
+    managed) package=//containers ;;
     *) echo 'RULES_MSBUILD_CONTAINER_VARIANT must be full, managed or native.' >&2; exit 2 ;;
 esac
 image_dir="$repo_root/.cache/apple-container/$arch${variant:+/$variant}"
 mkdir -p "$image_dir"
-target="//containers:apple_container_${variant:+${variant}_}dev_load"
+target="$package:apple_container_${variant:+${variant}_}dev_load"
 "$bazelisk" "$@" run "$target" "--platforms=//containers:linux_$arch" --jobs=2 2>&1 | tee "$image_dir/build.log"
 built="rules_msbuild-debian13-${variant:+$variant-}dev:$arch"
 tag="${RULES_MSBUILD_CONTAINER_TAG:-$built}"

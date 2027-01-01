@@ -194,6 +194,7 @@ filegroup(
         "//containers:starlark_sources",
         "//msbuild:integration_sources",
         "//msbuild/source_native:integration_sources",
+        "//msbuild/source_native/containers:starlark_sources",
         "//msbuild/source_runtime:integration_sources",
         "//msbuild/source_sdk:integration_sources",
         "//msbuild/testing:starlark_sources",

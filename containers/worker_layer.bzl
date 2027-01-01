@@ -39,80 +39,23 @@ _trim_layer = rule(
     },
 )
 
-def worker_packages(name = "packages"):
+def worker_packages(name, tiers, exclude = []):
     """Flatten and trim each disjoint set of locked Debian packages.
 
     Args:
         name: Suffix of the package tar target for each tier.
+        tiers: Ordered pairs of layer name and package roots.
+        exclude: Package input groups already present in the base image.
     """
-    previous = ["@debian_trixie//libarchive-tools:data"]
-    for tier, packages in [
-        ("managed", [
-            "@debian_trixie//base-files:data",
-            "@debian_trixie//libc-bin",
-            "@debian_trixie//libcom-err2:data",
-            "@debian_trixie//libgssapi-krb5-2:data",
-            "@debian_trixie//libicu76:data",
-            "@debian_trixie//libk5crypto3:data",
-            "@debian_trixie//libkeyutils1:data",
-            "@debian_trixie//libkrb5-3:data",
-            "@debian_trixie//libkrb5support0:data",
-            "@debian_trixie//libssl3t64:data",
-            "@debian_trixie//libstdc++6:data",
-            "@debian_trixie//libzstd1:data",
-            "@debian_trixie//tzdata:data",
-            "@debian_trixie//zlib1g:data",
-        ]),
-        ("test", [
-            "@debian_trixie//bash",
-            "@debian_trixie//coreutils",
-            "@debian_trixie//findutils",
-            "@debian_trixie//grep",
-            "@debian_trixie//sed",
-        ]),
-        ("archive", [
-            "@debian_trixie//libarchive-tools",
-        ]),
-        ("native", [
-            "@debian_trixie//binutils",
-            "@debian_trixie//cmake",
-            "@debian_trixie//diffutils",
-            "@debian_trixie//gzip",
-            "@debian_trixie//libc6-dev",
-            "@debian_trixie//libicu-dev",
-            "@debian_trixie//libkrb5-dev",
-            "@debian_trixie//liblttng-ust-dev",
-            "@debian_trixie//libnuma-dev",
-            "@debian_trixie//libssl-dev",
-            "@debian_trixie//libstdc++-14-dev",
-            "@debian_trixie//libunwind-dev",
-            "@debian_trixie//libxml2",
-            "@debian_trixie//ninja-build",
-            "@debian_trixie//pkgconf",
-            "@debian_trixie//python-is-python3",
-            "@debian_trixie//tar",
-            "@debian_trixie//xz-utils",
-            "@debian_trixie//zlib1g-dev",
-        ]),
-        ("source", [
-            "@debian_trixie//curl",
-            "@debian_trixie//git",
-            "@debian_trixie//gpg",
-            "@debian_trixie//gpgv",
-            "@debian_trixie//libbrotli-dev",
-            "@debian_trixie//pigz",
-        ]),
-        ("debug", [
-            "@debian_trixie//liblldb-22-dev",
-        ]),
-    ]:
+    previous = ["@debian_trixie//libarchive-tools:data"] + exclude
+    for tier, packages in tiers:
         layer = tier + "_" + name
         _layer_inputs(
             name = layer + "_inputs",
             srcs = packages,
             exclude = previous,
             tags = ["manual"],
-            visibility = ["//tests/analysis:__pkg__"],
+            visibility = ["//visibility:public"],
         )
         previous = previous + [":" + layer + "_inputs"]
         flatten(
@@ -124,5 +67,6 @@ def worker_packages(name = "packages"):
         _trim_layer(
             name = layer,
             src = ":" + layer + "_untrimmed",
+            visibility = ["//visibility:public"],
             tags = ["manual"],
         )

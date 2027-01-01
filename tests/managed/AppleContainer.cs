@@ -8,11 +8,11 @@ public sealed class ContainerCollection;
 public sealed class AppleContainer : ToolFixture
 {
     [Theory]
-    [InlineData(null, null, null, "apple_container_dev_load", "rules_msbuild-debian13-dev")]
-    [InlineData(null, "full", "local/runtime:arm64", "apple_container_dev_load", "rules_msbuild-debian13-dev")]
-    [InlineData(null, "managed", null, "apple_container_managed_dev_load", "rules_msbuild-debian13-managed-dev")]
-    [InlineData(null, "native", "local/native:arm64", "apple_container_native_dev_load", "rules_msbuild-debian13-native-dev")]
-    [InlineData("amd64", "native", null, "apple_container_native_dev_load", "rules_msbuild-debian13-native-dev")]
+    [InlineData(null, null, null, "//msbuild/source_native/containers:apple_container_dev_load", "rules_msbuild-debian13-dev")]
+    [InlineData(null, "full", "local/runtime:arm64", "//msbuild/source_native/containers:apple_container_dev_load", "rules_msbuild-debian13-dev")]
+    [InlineData(null, "managed", null, "//containers:apple_container_managed_dev_load", "rules_msbuild-debian13-managed-dev")]
+    [InlineData(null, "native", "local/native:arm64", "//msbuild/source_native/containers:apple_container_native_dev_load", "rules_msbuild-debian13-native-dev")]
+    [InlineData("amd64", "native", null, "//msbuild/source_native/containers:apple_container_native_dev_load", "rules_msbuild-debian13-native-dev")]
     public void ImportPinsTheLoadedImageDigest(string? arch, string? variant, string? tag, string target, string repository)
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Apple Container uses POSIX scripts");
@@ -21,7 +21,7 @@ public sealed class AppleContainer : ToolFixture
         Write("tools/bazelisk", """
             #!/bin/bash
             set -eu
-            test "$2" = "//containers:$TARGET"
+            test "$2" = "$TARGET"
             test "$3" = "--platforms=//containers:linux_${RULES_MSBUILD_CONTAINER_ARCH:-arm64}"
             test "$1" = run
             """);

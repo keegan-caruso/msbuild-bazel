@@ -36,7 +36,8 @@ def worker_layer_test(name, arch):
     """
     targets = {"separate": _data(["ca-certificates", "libarchive-tools"], arch)}
     for tier, packages in _PACKAGES.items():
-        targets[tier] = "//containers:%s_packages_inputs" % tier
+        package = "//containers" if tier in ["managed", "test", "archive"] else "//msbuild/source_native/containers"
+        targets[tier] = "%s:%s_packages_inputs" % (package, tier)
         targets[tier + "_expected"] = _data(packages, arch)
     analysis_test(
         name = name,

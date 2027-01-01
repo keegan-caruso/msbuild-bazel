@@ -5,7 +5,7 @@ shift
 files=()
 for file in "$@"; do
     case "$(basename "$file")" in
-        *.bzl|BUILD|BUILD.bazel|MODULE.bazel) files+=("$file") ;;
+        *.bzl|BUILD|BUILD.bazel|MODULE.bazel|*.MODULE.bazel) files+=("$file") ;;
     esac
 done
 if [[ ${#files[@]} -eq 0 ]]; then

@@ -32,7 +32,10 @@ constraint_value(
     for tier in WORKER_TIERS
 ]
 
-_FILES = ["debian-trixie.sha256"] + glob([
+_FILES = [
+    "debian-trixie.sha256",
+    "workers.MODULE.bazel",
+] + glob([
     "*.bzl",
     "*.sh",
 ])
