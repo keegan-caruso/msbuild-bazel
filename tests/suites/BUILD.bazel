@@ -2,6 +2,8 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@yq.bzl//yq:yq.bzl", "yq_test")
 load("//tests/suites:test_support.bzl", "managed_tool", "test_adapter")
+load("//tests/tooling:bazel_tests.bzl", "tooling_tests")
+load(":contributor_tests.bzl", "contributor_tests")
 load(":graph_probes.bzl", "graph_probes")
 load(":managed.bzl", "direct_probe", "managed_tests")
 load(":repo_checks.bzl", "dotnet_tool_check", "release_bundle")
@@ -14,6 +16,10 @@ TOOLS = [
 ]
 
 [test_adapter(name = tool) for tool in TOOLS]
+
+tooling_tests()
+
+contributor_tests()
 
 toolchain_tests(name = "toolchain_checks")
 
@@ -151,6 +157,25 @@ test_suite(
         "unit",
     ]
 ]
+
+test_suite(
+    name = "repo_checks",
+    tests = [
+        ":contributor_tests",
+        ":desktop_bazelisk_test",
+        ":dotnet_checks",
+        ":portable_tooling",
+        ":rbe_grants",
+        ":rbe_helper_package",
+        ":release_bundle_test",
+        ":shell_syntax",
+        ":starlark_lint",
+        ":toolchain_checks",
+        ":unit_bazelisk_test",
+        ":unit_tests",
+        "//infra/azure/rbe/helper:helper_test",
+    ],
+)
 
 filegroup(
     name = "release_sources",
