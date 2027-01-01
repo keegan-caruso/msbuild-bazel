@@ -31,6 +31,13 @@ Run from a fresh disposable copy of [examples/source-sdk-app](../../examples/sou
 
 Pass `--strip-runtime` to both phases of `qualify_runtime_views.py` to strip ELF execution inputs on the pinned Debian worker. The installer and native link products retain their debug information. Request `//native_probe:stripped --output_groups=sidecars` separately for external symbols and load the matching `.dbg` with LLDB's `target symbols add`. A relink can change the build ID even when only debug information changes.
 
+For remote runtime edits, add `--vary placement` or `--vary compression` to compare one factor at a time. Keep the SDK, toolchain, worker count and download policy fixed. Each case needs `worker-edit.json` alongside its logs.
+
+- `placement` describes the worker hosts relative to central storage. `compression` is `none` or `zstd` on the worker CAS connection.
+- `before` and `after` hold cumulative integer counters at the edit boundaries. Record worker proxy bytes on `50051-rx` and `50051-tx` separately from the scheduler, plus `worker_cpu_usec` and `server_cpu_usec`. Sum CPU across disposable workers.
+
+The report separates worker traffic from client network counters, Bazel input estimates and file sizes summed across executed spawns. Unique bytes count each file digest once per phase. Spawn times overlap.
+
 Key internal rules for custom probes:
 - `msbuild/source_native:{system_native,coreclr}.bzl` (`system_native_objects`, `coreclr_objects`) — per-TU native compilation.
 - `msbuild/source_sdk:reassembly.bzl` (`system_native_sdk`, `native_runtime_candidate`, `native_sdk_baseline`) — stages verified native edits for `system_native`, `jit`, `coreclr`, `fxr`, `policy`, `muxer`, or `host`.
