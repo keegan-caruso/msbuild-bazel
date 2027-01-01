@@ -16,9 +16,11 @@ internal static class Program
                 ["guest", .. var tail] => Relay.Guest(tail),
                 ["guard", .. var tail] => Guard.Run(tail),
                 ["remote", .. var tail] => Qualification.Remote(tail),
+                ["source-distribution", .. var tail] => SourceDistribution.Run(tail),
                 ["linux" or "cross-host", .. var tail] => Quick.Run(args[0] == "cross-host", tail),
                 ["self-test"] => SelfTest(),
-                _ => throw new ArgumentException("Expected serve, relay, guest, guard, linux, cross-host, remote or self-test"),
+                ["self-test", "source-distribution"] => SourceDistributionTest(),
+                _ => throw new ArgumentException("Expected serve, relay, guest, guard, linux, cross-host, remote, source-distribution or self-test"),
             };
         }
         catch (ArgumentException error)
@@ -86,8 +88,17 @@ internal static class Program
         CacheTests.Run(folder.FullName).GetAwaiter().GetResult();
         Quick.Test(folder.Subdirectory("quick"));
         Guard.Test(folder.Subdirectory("guard"));
+        SourceDistribution.Test(folder.Subdirectory("source-distribution"));
         if (!OperatingSystem.IsWindows()) Relay.Test(folder.Subdirectory("relay"));
         Console.WriteLine("PASS cache recovery controls");
+        return 0;
+    }
+
+    static int SourceDistributionTest()
+    {
+        using var folder = new TemporaryDirectory();
+        SourceDistribution.Test(folder.FullName);
+        Console.WriteLine("PASS source distribution lifecycle controls");
         return 0;
     }
 }
