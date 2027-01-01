@@ -16,18 +16,26 @@ install_node() {
     local package=tailscale_${version}_arm64
     test "$(uname -m)" = aarch64
     systemctl is-active --quiet nativelink@server
-    if [[ ! -x "$bin/tailscale" || ! -x "$bin/tailscaled" ]]; then
-        tmp=$(mktemp -d)
-        trap 'rm -rf "$tmp"' EXIT
+    local unit=/etc/systemd/system/rbe-tailscale.service action=start
+    install -d "$bin"
+    tmp=$(mktemp -d "$bin/install.XXXXXXXX")
+    trap 'rm -rf "$tmp"' EXIT
+    if [[ ! -x $bin/tailscale || ! -x $bin/tailscaled ]] ||
+        ! "$bin/tailscale" version | grep -Fx "$version" ||
+        ! "$bin/tailscaled" --version | grep -Fx "$version"; then
         curl -fsSL --retry 3 --max-time 90 "https://pkgs.tailscale.com/stable/$package.tgz" -o "$tmp/node.tgz"
         echo "$sha256  $tmp/node.tgz" | sha256sum --check
-        tar -xzf "$tmp/node.tgz" -C "$tmp" "$package/tailscale" "$package/tailscaled"
-        install -d "$bin"
-        install -m 0755 "$tmp/$package/"{tailscale,tailscaled} "$bin/"
+        tar --no-same-owner -xzf "$tmp/node.tgz" -C "$tmp" "$package/tailscale" "$package/tailscaled"
+        chmod 0755 "$tmp/$package/"{tailscale,tailscaled}
+        "$tmp/$package/tailscale" version | grep -Fx "$version"
+        "$tmp/$package/tailscaled" --version | grep -Fx "$version"
+        # Rename on the same filesystem so a running daemon can finish cleanly.
+        mv "$tmp/$package/tailscale" "$bin/tailscale"
+        mv "$tmp/$package/tailscaled" "$bin/tailscaled"
+        action=restart
     fi
-    "$bin/tailscale" version | grep -Fx "$version"
     # Keep the host routes, SSH daemon and any system Tailscale installation separate.
-    cat > /etc/systemd/system/rbe-tailscale.service <<'UNIT'
+    cat > "$tmp/service" <<'UNIT'
 [Unit]
 Description=Private NativeLink Tailscale node
 After=network-online.target
@@ -35,6 +43,11 @@ Wants=network-online.target
 
 [Service]
 DynamicUser=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+NoNewPrivileges=yes
 StateDirectory=rbe-tailscale
 StateDirectoryMode=0700
 RuntimeDirectory=rbe-tailscale
@@ -47,8 +60,13 @@ RestartSec=5
 [Install]
 WantedBy=multi-user.target
 UNIT
+    if ! cmp -s "$tmp/service" "$unit"; then
+        install -m 0644 "$tmp/service" "$unit"
+        action=restart
+    fi
     systemctl daemon-reload
-    systemctl enable --now "$service"
+    systemctl enable "$service"
+    systemctl "$action" "$service"
     for _ in {1..20}; do
         if [[ -S "$socket" ]]; then return; fi
         sleep 1
