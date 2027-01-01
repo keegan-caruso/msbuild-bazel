@@ -170,7 +170,9 @@ internal static class WinFormsProducts
             string reference = $"artifacts/obj/{owner}/Release/net11.0/ref/{name}.dll";
             Require(recipe.SourceReferences[name] == (File.Exists(Combine(graph, reference)) ? reference : null),
                 "Unexpected reference assembly selection: " + name);
-            var deps = Read<JsonObject>(Combine(graph, $"artifacts/bin/{owner}/Release/net11.0/{name}.deps.json"));
+            string file = Combine(graph, $"artifacts/bin/{owner}/Release/net11.0/{name}.deps.json");
+            Require(File.Exists(file), $"Missing {owner} dependency manifest. Build the producer with tests/desktop/Desktop.slnx.");
+            var deps = Read<JsonObject>(file);
             foreach (var target in deps["targets"]!.AsObject())
             foreach (var (_, item) in target.Value!.AsObject())
             {

@@ -171,6 +171,14 @@ internal static partial class Desktop
         Require(contract.References.Count == 22 && contract.Runtime.Count == 75, "Unexpected selection");
         TestFormsPack(root, request, contract);
 
+        foreach (var (name, owner) in Design)
+        {
+            string filePath = Combine(request.Workspace, $"artifacts/bin/{owner}/Release/net11.0/{name}.deps.json");
+            string content = File.ReadAllText(filePath);
+            File.Delete(filePath);
+            Reject(() => Select(request), $"Missing {owner} dependency manifest");
+            Put(filePath, content);
+        }
         string deps = Combine(request.Workspace, "artifacts/bin/System.Windows.Forms/Release/net11.0/System.Windows.Forms.deps.json");
         string original = File.ReadAllText(deps);
         foreach (string role in new[] { "native", "runtime", "runtimeTargets" })
