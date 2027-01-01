@@ -50,3 +50,62 @@ links and installer modes. Four products retain statically linked code from the
 original build — `singlefilehost`, `ilc`, `libaspnetcoretools.so` and
 `libdotnet-aot.so`. Keep that diagnostic layout out of compiler toolchains and
 distributions. Build the full VMR for an SDK or for changes outside this probe.
+
+### Paired native builds
+
+Use `native_runtime_candidate` from the same module to stage a native component
+with separate clean and edited Bazel targets. Both targets must publish the same
+output groups from matching builds for the selected RID. The clean product must
+match the pinned VMR installation byte for byte. The rule verifies ELF machine
+types and installer paths before exposing a runtime directory.
+
+| Component | Required native output groups | Reassembled roots |
+| --- | --- | --- |
+| `system_native` | `system_native`, `system_native_static` | shared, packs |
+| `jit` | `jit` | shared |
+| `coreclr` | `coreclr` | shared |
+| `fxr` | `fxr` | host |
+| `policy` | `policy` | shared |
+| `muxer` | `muxer` | dotnet |
+| `host` | `muxer`, `fxr`, `policy` | dotnet, host, shared |
+
+```starlark
+load("@rules_msbuild//msbuild/source_sdk:reassembly.bzl", "native_runtime_candidate")
+
+native_runtime_candidate(
+    name = "jit_runtime",
+    sdk = "@producer//:layout",
+    controller = "@producer//:controller",
+    rid = "linux-arm64",
+    component = "jit",
+    baseline = ":clean_native",
+    edit = ":edited_native",
+)
+```
+
+Use the complete VMR for edits spanning multiple components or requiring
+regenerated managed code, including ReadyToRun images.
+
+### Compare a System.Native edit against a clean rebuild
+
+The following manual check requires a component producer. Use the same
+`pal_time.c` edit as the runtime target. It builds the edited VMR twice.
+A staged build supplies the four statically linked consumers. An independent
+whole build supplies the reference installer. The comparison takes all other
+files from the diagnostic layout, checks every regular file, mode and link
+target, and emits a report only. A successful comparison applies to that edit
+and RID only. Run `bazelisk build :check_runtime_sdk --jobs=1` with a fresh
+output base and empty build caches when measuring independent rebuilds.
+
+```starlark
+load("@rules_msbuild//msbuild/source_sdk:native_parity.bzl", "system_native_parity")
+
+system_native_parity(
+    name = "check_runtime_sdk",
+    diagnostic = ":candidate_runtime_diagnostic",
+    prepare = "@producer//:prepare",
+    controller = "@producer//:controller",
+    pal_time = "pal_time.c",
+    rid = "linux-x64",
+)
+```

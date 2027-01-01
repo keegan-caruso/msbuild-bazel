@@ -9,6 +9,7 @@ exports_files([
     "packages.json",
     "producer.bzl",
     "reassembly.bzl",
+    "native_parity.bzl",
     "source_action.bzl",
     "pin-linux-11.json",
 ])
