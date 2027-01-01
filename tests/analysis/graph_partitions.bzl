@@ -128,6 +128,8 @@ def _deep_reference_inputs(env, targets):
 def _packaging_partitions(env, targets, target):
     env.expect.that_str(targets.lib[MSBuildGraphInfo].target).equals("Build")
     env.expect.that_str(targets.app[MSBuildGraphInfo].target).equals(target)
+    _sandbox_inputs_flag(env, targets.lib, True)
+    _sandbox_inputs_flag(env, targets.app, False)
     graph = targets.graph[MSBuildGraphInfo]
     env.expect.that_str(graph.target).equals(target)
     expected = ["App.csproj|net10.0"]
@@ -436,10 +438,12 @@ def partitions_tests(name, common):
             target_roots = {target: ["App.csproj"]},
             publish_outputs = {"App.csproj|net10.0": ["app/publish", "App.dll", "Exe"]},
             automatic_partitions = {"dependency": ["Library.csproj"], "root": ["App.csproj"]},
-            **auto,
+            automatic_sandbox_inputs = True,
+            **dict(auto, source_root = "", runner = ":osx_runner"),
         )
         analysis_test(
             name = name + "_" + prefix,
+            config_settings = {str(Label("//msbuild:sandbox_inputs")): True},
             targets = {"contracts": ":" + prefix + "__contracts", "graph": ":" + prefix, "lib": ":" + prefix + "__dependency", "app": ":" + prefix + "__root"},
             impl = lambda env, targets, target = target: _packaging_partitions(env, targets, target),
         )
