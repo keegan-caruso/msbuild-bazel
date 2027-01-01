@@ -231,7 +231,7 @@ public sealed class NativePlanTests : ToolFixture
         var root = At("stage");
         var replacement = FileAt("edit.cpp", "replacement");
         var archive = FileAt("header.pch.tar");
-        string[] includes = ["-I@VMR@/debug/debug-pal/../../pal/inc", "-I@VMR@/missing", "-isystem", "@VMR@/system-missing", "-isystem@VMR@/joined-system"];
+        string[] includes = ["-I@VMR@/debug/debug-pal/../../pal/inc", "-I@VMR@/missing", "-I", "@VMR@/separate", "-isystem", "@VMR@/system-missing", "-isystem@VMR@/joined-system"];
         string[] pchFlags = !pch ? [] : direct ? ["-include-pch", "@VMR@/obj/header.pch"] : ["-Xclang", "-include-pch", "-Xclang", "@VMR@/obj/header.pch"];
         NativePlan.Write(At("plan"), new("obj", "@VMR@/obj/unit.o",
             ["clang++", .. includes, .. pchFlags, "-MD", "-MT", "@VMR@/obj/unit.o", "-MF", "@VMR@/obj/unit.d", "-o", "@VMR@/obj/unit.o", "-c", "@VMR@/unit.cpp"], "unit.cpp", "/configure"));
@@ -239,7 +239,11 @@ public sealed class NativePlanTests : ToolFixture
         {
             if (args[0] == "tar") { Assert.Equal(["tar", "--no-same-owner", "-xf", archive, "-C", root], args); return ""; }
             Assert.Equal("replacement", File.ReadAllText(Path.Combine(root, "unit.cpp")));
-            foreach (var path in new[] { "debug/debug-pal", "pal/inc", "missing", "system-missing", "joined-system" }) Assert.True(Directory.Exists(Path.Combine(root, path)), path);
+            foreach (var path in new[] { "debug/debug-pal", "pal/inc", "missing", "separate", "system-missing", "joined-system" }) Assert.True(Directory.Exists(Path.Combine(root, path)), path);
+            Assert.Contains("-I" + root + "/missing", args);
+            Assert.Contains(root + "/separate", args);
+            Assert.Contains(root + "/system-missing", args);
+            Assert.Contains("-isystem" + root + "/joined-system", args);
             if (pch) Assert.Contains("/configure/obj/header.pch", args);
             Assert.DoesNotContain("-fno-validate-pch", args);
             foreach (var flag in new[] { "-MD", "-MT", "-MF" }) Assert.DoesNotContain(flag, args);

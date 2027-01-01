@@ -275,6 +275,8 @@ internal sealed class CoreClrPlan(NativePlan plan)
                 plan.Execute(["tar", "--no-same-owner", "-xf", inputs[1], "-C", root], cwd);
             }
 
+            NativePlan.StageIncludes(data.Args, args, root);
+
             if (data.VirtualRoot != null)
             {
                 var overlay = Path.Combine(root, "headers.json");
@@ -318,7 +320,6 @@ internal sealed class CoreClrPlan(NativePlan plan)
                 }
                 args = [.. rewritten, "-ivfsoverlay", overlay, $"-ffile-prefix-map={root}=/_/vmr", $"-fdebug-prefix-map={root}=/_/vmr"];
             }
-            NativePlan.IncludeDirectories(data.Args, root);
             NativePlan.Stage(inputs[0], source);
         }
         else if (mode == "link")

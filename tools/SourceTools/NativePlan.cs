@@ -209,31 +209,38 @@ internal sealed class NativePlan(Func<string[], string, string>? execute = null)
         }
     }
 
-    internal static void IncludeDirectories(string[] args, string root)
+    internal static void StageIncludes(string[] configured, string[] args, string root)
     {
-        for (var i = 0; i < args.Length; i++)
+        for (var i = 0; i < configured.Length; i++)
         {
             string? path = null;
-            if (args[i] is "-I" or "-isystem")
+            var prefix = "";
+            if (configured[i] is "-I" or "-isystem")
             {
-                if (++i < args.Length)
+                if (++i < configured.Length)
                 {
-                    path = args[i];
+                    path = configured[i];
                 }
             }
-            else if (args[i].StartsWith("-I", StringComparison.Ordinal))
+            else if (configured[i].StartsWith("-I", StringComparison.Ordinal))
             {
-                path = args[i][2..];
+                prefix = "-I";
+                path = configured[i][2..];
             }
-            else if (args[i].StartsWith("-isystem", StringComparison.Ordinal))
+            else if (configured[i].StartsWith("-isystem", StringComparison.Ordinal))
             {
-                path = args[i][8..];
+                prefix = "-isystem";
+                path = configured[i][8..];
             }
 
             if (path == null || !path.StartsWith(Root + "/", StringComparison.Ordinal))
             {
                 continue;
             }
+
+            // Include search paths use the staged tree. PCH and Unity filenames
+            // retain the original VFS view, without missing-directory warnings.
+            args[i] = prefix + path.Replace(Root, root, StringComparison.Ordinal);
             // Create parents before normalizing '..': Clang traverses each original component.
             var current = root;
             Directory.CreateDirectory(current);
