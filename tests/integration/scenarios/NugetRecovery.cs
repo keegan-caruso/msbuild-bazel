@@ -146,6 +146,7 @@ internal sealed partial class Scenario
         Replace("MODULE.bazel", "nuget.lock(", "nuget.lock(extract={\"json_assets\":\"Newtonsoft.Json/" + archive["version"] + "\"},");
         Replace("MODULE.bazel", "use_repo(nuget, \"nuget\")", "use_repo(nuget, \"nuget\", \"json_assets\")");
         Append(BuildFile, """
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
             msbuild_sync(name="sync", projects=["Web/Web.csproj","Tests/Tests.csproj"], mappings="mappings.json", package_lock="@nuget//:packages")
             """);
         var sync = Trace(Temp + "/sync-actions.json", ["run", "//:sync", .. CacheFlags()]);
