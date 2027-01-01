@@ -6,11 +6,23 @@ load("@rules_msbuild//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("@rules_msbuild//msbuild/source_native:native_action.bzl", "worker_action", "worker_attrs")
 load("@rules_msbuild//msbuild/source_native:worker.bzl", "worker_constraints")
 
-def _source_sdk(ctx):
+def declare_sdk_products(ctx):
+    """Declare the installer roots and mode manifest common to VMR layouts.
+
+    Args:
+        ctx: VMR SDK rule context.
+
+    Returns:
+        The top-level product list and its installer metadata file.
+    """
     root = ctx.label.name + "/"
     products = [ctx.actions.declare_file(root + file) for file in ["dotnet", "dnx", "LICENSE.txt", "ThirdPartyNotices.txt"]]
     products += [ctx.actions.declare_directory(root + directory) for directory in ["host", "shared", "sdk", "packs", "sdk-manifests", "templates", "library-packs", "metadata"]]
     modes = ctx.actions.declare_file(ctx.label.name + ".generated/sdk.modes")
+    return products, modes
+
+def _source_sdk(ctx):
+    products, modes = declare_sdk_products(ctx)
     outputs = products + [modes]
     previous = {}
     reports = []
@@ -67,7 +79,7 @@ def _source_sdk(ctx):
         "Building the SDK from VMR components" if previous else "Building the .NET SDK and runtime from source on the Debian worker",
         bootstrap = ctx.file.bootstrap,
         stage = assemble,
-        source_parts = [f for f in ctx.files.component_sources if f.basename == "windowsdesktop.tar"],
+        source_parts = [f for f in ctx.files.component_sources if not previous or f.basename == "windowsdesktop.tar"],
         previous = previous.values(),
     )
     groups.update(

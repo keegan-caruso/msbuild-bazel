@@ -14,7 +14,6 @@ def _edited_sources(ctx):
     if len(common) != 1 or len(components) != 5 or sorted(parts.keys()) != ["aspnetcore.tar", "compiler.tar", "fsharp.tar", "runtime.tar", "windowsdesktop.tar"]:
         fail("System.Native parity requires the component VMR producer")
     edited = ctx.actions.declare_file(ctx.label.name + "/runtime.tar")
-    whole = ctx.actions.declare_file(ctx.label.name + "/reference.tar")
     runtime = parts.pop("runtime.tar")
     ctx.actions.run_shell(
         toolchain = SHELL_TOOLCHAIN,
@@ -25,7 +24,8 @@ def _edited_sources(ctx):
 path=src/runtime/src/native/libs/System.Native/pal_time.c
 original=a65a37b6b5acd3a66a61c2b5c3bab34f31ed670f9fd7b854c48a0d60cc48b96d
 tar -xOf "$1" "$path" | sha256sum | grep "^$original "
-if [[ $(sha256sum < "$2") == "$original "* ]]; then
+edit=$(sha256sum < "$2")
+if [[ $edit == "$original "* ]]; then
     echo "Expected a pal_time.c edit for the independent comparison" >&2
     exit 1
 fi
@@ -33,31 +33,16 @@ cp --reflink=auto "$1" "$3"
 chmod u+w "$3"
 tar --delete -f "$3" "$path"
 tar --append -f "$3" --dereference --mtime=@315532800 --mode=0644 --owner=0 --group=0 --numeric-owner --transform="s,^.*,$path," -- "$2"
+test "$(tar -xOf "$3" "$path" | sha256sum)" = "$edit"
 """,
         mnemonic = "SourceSdkRuntimeEdit",
         execution_requirements = {"block-network": "1"},
     )
 
-    # The reference uses the full VMR build without any completed stages,
-    # prebuilt native libraries or package handoffs from the staged build.
-    ctx.actions.run_shell(
-        toolchain = SHELL_TOOLCHAIN,
-        inputs = common + [edited] + parts.values(),
-        outputs = [whole],
-        arguments = [common[0].path, whole.path, edited.path] + [f.path for f in parts.values()],
-        command = """set -euo pipefail
-cp --reflink=auto "$1" "$2"
-chmod u+w "$2"
-tar --concatenate -f "$2" "${@:3}"
-""",
-        mnemonic = "SourceSdkReferenceSources",
-        execution_requirements = {"block-network": "1"},
-    )
     return [OutputGroupInfo(
         common = groups.sources,
         bootstrap = groups.bootstrap,
         components = depset([edited] + parts.values()),
-        reference = depset([whole]),
     )]
 
 _sources = rule(
@@ -118,7 +103,7 @@ def system_native_parity(name, diagnostic, prepare, controller, pal_time, rid):
     worker = worker_constraints("source_build", rid)
     manual = {"tags": ["manual"], "visibility": ["//visibility:private"]}
     _sources(name = name + "_inputs", prepare = prepare, pal_time = pal_time, exec_compatible_with = worker, **manual)
-    for group in ["common", "bootstrap", "components", "reference"]:
+    for group in ["common", "bootstrap", "components"]:
         native.filegroup(name = name + "_" + group, srcs = [":" + name + "_inputs"], output_group = group, **manual)
     source_sdk(
         name = name + "_relinked",
@@ -129,10 +114,14 @@ def system_native_parity(name, diagnostic, prepare, controller, pal_time, rid):
         bootstrap = ":" + name + "_bootstrap",
         **manual,
     )
+
+    # Unpack all parts into a fresh VMR without a stage script or handoffs.
+    # Concatenating multiple tar archives can leave embedded end markers.
     source_sdk(
         name = name + "_fresh",
         rid = rid,
-        sources = ":" + name + "_reference",
+        sources = ":" + name + "_common",
+        component_sources = ":" + name + "_components",
         bootstrap = ":" + name + "_bootstrap",
         **manual,
     )

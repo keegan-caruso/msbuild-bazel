@@ -7,6 +7,70 @@ load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/source_native:native_action.bzl", "native_runtime")
 load("//msbuild/source_native:worker.bzl", "worker_constraints")
 load(":producer.bzl", "source_runtime_layout")
+load(":source_action.bzl", "declare_sdk_products")
+
+def _baseline(ctx):
+    sha = ctx.attr.sha256
+    if len(sha) != 64 or sha.strip("0123456789abcdef"):
+        fail("Expected lowercase SHA-256 of the VMR installer")
+    products, modes = declare_sdk_products(ctx)
+    dotnet = products[0]
+    ctx.actions.run_shell(
+        toolchain = SHELL_TOOLCHAIN,
+        inputs = [ctx.file.archive],
+        outputs = products + [modes],
+        arguments = [ctx.file.archive.path, sha, dotnet.dirname, modes.path, "debian.13-" + ctx.attr.rid.removeprefix("linux-")],
+        command = """set -euo pipefail
+actual=$(sha256sum < "$1")
+if [[ ${actual%% *} != "$2" ]]; then
+    echo "VMR installer checksum mismatch" >&2
+    exit 1
+fi
+mkdir -p "$3"
+tar --no-same-owner --same-permissions -xzf "$1" -C "$3"
+test -x "$3/dotnet"
+test -f "$3/sdk/11.0.101/MSBuild.dll"
+test -d "$3/packs/Microsoft.NETCore.App.Runtime.$5/11.0.1"
+test "$(head -n1 "$3/shared/Microsoft.NETCore.App/11.0.1/.version")" = d203efbcc95e6e682202de9bfe890a1bfd20a3f9
+(cd "$3" && LC_ALL=C find . -mindepth 1 -printf '%P\\t%m\\t%l\\t%y\\n' | LC_ALL=C sort) > "$4"
+""",
+        mnemonic = "SourceSdkNativeBaseline",
+        execution_requirements = {"block-network": "1"},
+    )
+    return [
+        DefaultInfo(files = depset(products)),
+        OutputGroupInfo(modes = depset([modes])),
+        sdk_layout_info(dotnet, products),
+    ]
+
+_baseline_rule = rule(
+    implementation = _baseline,
+    attrs = {
+        "archive": attr.label(allow_single_file = [".tar.gz"], mandatory = True),
+        "sha256": attr.string(mandatory = True),
+        "rid": attr.string(values = ["linux-arm64", "linux-x64"], mandatory = True),
+    },
+    toolchains = [SHELL_TOOLCHAIN],
+)
+
+def native_sdk_baseline(name, archive, sha256, rid, **kwargs):
+    """Recover a pinned source-built SDK for native edit qualification.
+
+    Args:
+        name: Baseline target for native_runtime_candidate.
+        archive: Declared .tar.gz file produced by the VMR SDK installer.
+        sha256: Pinned archive digest.
+        rid: Linux SDK runtime identifier.
+        **kwargs: Common rule attributes.
+    """
+    _baseline_rule(
+        name = name,
+        archive = archive,
+        sha256 = sha256,
+        rid = rid,
+        exec_compatible_with = worker_constraints("source_build", rid),
+        **kwargs,
+    )
 
 # Output group names match native_runtime. A runtime-pack symlink to a shared
 # object does not make the packs tree mutable unless it has real copies too.
