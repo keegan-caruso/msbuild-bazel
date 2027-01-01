@@ -6,6 +6,7 @@ load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/source_native:native_action.bzl", "native_runtime")
 load("//msbuild/source_native:worker.bzl", "worker_constraints")
+load(":producer.bzl", "source_runtime_layout")
 
 def _project(ctx):
     # Consume the signature-checked tar(s) in the same configuration as
@@ -106,10 +107,14 @@ def _reassemble(ctx):
         mnemonic = "SourceSdkNativeEdit",
         execution_requirements = {"block-network": "1"},
     )
+
+    # The inspected layout includes tools statically linked against the original
+    # library. Never expose its archive inputs or register it as a compiler.
+    runtime = sdk_layout_info(dotnet, products.values()).runtime
     return [
-        DefaultInfo(files = depset(products.values())),
-        OutputGroupInfo(dotnet = depset([dotnet]), modes = depset([modes])),
-        sdk_layout_info(dotnet, products.values()),
+        DefaultInfo(files = runtime),
+        OutputGroupInfo(diagnostic = depset(products.values() + [modes])),
+        sdk_layout_info(dotnet, runtime.to_list()),
     ]
 
 _system_native_sdk = rule(
@@ -124,16 +129,20 @@ _system_native_sdk = rule(
 )
 
 def system_native_sdk(name, sdk, prepare, controller, pal_time, rid, **kwargs):
-    """Build an experimental SDK for edits isolated to System.Native/pal_time.c.
+    """Stage an experimental framework-dependent runtime for a pal_time.c edit.
+
+    The private diagnostic layout leaves four statically linked products from
+    the original build (singlefilehost, ilc, libaspnetcoretools.so and
+    libdotnet-aot.so). Use the full VMR producer for an SDK or distribution.
 
     Args:
-        name: Candidate layout target.
+        name: Candidate runtime layout target.
         sdk: VMR layout target.
         prepare: Same VMR producer's prepare target.
         controller: Producer's independent bootstrap controller.
         pal_time: File replacing System.Native/pal_time.c in the candidate only.
         rid: Linux SDK runtime identifier.
-        **kwargs: Common attributes for the candidate layout.
+        **kwargs: Common attributes for the candidate runtime.
     """
     sources = name + "_sources"
     _project_sources(
@@ -158,12 +167,21 @@ def system_native_sdk(name, sdk, prepare, controller, pal_time, rid, **kwargs):
             tags = ["manual"],
         )
     _system_native_sdk(
-        name = name,
+        name = name + "_diagnostic",
         sdk = sdk,
         baseline = ":" + name + "_clean",
         edit = ":" + name + "_edit",
         controller = controller,
         rid = rid,
+        exec_compatible_with = SDK_PLATFORMS[rid],
+        tags = ["manual"],
+        visibility = ["//visibility:private"],
+    )
+    source_runtime_layout(
+        name = name,
+        sdk = ":" + name + "_diagnostic",
+        controller = controller,
+        revision = "d203efbcc95e6e682202de9bfe890a1bfd20a3f9",
         exec_compatible_with = SDK_PLATFORMS[rid],
         **kwargs,
     )

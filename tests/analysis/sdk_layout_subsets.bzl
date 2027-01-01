@@ -44,7 +44,7 @@ def _packs(ctx):
 _packs_rule = rule(implementation = _packs)
 
 def _vmr(ctx):
-    files = fixture_files(ctx, ["dotnet", "dnx"], ["sdk", "shared", "packs", "host"])
+    files = fixture_files(ctx, ["dotnet", "dnx", "LICENSE.txt", "ThirdPartyNotices.txt"], ["sdk", "shared", "packs", "host"])
     modes = ctx.actions.declare_file(ctx.label.name + ".modes")
     ctx.actions.write(modes, "")
     return [
@@ -74,17 +74,24 @@ def _native_edit(env, targets):
     for kind in ["clean", "edit"]:
         inputs = action(getattr(targets, kind), "RuntimeNative").inputs
         env.expect.that_collection([path for path in paths(inputs) if path.startswith(prefix)]).contains_exactly([prefix + "candidate_sources/" + kind + ".tar"])
-    target = targets.layout
+    target = targets.diagnostic
     base = action(target, "SourceSdkNativeBase")
     edit = action(target, "SourceSdkNativeEdit")
     clean = ["candidate_clean.generated/libSystem.Native.so", "candidate_clean.generated/libSystem.Native.a"]
     changed = ["candidate_edit.generated/libSystem.Native.so", "candidate_edit.generated/libSystem.Native.a"]
-    roots = ["vmr/" + path for path in ["dotnet", "dnx", "sdk", "host", "shared", "packs"]]
-    for step, files in [(base, roots + ["vmr.modes"] + clean), (edit, ["vmr/shared", "vmr/packs", "candidate.generated/sdk.modes"] + changed)]:
+    runtime = ["dotnet", "host", "shared", "LICENSE.txt", "ThirdPartyNotices.txt"]
+    roots = ["vmr/" + path for path in runtime + ["dnx", "sdk", "packs"]]
+    for step, files in [(base, roots + ["vmr.modes"] + clean), (edit, ["vmr/shared", "vmr/packs", "candidate_diagnostic.generated/sdk.modes"] + changed)]:
         inputs = [path.removeprefix(prefix) for path in paths(step.inputs) if path.startswith(prefix)]
         env.expect.that_collection(inputs).contains_exactly(files)
-    env.expect.that_collection(paths(edit.outputs)).contains_exactly([prefix + "candidate/shared", prefix + "candidate/packs"])
-    env.expect.that_collection(paths(target[MSBuildSdkLayoutInfo].runtime)).contains_exactly([prefix + "candidate/" + name for name in ["dotnet", "host", "shared"]])
+    root = prefix + "candidate_diagnostic/"
+    env.expect.that_collection(paths(edit.outputs)).contains_exactly([root + "shared", root + "packs"])
+    env.expect.that_bool(hasattr(target[OutputGroupInfo], "modes")).equals(False)
+    env.expect.that_collection(paths(target[DefaultInfo].files)).contains_exactly([root + name for name in runtime])
+    layout = action(targets.layout, "SourceRuntimeLayout")
+    env.expect.that_collection([path for path in paths(layout.inputs) if path.startswith(prefix)]).contains_exactly([root + name for name in runtime])
+    env.expect.that_collection(paths(targets.layout[DefaultInfo].files)).contains_exactly([prefix + "candidate"])
+    env.expect.that_bool(MSBuildSdkLayoutInfo in targets.layout).equals(False)
 
 def _subsets(env, targets, tree, replaced):
     base = "tests/analysis/sdk_subset_" + ("source" if tree else "downloaded") + "_input/"
@@ -205,6 +212,7 @@ def sdk_subset_tests(name):
         name = name + "_native_edit",
         targets = {
             "layout": ":sdk_native_candidate",
+            "diagnostic": ":sdk_native_candidate_diagnostic",
             "sources": ":sdk_native_candidate_sources",
             "clean": ":sdk_native_candidate_clean",
             "edit": ":sdk_native_candidate_edit",
