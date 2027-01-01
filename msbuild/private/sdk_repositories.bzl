@@ -15,7 +15,16 @@ def sdk_constraint_names(platform):
 def _sdk_archive(ctx):
     if not ctx.attr.integrity:
         fail("SDK archives require integrity")
-    ctx.download_and_extract(url = ctx.attr.urls, integrity = ctx.attr.integrity, output = "sdk", canonical_id = ctx.attr.integrity)
+
+    # Authenticated artifact stores can serve content-addressed URLs without
+    # a filename. The release metadata already selected a ZIP or tarball.
+    ctx.download_and_extract(
+        url = ctx.attr.urls,
+        integrity = ctx.attr.integrity,
+        type = "zip" if ctx.attr.platform.startswith("win-") else "tar.gz",
+        output = "sdk",
+        canonical_id = ctx.attr.integrity,
+    )
     dotnet = "dotnet.exe" if ctx.attr.platform.startswith("win-") else "dotnet"
     for path in [dotnet, "sdk/" + ctx.attr.version, "shared/Microsoft.NETCore.App/" + ctx.attr.runtime_version]:
         if not ctx.path("sdk/" + path).exists:
@@ -131,14 +140,18 @@ def _sdk_toolchain_hub(ctx):
     # dependency names its SDK before the root SDK alphabetically.
     for index, (name, platforms) in enumerate(ctx.attr.sdks.items()):
         prefix = "sdk_" + ("00000000" + str(index))[-8:] + "_"
+
+        # Direct SDK repositories expose both portable and native runtime toolchains.
+        direct = name in ctx.attr.direct
         for platform in platforms:
-            rows.extend(_registrations(name + "_" + platform.replace("-", "_"), platform, prefix))
+            repo = name if direct else name + "_" + platform.replace("-", "_")
+            rows.extend(_registrations(repo, platform, prefix, native_runtime = direct))
     ctx.file("BUILD.bazel", "\n".join(rows) + "\n")
     return ctx.repo_metadata(reproducible = True)
 
 sdk_toolchain_hub = repository_rule(
     implementation = _sdk_toolchain_hub,
-    attrs = {"sdks": attr.string_list_dict()},
+    attrs = {"sdks": attr.string_list_dict(), "direct": attr.string_list()},
 )
 
 def _sdk_toolchains(ctx):

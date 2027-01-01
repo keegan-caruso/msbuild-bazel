@@ -153,19 +153,30 @@ def _runtimes(ctx):
             if bool(sdk.version) == bool(sdk.global_json):
                 fail("Specify exactly one of sdk.version or sdk.global_json")
             updating = mod.is_root and sdk.name == update
-            version, metadata = _sdk_pin(ctx, sdk, policies, facts, updating)
+            if sdk.releases_json and sdk.metadata_urls:
+                fail("releases_json cannot be combined with metadata_urls")
             platforms = _platforms(sdk)
-            sdk_version(version)
             sdk_platforms(platforms)
-            locked = _selection(ctx, sdk, version, platforms, facts, "sdk", metadata)
+            if sdk.releases_json:
+                # A CI rebuild can replace an SDK without changing its version.
+                # Read the reviewed hashes directly, bypassing remote metadata facts.
+                if updating:
+                    fail("Update the pinned releases_json file instead")
+                metadata = ctx.read(sdk.releases_json)
+                version = sdk.version or select_sdk_version(metadata, global_json_sdk(ctx.read(sdk.global_json)))
+                locked = resolve_sdk(metadata, sdk_version(version), platforms)
+            else:
+                version, metadata = _sdk_pin(ctx, sdk, policies, facts, updating)
+                locked = _selection(ctx, sdk, sdk_version(version), platforms, facts, "sdk", metadata)
             repositories = {}
             for platform in platforms:
                 name = sdk.name + "_" + platform.replace("-", "_")
                 _reserve(names, name)
                 repositories[platform] = name
                 sdk_archive(name = name, version = version, runtime_version = locked["runtime"], platform = platform, **locked["platforms"][platform])
-            toolchains[sdk.name] = platforms
-            sdk_toolchains(name = sdk.name, repositories = repositories, update_name = sdk.name if mod.is_root else "", version = version, runtime_version = locked["runtime"])
+            if sdk.register:
+                toolchains[sdk.name] = platforms
+            sdk_toolchains(name = sdk.name, repositories = repositories, update_name = sdk.name if mod.is_root and not sdk.releases_json else "", version = version, runtime_version = locked["runtime"])
         for runtime in mod.tags.runtime:
             _reserve(names, runtime.name)
             platforms = _platforms(runtime)
@@ -205,6 +216,8 @@ _dotnet_sdk = tag_class(attrs = {
     "name": attr.string(default = "dotnet"),
     "version": attr.string(),
     "global_json": attr.label(),
+    "releases_json": attr.label(),
+    "register": attr.bool(default = True),
     "metadata_urls": attr.string_list(),
     "platforms": attr.string_list(default = ["auto"]),
 })
