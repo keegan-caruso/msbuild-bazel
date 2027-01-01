@@ -6,6 +6,7 @@ load("//msbuild/source_runtime:bootstrap.bzl", "bootstrap_product")
 load("//msbuild/source_runtime:native_product.bzl", "runtime_native_sources")
 load("//msbuild/source_runtime:packs.bzl", "runtime_pack_sdk")
 load("//msbuild/source_sdk:producer.bzl", "source_runtime_layout")
+load("//msbuild/source_sdk:reassembly.bzl", "system_native_sdk")
 load("//msbuild/testing:internal.bzl", "MSBuildSdkLayoutInfo", "sdk_files", "sdk_layout_info")
 load(":helpers.bzl", "action", "expose_output_groups", "fixture_files", "paths", "platform_config")
 
@@ -41,6 +42,49 @@ def _packs(ctx):
     return [DefaultInfo(files = depset(files.values())), OutputGroupInfo(**{name: depset([file]) for name, file in files.items()})]
 
 _packs_rule = rule(implementation = _packs)
+
+def _vmr(ctx):
+    files = fixture_files(ctx, ["dotnet", "dnx"], ["sdk", "shared", "packs", "host"])
+    modes = ctx.actions.declare_file(ctx.label.name + ".modes")
+    ctx.actions.write(modes, "")
+    return [
+        DefaultInfo(files = depset(files.values())),
+        OutputGroupInfo(modes = depset([modes])),
+        sdk_layout_info(files["dotnet"], files.values()),
+    ]
+
+_vmr_rule = rule(implementation = _vmr)
+
+def _prepared(ctx):
+    files = fixture_files(ctx, ["sources.tar", "compiler.tar", "runtime.tar", "pal_time.c"])
+    return [OutputGroupInfo(
+        sources = depset([files["sources.tar"]]),
+        component_sources = depset([files["runtime.tar"], files["compiler.tar"]]),
+        pal_time = depset([files["pal_time.c"]]),
+    )]
+
+_prepared_rule = rule(implementation = _prepared)
+
+def _native_edit(env, targets):
+    prefix = "tests/analysis/sdk_native_"
+    source = action(targets.sources, "SourceSdkNativeSources")
+    overlay = action(targets.sources, "SourceSdkNativeOverlay")
+    env.expect.that_collection(paths(source.inputs)).contains_exactly([prefix + "prepare/sources.tar", prefix + "prepare/runtime.tar"])
+    env.expect.that_collection(paths(overlay.inputs)).contains_exactly([prefix + "candidate_sources/clean.tar", prefix + "prepare/pal_time.c"])
+    for kind in ["clean", "edit"]:
+        inputs = action(getattr(targets, kind), "RuntimeNative").inputs
+        env.expect.that_collection([path for path in paths(inputs) if path.startswith(prefix)]).contains_exactly([prefix + "candidate_sources/" + kind + ".tar"])
+    target = targets.layout
+    base = action(target, "SourceSdkNativeBase")
+    edit = action(target, "SourceSdkNativeEdit")
+    clean = ["candidate_clean.generated/libSystem.Native.so", "candidate_clean.generated/libSystem.Native.a"]
+    changed = ["candidate_edit.generated/libSystem.Native.so", "candidate_edit.generated/libSystem.Native.a"]
+    roots = ["vmr/" + path for path in ["dotnet", "dnx", "sdk", "host", "shared", "packs"]]
+    for step, files in [(base, roots + ["vmr.modes"] + clean), (edit, ["vmr/shared", "vmr/packs", "candidate.generated/sdk.modes"] + changed)]:
+        inputs = [path.removeprefix(prefix) for path in paths(step.inputs) if path.startswith(prefix)]
+        env.expect.that_collection(inputs).contains_exactly(files)
+    env.expect.that_collection(paths(edit.outputs)).contains_exactly([prefix + "candidate/shared", prefix + "candidate/packs"])
+    env.expect.that_collection(paths(target[MSBuildSdkLayoutInfo].runtime)).contains_exactly([prefix + "candidate/" + name for name in ["dotnet", "host", "shared"]])
 
 def _subsets(env, targets, tree, replaced):
     base = "tests/analysis/sdk_subset_" + ("source" if tree else "downloaded") + "_input/"
@@ -145,6 +189,29 @@ def sdk_subset_tests(name):
     runtime_native_sources(name = "sdk_subset_native_sources", archive = "dotnet", revision = "rev", version = "11.0.1", tags = ["manual"])
     analysis_test(name = name + "_runtime_layout", target = ":sdk_subset_runtime_layout", config_settings = settings, impl = _runtime_layout)
     analysis_test(name = name + "_native_sources", target = ":sdk_subset_native_sources", config_settings = settings, impl = _native_sources)
+    _vmr_rule(name = "sdk_native_vmr", tags = ["manual"])
+    _prepared_rule(name = "sdk_native_prepare", tags = ["manual"])
+    expose_output_groups("sdk_native_prepare", ["pal_time"])
+    system_native_sdk(
+        name = "sdk_native_candidate",
+        sdk = ":sdk_native_vmr",
+        prepare = ":sdk_native_prepare",
+        pal_time = ":sdk_native_prepare_pal_time",
+        controller = ":fake_sdk",
+        rid = "linux-arm64",
+        tags = ["manual"],
+    )
+    analysis_test(
+        name = name + "_native_edit",
+        targets = {
+            "layout": ":sdk_native_candidate",
+            "sources": ":sdk_native_candidate_sources",
+            "clean": ":sdk_native_candidate_clean",
+            "edit": ":sdk_native_candidate_edit",
+        },
+        config_settings = platform_config(":sdk_subset_linux", "//msbuild/source_native:native_runtime_platform"),
+        impl = _native_edit,
+    )
     native.platform(name = "sdk_subset_linux_x64", constraint_values = ["@platforms//os:linux", "@platforms//cpu:x86_64"])
     for suffix, rid in [("", "linux-arm64"), ("_x64", "linux-x64")]:
         platform = ":sdk_subset_linux" + suffix
