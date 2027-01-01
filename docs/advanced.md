@@ -25,6 +25,45 @@ dotnet.sdk(version = "11.0.101", platforms = ["linux-x64"], source = True, compo
 
 Set `runtime = "standalone"` on `dotnet.sdk` to pair either a downloaded or component-built compiler with standalone CoreCLR 11.0.1 packs. See [examples/source-sdk-app](../examples/source-sdk-app/README.md) and [examples/runtime-packs](../examples/runtime-packs/README.md).
 
+### Testing and distributing an SDK candidate
+
+Keep the ordinary SDK pinned while testing a source build. In `MODULE.bazel`, register the matching worker as above and declare both SDKs. Export `releases.json` from the root BUILD file. For the first build, omit `releases_json` to use the Microsoft release until your CI artifact is available.
+
+```starlark
+dotnet.sdk(version = "11.0.101", platforms = ["linux-x64"], releases_json = "//:releases.json")
+dotnet.sdk(
+    name = "candidate",
+    version = "11.0.101",
+    platforms = ["linux-x64"],
+    register = False,
+    source = True,
+    components = True,
+    split_fsharp = True,
+)
+use_repo(dotnet, "candidate")
+```
+
+The producer always bootstraps with its own checksum-pinned Microsoft SDK. Build one stage and its dependencies with `@candidate//:component_runtime`, `@candidate//:component_compiler` or, with `split_fsharp = True`, `@candidate//:component_fsharp`. The compiler test runs the assembled C# compiler against a syntax error and reports its assembly hash.
+
+Set `CANDIDATE_BASE` to a separate absolute Bazel output directory. Use it for all candidate commands to preserve the ordinary graph's local action cache.
+
+```sh
+bazelisk --output_base="$CANDIDATE_BASE" build @candidate//:component_compiler
+bazelisk --output_base="$CANDIDATE_BASE" build @candidate//:layout
+bazelisk --output_base="$CANDIDATE_BASE" test @candidate//:compiler_test --test_output=all
+bazelisk --output_base="$CANDIDATE_BASE" test //:tests --extra_toolchains=@candidate//:sdk_registered
+```
+
+The last command selects the candidate compiler for the whole invocation and keeps the registered runtime. Run ordinary targets separately without the override.
+
+To stage a complete SDK for CI publication, supply an immutable HTTPS directory per build and RID and a new local directory.
+
+```sh
+bazelisk --output_base="$CANDIDATE_BASE" run @candidate//:distribution -- "$ARTIFACT_BASE_URL" "$OUTPUT_DIR"
+```
+
+Upload the staged tarball and `releases.json` using your CI credentials. Keep credentials out of the URL. Review the published manifest and commit it in the consumer. Bazel verifies the archive against its SHA-512 hash, including when a new build keeps the same SDK version.
+
 ### Standalone CoreCLR and ASP.NET Core runtimes
 
 ```starlark
