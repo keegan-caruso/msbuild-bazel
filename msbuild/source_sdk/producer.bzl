@@ -15,7 +15,7 @@ load(":source_action.bzl", "source_sdk")
 def _prepare(ctx):
     sources = ctx.actions.declare_file(ctx.label.name + "/sources.tar")
     bootstrap = ctx.actions.declare_file(ctx.label.name + "/bootstrap.tar")
-    components = [ctx.actions.declare_file(ctx.label.name + "/" + name + ".tar") for name in ["runtime", "compiler", "fsharp", "aspnetcore"]] if ctx.attr.components else []
+    components = [ctx.actions.declare_file(ctx.label.name + "/" + name + ".tar") for name in ["runtime", "compiler", "fsharp", "aspnetcore", "windowsdesktop"]] if ctx.attr.components else []
     common_inputs = [ctx.file.source, ctx.file.signature, ctx.file.key, ctx.file.sdk, ctx.file.raw, ctx.file.script, ctx.file.pin]
     packages = ctx.attr.packages[DefaultInfo].files
 
