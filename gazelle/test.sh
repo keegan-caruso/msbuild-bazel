@@ -25,6 +25,7 @@ local_path_override(module_name = "rules_msbuild_gazelle", path = "$root/gazelle
 
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
 dotnet.sdk(version = "11.0.101")
+use_repo(dotnet, "dotnet")
 EOF
 
 cat > BUILD.bazel <<'EOF'
@@ -135,7 +136,7 @@ run run //:gazelle -- --mode=diff
 run build //:skip
 
 # Start with the original runner and put the library below a shared props file.
-mv per-project.in BUILD.bazel
+cp per-project.in BUILD.bazel
 mkdir -p src eng/props
 echo '<Project />' >eng/props/Common.props
 echo 'exports_files(srcs = ["props/Common.props"], visibility = ["//:__subpackages__"])' >eng/BUILD.bazel
@@ -233,6 +234,59 @@ cp BUILD.bazel before
 if run run //:gazelle >diagnostic.log 2>&1; then exit 1; fi
 grep -Fq 'crosses package' diagnostic.log
 cmp before BUILD.bazel
+
+# Reuse the SDK's pinned FSharp.Core archive and the language fixtures.
+sed 's/"msbuild_nuget_package")/"msbuild_nuget_package", "msbuild_package_lock")/' per-project.in >BUILD.bazel
+cat >>BUILD.bazel <<'EOF'
+# gazelle:msbuild_entry Tests/Tests.csproj
+# gazelle:msbuild_package_lock //:packages
+EOF
+sed -e '1d' -e '/^msbuild_sync(/,$d' -e 's|@dotnet//:layout|@dotnet//:files|' -e '/^msbuild_package_lock(/a\
+    visibility = ["//:__subpackages__"],
+' "$root/tests/fixtures/fsharp/BUILD.bazel.in" >>BUILD.bazel
+cp -R "$root/tests/fixtures/fsharp/Library" FSharp
+mkdir Basic
+sed 's|net10.0</TargetFramework>|net11.0</TargetFramework><AssemblyName>BasicLibrary</AssemblyName>|' \
+    "$root/tests/integration/fixtures/visual_basic/Library/Library.vbproj" >Basic/Library.vbproj
+cp "$root"/tests/integration/fixtures/visual_basic/Library/*.vb Basic/
+cat >Tests/Tests.csproj <<'EOF'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net11.0;net11.0-windows</TargetFrameworks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <Compile Include="Program.cs" />
+    <ProjectReference Include="../FSharp/Library.fsproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0-windows'">
+    <Compile Include="Other.cs" />
+    <ProjectReference Include="../Basic/Library.vbproj" />
+  </ItemGroup>
+</Project>
+EOF
+echo 'System.Console.WriteLine(Arithmetic.increment(41));' >Tests/Program.cs
+echo 'System.Console.WriteLine(Fixture.Library.Value());' >Tests/Other.cs
+run run //:gazelle
+grep -Fq 'frameworks = [' Tests/BUILD.bazel
+grep -Fq '"//Basic:library"' Tests/BUILD.bazel
+grep -Fq '"//FSharp:library"' Tests/BUILD.bazel
+grep -Fq '"Other.cs"' Tests/BUILD.bazel
+grep -Fq 'assembly_name = "BasicLibrary"' Basic/BUILD.bazel
+grep -Fq '"Arithmetic.fsi"' FSharp/BUILD.bazel
+run run //:gazelle -- --mode=diff
+run build //FSharp:library //Basic:library
+run test //Tests:tests --test_output=errors
+grep -x 42 bazel-testlogs/Tests/tests/test.log
+
+# The first framework controls the default launcher even after regeneration.
+sed 's/net11.0;net11.0-windows/net11.0-windows;net11.0/' Tests/Tests.csproj >changed
+mv changed Tests/Tests.csproj
+run run //:gazelle
+run run //:gazelle -- --mode=diff
+run test //Tests:tests --test_output=errors
+grep -x 1 bazel-testlogs/Tests/tests/test.log
 
 # Leave a failed workspace intact for diagnosis.
 "$bazelisk" clean --expunge

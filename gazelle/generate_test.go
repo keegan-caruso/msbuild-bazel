@@ -318,6 +318,104 @@ func TestProjectPackages(t *testing.T) {
 	}
 }
 
+func TestManagedProjectPackages(t *testing.T) {
+	r := report{Directories: map[string][]project{
+		"Lib": {{Path: "Lib/Core.fsproj", TargetFramework: "net11.0", OwnedSources: []string{"Lib/Core.fsi", "Lib/Core.fs"}, HasPackages: true, RequiresFullSync: true}},
+		"App": {{Path: "App/Host.vbproj", TargetFrameworks: "net11.0", OutputType: "Exe", OwnedSources: []string{"App/Main.vb"},
+			OutputPaths: map[string]string{"net11.0": "App/bin/Release/net11.0"}, ProjectReferences: []string{"Lib/Core.fsproj"}}},
+		"Tests": {{Path: "Tests/Tests.csproj", TestProtocol: "executable", OutputType: "Exe", TargetFrameworks: "net11.0;net10.0",
+			OutputPaths:  map[string]string{"net11.0": "Tests/bin/Release/net11.0", "net10.0": "Tests/bin/Release/net10.0"},
+			OwnedSources: []string{"Tests/Program.cs", "Tests/Conditional.cs"}, ProjectReferences: []string{"App/Host.vbproj"}}},
+	}}
+	w, err := planRules(r, options{perProject: true, entry: "Tests/Tests.csproj"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		dir, name, kind, framework string
+		frameworks, srcs, deps     []string
+	}{
+		{"Lib", "core", "msbuild_library", "net11.0", nil, []string{"Core.fsi", "Core.fs"}, nil},
+		{"App", "host", "msbuild_binary", "", []string{"net11.0"}, []string{"Main.vb"}, []string{"//Lib:core"}},
+		{"Tests", "tests", "msbuild_test", "", []string{"net11.0", "net10.0"}, []string{"Program.cs", "Conditional.cs"}, []string{"//App:host"}},
+	} {
+		result, err := w.emit(tc.dir, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := find(t, result, tc.name, tc.kind)
+		if !slices.Equal(out.AttrStrings("srcs"), tc.srcs) || !slices.Equal(out.AttrStrings("deps"), tc.deps) ||
+			!slices.Equal(out.AttrStrings("frameworks"), tc.frameworks) || out.AttrString("framework") != tc.framework {
+			t.Errorf("incorrect project inputs or frameworks for %s", tc.name)
+		}
+		c := find(t, result, tc.name+"_contract", "msbuild_contract")
+		if c.AttrString("package_lock") != "@nuget//:packages" || !c.AttrBool("full_sync") {
+			t.Errorf("missing transitive lock or full sync on %s", tc.name)
+		}
+	}
+}
+
+func TestMultiTargetOutputValidation(t *testing.T) {
+	p := project{Path: "Lib.csproj", TargetFrameworks: "net10.0;net11.0", OutputPaths: map[string]string{"net10.0": "bin/Release/net10.0"}}
+	r := report{Directories: map[string][]project{"": {p}}}
+	for _, tc := range []struct {
+		options         options
+		output, message string
+	}{
+		{options{}, "bin/Release/net11.0", "per_project"},
+		{options{whole: true}, "bin/Release/net11.0", "per_project"},
+		{options{perProject: true}, "", "missing inspected output"},
+		{options{perProject: true}, "custom/net11.0", "custom output path"},
+	} {
+		p.OutputPaths["net11.0"] = tc.output
+		if w, err := planRules(r, tc.options); w != nil || err == nil || !strings.Contains(err.Error(), tc.message) {
+			t.Errorf("expected %q, got %v", tc.message, err)
+		}
+	}
+}
+
+func TestUpdateFrameworkOrder(t *testing.T) {
+	f, err := rule.LoadData("BUILD.bazel", "", []byte(marker+"\n"+`msbuild_test(
+    name = "tests",
+    frameworks = ["net10.0", "net11.0"],
+)`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := rule.NewRule("msbuild_test", "tests")
+	want := []string{"net11.0", "net10.0"}
+	next.SetAttr("frameworks", want)
+	if _, err := reconcile([]*rule.Rule{next}, f, true); err != nil || !slices.Equal(f.Rules[0].AttrStrings("frameworks"), want) {
+		t.Fatalf("updated framework order: %v, %v", f.Rules[0].AttrStrings("frameworks"), err)
+	}
+}
+
+func TestProtectedFrameworkSettings(t *testing.T) {
+	for _, tc := range []struct {
+		attr         string
+		multi, valid bool
+	}{
+		{`framework = "net10.0"`, true, true},
+		{`framework = "net9.0"`, true, false},
+		{`output_path = "custom"`, true, false},
+		{`frameworks = ["net10.0", "net11.0"]`, false, false},
+	} {
+		f, err := rule.LoadData("BUILD.bazel", "", []byte(marker+"\nmsbuild_test(\n    name = \"tests\",\n    "+tc.attr+",  # keep\n)"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := rule.NewRule("msbuild_test", "tests")
+		if tc.multi {
+			next.SetAttr("frameworks", []string{"net11.0", "net10.0"})
+		} else {
+			next.SetAttr("framework", "net11.0")
+		}
+		if _, err := reconcile([]*rule.Rule{next}, f, true); (err == nil) != tc.valid {
+			t.Errorf("unexpected result for %s: %v", tc.attr, err)
+		}
+	}
+}
+
 func TestPackageBoundaries(t *testing.T) {
 	r := report{Directories: map[string][]project{"src": {
 		{Path: "src/A/Core.csproj", TargetFramework: "net11.0", OwnedSources: []string{"src/A/sub/One.cs"}, SharedSources: []string{"src/Directory.Build.props", "global.json"}},
