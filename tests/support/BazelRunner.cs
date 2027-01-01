@@ -77,10 +77,19 @@ internal abstract class BazelRunner
         return new(code, stdout, stderr);
     }
 
+    protected int RunLogged(ProcessStartInfo start, string log)
+    {
+        if (simulate == null) return StreamLog(start, log, check: false);
+        var result = simulate(start);
+        File.WriteAllText(log, result.Log);
+        return result.Status;
+    }
+
     internal static int StreamLog(ProcessStartInfo info, string? log, bool check = true, double? timeout = null)
     {
         info.RedirectStandardOutput = info.RedirectStandardError = true;
         using var file = log == null ? null : File.CreateText(log);
+        if (file != null) file.AutoFlush = true;
         using var process = Process.Start(info)!;
         async Task Drain()
         {
