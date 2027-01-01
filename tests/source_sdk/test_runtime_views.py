@@ -39,6 +39,12 @@ class RuntimeViewsTests(unittest.TestCase):
                 check_inputs(name, files)
 
     def test_remote_requires_actual_worker_execution(self):
+        args = SimpleNamespace(cache="grpc://cache", executor="grpc://worker", repository_cache=None,
+                               jobs=4, lockfile_mode="update")
+        flags = options(args, "edit")
+        self.assertTrue({"--jobs=4", "--lockfile_mode=update", "--spawn_strategy=remote",
+                         "--remote_executor=grpc://worker", "--noremote_local_fallback",
+                         "--noremote_accept_cached"} <= set(flags))
         rows = trace("clean", "remote")
         check_spawns(rows, "clean", remote=True)
         for runner in ["linux-sandbox", "local", "remote cache hit"]:
@@ -47,7 +53,8 @@ class RuntimeViewsTests(unittest.TestCase):
                 check_spawns(rows, "clean", remote=True)
 
     def test_recovery_is_read_only(self):
-        args = SimpleNamespace(cache="grpc://cache", executor=None, repository_cache=None)
+        args = SimpleNamespace(cache="grpc://cache", executor=None, repository_cache=None,
+                               jobs=2, lockfile_mode="off")
         flags = options(args, "recover")
         self.assertTrue({"--experimental_remote_require_cached", "--noremote_upload_local_results",
                          "--remote_executor=", "--disk_cache=", "--noremote_local_fallback"} <= set(flags))
