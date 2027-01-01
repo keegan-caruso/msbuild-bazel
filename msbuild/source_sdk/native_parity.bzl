@@ -112,7 +112,7 @@ def system_native_parity(name, diagnostic, prepare, controller, pal_time, rid):
         component_sources = ":" + name + "_components",
         stages = [Label(":runtime.sh"), Label(":compiler.sh")],
         bootstrap = ":" + name + "_bootstrap",
-        **manual
+        **manual,
     )
 
     # Unpack all parts into a fresh VMR without a stage script or handoffs.
@@ -123,7 +123,7 @@ def system_native_parity(name, diagnostic, prepare, controller, pal_time, rid):
         sources = ":" + name + "_common",
         component_sources = ":" + name + "_components",
         bootstrap = ":" + name + "_bootstrap",
-        **manual
+        **manual,
     )
     _parity(
         name = name,

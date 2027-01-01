@@ -189,7 +189,7 @@ def _views(name, layout, rid, native_libraries, framework_rule, library_rule, kw
                 "LD_LIBRARY_PATH": "",
             },
             target_compatible_with = constraints,
-            **kwargs
+            **kwargs,
         )
         sdk_runtime_toolchain(name = host + "_toolchain", runtime = ":" + host, **kwargs)
         native.toolchain(
@@ -197,7 +197,7 @@ def _views(name, layout, rid, native_libraries, framework_rule, library_rule, kw
             toolchain = ":" + host + "_toolchain",
             toolchain_type = RUNTIME_TOOLCHAIN,
             target_compatible_with = constraints,
-            **kwargs
+            **kwargs,
         )
     extension = ".so" if rid.startswith("linux-") else ".dylib"
     for library in native_libraries:

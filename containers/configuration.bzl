@@ -22,7 +22,7 @@ def configuration_tar(name, **kwargs):
         portable_mtime = False,
         stamp = 0,
         tags = ["manual"],
-        **kwargs
+        **kwargs,
     )
 
 def worker_configuration(name = "configuration"):

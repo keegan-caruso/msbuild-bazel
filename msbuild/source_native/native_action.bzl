@@ -115,5 +115,5 @@ def native_runtime(name, rid = "linux-arm64", **kwargs):
     _runtime(
         name = name,
         exec_compatible_with = worker_constraints("native_runtime", rid),
-        **kwargs
+        **kwargs,
     )

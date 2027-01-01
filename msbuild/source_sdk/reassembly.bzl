@@ -73,7 +73,7 @@ def native_sdk_baseline(name, archive, sha256, rid, **kwargs):
         sha256 = sha256,
         rid = rid,
         exec_compatible_with = worker_constraints("source_build", rid),
-        **kwargs
+        **kwargs,
     )
 
 # Output group names match native_runtime. The second list covers runtime roots.
@@ -378,5 +378,5 @@ def native_runtime_candidate(name, sdk, controller, rid, component, baseline, ed
         controller = controller,
         revision = VMR_REVISION,
         exec_compatible_with = SDK_PLATFORMS[rid],
-        **kwargs
+        **kwargs,
     )
