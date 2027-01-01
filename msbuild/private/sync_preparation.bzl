@@ -258,7 +258,10 @@ def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = No
     files = [tc.dotnet, payload] + [f for f in [prepared, manifest, mappings] if f]
     runner = runfile(ctx, payload) + "/ProjectSync.dll"
     tools = windows_tools(ctx)
-    if tools:
+
+    # The separate BuildLauncher in native-v0.1.1 predates Init and Update.
+    # Check the target launcher even when a unified helper runs on the worker.
+    if tools and (tools.unified or not ctx.attr.command):
         request = ctx.actions.declare_file(ctx.label.name + ".launch.json")
         request_data = {
             "mode": mode,

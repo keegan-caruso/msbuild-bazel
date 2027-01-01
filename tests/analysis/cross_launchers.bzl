@@ -59,6 +59,10 @@ def _launchers(env, targets, windows, native_helper):
         else:
             env.expect.that_collection(runfiles).contains("tests/analysis/Runner.dll")
 
+def _legacy_windows_init(env, target):
+    env.expect.that_collection(action(target, "MSBuildShellLauncher").argv).contains("bash_bin_path=C:/Program Files/Git/bin/bash.exe")
+    env.expect.that_collection(runfile_paths(target)).contains("tests/analysis/target-sdk/dotnet.exe")
+
 def cross_launcher_tests(name):
     """Analyze SDK-backed launchers with a Linux ARM64 execution platform.
 
@@ -95,6 +99,16 @@ def cross_launcher_tests(name):
         sdk = dict(dotnet = host, runtime_identifier = rid)
         msbuild_sdk(name = prefix, files = [host, "target-sdk/sdk/11.0.101/vstest.console.dll"], sdk_version = "11.0.101", runtime_version = "11.0.1", **sdk)
         toolchains = [":" + prefix + "_runtime_registered", ":" + name + "_unified_linux_arm64", ":" + name + "_maker_toolchain"]
+        if rid == "win-x64":
+            # A unified worker cannot add Init support to a legacy target launcher.
+            legacy = toolchains + [":" + name + "_legacy_win_x64_target", ":" + name + "_toolchain"]
+            analysis_test(
+                name = prefix + "_legacy_init_test",
+                target = targets["sync"],
+                config_settings = platform_config(":" + prefix + "_platform", ":" + name + "_unix_arm64", legacy, False),
+                impl = _legacy_windows_init,
+            )
+            tests.append(prefix + "_legacy_init_test")
         if native_helper:
             msbuild_native_tools(name = prefix + "_helper", runtime_identifier = rid, artifact_tools = ":launcher-template.txt")
             toolchains.append(":" + prefix + "_helper_target")
