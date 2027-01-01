@@ -86,8 +86,14 @@ sh_test(
     name = "rbe_grants",
     size = "small",
     srcs = ["rbe_grants_test.sh"],
-    args = ["$(rootpath //:infra/azure/rbe/tailscale-vm.sh)"],
-    data = ["//:infra/azure/rbe/tailscale-vm.sh"],
+    args = [
+        "$(rootpath //:infra/azure/rbe/tailscale-vm.sh)",
+        "$(rootpath //infra/azure/rbe/helper:rbe_helper)",
+    ],
+    data = [
+        "//:infra/azure/rbe/tailscale-vm.sh",
+        "//infra/azure/rbe/helper:rbe_helper",
+    ],
 )
 
 sh_test(
@@ -174,6 +180,7 @@ test_suite(
         ":dotnet_checks",
         ":portable_tooling",
         ":rbe_grants",
+        ":rbe_helper_package",
         ":release_bundle_test",
         ":shell_syntax",
         ":source_sdk_host",
@@ -182,6 +189,7 @@ test_suite(
         ":unit_bazelisk_test",
         ":unit_tests",
         ":worker_glibc_test",
+        "//infra/azure/rbe/helper:helper_test",
     ],
 )
 
@@ -321,3 +329,18 @@ direct_probe(
         "transfer",
     ]
 ]
+
+sh_test(
+    name = "rbe_helper_package",
+    size = "small",
+    srcs = ["rbe_helper_package_test.sh"],
+    args = [
+        "$(rootpath //:infra/azure/rbe/tailscale.sh)",
+        "$(rootpath //infra/azure/rbe/helper:rbe_helper)",
+    ],
+    data = [
+        "//:infra/azure/rbe/tailscale.sh",
+        "//:infra/azure/rbe/tailscale-vm.sh",
+        "//infra/azure/rbe/helper:rbe_helper",
+    ],
+)

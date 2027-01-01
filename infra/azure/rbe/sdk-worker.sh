@@ -5,6 +5,8 @@ dir=$(cd "$(dirname "$0")" && pwd)
 image=${1:?Expected a Debian source-build image}
 binary=${2:?Expected an absolute path to NativeLink 1.9.0}
 links=${3:?Expected a directory of forwarded Unix sockets}
+helper=${4:?Expected an absolute path to the static Linux rbe-helper for the image architecture}
+[[ $helper == /* && -x $helper ]]
 [[ -x $binary && -S $links/50051 && -S $links/50061 ]]
 lock=$(cat "$dir/../../../msbuild/debian-trixie.sha256")
 [[ $lock =~ ^[0-9a-f]{64}$ ]]
@@ -34,8 +36,14 @@ jq --arg lock "$lock" --arg arch "$arch" --arg name "sdk-$(hostname)" '
 chmod 644 "$config"
 docker run --name rules-msbuild-sdk --rm --init --user=1000:1000 --network=none --cap-drop=ALL --security-opt=no-new-privileges \
     -v "$links:/links:ro" -v "$binary:/nativelink:ro" -v "$config:/worker.json:ro" \
-    -v "$dir/forward.py:/forward.py:ro" "$id" /bin/bash -ec '
+    -v "$helper:/rbe-helper:ro" "$id" /bin/bash -ec '
         echo "$1  /etc/rules-msbuild-toolchain.json" | sha256sum -c -
-        python3 /forward.py &
+        /rbe-helper proxy /links &
+        proxy=$!
+        if ! /rbe-helper ready; then
+            kill "$proxy" 2>/dev/null || true
+            exit 1
+        fi
+        kill -0 "$proxy"
         exec /nativelink /worker.json
     ' worker "$lock"

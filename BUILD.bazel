@@ -37,8 +37,17 @@ exports_files(
         ".github/workflows/desktop.yml",
         ".github/workflows/unit.yml",
         "infra/azure/rbe/tailscale-vm.sh",
+        "infra/azure/rbe/tailscale.sh",
     ],
     visibility = ["//tests/suites:__pkg__"],
+)
+
+exports_files(
+    [
+        "infra/azure/rbe/sdk-worker.sh",
+        "infra/azure/rbe/smoke.json",
+    ],
+    visibility = ["//infra/azure/rbe/helper:__pkg__"],
 )
 
 # Declared sources for independent integration consumers; no checkout access.

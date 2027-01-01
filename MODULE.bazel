@@ -229,3 +229,9 @@ local_repository(
 # msbuild_workspace declares fixed target names in the repository root.
 workspace_entries = use_extension("//tests/analysis:workspace_entries.bzl", "workspace_entries", dev_dependency = True)
 use_repo(workspace_entries, "workspace_proj", "workspace_sln", "workspace_slnx")
+
+# Operational RBE helper; no Go dependency is imposed on consumers.
+bazel_dep(name = "rules_go", version = "0.59.0", dev_dependency = True)
+
+go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk", dev_dependency = True)
+go_sdk.download(version = "1.25.0")
