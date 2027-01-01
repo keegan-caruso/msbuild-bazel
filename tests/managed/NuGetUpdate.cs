@@ -61,6 +61,24 @@ public sealed class NuGetUpdate : NuGetFixture
     }
 
     [Fact]
+    public void WindowsRestoreImportsBundledVersionsFromDeepSdkRoot()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var staging = new TemporaryFolder();
+        // Bazel's repository cache can put the bundled props beyond MAX_PATH.
+        // Link the contents so resolving the SDK root retains the long path.
+        string sdk = staging.At(new string('x', Math.Max(1, 209 - staging.Root.Length)));
+        Directory.CreateDirectory(sdk);
+        foreach (string dir in Directory.EnumerateDirectories(SDK))
+            Directory.CreateSymbolicLink(Path.Combine(sdk, Path.GetFileName(dir)), Path.GetFullPath(dir));
+        File.Copy(Dotnet, Path.Combine(sdk, "dotnet.exe"));
+        Write("NuGet.Config", EmptySources);
+        Write("App.csproj", """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>""");
+        ExpectSuccess([Runner, "nuget-update", Root, sdk, "App.csproj", "--sdk-version", SdkVersion]);
+        Assert.True(File.Exists(PathOf("packages.lock.json")));
+    }
+
+    [Fact]
     public void RestoreIgnoresWindowsMachineSettings()
     {
         if (!OperatingSystem.IsWindows())
