@@ -1,4 +1,4 @@
-"""Bazel-owned .NET warning/format checks, and release packaging."""
+"""Bazel-owned .NET warning/format checks and release packaging."""
 
 load("@rules_pkg//pkg:providers.bzl", "PackageFilesInfo")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
@@ -30,7 +30,6 @@ def _metadata(ctx, arguments, **kwargs):
         env = DOTNET_ISOLATED_ENV,
         **kwargs,
     )
-
 
 _TAR = dict(
     extension = "tar.gz",
@@ -107,21 +106,6 @@ _release_bundle = rule(
     },
 )
 
-def _bundle_test(name, bundle, command, args = [], data = [], tags = []):
-    sh_test(
-        name = name,
-        size = "small",
-        srcs = ["run_tool.sh"],
-        args = [
-            "$(rootpath @test_dotnet//:dotnet)",
-            "$(rootpath :release_metadata)/Release.dll",
-            command,
-            "$(rootpath :%s)" % bundle,
-        ] + args,
-        data = [":" + bundle, ":release_metadata", "@test_dotnet//:dotnet", "@test_dotnet//:files"] + data,
-        tags = tags,
-    )
-
 def release_bundle(name, srcs, module_file, metadata, presubmit, tags = []):
     """Package the public rules and registry entry for the current module.
 
@@ -162,12 +146,26 @@ def release_bundle(name, srcs, module_file, metadata, presubmit, tags = []):
     )
     _release_bundle(name = name, archives = [":" + name + "_source", ":" + name + "_registry"], tags = tags)
 
-    _bundle_test(
-        name + "_contents_test",
-        name,
-        "check-source",
-        args = [version, "$(rootpaths :%s_files)" % name],
-        data = [":" + name + "_files", ":" + name + "_registry_files"],
+    sh_test(
+        name = name + "_contents_test",
+        size = "small",
+        srcs = ["run_tool.sh"],
+        args = [
+            "$(rootpath @test_dotnet//:dotnet)",
+            "$(rootpath :release_metadata)/Release.dll",
+            "check-source",
+            "$(rootpath :%s)" % name,
+            version,
+            "$(rootpaths :%s_files)" % name,
+        ],
+        data = [
+            ":" + name,
+            ":" + name + "_files",
+            ":" + name + "_registry_files",
+            ":release_metadata",
+            "@test_dotnet//:dotnet",
+            "@test_dotnet//:files",
+        ],
     )
     yq_test(
         name = name + "_presubmit_test",

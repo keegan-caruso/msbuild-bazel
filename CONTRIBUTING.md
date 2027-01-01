@@ -43,3 +43,4 @@ For standalone Windows acceptance, set `RULES_MSBUILD_DOTNET_ROOT`, build Releas
 
 - **PRs:** Describe the problem, change, validation commands/results, and limits. For docs-only changes, check local links/anchors and `git diff --check`. Keep SDKs, packages, build outputs, and raw reports out of Git.
 - **Security:** Report vulnerabilities via [SECURITY.md](SECURITY.md).
+- **Source releases:** Update `MODULE.bazel`, `.bcr/metadata.json`, and `.bcr/smoke`, then verify with `bazelisk test //tests/suites:release_bundle_test` and `bazelisk build //tests/suites:release_bundle`.

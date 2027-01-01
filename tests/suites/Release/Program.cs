@@ -49,10 +49,3 @@ static string CopyArchive(string source, string destination)
     using var output = File.Open(destination, FileMode.CreateNew, FileAccess.Write);
     return FileDigests.CopyAndSha256Lower(input, output);
 }
-
-static void CopyFiles(string source, string destination)
-{
-    Directory.CreateDirectory(destination);
-    foreach (var path in Directory.EnumerateFiles(source))
-        File.Copy(path, Combine(destination, GetFileName(path)));
-}

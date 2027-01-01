@@ -13,22 +13,15 @@ internal static class BundleTests
     }
 
     // Match every archive member against its declared input without extracting links or paths.
-    private static void Verify(string archive, Dictionary<string, string> files, string? executable = null)
+    private static void Verify(string archive, Dictionary<string, string> files)
     {
         using var tar = new TarReader(new GZipStream(File.OpenRead(archive), CompressionMode.Decompress));
-        bool licenses = false;
         while (tar.GetNextEntry() is { } entry)
         {
             string name = entry.Name;
             Require(entry.Uid == 0 && entry.Gid == 0 && entry.ModificationTime == DateTimeOffset.UnixEpoch, name);
-            if (entry.EntryType == TarEntryType.Directory)
-            {
-                Require(executable != null && !licenses && name.TrimEnd('/') == "licenses" && (int)entry.Mode == 493, name);
-                licenses = true;
-                continue;
-            }
             Require(entry.EntryType is TarEntryType.RegularFile or TarEntryType.V7RegularFile, name);
-            Require((int)entry.Mode == (name == executable ? 493 : 420), name); // 0755 or 0644
+            Require((int)entry.Mode == 420, name); // 0644
             if (!files.Remove(name, out var path)) throw new InvalidDataException("Unexpected or duplicate member " + name);
             Require(Convert.ToHexStringLower(SHA256.HashData(entry.DataStream ?? Stream.Null)) == FileDigests.Sha256Lower(path), name);
         }
@@ -72,5 +65,4 @@ internal static class BundleTests
         Require(build.Contains("name = \"init\"") && !build.Contains("//tests/") && !build.Contains("examples/"), "BUILD.bazel");
         Require(!File.ReadAllText("tools/BUILD.bazel").Contains("DesktopGraphHost"), "tools/BUILD.bazel");
     }
-
 }

@@ -30,6 +30,8 @@ Registers an execution runtime host independently of the compiler SDK (pass as `
 | `platforms` | `["auto"]` | Target RIDs |
 | `metadata_urls` | `[]` | Optional mirrors for downloaded runtimes |
 
+### `nuget.lock`
+
 ```starlark
 nuget = use_extension("@rules_msbuild//msbuild:extensions.bzl", "nuget")
 nuget.lock(name = "nuget", lockfile = "//:nuget.lock.json", extract = {"my_assets": "Pkg/1.0.0"})
@@ -276,6 +278,7 @@ msbuild_graph_test(
 | `msbuild_package_lock` | Assemble a closed `MSBuildPackageLockInfo` from `msbuild_nuget_package` targets. |
 | `msbuild_tool` | Bind a `layout` + `entry_point` directly to an MSBuild `property_name` (`MSBuildBindingInfo`) for `bindings = [...]`. |
 | `msbuild_layout`, `msbuild_runtime`, `msbuild_runtime_layout` | Compose custom file/runtime layouts and declare execution hosts (`runtime_host`). |
+| `msbuild_sdk` | Wrap custom SDK layouts as Bazel toolchains. |
 
 ### Providers
 
