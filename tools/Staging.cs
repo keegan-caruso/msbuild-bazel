@@ -35,10 +35,11 @@ internal sealed class Scratch : IDisposable
 
     public void Dispose()
     {
+        // Never clear flags through a link.
+        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
         if (OperatingSystem.IsWindows())
         {
-            // Bazel may provide read-only files. Never clear flags through a link.
-            var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+            // Bazel may provide read-only files.
             foreach (var path in Directory.EnumerateFiles(Root, "*", options))
             {
                 var attributes = File.GetAttributes(path);
@@ -48,7 +49,24 @@ internal sealed class Scratch : IDisposable
                 }
             }
         }
-        Directory.Delete(Root, recursive: true);
+        try
+        {
+            Directory.Delete(Root, recursive: true);
+        }
+        catch (UnauthorizedAccessException) when (!OperatingSystem.IsWindows())
+        {
+            // POSIX unlink requires write access to the parent directory.
+            // Only retry on failure, leaving files (including hardlinks) alone.
+            foreach (var path in Directory.EnumerateDirectories(Root, "*", options).Prepend(Root))
+            {
+                var mode = File.GetUnixFileMode(path);
+                if ((mode & UnixFileMode.UserWrite) == 0)
+                {
+                    File.SetUnixFileMode(path, mode | UnixFileMode.UserWrite);
+                }
+            }
+            Directory.Delete(Root, recursive: true);
+        }
     }
 }
 
