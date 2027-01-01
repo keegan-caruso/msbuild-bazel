@@ -31,12 +31,12 @@ git -C "$src" config core.autocrlf false
 git -C "$src" remote add origin "https://github.com/dotnet/$framework.git"
 git -C "$src" fetch -q --depth 1 origin "$revision"
 git -C "$src" checkout -q --detach "$revision"
-module=desktop
+module=desktop sdk_name=dotnet
 for input; do
     name=${input%%=*}
     file=$(rlocation "${input#*=}")
     if [[ $name == Desktop.slnx ]]; then
-        module=winforms_live
+        module=winforms_live sdk_name=winforms_sdk
         solution=$(cygpath -am "$file")
     elif [[ $name == */* ]]; then
         dest="$src/.tools/native/bin/$name"
@@ -88,8 +88,8 @@ module(name = "$module")
 bazel_dep(name = "rules_msbuild", version = "0.0.0")
 local_path_override(module_name = "rules_msbuild", path = "$(cygpath -m "$BUILD_WORKSPACE_DIRECTORY")")
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
-dotnet.sdk(name = "dotnet", version = "$version", platforms = ["win-x64"])
-use_repo(dotnet, "dotnet")
+dotnet.sdk(name = "$sdk_name", version = "$version", platforms = ["win-x64"])
+use_repo(dotnet, dotnet = "$sdk_name")
 register_toolchains("@dotnet//:all")
 MODULE
     if [[ $framework == winforms ]]; then
