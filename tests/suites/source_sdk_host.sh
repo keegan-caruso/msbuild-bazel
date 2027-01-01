@@ -42,6 +42,41 @@ PROPS
     if grep -E 'git rev-parse|GitCommitConsoleOutput|GitInformationDebug|PackTag' "$props"; then exit 1; fi
 )
 
+# The two restores must import distinct NuGet files even in the same workspace.
+(
+    dotnet=$(realpath "$1")
+    cd "$TEST_TMPDIR"
+    source "$sdk_dir/build-native.sh"
+    export DOTNET_CLI_HOME="$PWD" DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+    core=src/fsharp/src/FSharp.Core
+    mkdir -p "$core/obj/Proto"
+    echo '<Project><PropertyGroup><BaseIntermediateOutputPath>obj/</BaseIntermediateOutputPath></PropertyGroup></Project>' > src/fsharp/src/Directory.Build.props
+    cat > "$core/Directory.Build.props" <<'PROPS'
+<Project>
+
+  <PropertyGroup>
+    <UseFSharpPackageVersion>true</UseFSharpPackageVersion>
+  </PropertyGroup>
+
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+</Project>
+PROPS
+    # macOS sha256sum -c requires a file argument for stdin.
+    if [[ $(uname -s) == Darwin ]]; then
+        sha256sum() { shasum -a 256 "$@"; }
+    fi
+    isolate_fsharp_restore
+    cd "$core"
+    echo '<Project Sdk="Microsoft.NET.Sdk" />' > FSharp.Core.fsproj
+    echo '<Project><PropertyGroup><RestoreOrigin>Release</RestoreOrigin></PropertyGroup></Project>' > obj/FSharp.Core.fsproj.nuget.g.props
+    echo '<Project><PropertyGroup><RestoreOrigin>Proto</RestoreOrigin></PropertyGroup></Project>' > obj/Proto/FSharp.Core.fsproj.nuget.g.props
+    for config in Proto Release; do
+        origin=$("$dotnet" msbuild FSharp.Core.fsproj -nologo -p:Configuration="$config" -getProperty:RestoreOrigin)
+        [[ $origin == "$config" ]] || { echo "FSharp.Core $config loaded $origin imports" >&2; exit 1; }
+    done
+)
+
 # Keep the assets backup, Windows command and execution policy intact.
 (
     cd "$TEST_TMPDIR"
