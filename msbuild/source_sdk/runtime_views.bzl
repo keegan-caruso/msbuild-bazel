@@ -6,6 +6,11 @@ load("//msbuild/private:sdk_bootstrap.bzl", "sdk_runtime_toolchain")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 
+NativeRuntimeInfo = provider(
+    "Native files available independently of the reassembled runtime tree.",
+    fields = {"libraries": "Runtime-relative path to declared library File."},
+)
+
 _CORE = "Microsoft.NETCore.App"
 _WEB = "Microsoft.AspNetCore.App"
 _VERSION = "11.0.1"
@@ -21,6 +26,8 @@ def _project(ctx):
         output = ctx.actions.declare_file(ctx.label.name + "/" + library)
         path = prefix + "/" + _VERSION + "/" + library
         member = getattr(layout, "static_files", {}).get(path)
+        if NativeRuntimeInfo in ctx.attr.layout:
+            member = ctx.attr.layout[NativeRuntimeInfo].libraries.get(path, member)
         if member:
             ctx.actions.symlink(output = output, target_file = member)
             return [DefaultInfo(files = depset([output]))]

@@ -10,6 +10,7 @@ load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/source_runtime:package.bzl", "runtime_package")
+load(":runtime_views.bzl", "NativeRuntimeInfo")
 load(":source_action.bzl", "source_sdk")
 
 def _prepare(ctx):
@@ -122,7 +123,10 @@ def _runtime_layout(ctx):
         mnemonic = "SourceRuntimeLayout",
         progress_message = "Staging the .NET and ASP.NET Core 11.0.1 runtimes",
     )
-    return [DefaultInfo(files = depset([root])), MSBuildLayoutInfo(directory = root)]
+    result = [DefaultInfo(files = depset([root])), MSBuildLayoutInfo(directory = root)]
+    if NativeRuntimeInfo in ctx.attr.sdk:
+        result.append(ctx.attr.sdk[NativeRuntimeInfo])
+    return result
 
 source_runtime_layout = rule(
     implementation = _runtime_layout,

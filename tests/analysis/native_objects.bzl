@@ -34,8 +34,11 @@ def _objects(env, targets, name):
         env.expect.that_collection([p for p in paths(stage.inputs) if p.startswith(root)]).contains_exactly([root + shared, root + static])
 
     runtime = paths(action(targets.runtime, "SourceRuntimeLayout").outputs)
-    for target, mnemonic in [(targets.core, "SourceRuntimeFramework"), (targets.library, "SourceRuntimeLibrary")]:
-        env.expect.that_collection(paths(action(target, mnemonic).inputs)).contains_exactly(runtime)
+    env.expect.that_collection(paths(action(targets.core, "SourceRuntimeFramework").inputs)).contains_exactly(runtime)
+    jit = action(targets.diagnostic, "SourceRuntimeJit")
+    env.expect.that_collection(paths(jit.inputs)).contains_exactly([f.short_path for f in targets.sdk[DefaultInfo].files.to_list() if f.basename == "shared"])
+    env.expect.that_collection(paths(action(targets.library, "Symlink").inputs)).contains_exactly([root + "edit/libSystem.Native.so"])
+    env.expect.that_collection(paths(action(targets.jit, "Symlink").inputs)).contains_exactly(paths(jit.outputs))
 
 def native_object_tests(name):
     """Use the same verified-source fixtures as the coarse native producer.
@@ -66,7 +69,7 @@ def native_object_tests(name):
             name = test,
             layout = ":" + test + "_runtime",
             rid = "linux-" + arch,
-            native_libraries = ["libSystem.Native.so"],
+            native_libraries = ["libSystem.Native.so", "libclrjit.so"],
             tags = ["manual"],
         )
         analysis_test(
@@ -78,6 +81,8 @@ def native_object_tests(name):
                 "diagnostic": ":" + test + "_runtime_diagnostic",
                 "runtime": ":" + test + "_runtime",
                 "core": ":" + test + "_core_layout",
+                "sdk": ":sdk_native" + suffix + "_vmr",
+                "jit": ":" + test + "_libclrjit.so",
                 "library": ":" + test + "_libSystem.Native.so",
             },
             config_settings = platform_config(":sdk_subset_linux" + suffix, "//msbuild/source_native:native_runtime" + suffix + "_platform"),
