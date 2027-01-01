@@ -1,7 +1,8 @@
 internal sealed partial class Qualification
 {
-    private static void CheckActions(string log) =>
-        ExecutionLogs.ExpectArtifactTools(log, ExecutionLogs.ExecutionLog(log, [], ["mnemonic", "commandArgs"]),
+    private static void CheckActions(params string[] logs) =>
+        ExecutionLogs.ExpectArtifactTools(string.Join(", ", logs),
+            logs.SelectMany(log => ExecutionLogs.ExecutionLog(log, [], ["mnemonic", "commandArgs"])),
             cold: true, remote: false);
 
     private void ArtifactTools(string directory)
@@ -29,7 +30,6 @@ internal sealed partial class Qualification
         }
         using var bazel = new BazelSession(this, workspace, ["--ignore_all_rc_files", "--output_base=" + outputBase], root, 900, environment);
         bazel.Invoke("build", "build", "//:app", "//:tests", "//:layout", "//:sync", "--execution_log_json_file=" + log, "--jobs=2");
-        CheckActions(log);
         Require(Digest(Combine(workspace, "bazel-bin/layout.layout/sdk.json")) == Digest(Combine(workspace, "global.json")), "Layout mismatch");
         bazel.Invoke("sync", "run", "//:sync");
         bazel.Invoke("check", "run", "//:sync", "--", "--check");
@@ -37,6 +37,7 @@ internal sealed partial class Qualification
         bazel.Invoke("run", "run", "//:app");
         if (windows)
         {
+            CheckActions(log);
             bazel.Invoke("quotes", "run", "//:app", "--", "both \" and ' quotes");
             bazel.Invoke("cached", "run", "//:cached");
             bazel.Invoke("cached-check", "run", "//:cached", "--", "--check");
@@ -51,7 +52,9 @@ internal sealed partial class Qualification
                 app_graph(name="split", split_outputs=True)
                 msbuild_graph_binary(name="split_app", graph=":split", project="App/App.csproj", native_runfiles=True)
                 """);
-            bazel.Invoke("split", "run", "//:split_app");
+            var splitLog = Combine(root, "split.json");
+            bazel.Invoke("split", "run", "//:split_app", "--execution_log_json_file=" + splitLog);
+            CheckActions(log, splitLog);
         }
     }
 }
