@@ -42,7 +42,6 @@ def sdk_targets(sdk_version, runtime_version, layout, managed_only = False, zstd
     stripped_runtime(
         name = "stripped_console_runtime",
         runtime = ":console_runtime",
-        controller = layout["controller"],
         exec_compatible_with = layout["exec_compatible_with"],
     )
     native.filegroup(name = "managed_layout", srcs = [":layout"], output_group = "managed")

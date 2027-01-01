@@ -34,7 +34,8 @@ def _check(env, targets, managed, zstd, labels):
     env.expect.that_collection(targets["layout"]["pack_names"]).contains_exactly(_PACKS)
     env.expect.that_collection(targets["layout"]["native_aot_packs"]).contains_exactly(_AOT)
     for name in ["layout", "stripped_console_runtime"] + (["full_layout"] if managed else []) + (["sdk_zstd", "layout_zstd"] if zstd else []):
-        text(name, "controller", "@producer//:controller")
+        if name != "stripped_console_runtime":
+            text(name, "controller", "@producer//:controller")
         env.expect.that_collection(targets[name]["exec_compatible_with"]).contains_exactly([labels["@platforms//os:linux"], labels["@platforms//cpu:aarch64"]])
     for name, layout, dotnet in [("produced", ":full_layout" if managed else ":layout", ":full_dotnet" if managed else ":dotnet"), ("produced_managed", ":managed_layout", ":dotnet")]:
         env.expect.that_collection(targets[name + "_files"]["srcs"]).contains_exactly([layout])

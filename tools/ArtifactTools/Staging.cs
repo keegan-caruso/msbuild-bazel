@@ -125,9 +125,8 @@ internal static class Staging
     }
 
     // Follow sandbox links into declared trees, but never publish links back to inputs.
-    internal static void CopyDirectory(string source, string output, HashSet<string> ancestors, Action<string, string>? copy = null)
+    internal static void CopyDirectory(string source, string output, HashSet<string> ancestors)
     {
-        copy ??= File.Copy;
         var directory = new DirectoryInfo(source);
         var physical = directory.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? directory.FullName;
         if (!ancestors.Add(physical))
@@ -140,11 +139,11 @@ internal static class Staging
             var target = Path.Combine(output, Path.GetFileName(file));
             if (Directory.Exists(file))
             {
-                CopyDirectory(file, target, ancestors, copy);
+                CopyDirectory(file, target, ancestors);
             }
             else
             {
-                copy(file, target);
+                File.Copy(file, target);
             }
         }
         ancestors.Remove(physical);

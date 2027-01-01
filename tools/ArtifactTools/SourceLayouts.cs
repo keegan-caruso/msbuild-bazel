@@ -1,5 +1,4 @@
 using System.CommandLine;
-using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
@@ -27,7 +26,6 @@ internal static class SourceLayouts
         Add("source-runtime-layout", "Stage the two VMR shared frameworks.", 7, 7, Runtime);
         Add("runtime-native-sources", "Prepare native runtime sources and version inputs.", 4, 4, NativeSources);
         Add("runtime-native-versions", "Generate native runtime version files.", 8, 8, args => NativeVersions.Write(args));
-        Add("strip-runtime", "Strip debug data from ELF runtime files.", 4, int.MaxValue, StripRuntime);
         Add("sdk-native-base", "Verify clean native products and stage stable VMR SDK roots.", 7, 9, args => DistributionArchives.StageNative(args, NativeStage.Base));
         Add("sdk-native-edit", "Reassemble runtime roots with edited native products.", 6, 8, args => DistributionArchives.StageNative(args, NativeStage.Edit));
         Add("sdk-native-packs", "Reassemble diagnostic VMR packs after staging the runtime.", 6, 8, args => DistributionArchives.StageNative(args, NativeStage.Packs));
@@ -43,50 +41,6 @@ internal static class SourceLayouts
         if (!OperatingSystem.IsWindows())
         {
             File.SetUnixFileMode(destination, Executable);
-        }
-    }
-
-    private static void StripRuntime(string[] args)
-    {
-        if (args.Length < 4 || !OperatingSystem.IsLinux())
-        {
-            throw new InvalidDataException("Expected a Linux runtime root, output, strip executable and declared inputs");
-        }
-        var strip = Path.GetFullPath(args[2]);
-        void Copy(string source, string destination)
-        {
-            using var input = File.OpenRead(source);
-            Span<byte> magic = stackalloc byte[4];
-            if (input.ReadAtLeast(magic, magic.Length, throwOnEndOfStream: false) == 4 && magic.SequenceEqual("\u007fELF"u8))
-            {
-                if (ProcessRunner.Run(new ProcessStartInfo(strip, ["--strip-debug", "-o", destination, source])) != 0)
-                {
-                    throw new InvalidDataException("Could not strip " + source);
-                }
-                if (!OperatingSystem.IsWindows())
-                {
-                    File.SetUnixFileMode(destination, File.GetUnixFileMode(source));
-                }
-            }
-            else
-            {
-                File.Copy(source, destination);
-            }
-        }
-
-        foreach (var path in args[3..])
-        {
-            var relative = Path.GetRelativePath(args[0], path);
-            var target = relative == "." ? args[1] : Staging.Under(args[1], relative);
-            if (Directory.Exists(path))
-            {
-                Staging.CopyDirectory(path, target, [], Copy);
-            }
-            else
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                Copy(path, target);
-            }
         }
     }
 
