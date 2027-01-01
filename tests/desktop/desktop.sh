@@ -31,10 +31,14 @@ git -C "$src" config core.autocrlf false
 git -C "$src" remote add origin "https://github.com/dotnet/$framework.git"
 git -C "$src" fetch -q --depth 1 origin "$revision"
 git -C "$src" checkout -q --detach "$revision"
+module=desktop
 for input; do
     name=${input%%=*}
     file=$(rlocation "${input#*=}")
-    if [[ $name == */* ]]; then
+    if [[ $name == Desktop.slnx ]]; then
+        module=winforms_live
+        solution=$(cygpath -am "$file")
+    elif [[ $name == */* ]]; then
         dest="$src/.tools/native/bin/$name"
         mkdir -p "$dest"
         "$tar_exe" -xf "$file" -C "$dest"
@@ -80,7 +84,7 @@ graph() (
     cd "$work"
     "$tar_exe" -xf "$root/source.tar"
     cat > MODULE.bazel <<MODULE
-module(name = "desktop")
+module(name = "$module")
 bazel_dep(name = "rules_msbuild", version = "0.0.0")
 local_path_override(module_name = "rules_msbuild", path = "$(cygpath -m "$BUILD_WORKSPACE_DIRECTORY")")
 dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
@@ -89,13 +93,7 @@ use_repo(dotnet, "dotnet")
 register_toolchains("@dotnet//:all")
 MODULE
     if [[ $framework == winforms ]]; then
-        cat > Desktop.slnx <<'SLN'
-<Solution>
-  <Project Path="src/System.Drawing/src/System.Drawing.Facade.csproj" />
-  <Project Path="src/Microsoft.VisualBasic/src/Microsoft.VisualBasic.Facade.csproj" />
-  <Project Path="src/System.Windows.Forms/System.Windows.Forms.csproj" />
-</Solution>
-SLN
+        cat "$solution" > Desktop.slnx
         selection=(--solution Desktop.slnx) target=//:workspace
     else
         selection=(--project "src/Microsoft.DotNet.Wpf/src/$name/$name.csproj") target=//:app

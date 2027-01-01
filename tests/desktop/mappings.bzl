@@ -1,5 +1,7 @@
 """Reviewed .NET 11 desktop project contracts. See desktop11.md for the source pins."""
 
+WINFORMS_REVISION = "b49a70610a82133a395227d80efce1ed2c296131"
+
 def _doc(sha256, targets = [], tasks = [], inputs = []):
     return dict(sha256 = sha256, targets = targets, tasks = tasks, inputs = inputs)
 
@@ -120,7 +122,13 @@ def _mapping(ctx):
     if ctx.attr.project == "System.Windows.Forms":
         defaults = dict(documents = _FORMS, evaluationItems = ["PackageDownload", "NETStandardCompatError", "PackageValidationBaselineFrameworkToIgnore", "ApiCompatExcludeAttributesFile"])
         if ctx.attr.windows:
-            defaults["properties"] = {"NetFrameworkMinimum": ""}
+            # The source archive has no .git directory for Arcade's Release metadata.
+            defaults["properties"] = {
+                "NetFrameworkMinimum": "",
+                "RepositoryCommit": WINFORMS_REVISION,
+                "RepositoryType": "git",
+                "RepositoryUrl": "https://github.com/dotnet/winforms",
+            }
         config = {"projectDefaults": defaults}
     else:
         properties = {"RunRefApiCompat": "false", "PerlCommand": "/usr/bin/perl"}

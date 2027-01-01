@@ -1,0 +1,19 @@
+<Solution>
+  <!-- List the whole graph so solution configuration mapping also sets Release on dependencies. -->
+  <!-- SolutionPersistence needs an explicit managed type for .ilproj. The project still builds with the IL SDK. -->
+  <Project Path="src/Accessibility/src/Accessibility.ilproj" Type="C#" />
+  <Project Path="src/Accessibility/ver/Accessibility-version.csproj" />
+  <Project Path="src/Microsoft.VisualBasic.Forms/src/Microsoft.VisualBasic.Forms.vbproj" />
+  <Project Path="src/Microsoft.VisualBasic/src/Microsoft.VisualBasic.Facade.csproj" />
+  <Project Path="src/System.Design/src/System.Design.Facade.csproj" />
+  <Project Path="src/System.Drawing.Common/src/System.Drawing.Common.csproj" />
+  <Project Path="src/System.Drawing.Design/src/System.Drawing.Design.Facade.csproj" />
+  <Project Path="src/System.Drawing/src/System.Drawing.Facade.csproj" />
+  <Project Path="src/System.Private.Windows.Core/src/System.Private.Windows.Core.csproj" />
+  <Project Path="src/System.Private.Windows.GdiPlus/System.Private.Windows.GdiPlus.csproj" />
+  <Project Path="src/System.Windows.Forms.Design.Editors/src/System.Windows.Forms.Design.Editors.Facade3x.csproj" />
+  <Project Path="src/System.Windows.Forms.Design/src/System.Windows.Forms.Design.csproj" />
+  <Project Path="src/System.Windows.Forms.Primitives/src/System.Windows.Forms.Primitives.csproj" />
+  <Project Path="src/System.Windows.Forms.PrivateSourceGenerators/src/System.Windows.Forms.PrivateSourceGenerators.csproj" />
+  <Project Path="src/System.Windows.Forms/System.Windows.Forms.csproj" />
+</Solution>
