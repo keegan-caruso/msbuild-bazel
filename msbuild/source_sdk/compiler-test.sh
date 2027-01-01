@@ -4,7 +4,11 @@ set -euo pipefail
 host=$1
 roslyn=${host%/*}/sdk/$2/Roslyn/bincore
 export DOTNET_CLI_HOME="$TEST_TMPDIR" DOTNET_CLI_TELEMETRY_OPTOUT=1
-sha256sum "$roslyn/Microsoft.CodeAnalysis.CSharp.dll"
+if command -v sha256sum >/dev/null; then
+    sha256sum "$roslyn/Microsoft.CodeAnalysis.CSharp.dll"
+else
+    shasum -a 256 "$roslyn/Microsoft.CodeAnalysis.CSharp.dll"
+fi
 "$host" exec "$roslyn/csc.dll" -version
 # A missing semicolon exercises C# parsing with no restore or reference packs.
 echo 'class Probe { int x }' > "$TEST_TMPDIR/Probe.cs"
