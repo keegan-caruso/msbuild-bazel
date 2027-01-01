@@ -229,6 +229,20 @@ test_suite(
     ],
 )
 
+direct_probe(
+    name = "graph_executable_launcher",
+    data = [
+        "//msbuild/private:project_launch.sh.tpl",
+        "//tests/integration:launchers",
+        "//tests/integration:runfiles_library",
+    ],
+    env = {"RUNFILES_LIBRARY": "$(rootpath //tests/integration:runfiles_library)"},
+    inherit = [
+        "RULES_MSBUILD_BASH",
+        "BAZEL_SH",
+    ],
+)
+
 [
     direct_probe(
         name = name,

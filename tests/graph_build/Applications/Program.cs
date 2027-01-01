@@ -14,6 +14,7 @@ internal sealed partial class Qualification : BazelRunner
 
     private static int Main(string[] args)
     {
+        if (args is ["--pty", var device, var log, _, ..]) return PseudoTerminal.Exec(device, log, args[3..]);
         var suite = new Qualification();
         var options = new Options(args.Skip(1).ToArray());
         try
@@ -21,6 +22,8 @@ internal sealed partial class Qualification : BazelRunner
             switch (args.FirstOrDefault())
             {
                 case "artifact-tools" when args.Length == 2: suite.ArtifactTools(args[1]); break;
+                case "watch" when MacArm: suite.Watch(options); break;
+                case "handoff" when args.Length == 2: suite.Handoff(Resolved(args[1])); break;
                 case "self-test" when args.Length == 1: SelfTest(); break;
                 case "editor": suite.Editor(options); break;
                 case "editor-export" or "editor-zed": EditorCommand(options, args[0] == "editor-zed"); break;

@@ -4,6 +4,23 @@ internal sealed partial class Qualification
     {
         using var directory = new TemporaryDirectory("applications-");
         string temp = directory.FullName;
+        if (!OperatingSystem.IsWindows())
+        {
+            string outputLog = Combine(temp, "terminal.log");
+            using var watch = new PseudoTerminal(new ProcessStartInfo("/bin/sh",
+                ["-c", "test -t 0 && echo ready && read -r value && echo \"$value\" && echo diagnostic >&2"]), outputLog);
+            Require(SpinWait.SpinUntil(() => File.Exists(outputLog) && new FileInfo(outputLog).Length > 0, 5000),
+                "Watch terminal did not start");
+            watch.Send("payload\n"u8);
+            Require(watch.Child.WaitForExit(5000) && watch.Child.ExitCode == 0 &&
+                File.ReadAllLines(outputLog) is ["ready", "payload", "diagnostic"], "Expected terminal input and combined watch log");
+            using var launcher = new PseudoTerminal(new ProcessStartInfo("/bin/sh",
+                ["-c", "test -t 0 && test -t 1 && read -r value && echo \"received:$value\" >/dev/tty"]));
+            launcher.Send("interactive\n"u8);
+            string transcript = launcher.WaitForTranscript(5000);
+            Require(launcher.Child.ExitCode == 0 && transcript.Contains("received:interactive"),
+                $"Missing controlling terminal ({launcher.Child.ExitCode}): {transcript}");
+        }
         Reject(() => NewRoot(temp));
         var example = Fresh(Combine(temp, "examples/quickstart"));
         File.WriteAllText(Combine(example, "MODULE.bazel"), """local_path_override(module_name = "rules_msbuild", path = "../old",)""");
