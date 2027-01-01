@@ -124,6 +124,8 @@ def declare_group(ctx, projects, srcs, shared, source_paths, shared_paths, depen
         records = records,
         custom_outputs = any([getattr(product, "output", None) for product in projects.values()]) or
                          any([dep.custom_outputs for dep in dependencies]),
+        multiple_frameworks = any([len(product.frameworks) > 1 for product in projects.values()]) or
+                              any([dep.multiple_frameworks for dep in dependencies]),
         direct_deps = tuple([(dep.label, dep.plan) for dep in dependencies]),
         multiple_projects = multiple,
         plan = plan,

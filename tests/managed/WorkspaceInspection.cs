@@ -125,7 +125,7 @@ public sealed class WorkspaceInspection : ToolFixture
         Write("inputs.json", """{"Inputs":[],"Packages":[]}""");
         Write("groups.json", $$$$"""
             {"root":"//:app","groups":{"//:app":{
-              "projects":{"App/App.csproj":{"framework":"net11.0","assembly":"ProbeMatched.dll","kind":"Library","output":"custom/net11.0"}},
+              "projects":{"App/App.csproj":{"frameworks":["net11.0"],"assembly":"ProbeMatched.dll","kind":"Library","output":"custom/net11.0"}},
               "sources":{{{{Serialize(sources)}}}},"deps":[]}}}
             """);
         DotnetRun([Runner, "prepare", PathOf("paths.params"), PathOf("out"), "-", PathOf("inputs.json"), "-", SelectedSdk,

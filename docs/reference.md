@@ -81,7 +81,7 @@ When migrating to dictionaries, give the aggregate build a separate name, move `
 | --- | --- |
 | `msbuild_contract` | Build-time JSON contract (`projects` + `srcs`, `group`, or `groups`). Non-executable. |
 | `msbuild_sync` | Runnable workspace publisher (`bazel run //:sync`) emitting `graph.generated.json` and `graph.generated.bzl`. |
-| `msbuild_project_group` | Declares owned C# `projects`, single `framework`, `srcs`, `shared_srcs`, direct `deps`, optional `assembly_names`, `output_paths`, `executable_projects`, and `winexe_projects`. |
+| `msbuild_project_group` | Declares C#, F# and Visual Basic `projects`, target frameworks, `srcs`, `shared_srcs`, direct `deps`, optional `assembly_names`, `output_paths`, `executable_projects`, and `winexe_projects`. |
 | `msbuild_nuget_update` | Runnable online NuGet lock updater (`bazel run //:update_packages`), writing native `packages.lock.json` and `nuget.lock.json`. |
 | `msbuild_init` / `msbuild_update` / `msbuild_explain` | Workspace initialization, disposable refresh, and incremental input diffing. |
 
@@ -89,9 +89,9 @@ For custom `OutputPath` or `BaseOutputPath`, set `output_paths = {"App/App.cspro
 
 Declare files tested by `Exists(...)` or found by `$([MSBuild]::GetPathOfFileAbove(...))` in the probing group’s `srcs` or `shared_srcs`. Use a separate marker file for probes because split builds omit dependency `.cs` files. Missing files, wildcard paths, and other filesystem functions are unsupported. Use `full_sync = True` for conditions or expressions in otherwise plain C# snapshots.
 
-### One target per C# project
+### One target per managed project
 
-For single-framework projects that support split builds, you can declare the projects and one shared contract in the root `BUILD.bazel`. Each macro adds its `.csproj` to `srcs` and derives both Sync and Build edges from `deps`.
+You can declare the projects and one shared contract in the root `BUILD.bazel`. Each macro adds its `.csproj`, `.fsproj` or `.vbproj` to `srcs` and derives both Sync and Build edges from `deps`.
 
 ```starlark
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_binary", "msbuild_contract", "msbuild_library", "msbuild_test")
@@ -125,6 +125,16 @@ msbuild_contract(name = "contract", groups = [":app_group", ":tests_group"])
 Build `//:lib` for the library layout, run `//:app`, or test `//:tests`. If Tests references App instead of Library, change its `deps` to `[":app"]`. Each macro creates `<name>_group` for the contract and `<name>_graph` for the build. List the root groups in the contract. To use a different contract name, set `contract` on every project in that graph.
 
 Use `shared_srcs` for shared inputs, `assembly_name` for a custom assembly basename and `output_path` for its final directory. Binaries and executable tests default to `output_type = "Exe"` and also accept `"WinExe"`. Pass test options directly to `msbuild_test`. With `test_protocol = "vstest"`, the default output type is `"Library"`.
+
+Visual Basic and F# groups automatically use the full SDK. For F#, include the SDK's implicit `FSharp.Core` package in the contract's `package_lock`. Groups containing F# build their dependencies together so the compiler can use implementation assemblies for inlining. Groups with a package lock also build their dependencies together when they contain Visual Basic or multi-targeted projects.
+
+#### Multiple target frameworks
+
+For a project with `TargetFrameworks`, pass `frameworks = ["net11.0", "net10.0"]` to `msbuild_library`, `msbuild_binary` or `msbuild_test`. The graph builds every listed framework. The layout, launcher or test selects the first by default. Set `framework = "net10.0"` on the macro to select a different output. Leave the contract's framework override unset.
+
+On `msbuild_project_group`, use either `framework` or `frameworks` as the default. To override it for individual projects, set `project_frameworks = {"Library/Library.csproj": ["net11.0", "net10.0"]}`. You can omit the default if the mapping covers every project.
+
+Declare sources and direct dependencies for all inner builds. Each multi-targeted project needs the same assembly name and output type across frameworks, with the default output directories. A multi-targeted dependency in a separate split build must provide a matching framework for its consumer.
 
 #### Separate Bazel packages
 
