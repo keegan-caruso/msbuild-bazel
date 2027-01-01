@@ -1,0 +1,27 @@
+load("//msbuild:defs.bzl", "msbuild_sdk")
+load("//tests/analysis:cross_launchers.bzl", "windows_sdk")
+
+package(default_visibility = ["//tests/analysis:__pkg__"])
+
+exports_files(
+    ["BUILD.bazel"],
+    visibility = ["//tests/analysis:__pkg__"],
+)
+
+windows_sdk(name = "layout")
+
+filegroup(
+    name = "dotnet",
+    srcs = [":layout"],
+    output_group = "dotnet",
+)
+
+msbuild_sdk(
+    name = "sdk",
+    dotnet = ":dotnet",
+    files = [":layout"],
+    runtime_identifier = "win-x64",
+    runtime_version = "11.0.1",
+    sdk_version = "11.0.101",
+    share_native_runtime = True,
+)

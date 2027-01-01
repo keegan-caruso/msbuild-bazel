@@ -2,7 +2,7 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild/testing:internal.bzl", "sdk_apphost", "sdk_runtime", "sdk_runtime_toolchain")
-load(":helpers.bzl", "action", "failure_test", "platform_config", "request", "runfile_paths")
+load(":helpers.bzl", "action", "failure_test", "fixture_files", "paths", "platform_config", "request", "runfile_paths")
 
 def _target_files_impl(ctx):
     for file in ctx.outputs.outs:
@@ -75,6 +75,22 @@ def _runtime(name, rid, version, template):
     native.toolchain(name = name + "_runtime_registered", toolchain = ":" + name + "_toolchain", toolchain_type = "//msbuild:runtime_toolchain_type", tags = ["manual"])
     return ":" + name + "_runtime_registered"
 
+def _windows_sdk(ctx):
+    files = fixture_files(ctx, ["dotnet.exe"], ["host", "shared", "sdk", "packs", "templates"])
+    return [DefaultInfo(files = depset(files.values()), executable = files["dotnet.exe"]), OutputGroupInfo(dotnet = depset([files["dotnet.exe"]]))]
+
+windows_sdk = rule(implementation = _windows_sdk, executable = True)
+
+def _tree_launcher(env, targets):
+    root = "tests/analysis/windows_sdk/layout/"
+    launcher = action(targets.explain, "MSBuildWindowsLauncher")
+    env.expect.that_collection(paths(launcher.inputs)).contains(root + "packs")
+    env.expect.that_str(launcher.argv[3]).contains(root + _template("win-x64").removeprefix("target-sdk/"))
+    runtime = action(targets.runtime, "MSBuildWindowsLauncherRuntime")
+    env.expect.that_collection(paths(runtime.inputs)).contains_at_least([root + name for name in ["sdk", "host", "shared"]])
+    env.expect.that_collection(paths(runtime.inputs)).not_contains(root + "templates")
+    env.expect.that_str(launcher.argv[5]).equals(runtime.outputs.to_list()[0].path)
+
 def cross_launcher_tests(name):
     """Analyze SDK-backed launchers with a Linux ARM64 execution platform.
 
@@ -137,4 +153,16 @@ def cross_launcher_tests(name):
             mismatch = settings | platform_config(toolchains = [old])
             failure_test(prefix + "_mismatch_test", targets["sync"], "requires the same SDK version", mismatch)
             tests.append(prefix + "_mismatch_test")
+    for native_host in [False, True]:
+        sdk = "//tests/analysis/windows_sdk:sdk_"
+        runtime = sdk + ("native_runtime" if native_host else "runtime")
+        test = name + ("_shared" if native_host else "_cross") + "_tree_sdk"
+        windows = ":" + name + "_windows"
+        analysis_test(
+            name = test,
+            targets = {"explain": targets["explain"], "runtime": runtime + "_toolchain"},
+            config_settings = platform_config(windows, windows if native_host else ":" + name + "_unix_arm64", [runtime + "_registered"]),
+            impl = _tree_launcher,
+        )
+        tests.append(test)
     return tests

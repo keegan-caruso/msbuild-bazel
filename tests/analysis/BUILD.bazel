@@ -132,6 +132,7 @@ filegroup(
     testonly = True,
     srcs = [
         "BUILD.bazel",
+        "//tests/analysis/windows_sdk:BUILD.bazel",
         "@sdk_declaration_tests//:starlark_sources",
     ] + glob(["*.bzl"]),
     visibility = ["//:__pkg__"],

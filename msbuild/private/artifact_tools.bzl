@@ -143,7 +143,7 @@ def windows_launcher(ctx, request, inputs, transitive, outputs = None, environme
     # Bind paths only. The runtime tree is needed at launch, never by HostWriter.
     artifact_action(
         ctx,
-        arguments = ["windows-launcher", host.template.path, executable.path, host.directory.path],
+        arguments = ["windows-launcher", host.template_path, executable.path, host.directory.path],
         inputs = [host.template],
         outputs = [executable],
         mnemonic = "MSBuildWindowsLauncher",

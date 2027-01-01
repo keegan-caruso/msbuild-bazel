@@ -78,7 +78,12 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
     native.toolchain(name = name + "_registered", toolchain = ":" + name + "_toolchain", toolchain_type = Label("//msbuild:toolchain_type"), exec_compatible_with = constraints, **common)
     native.toolchain(name = name + "_runtime_registered", toolchain = ":" + name + "_runtime_toolchain", toolchain_type = Label("//msbuild:runtime_toolchain_type"), target_compatible_with = constraints, **common)
     if share_native_runtime:
-        sdk_native_runtime_toolchain(name = name + "_native_runtime_toolchain", runtime = application_runtime or ":" + name + "_runtime", **common)
+        sdk_native_runtime_toolchain(
+            name = name + "_native_runtime_toolchain",
+            runtime = application_runtime or ":" + name + "_runtime",
+            sdk_host = ":" + name + "_host" if runtime_identifier.startswith("win-") else None,
+            **common,
+        )
         native.toolchain(
             name = name + "_native_runtime_registered",
             toolchain = ":" + name + "_native_runtime_toolchain",
