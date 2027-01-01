@@ -10,11 +10,11 @@ def sdk_prefix(dotnet):
     return dotnet.dirname + "/" if dotnet.dirname not in ["", "."] else ""
 
 def sdk_layout_info(dotnet, files):
-    """Classify a producer's small declared inventory, or a legacy base label.
+    """Classify an explicitly supplied inventory at its producer.
 
     Args:
         dotnet: Muxer beside the SDK layout.
-        files: Local declared products, or a legacy untyped base inventory.
+        files: Declared files or tree artifacts rooted beside dotnet.
 
     Returns:
         SDK subset provider. An opaque packs tree remains a conservative input.
@@ -28,7 +28,7 @@ def sdk_layout_info(dotnet, files):
     runtime_names = [dotnet.basename, "host", "shared", "LICENSE.txt", "ThirdPartyNotices.txt"]
     for file in files:
         if root and not file.path.startswith(root):
-            continue
+            fail("SDK artifacts must be rooted beside dotnet: " + file.path)
         path = file.path[len(root):]
         top = path.split("/")[0]
         if file == dotnet or top in ["host", "shared", "sdk"]:
@@ -43,51 +43,66 @@ def sdk_layout_info(dotnet, files):
             roots[path] = file
     return MSBuildSdkLayoutInfo(dotnet = dotnet, pack_compiler = depset(compiler), aspnet_ref = depset(aspnet), runtime = depset(runtime), host_runtime = depset(host_runtime), runtime_roots = roots)
 
-def _sdk_files(ctx):
-    files = depset(transitive = [target[DefaultInfo].files for target in ctx.attr.srcs])
-    result = [DefaultInfo(files = files)]
-    dotnet = ctx.file.dotnet
-    if ctx.attr.declared_subsets:
-        # Downloaded repositories select these paths with globs. No consumer
-        # needs to traverse the SDK's complete DefaultInfo file set.
-        result.append(MSBuildSdkLayoutInfo(
-            dotnet = dotnet,
-            pack_compiler = depset(transitive = [target[DefaultInfo].files for target in ctx.attr.pack_compiler]),
-            aspnet_ref = depset(transitive = [target[DefaultInfo].files for target in ctx.attr.aspnet_ref]),
-            runtime = depset(transitive = [target[DefaultInfo].files for target in ctx.attr.runtime]),
-            host_runtime = depset(transitive = [target[DefaultInfo].files for target in ctx.attr.host_runtime]) if ctx.attr.host_runtime else None,
-            runtime_roots = {},
-        ))
-    elif ctx.attr.srcs and all([MSBuildSdkLayoutInfo in target for target in ctx.attr.srcs]):
-        parts = [target[MSBuildSdkLayoutInfo] for target in ctx.attr.srcs]
-        roots = {}
-        for part in parts:
-            if part.dotnet != dotnet:
-                fail("SDK subsets must use the same dotnet executable")
-            roots.update(part.runtime_roots)
-        result.append(MSBuildSdkLayoutInfo(
-            dotnet = dotnet,
-            pack_compiler = depset(transitive = [part.pack_compiler for part in parts]),
-            aspnet_ref = depset(transitive = [part.aspnet_ref for part in parts]),
-            runtime = depset(transitive = [part.runtime for part in parts]),
-            host_runtime = depset(transitive = [part.host_runtime for part in parts]) if all([part.host_runtime != None for part in parts]) else None,
-            runtime_roots = roots,
-        ))
+def _files(targets):
+    return depset(transitive = [target[DefaultInfo].files for target in targets])
 
-    # Custom filegroups retain their original DefaultInfo contract. Only an
-    # actual pack-layout consumer falls back to classifying an untyped label.
-    return result
+def _file_layout(ctx):
+    return [DefaultInfo(files = _files(ctx.attr.srcs)), sdk_layout_info(ctx.file.dotnet, ctx.files.srcs)]
+
+# The public custom SDK boundary accepts ordinary files and filegroups.
+sdk_file_layout = rule(
+    implementation = _file_layout,
+    attrs = {
+        "dotnet": attr.label(allow_single_file = True, mandatory = True),
+        "srcs": attr.label_list(allow_files = True, mandatory = True, allow_empty = False),
+    },
+)
+
+def _declared_layout(ctx):
+    # Downloaded repositories select these subsets with globs. Runtime and
+    # pack consumers never have to enumerate the full SDK.
+    return [DefaultInfo(files = _files(ctx.attr.srcs)), MSBuildSdkLayoutInfo(
+        dotnet = ctx.file.dotnet,
+        pack_compiler = _files(ctx.attr.pack_compiler),
+        aspnet_ref = _files(ctx.attr.aspnet_ref),
+        runtime = _files(ctx.attr.runtime),
+        host_runtime = _files(ctx.attr.host_runtime),
+        runtime_roots = {},
+    )]
+
+sdk_declared_layout = rule(
+    implementation = _declared_layout,
+    attrs = {
+        "dotnet": attr.label(allow_single_file = True, mandatory = True),
+        "srcs": attr.label_list(allow_files = True, mandatory = True, allow_empty = False),
+        "pack_compiler": attr.label_list(allow_files = True),
+        "aspnet_ref": attr.label_list(allow_files = True),
+        "runtime": attr.label_list(allow_files = True),
+        "host_runtime": attr.label_list(allow_files = True, mandatory = True, allow_empty = False),
+    },
+)
+
+def _sdk_files(ctx):
+    parts = [target[MSBuildSdkLayoutInfo] for target in ctx.attr.srcs]
+    roots = {}
+    for part in parts:
+        if part.dotnet != ctx.file.dotnet:
+            fail("SDK subsets must use the same dotnet executable")
+        roots.update(part.runtime_roots)
+    return [DefaultInfo(files = _files(ctx.attr.srcs)), MSBuildSdkLayoutInfo(
+        dotnet = ctx.file.dotnet,
+        pack_compiler = depset(transitive = [part.pack_compiler for part in parts]),
+        aspnet_ref = depset(transitive = [part.aspnet_ref for part in parts]),
+        runtime = depset(transitive = [part.runtime for part in parts]),
+        host_runtime = depset(transitive = [part.host_runtime for part in parts]),
+        runtime_roots = roots,
+    )]
 
 sdk_files = rule(
     implementation = _sdk_files,
     attrs = {
-        "srcs": attr.label_list(allow_files = True),
+        "srcs": attr.label_list(providers = [MSBuildSdkLayoutInfo], mandatory = True, allow_empty = False),
         "dotnet": attr.label(allow_single_file = True, mandatory = True),
-        "declared_subsets": attr.bool(),
-        "pack_compiler": attr.label_list(allow_files = True),
-        "aspnet_ref": attr.label_list(allow_files = True),
-        "runtime": attr.label_list(allow_files = True),
-        "host_runtime": attr.label_list(allow_files = True),
     },
 )
 

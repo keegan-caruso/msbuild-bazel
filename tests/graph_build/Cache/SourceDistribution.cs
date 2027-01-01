@@ -38,9 +38,10 @@ internal sealed partial class SourceDistribution : BazelRunner
         }
         File.WriteAllText(Combine(consumer, "BUILD.bazel"), """
             load("@rules_msbuild//msbuild:defs.bzl", "LIFECYCLE_TEST_REVISION", "msbuild_graph")
+            load("@rules_msbuild//msbuild/testing:defs.bzl", "sdk_fixture")
             load("@rules_msbuild//msbuild:toolchain.bzl", "msbuild_toolchain")
-            msbuild_toolchain(name="fake_sdk",dotnet="sdk/dotnet",runner="Runner.dll",sdk=":sdk_files")
-            filegroup(name="sdk_files",srcs=["sdk/dotnet"])
+            msbuild_toolchain(name="fake_sdk",dotnet="sdk/dotnet",runner="Runner.dll",sdk=":sdk_files_components")
+            sdk_fixture(name="sdk_files",dotnet="sdk/dotnet",srcs=["sdk/dotnet"])
             toolchain(name="fake_registered",toolchain=":fake_sdk",toolchain_type="@rules_msbuild//msbuild:toolchain_type")
             msbuild_graph(name="graph",contract="contract.json",srcs=["App.csproj"])
             genrule(name="identity",outs=["identity.txt"],cmd="printf '%s' " + LIFECYCLE_TEST_REVISION + " > $@")

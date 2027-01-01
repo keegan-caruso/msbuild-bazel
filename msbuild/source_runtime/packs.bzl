@@ -72,7 +72,7 @@ def _sdk_impl(ctx):
     # Keep the compiler and its own execution runtime intact. Only the three
     # source-built packs may supply the app's .NETCore.App framework assets.
     base = ctx.file.muxer.dirname or "."
-    layout = ctx.attr.base[MSBuildSdkLayoutInfo] if MSBuildSdkLayoutInfo in ctx.attr.base else sdk_layout_info(ctx.file.muxer, ctx.files.base)
+    layout = ctx.attr.base[MSBuildSdkLayoutInfo]
     if layout.dotnet != ctx.file.muxer:
         fail("SDK subsets must use the same dotnet executable")
     inputs = [layout.pack_compiler] + ([] if ctx.file.aspnet else [layout.aspnet_ref])
@@ -103,7 +103,7 @@ _sdk_layout = rule(
     implementation = _sdk_impl,
     attrs = controller_attrs() | {
         "rid": attr.string(mandatory = True, values = ["linux-arm64", "linux-x64"]),
-        "base": attr.label(mandatory = True),
+        "base": attr.label(mandatory = True, providers = [MSBuildSdkLayoutInfo]),
         "muxer": attr.label(allow_single_file = True, mandatory = True),
         "references": attr.label(allow_single_file = True, mandatory = True),
         "runtime": attr.label(allow_single_file = True, mandatory = True),
@@ -190,7 +190,7 @@ def runtime_pack_sdk(name, base, muxer, references, runtime, apphost, aspnet = N
 
     Args:
         name: Prefix for the SDK toolchains.
-        base: SDK files or trees rooted beside the muxer.
+        base: SDK layout provider rooted beside the muxer.
         controller: Bootstrap SDK implementation. Defaults to sdk_toolchain beside base.
         muxer: The compiler's dotnet executable.
         references: Standalone Microsoft.NETCore.App.Ref tree.
@@ -218,6 +218,7 @@ def runtime_pack_sdk(name, base, muxer, references, runtime, apphost, aspnet = N
     msbuild_sdk(
         name = name,
         dotnet = ":" + name + "_dotnet",
+        declared_layout = True,
         files = [":" + name + "_layout"],
         sdk_version = "11.0.101",
         runtime_version = "11.0.1",

@@ -7,6 +7,9 @@ load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_test", 
 load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "sdk_runtime")
 
 # buildifier: disable=bzl-visibility
+load("@rules_msbuild//msbuild/private:sdk_layout_files.bzl", "sdk_file_layout")
+
+# buildifier: disable=bzl-visibility
 load("@rules_msbuild//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load("@rules_msbuild//msbuild/source_sdk:source_action.bzl", "sdk_layout", "sdk_zstd")
 load(":runtime_strip.bzl", "stripped_runtime")
@@ -38,7 +41,8 @@ def sdk_targets(sdk_version, runtime_version, layout, managed_only = False, zstd
     identity = dict(sdk_version = sdk_version, runtime_version = runtime_version, runtime_identifier = rid)
     msbuild_sdk(name = "produced", dotnet = ":full_dotnet" if managed_only else ":dotnet", files = [":full_layout" if managed_only else ":layout"], **identity)
     native.filegroup(name = "core_files", srcs = [":layout"], output_group = "core_runtime")
-    sdk_runtime(name = "console_runtime", dotnet = ":dotnet", files = ":core_files", runtime_only = True, runtime_identifier = rid, version = runtime_version)
+    sdk_file_layout(name = "core_layout", dotnet = ":dotnet", srcs = [":core_files"])
+    sdk_runtime(name = "console_runtime", dotnet = ":dotnet", files = ":core_layout", runtime_only = True, runtime_identifier = rid, version = runtime_version)
     stripped_runtime(
         name = "stripped_console_runtime",
         runtime = ":console_runtime",

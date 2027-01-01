@@ -1,7 +1,7 @@
 """Runfile and action contracts for Linux workers building foreign launchers."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild/testing:internal.bzl", "sdk_apphost", "sdk_runtime", "sdk_runtime_toolchain")
+load("//msbuild/testing:internal.bzl", "sdk_apphost", "sdk_file_layout", "sdk_runtime", "sdk_runtime_toolchain")
 load(":helpers.bzl", "VSTEST_PATH", "action", "failure_test", "fixture_files", "paths", "platform_config", "request", "runfile_paths")
 
 def _target_files_impl(ctx):
@@ -60,7 +60,7 @@ def _template(rid):
 
 def _runtime(name, rid, version, template):
     host = "target-sdk/dotnet.exe" if rid.startswith("win-") else "target-sdk/dotnet"
-    native.filegroup(name = name + "_files", srcs = [host, "target-sdk/sdk/11.0.101/vstest.console.dll"] + ([_template(rid)] if template else []), tags = ["manual"])
+    sdk_file_layout(name = name + "_files", dotnet = host, srcs = [host, "target-sdk/sdk/11.0.101/vstest.console.dll"] + ([_template(rid)] if template else []), tags = ["manual"])
     for runtime in [True, False]:
         sdk_runtime(
             name = name + ("_runtime" if runtime else "_host"),

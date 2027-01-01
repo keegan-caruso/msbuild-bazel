@@ -41,7 +41,7 @@ def _sdk_archive(ctx):
     rid = ctx.attr.platform
     template = "sdk/packs/Microsoft.NETCore.App.Host.%s/%s/runtimes/%s/native/apphost" % (rid, ctx.attr.runtime_version, rid)
     ctx.file("BUILD.bazel", """load(%s, "msbuild_sdk")
-load(%s, "sdk_apphost", "sdk_files")
+load(%s, "sdk_apphost", "sdk_declared_layout")
 package(default_visibility = ["//visibility:public"])
 _build_files = ["sdk/**/BUILD", "sdk/**/BUILD.bazel"]
 filegroup(name = "host_runtime_files", srcs = [%s] + glob(["sdk/host/**", "sdk/shared/**"], exclude = _build_files, allow_empty = True))
@@ -50,18 +50,17 @@ filegroup(name = "aspnet_ref_files", srcs = glob(["sdk/packs/Microsoft.AspNetCor
 filegroup(name = "license_files", srcs = glob(["sdk/LICENSE.txt", "sdk/ThirdPartyNotices.txt"], allow_empty = True))
 filegroup(name = "runtime_layout_files", srcs = [":host_runtime_files", ":license_files"])
 filegroup(name = "all_sdk_files", srcs = [":pack_compiler_files", ":aspnet_ref_files", ":license_files"] + glob(["sdk/**"], exclude = _build_files + [%s, "sdk/host/**", "sdk/shared/**", "sdk/sdk/**", "sdk/packs/Microsoft.AspNetCore.App.Ref/**", "sdk/LICENSE.txt", "sdk/ThirdPartyNotices.txt"], allow_empty = True))
-sdk_files(
+sdk_declared_layout(
     name = "files",
     dotnet = %s,
     srcs = [":all_sdk_files"],
-    declared_subsets = True,
     pack_compiler = [":pack_compiler_files"],
     aspnet_ref = [":aspnet_ref_files"],
     runtime = [":runtime_layout_files"],
     host_runtime = [":host_runtime_files"],
 )
 sdk_apphost(name = "sdk_apphost", template = %s, runtime_identifier = %s, sdk_version = %s)
-msbuild_sdk(name = "sdk", integrity = %s, frameworks = %s, dotnet = %s, files = [":files"], sdk_version = %s, runtime_identifier = %s, runtime_version = %s)
+msbuild_sdk(name = "sdk", integrity = %s, frameworks = %s, dotnet = %s, files = [":files"], declared_layout = True, sdk_version = %s, runtime_identifier = %s, runtime_version = %s)
 """ % (
         json.encode(str(ctx.attr._declarations)),
         json.encode(str(ctx.attr._layout_files)),
