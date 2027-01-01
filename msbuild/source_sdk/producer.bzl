@@ -10,7 +10,7 @@ load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/private:source_tools.bzl", "controller_action", "controller_attrs", "controller_labels", "controller_tool")
-load("//msbuild/source_runtime:package.bzl", "runtime_package")
+load("//msbuild/source_runtime:package.bzl", "runtime_archive")
 load(":runtime_views.bzl", "NativeRuntimeInfo")
 load(":source_action.bzl", "source_sdk")
 
@@ -198,7 +198,7 @@ def source_sdk_toolchain(name, rid, runtime_only, revision, components = False, 
             version = RUNTIME_VERSION,
             target_compatible_with = platforms,
         )
-        runtime_package(name = "runtime_package", constraints = platforms, controller = controller)
+        runtime_archive(name = "runtime_package", constraints = platforms, controller = controller)
         return
     native.alias(name = "controller", actual = controller + "sdk_toolchain")
     native.alias(name = "runtime", actual = ":sdk_runtime")

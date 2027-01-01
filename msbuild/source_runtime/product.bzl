@@ -7,11 +7,11 @@ load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load(":bootstrap.bzl", "bootstrap_product")
 load(":check.bzl", "runtime_package_check")
 load(":native_product.bzl", "runtime_files")
-load(":package.bzl", "runtime_package")
+load(":package.bzl", "runtime_archive")
 load(":packs.bzl", "runtime_packs")
 load(":sync.bzl", "runtime_sync")
 
-def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, overlay, packs, web = False):
+def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, overlay, packs, web):
     """Create the product and a reproducible tarball in the source repository.
 
     Args:
@@ -73,39 +73,60 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, overl
         }),
         target_compatible_with = constraints,
     )
-    companion = "@" + prefix + "_web//:" if web else None
-    bootstrap_product(name = "layout", actual = companion + "web_layout" if web else ":product_layout", bootstrap = bootstrap)
-    bootstrap_product(name = "native_products", actual = ":native_files", bootstrap = bootstrap)
-    msbuild_runtime(
+    product = struct(
         name = name,
+        bootstrap = bootstrap,
+        platform = platform,
+        version = version,
+        constraints = constraints,
+        prefix = prefix,
+    )
+    if web:
+        _aspnet_product(product)
+    else:
+        _coreclr_product(product, packages, packs, source["revision"], len(outputs))
+
+def _publish(product, layout):
+    bootstrap_product(name = "layout", actual = layout, bootstrap = product.bootstrap)
+    bootstrap_product(name = "native_products", actual = ":native_files", bootstrap = product.bootstrap)
+    msbuild_runtime(
+        name = product.name,
         layout = ":layout",
         entry_point = "dotnet",
-        runtime_identifier = platform,
-        version = version,
+        runtime_identifier = product.platform,
+        version = product.version,
         env = {"RUNTIME_PROVIDER": "source"},
-        target_compatible_with = constraints,
+        target_compatible_with = product.constraints,
     )
-    if version == "11.0.1":
-        runtime_packs("pack_sdk", bootstrap, prefix, platform, web = companion)
-    runtime_package(name = "runtime_package", constraints = constraints, controller = Label(bootstrap), native_layout = web)
-    if web:
-        # Share the runtime graph configuration with the compiler and archive.
-        sdk_native_runtime_toolchain(name = "runtime_toolchain", runtime = ":" + name)
-        native.toolchain(
-            name = "runtime_registered",
-            toolchain = ":runtime_toolchain",
-            toolchain_type = Label("//msbuild:runtime_toolchain_type"),
-            exec_compatible_with = constraints,
-            target_compatible_with = constraints,
-        )
-        return
+
+def _coreclr_product(product, packages, packs, revision, managed_count):
+    _publish(product, ":product_layout")
+    if product.version == "11.0.1":
+        runtime_packs("pack_sdk", product.bootstrap, product.prefix, product.platform)
+    runtime_archive(name = "runtime_package", constraints = product.constraints, controller = Label(product.bootstrap))
     if packs:
         msbuild_package_lock(name = "targeting_packs", packages = [packages + p for p in packs])
     runtime_package_check(
         name = "package_test",
-        bootstrap = bootstrap,
-        version = version,
-        rid = platform,
-        commit = source["revision"],
-        managed_count = len(outputs),
+        bootstrap = product.bootstrap,
+        version = product.version,
+        rid = product.platform,
+        commit = revision,
+        managed_count = managed_count,
+    )
+
+def _aspnet_product(product):
+    companion = "@" + product.prefix + "_web//:"
+    _publish(product, companion + "web_layout")
+    runtime_packs("pack_sdk", product.bootstrap, product.prefix, product.platform, web = companion)
+    runtime_archive(name = "runtime_package", constraints = product.constraints, controller = Label(product.bootstrap), native_layout = True)
+
+    # Share the runtime graph configuration with the compiler and archive.
+    sdk_native_runtime_toolchain(name = "runtime_toolchain", runtime = ":" + product.name)
+    native.toolchain(
+        name = "runtime_registered",
+        toolchain = ":runtime_toolchain",
+        toolchain_type = Label("//msbuild:runtime_toolchain_type"),
+        exec_compatible_with = product.constraints,
+        target_compatible_with = product.constraints,
     )

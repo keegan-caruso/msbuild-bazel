@@ -4,7 +4,7 @@ load("//msbuild:defs.bzl", "msbuild_graph")
 load("//msbuild:graph.bzl", "graph_test_rule")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load(":bootstrap.bzl", "producer_transition")
-load(":package.bzl", "runtime_package")
+load(":package.bzl", "runtime_inventory")
 
 _package_test = graph_test_rule(
     custom_host = True,
@@ -30,11 +30,11 @@ def runtime_package_check(name, bootstrap, version, rid, commit, managed_count):
 
     # data_paths takes single files. Compare to a compact inventory instead
     # of staging a second copy of the framework in every test run.
-    runtime_package(
+    runtime_inventory(
         name = name + "_inventory",
         constraints = constraints,
         controller = Label(bootstrap),
-        inventory = name + ".inventory",
+        out = name + ".inventory",
     )
     msbuild_graph(
         name = name + "_build",

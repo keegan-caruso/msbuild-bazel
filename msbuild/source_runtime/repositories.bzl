@@ -84,7 +84,7 @@ _product = repository_rule(
         "recipe": attr.label(mandatory = True),
         "outputs": attr.label(mandatory = True),
         "packs": attr.string_list(),
-        "web": attr.bool(),
+        "web": attr.bool(mandatory = True),
         "_product": attr.label(default = Label(":product.bzl")),
         "_check_contract": attr.label(default = Label(":check/contract.json")),
     },
