@@ -355,6 +355,23 @@ func TestManagedProjectPackages(t *testing.T) {
 	}
 }
 
+func TestMixedCaseProjectExtensions(t *testing.T) {
+	for _, ext := range []string{".CsProj", ".FSPROJ", ".VbProj"} {
+		p := project{Path: "Tests" + ext, TargetFramework: "net11.0", TestProtocol: "vstest", HasPackages: true}
+		r := report{Directories: map[string][]project{"": {p}}}
+		out, err := generate(r, options{perProject: ext != ".CsProj", lock: "@deps//:packages"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := find(t, out, "tests", "msbuild_test").AttrString("project"); got != p.Path {
+			t.Errorf("changed project spelling from %q to %q", p.Path, got)
+		}
+		if got := find(t, out, "contract", "msbuild_contract").AttrString("package_lock"); got != "@deps//:packages" {
+			t.Errorf("unexpected lock %q", got)
+		}
+	}
+}
+
 func TestMultiTargetOutputValidation(t *testing.T) {
 	p := project{Path: "Lib.csproj", TargetFrameworks: "net10.0;net11.0", OutputPaths: map[string]string{"net10.0": "bin/Release/net10.0"}}
 	r := report{Directories: map[string][]project{"": {p}}}

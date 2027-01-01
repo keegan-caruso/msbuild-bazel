@@ -91,9 +91,13 @@ internal sealed class WorkspaceInspection
     }
 
     public SortedDictionary<string, List<Entry>> Directories { get; } = new(StringComparer.Ordinal);
-    public List<Diagnostic> Diagnostics { get; } = [];
+    // The outer build and multiple inner builds may report the same issue.
+    public HashSet<Diagnostic> Diagnostics { get; } = [];
 
-    private readonly HashSet<string> packages = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string>? packages;
+
+    private static bool IsManagedProject(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is ".csproj" or ".fsproj" or ".vbproj";
 
     internal static void Run(string root, string sdk, string output, string[] excludes, string[] archives, string configuration)
     {
@@ -127,7 +131,7 @@ internal sealed class WorkspaceInspection
                 {
                     return true;
                 }
-                if ((attributes & FileAttributes.Directory) == 0 && Path.GetExtension(name) is ".csproj" or ".fsproj" or ".vbproj" or ".proj")
+                if ((attributes & FileAttributes.Directory) == 0 && (IsManagedProject(name) || name.EndsWith(".proj", StringComparison.OrdinalIgnoreCase)))
                 {
                     projects.Add(RelativePathComponents.LogicalRelative(root, file));
                 }
@@ -199,6 +203,7 @@ internal sealed class WorkspaceInspection
         {
             return;
         }
+        packages = new(StringComparer.OrdinalIgnoreCase);
         try
         {
             using var json = JsonDocument.Parse(File.ReadAllBytes(path));
@@ -378,7 +383,7 @@ internal sealed class WorkspaceInspection
         }
 
         // Project files belong to their own groups and cannot be shared marker inputs.
-        bool AllowedProbe(string source) => Allowed(source) && (source == path || Path.GetExtension(source) is not (".csproj" or ".fsproj" or ".vbproj"));
+        bool AllowedProbe(string source) => Allowed(source) && (source == path || !IsManagedProject(source));
 
         // Conditions may read files that never appear as MSBuild items. Only inspect
         // authored documents, excluding imports supplied by the SDK or package feed.
@@ -425,7 +430,7 @@ internal sealed class WorkspaceInspection
         AddSource(Path.Combine(project.DirectoryPath, "packages.lock.json"));
         if (project.GetPropertyValue("AssemblyOriginatorKeyFile") is { Length: > 0 } key)
         {
-            AddSource(Path.GetFullPath(key, project.DirectoryPath));
+            AddSource(Path.GetFullPath(key.Replace('\\', '/'), project.DirectoryPath));
         }
 
         bool Owned(string file) => file != "global.json" && file.StartsWith(prefix, StringComparison.Ordinal);
@@ -465,8 +470,14 @@ internal sealed class WorkspaceInspection
             {
                 continue;
             }
+            // Gazelle can bind an external package lock. Only a coverage collector
+            // needs an explicit package label in the generated test rule.
+            if (packages is null && id != "coverlet.collector")
+            {
+                continue;
+            }
             var version = GraphEvaluation.PackageVersion(project, package).ToLowerInvariant();
-            if (!packages.Contains(id + "/" + version))
+            if (packages?.Contains(id + "/" + version) != true)
             {
                 Diagnostics.Add(new(path, "unlocked-adapter", $"Expected {id}/{version} in nuget.lock.json"));
                 continue;

@@ -28,6 +28,37 @@ public sealed class WorkspaceInspection : ToolFixture
     }
 
     [Fact]
+    public void InspectsMixedCaseProjectAndWindowsStyleKeyPath()
+    {
+        Write("App/App.CsProj", Library.Replace("</PropertyGroup>", """
+            <AssemblyOriginatorKeyFile>..\Keys\App.snk</AssemblyOriginatorKeyFile>
+            </PropertyGroup>
+            """));
+        Write("Keys/App.snk", "fixture");
+        var report = Inspect();
+        Assert.Empty(report["diagnostics"]!.AsArray());
+        var app = Assert.Single(report["directories"]!["App"]!.AsArray())!;
+        Assert.Equal("App/App.CsProj", app["path"]!.GetValue<string>());
+        EqualJson("""["Keys/App.snk"]""", app["sharedSources"]);
+    }
+
+    [Fact]
+    public void ReportsEachMissingReferenceOnceAcrossFrameworks()
+    {
+        Write("App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFrameworks>net11.0;net10.0</TargetFrameworks></PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="Missing.csproj" />
+                <ProjectReference Include="Other.csproj" Condition="'$(TargetFramework)' == 'net10.0'" />
+              </ItemGroup>
+            </Project>
+            """);
+        var diagnostics = Inspect()["diagnostics"]!.AsArray();
+        Assert.Equal(["Missing.csproj", "Other.csproj"], diagnostics.Select(d => d!["message"]!.GetValue<string>()));
+    }
+
+    [Fact]
     public void InspectsAllInnerBuildsInDeclaredOrder()
     {
         Write("Lib/Lib.vbproj", Library);
@@ -139,6 +170,34 @@ public sealed class WorkspaceInspection : ToolFixture
         Assert.All(report["diagnostics"]!.AsArray(), d => Assert.NotEmpty(d!["code"]!.GetValue<string>()));
         Assert.Equal(before, Directory.GetFiles(Root, "*", SearchOption.AllDirectories)
             .Where(file => file != PathOf("report.json")).ToDictionary(file => file, Digest));
+    }
+
+    [Fact]
+    public void ResolvesImportsAndProjectReferencesFromTheAuthoredFile()
+    {
+        Write("App/App.csproj", Library.Replace("</Project>", """<Import Project="../Build/Shared.props" /></Project>"""));
+        Write("Build/Shared.props", """
+            <Project>
+              <Import Project="$(MSBuildThisFileDirectory)$(MSBuildThisFileName).targets" />
+              <ItemGroup>
+                <ProjectReference Include="$(MSBuildThisFileDirectory)../Lib/Lib.csproj" />
+              </ItemGroup>
+            </Project>
+            """);
+        Write("Build/Shared.targets", """
+            <Project>
+              <PropertyGroup Condition="Exists('$(MSBuildThisFileFullPath).tag')"><AssemblyName>FromTarget</AssemblyName></PropertyGroup>
+            </Project>
+            """);
+        Write("Build/Shared.targets.tag", "");
+        Write("Lib/Lib.csproj", Library);
+        var report = Inspect();
+        Assert.Empty(report["diagnostics"]!.AsArray());
+        var app = Assert.Single(report["directories"]!["App"]!.AsArray())!;
+        Assert.False(app["requiresWholeGraph"]!.GetValue<bool>());
+        Assert.Equal("FromTarget", app["assemblyName"]!.GetValue<string>());
+        EqualJson("""["Build/Shared.props","Build/Shared.targets","Build/Shared.targets.tag"]""", app["sharedSources"]);
+        EqualJson("""["Lib/Lib.csproj"]""", app["projectReferences"]);
     }
 
     [Fact]
@@ -258,6 +317,32 @@ public sealed class WorkspaceInspection : ToolFixture
         Assert.All(projects, project => EqualJson("""["Common.cs"]""", project!["sharedSources"]));
         Assert.Equal("executable", projects[1]!["testProtocol"]!.GetValue<string>());
         EqualJson(report, Inspect());
+    }
+
+    [Fact]
+    public void AllowsExternalAdapterLockButRequiresCollectorIdentity()
+    {
+        const string project = """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.0" />
+                <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
+              </ItemGroup>
+            </Project>
+            """;
+        Write("Tests.csproj", project);
+        var report = Inspect();
+        Assert.Empty(report["diagnostics"]!.AsArray());
+        var tests = Assert.Single(report["directories"]![""]!.AsArray())!;
+        Assert.Equal("vstest", tests["testProtocol"]!.GetValue<string>());
+        Assert.True(tests["hasPackages"]!.GetValue<bool>());
+        Assert.Empty(tests["testAdapters"]!.AsArray());
+
+        Write("Tests.csproj", project.Replace("</ItemGroup>", """<PackageReference Include="coverlet.collector" Version="10.1.1" /></ItemGroup>"""));
+        var diagnostic = Assert.Single(Inspect()["diagnostics"]!.AsArray())!;
+        Assert.Equal("unlocked-adapter", diagnostic["code"]!.GetValue<string>());
+        Assert.Contains("coverlet.collector/10.1.1", diagnostic["message"]!.GetValue<string>());
     }
 
     [Fact]

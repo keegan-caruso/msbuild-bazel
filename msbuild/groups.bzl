@@ -59,9 +59,9 @@ def _project_group_impl(ctx):
     src_paths = authored_paths(srcs)
     shared_paths = authored_paths(shared)
     project_paths = sorted(ctx.attr.projects)
-    if project_paths != [path for path in src_paths if path.endswith(_PROJECT_EXTENSIONS)]:
+    if project_paths != [path for path in src_paths if path.lower().endswith(_PROJECT_EXTENSIONS)]:
         fail("Project group must name each .csproj, .fsproj or .vbproj exactly once in projects and include it in srcs: " + label)
-    if any([path.endswith(_PROJECT_EXTENSIONS) for path in shared_paths]):
+    if any([path.lower().endswith(_PROJECT_EXTENSIONS) for path in shared_paths]):
         fail("Shared group sources cannot include project files: " + label)
     if ctx.attr.framework and ctx.attr.frameworks:
         fail("Specify only one of framework or frameworks: " + label)
