@@ -25,7 +25,6 @@ on:
       # Test data, launchers and SDK pins.
       - 'scripts/build-apple-container-image.sh'
       - 'scripts/managed.sh'
-      - 'scripts/release-native-tools.sh'
       - 'scripts/run-apple-container.sh'
       - 'scripts/toolchains.json'
       - 'tests/integration/fixtures/worker/global.json'

@@ -1,16 +1,16 @@
 # Support and limits
 
-Current pins: Bazel **9.4.0**, Bazelisk **1.31.0**, .NET SDK **11.0.101**, runtime **11.0.1**, and Native AOT helpers **[native-v0.1.1](https://github.com/keegan-caruso/msbuild-bazel/releases/tag/native-v0.1.1)**.
+Current pins: Bazel **9.4.0**, Bazelisk **1.31.0**, .NET SDK **11.0.101**, and runtime **11.0.1**.
 
 ## Platform support matrix
 
-| Execution host | Downloaded SDK builds & tests | Native AOT helpers | Cache & remote execution | Source SDK & runtime | Key limits |
-| --- | --- | --- | --- | --- | --- |
-| **macOS ARM64** | Qualified (Build, Pack, Publish, `init`, MTP/VSTest, sharding, Coverlet) | Qualified (`native-v0.1.1`) | Local, HTTP cache, Linux RBE client | Host for Debian 13 ARM64 Apple Container guests | Linux checks run in an ARM64 guest |
-| **Debian 13 ARM64** | Qualified (quickstart, web/Razor, MTP/VSTest, standalone runtime) | Qualified (`native-v0.1.1`) | Same-guest HTTP recovery, downloaded-SDK RBE worker | Qualified (full & split VMR SDK 11.0.101, standalone CoreCLR 10.0.16 / 11.0.1, ASP.NET Core 11, developer packs, F#/VB) | Clang 22.1.8; cross-host recovery & source-build RBE unqualified |
-| **Linux x64** | Qualified (downloaded SDK quickstart) | Qualified (`native-v0.1.1`) | RBE & HTTP cache | Tested on Debian 13 (full VMR SDK 11.0.101) | Source builds tested with network-isolated Bubblewrap and `processwrapper-sandbox`. Component SDK, `linux-sandbox` and source-build RBE unqualified |
-| **Windows x64** (Server 2025) | In progress (ordinary graphs, MTP/VSTest, downloaded & experimental source WPF/WinForms) | Qualified (`native-v0.1.1`; needs VC++ redist) | Loopback RBE (Buildbarn) | Experimental WinForms/WPF source packs | `init`, `update` and `upgrade` use Git Bash with the pinned helpers. Bash fallback has an apostrophe quoting bug. Bare launches await unified `ArtifactTools`. No filesystem isolation. Sharding and coverage unqualified. |
-| **Windows ARM64** | In progress (ordinary graphs, MTP/VSTest, quickstart) | Unqualified (fallback) | Unqualified | Unqualified | Same Bash fallback bug; desktop & native helpers unqualified |
+| Execution host | Downloaded SDK builds & tests | Cache & remote execution | Source SDK & runtime | Key limits |
+| --- | --- | --- | --- | --- |
+| **macOS ARM64** | Qualified (Build, Pack, Publish, `init`, MTP/VSTest, sharding, Coverlet) | Local, HTTP cache, Linux RBE client | Host for Debian 13 ARM64 Apple Container guests | Linux checks run in an ARM64 guest |
+| **Debian 13 ARM64** | Qualified (quickstart, web/Razor, MTP/VSTest, standalone runtime) | Same-guest HTTP recovery, downloaded-SDK RBE worker | Qualified (full & split VMR SDK 11.0.101, standalone CoreCLR 10.0.16 / 11.0.1, ASP.NET Core 11, developer packs, F#/VB) | Clang 22.1.8; cross-host recovery & source-build RBE unqualified |
+| **Linux x64** | Qualified (downloaded SDK quickstart) | RBE & HTTP cache | Tested on Debian 13 (full VMR SDK 11.0.101) | Source builds tested with network-isolated Bubblewrap and `processwrapper-sandbox`. Component SDK, `linux-sandbox` and source-build RBE unqualified |
+| **Windows x64** (Server 2025) | In progress (ordinary graphs, MTP/VSTest, downloaded & experimental source WPF/WinForms) | Loopback RBE (Buildbarn) | Experimental WinForms/WPF source packs | No filesystem isolation. Sharding and coverage unqualified. |
+| **Windows ARM64** | In progress (ordinary graphs, MTP/VSTest, quickstart) | Unqualified | Unqualified | Desktop and launchers unqualified |
 
 ## Qualified SDKs and test frameworks
 

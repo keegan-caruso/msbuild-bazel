@@ -1,39 +1,12 @@
-"""SDK bootstrap, runtime and native tool selection."""
+"""SDK bootstrap, and runtime selection."""
 
-load("@platforms_contrib//os/linux/libc/glibc:glibc.bzl", "glibc_version_constraints")
-load("@platforms_contrib//os/linux/libc/musl:musl.bzl", "musl_version_constraints")
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "MSBuildRuntimeInfo", "msbuild_layout")
+load("//msbuild:defs.bzl", "MSBuildRuntimeInfo")
 load("//msbuild:graph.bzl", "msbuild_graph_runner")
 load("//msbuild:sync.bzl", "msbuild_sync_runner")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
-load("//msbuild/testing:internal.bzl", "sdk_components_for_target", "sdk_components_target", "sdk_files", "sdk_runner", "sdk_runtime", "shell_launcher_attrs", "target_native_tools")
+load("//msbuild/testing:internal.bzl", "sdk_components_for_target", "sdk_components_target", "sdk_files", "sdk_runner", "sdk_runtime")
 load(":helpers.bzl", "action", "assert_env", "assert_inputs", "expose_output_groups", "failure_cases", "failure_test", "paths", "platform_config", "synthetic_sdk")
-
-_NativeToolsProbeInfo = provider("Whether native helper tools resolved in this configuration.", fields = ["enabled", "launcher"])
-
-def _native_tools_probe_impl(ctx):
-    return [_NativeToolsProbeInfo(
-        enabled = ctx.toolchains[Label("//msbuild:native_tools_type")] != None,
-        launcher = target_native_tools(ctx) != None,
-    )]
-
-_native_tools_probe = rule(
-    implementation = _native_tools_probe_impl,
-    attrs = shell_launcher_attrs(),
-    toolchains = [
-        config_common.toolchain_type(Label("//msbuild:native_tools_type"), mandatory = False),
-        config_common.toolchain_type(Label("//msbuild:target_native_tools_type"), mandatory = False),
-    ],
-)
-
-def _exec_probe_wrapper_impl(ctx):
-    return [ctx.attr.dep[_NativeToolsProbeInfo]]
-
-_exec_probe_wrapper = rule(
-    implementation = _exec_probe_wrapper_impl,
-    attrs = {"dep": attr.label(providers = [_NativeToolsProbeInfo], cfg = "exec", mandatory = True)},
-)
 
 def _classified_sdk(env, targets):
     files = targets.raw[DefaultInfo].files
@@ -78,45 +51,6 @@ def _runtime_membership(env, target, runtime_only):
         expected.extend(extra)
     env.expect.that_collection(paths(target[MSBuildRuntimeInfo].runfiles_host.files)).contains_exactly(expected)
     assert_inputs(env, target, expected, extra if runtime_only else [], "DotnetSdkRuntime")
-
-def _native_helpers_in_exec(env, target, expected):
-    env.expect.that_bool(target[_NativeToolsProbeInfo].enabled).equals(expected)
-
-def _helper_abi(env, targets, execution, launcher):
-    tools = targets.probe[_NativeToolsProbeInfo]
-    env.expect.that_bool(tools.enabled).equals(execution)
-    env.expect.that_bool(tools.launcher).equals(launcher)
-    layout = action(targets.layout, "MSBuildLayout")
-    env.expect.that_str(layout.argv[0]).contains("ArtifactTools" if execution else "dotnet")
-    if not execution:
-        env.expect.that_str(layout.argv[1]).contains("Runner.dll")
-
-def _helper_abi_tests(name):
-    # Pin the execution platform so Bazel cannot prefer the local host when
-    # a worker lacks the optional native toolchain.
-    native.constraint_setting(name = "helper_worker")
-    native.constraint_value(name = "helper_fixture", constraint_setting = ":helper_worker")
-    _native_tools_probe(name = "native_abi_probe", exec_compatible_with = [":helper_fixture"], tags = ["manual"])
-    msbuild_layout(name = "native_abi_layout", paths = {"sdk.txt": "sdk.txt"}, exec_compatible_with = [":helper_fixture"], tags = ["manual"])
-    for cpu in ["aarch64", "x86_64"]:
-        prefix = name + "_native_" + cpu + "_"
-        for suffix, abi in [
-            ("glibc", glibc_version_constraints("2.34")),
-            ("old", glibc_version_constraints("2.33")),
-            ("musl", musl_version_constraints("1.2")),
-            ("unspecified", []),
-        ]:
-            native.platform(
-                name = prefix + suffix,
-                constraint_values = ["@platforms//os:linux", "@platforms//cpu:" + cpu, ":helper_fixture"] + abi,
-            )
-        for worker, target in [("glibc", "glibc"), ("glibc", "old"), ("old", "glibc"), ("musl", "musl"), ("unspecified", "unspecified")]:
-            analysis_test(
-                name = prefix + worker + "_to_" + target,
-                targets = {"probe": ":native_abi_probe", "layout": ":native_abi_layout"},
-                config_settings = platform_config(":" + prefix + target, ":" + prefix + worker, native_helpers = True),
-                impl = lambda env, subject, run = worker, launch = target: _helper_abi(env, subject, run == "glibc", launch == "glibc"),
-            )
 
 def _adapter_flags(env, target, reuse):
     command = " ".join(action(target, "MSBuildGraphBootstrap").argv)
@@ -179,15 +113,6 @@ def sdk_tests(name):
     native.filegroup(name = "generated_sdk_off_root", srcs = [":generated_sdk", "sdk.txt"], tags = ["manual"])
     sdk_runtime(name = "generated_sdk_invalid_runtime", files = ":generated_sdk_off_root", runtime_only = True, **runtime)
     failure_test(name + "_runtime_excluded_root_guard", ":generated_sdk_invalid_runtime", "SDK artifacts must be rooted beside dotnet:")
-    _helper_abi_tests(name)
-    _exec_probe_wrapper(name = "exec_native_tools_probe", dep = ":native_abi_probe", exec_compatible_with = [":helper_fixture"], tags = ["manual"])
-    for mode, enabled in [("enabled", True), ("disabled", False)]:
-        analysis_test(
-            name = name + "_native_helpers_" + mode + "_in_exec",
-            target = ":exec_native_tools_probe",
-            config_settings = platform_config(execution = ":" + name + "_native_aarch64_glibc", native_helpers = enabled),
-            impl = lambda env, target, value = enabled: _native_helpers_in_exec(env, target, value),
-        )
     msbuild_toolchain(name = "adapter_sdk", dotnet = "dotnet", runner = "Runner.dll", sdk = ":sdk_files", reuse_sdk_assemblies = True, tags = ["manual"])
     native.toolchain(name = "adapter_toolchain", toolchain = ":adapter_sdk", toolchain_type = "//msbuild:toolchain_type", tags = ["manual"])
     msbuild_graph_runner(name = "adapter_runner", tags = ["manual"])

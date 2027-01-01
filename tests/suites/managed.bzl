@@ -96,7 +96,7 @@ _DATA = {
         "//msbuild/source_runtime:11.0.1/linux-arm64/mappings.json",
         "//msbuild/source_runtime:11.0.1/linux-arm64/outputs.json",
     ],
-    "ToolChecks": ["//:scripts/managed.sh", "//:scripts/release-native-tools.sh", "check_toolchain.sh"],
+    "ToolChecks": ["//:scripts/managed.sh", "check_toolchain.sh"],
 }
 
 def _managed_test(case, tools):

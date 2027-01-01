@@ -34,7 +34,7 @@ Registers an execution runtime host independently of the compiler SDK (pass as `
 | `platforms` | `["auto"]` | For source builds choose `["linux-x64"]` or `["linux-arm64"]` (default) |
 | `metadata_urls` | `[]` | Optional mirrors for downloaded runtimes |
 
-### `nuget.lock` and `native_tools_archive`
+### `nuget.lock`
 
 ```starlark
 nuget = use_extension("@rules_msbuild//msbuild:extensions.bzl", "nuget")
@@ -43,7 +43,6 @@ use_repo(nuget, "nuget", "my_assets")
 ```
 
 - `@nuget//:packages` provides `MSBuildPackageLockInfo` for `msbuild_contract` / `msbuild_sync` / `msbuild_graph`; `@nuget//:archives` exposes `.nupkg` files.
-- `native_tools_archive(name, runtime_identifier, urls, sha256)` registers custom Native AOT helper binaries (`@<name>//:tools` and `@<name>//:tools_target`).
 
 ## Workspace shortcut (`msbuild_workspace`)
 
@@ -283,7 +282,7 @@ msbuild_graph_test(
 | `msbuild_package_lock` | Assemble a closed `MSBuildPackageLockInfo` from `msbuild_nuget_package` targets. |
 | `msbuild_tool` | Bind a `layout` + `entry_point` directly to an MSBuild `property_name` (`MSBuildBindingInfo`) for `bindings = [...]`. |
 | `msbuild_layout`, `msbuild_runtime`, `msbuild_runtime_layout` | Compose custom file/runtime layouts and declare execution hosts (`runtime_host`). |
-| `msbuild_sdk`, `msbuild_native_tools` | Wrap custom SDK layouts or Native AOT helper binaries as Bazel toolchains. |
+| `msbuild_sdk` | Wrap custom SDK layouts as Bazel toolchains. |
 
 ### Providers
 
@@ -309,7 +308,6 @@ For Traversal, pass `--sdk-archive /absolute/path/to/microsoft.build.traversal.4
 
 | Flag | Type / Default | Purpose |
 | --- | --- | --- |
-| `--@rules_msbuild//msbuild:native_helpers` | `bool` (`true`) | Allow [compatible released Native AOT helpers](advanced.md#custom-toolchains-and-cross-os-execution). Set `false` to force managed fallback for release bindings. |
 | `--@rules_msbuild//msbuild:sandbox_inputs` | `bool` (`false`) | Enable direct local Bazel symlink-sandbox reads for eligible partitioned builds. Package-free C# groups with disjoint project folders and compile membership can also use direct reads with explicit `cache_restore = True`. Inferred group Restore keeps staging to allow fallback. |
 | `--@rules_msbuild//msbuild:single_node` | `bool` (`false`) | Restrict MSBuild to one in-process node (`-m:1`); also auto-enabled by platform constraint `@rules_msbuild//msbuild:restricted_ipc`. |
 | `--@rules_msbuild//msbuild:env` | repeatable `K=V` | Pass environment variables to graph Build and Restore actions (rejects reserved isolation/determinism keys such as `DOTNET_ROOT`, `TZ`, `LANG`, `Deterministic`). |

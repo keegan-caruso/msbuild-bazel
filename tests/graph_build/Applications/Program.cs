@@ -20,7 +20,7 @@ internal sealed partial class Qualification : BazelRunner
         {
             switch (args.FirstOrDefault())
             {
-                case "native-aot" when args.Length >= 4: suite.Native(args[1], args[2], args[3], new(args[4..])); break;
+                case "artifact-tools" when args.Length == 2: suite.ArtifactTools(args[1]); break;
                 case "watch" when MacArm: suite.Watch(options); break;
                 case "handoff" when args.Length == 2: suite.Handoff(Resolved(args[1])); break;
                 case "self-test" when args.Length == 1: SelfTest(); break;

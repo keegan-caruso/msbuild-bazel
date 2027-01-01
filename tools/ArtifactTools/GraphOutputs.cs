@@ -96,7 +96,6 @@ internal static class GraphOutputs
         {
             throw new InvalidDataException("Expected a managed entry assembly: " + assembly);
         }
-        // Keep launcher requests compatible with the released native helper.
         // Shell launchers read the filename as data, never as shell syntax.
         if (selection.Launch is { } launch)
         {

@@ -40,15 +40,4 @@ internal static class WorkspaceFixtures
         File.WriteAllText(build, "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_layout\")\n" + File.ReadAllText(build) +
             "\nmsbuild_layout(name=\"layout\", paths={\"global.json\": \"sdk.json\"})\n");
     }
-
-    internal static string AddNativeTools(string workspace, string tools, string rid, string binary)
-    {
-        var helper = Combine(workspace, binary);
-        File.Copy(Combine(tools, binary), helper);
-        var build = Combine(workspace, "BUILD.bazel");
-        File.WriteAllText(build, "load(\"@rules_msbuild//msbuild:defs.bzl\", \"msbuild_native_tools\")\n" + File.ReadAllText(build) +
-            $"\nmsbuild_native_tools(name=\"tools\", runtime_identifier={Literal(rid)}, artifact_tools={Literal(binary)})\n");
-        File.AppendAllText(Combine(workspace, "MODULE.bazel"), "\nregister_toolchains(\"//:tools\", \"//:tools_target\")\n");
-        return helper;
-    }
 }

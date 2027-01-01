@@ -79,9 +79,7 @@ internal sealed partial class Scenario
             msbuild_graph_test(name="app_test",graph=":app",assembly="P2/bin/Release/net11.0/P2.dll")
             """);
         const string env = "--@rules_msbuild//msbuild:env=", args = "--@rules_msbuild//msbuild:args=";
-        foreach (var native in new[] { "true", "false" })
-            Bazel("build", "//:app", "--@rules_msbuild//msbuild:native_helpers=" + native,
-                env + "Probe=one,two=three", env + "Second=ok", args + "-p:Option=first", args + "-p:Option=cli value");
+        Bazel("build", "//:app", env + "Probe=one,two=three", env + "Second=ok", args + "-p:Option=first", args + "-p:Option=cli value");
         Contains(Fails("build", "//:app", env + "BAD"), "expects NAME=value");
         Contains(Fails("build", "//:app", env + "Path=bad"), "Reserved graph environment name");
         Contains(Fails("build", "//:app", args + "-p:PathMap=bad"), "Reserved or conflicting graph property");

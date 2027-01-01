@@ -2,7 +2,6 @@
 
 load("//msbuild:graph.bzl", _MSBuildGraphInfo = "MSBuildGraphInfo", _msbuild_graph = "msbuild_graph", _msbuild_graph_binary = "msbuild_graph_binary", _msbuild_graph_layout = "msbuild_graph_layout", _msbuild_graph_output = "msbuild_graph_output", _msbuild_graph_test = "msbuild_graph_test")
 load("//msbuild:groups.bzl", _msbuild_project_group = "msbuild_project_group")
-load("//msbuild:native_tools.bzl", _msbuild_native_tools = "msbuild_native_tools")
 load("//msbuild:sdk.bzl", _msbuild_sdk = "msbuild_sdk")
 load("//msbuild:sync.bzl", _msbuild_contract = "msbuild_contract", _msbuild_explain = "msbuild_explain", _msbuild_init = "msbuild_init", _msbuild_inspect = "msbuild_inspect", _msbuild_nuget_update = "msbuild_nuget_update", _msbuild_sync = "msbuild_sync", _msbuild_update = "msbuild_update")
 load("//msbuild/private:inputs.bzl", _msbuild_tool = "msbuild_tool")
@@ -25,7 +24,6 @@ msbuild_explain = _msbuild_explain
 msbuild_init = _msbuild_init
 msbuild_inspect = _msbuild_inspect
 msbuild_layout = _msbuild_layout
-msbuild_native_tools = _msbuild_native_tools
 msbuild_nuget_package = _msbuild_nuget_package
 msbuild_nuget_update = _msbuild_nuget_update
 msbuild_package_lock = _msbuild_package_lock
