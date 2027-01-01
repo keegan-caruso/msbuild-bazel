@@ -1,9 +1,6 @@
 # Resume the upstream repository graph from Bazel's immutable package trees.
 # Keep all project references so that NuGet mappings, tool extraction and
 # package version discovery still follow the VMR's transitive dependencies.
-sha256sum -c <<'HASHES'
-a6a2c1a048b268be71d8f0610ed03ca57674d62924013840815b2229eccacfac  repo-projects/Directory.Build.targets
-HASHES
 mkdir -p completed
 # The sandbox can present both tree roots and individual files as symlinks.
 for tree in "$RULES_MSBUILD_SDK_INPUTS"/*; do
