@@ -8,27 +8,37 @@ LAUNCH_TOOLCHAINS = [
 ]
 ARTIFACT_TOOLCHAINS = [TOOLCHAIN]
 
-def artifact_action(ctx, arguments, inputs, transitive = [], extra_tools = depset(), env = {}, **kwargs):
-    """Run ArtifactTools built by the execution SDK.
+def artifact_action(ctx, **kwargs):
+    """Run ArtifactTools on the resolved execution SDK.
 
     Args:
         ctx: Rule context.
-        arguments: ArtifactTools command and parameters.
+        **kwargs: Arguments for managed_action.
+    """
+    managed_action(ctx, ctx.toolchains[TOOLCHAIN], TOOLCHAIN, **kwargs)
+
+def managed_action(ctx, sdk, toolchain, arguments, inputs, transitive = [], extra_tools = depset(), env = {}, **kwargs):
+    """Run a managed tool with its own declared runtime closure.
+
+    Args:
+        ctx: Rule context.
+        sdk: Host and selected managed runner.
+        toolchain: Resolving toolchain type or None for a controller.
+        arguments: Command and parameters.
         inputs: Direct request and data files.
         transitive: Additional input depsets.
-        extra_tools: Additional execution-platform tools invoked by ArtifactTools.
+        extra_tools: Additional execution-platform tools invoked by the runner.
         env: Additional action-specific environment variables.
         **kwargs: Remaining ctx.actions.run options.
     """
-    sdk = ctx.toolchains[TOOLCHAIN]
     ctx.actions.run(
         executable = sdk.dotnet,
-        toolchain = TOOLCHAIN,
+        toolchain = toolchain,
         env = env | ACTION_ENV,
         tools = depset([sdk.runner], transitive = [sdk.runtime, sdk.runner_support, extra_tools]),
         arguments = [sdk.runner.path] + arguments,
         inputs = depset(inputs, transitive = transitive),
-        **kwargs
+        **kwargs,
     )
 
 _OS_CONSTRAINTS = {

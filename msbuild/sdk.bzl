@@ -55,7 +55,7 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
         project = Label("//tools/ArtifactTools:ArtifactTools.csproj"),
         sources = Label("//tools/ArtifactTools:sources"),
         tags = ["manual"],
-        **common,
+        **common
     )
     native.filegroup(name = name + "_runner", srcs = [":" + name + "_runner_payload"], output_group = "runner", tags = ["manual"], **common)
     identity = dict(common, frameworks = frameworks, source_revision = source_revision, integrity = integrity)
@@ -70,7 +70,7 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
         reuse_sdk_assemblies = reuse_sdk_assemblies,
         sdk_version = sdk_version,
         runtime_identifier = runtime_identifier,
-        **identity,
+        **identity
     )
     sdk_runtime(name = name + "_runtime", dotnet = dotnet, files = ":" + name + "_files", target_compatible_with = constraints, runtime_identifier = runtime_identifier, version = runtime_version, runtime_only = True, **identity)
     sdk_runtime(name = name + "_host", dotnet = dotnet, files = ":" + name + "_files", target_compatible_with = constraints, runtime_identifier = runtime_identifier, version = runtime_version, sdk_version = sdk_version, **identity)
@@ -82,7 +82,7 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
             name = name + "_native_runtime_toolchain",
             runtime = application_runtime or ":" + name + "_runtime",
             sdk_host = ":" + name + "_host" if runtime_identifier.startswith("win-") else None,
-            **common,
+            **common
         )
         native.toolchain(
             name = name + "_native_runtime_registered",
@@ -90,5 +90,5 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
             toolchain_type = Label("//msbuild:runtime_toolchain_type"),
             exec_compatible_with = constraints,
             target_compatible_with = constraints,
-            **common,
+            **common
         )

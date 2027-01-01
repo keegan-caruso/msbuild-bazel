@@ -46,7 +46,7 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, sdk_versi
         # sdk_runner declares individual files, without a PDB.
         env["DebugType"] = "None"
 
-    # The SDK builds ArtifactTools itself. Pass paths as properties, keeping
+    # The SDK builds its own tools. Pass paths as properties, keeping
     # the project independent of the host shell and the execroot location.
     wrapper = ctx.actions.declare_file(ctx.label.name + "." + mnemonic + ".proj")
     ctx.actions.write(wrapper, _BOOTSTRAP_PROJECT)
