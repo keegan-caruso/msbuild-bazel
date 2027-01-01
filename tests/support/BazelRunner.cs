@@ -7,24 +7,35 @@ internal abstract class BazelRunner
     protected static string Bazel => Env("RULES_MSBUILD_BAZEL", Env("RULES_MSBUILD_BAZELISK", "bazelisk"));
     protected static JsonNode Read(string path) => ReadNode(path);
 
-    internal static ProcessStartInfo Command(string root, string workspace, IEnumerable<string> args)
+    internal static ProcessStartInfo Command(string root, string workspace, IEnumerable<string> args,
+        IReadOnlyDictionary<string, string?>? environment = null, bool? windows = null)
     {
-        var command = new ProcessStartInfo(Bazel) { WorkingDirectory = workspace };
-        if (OperatingSystem.IsWindows() && GetExtension(Bazel).Equals(".sh", StringComparison.OrdinalIgnoreCase))
+        string? Get(string name) => environment == null ? Env(name)
+            : environment.TryGetValue(name, out var value) && !string.IsNullOrEmpty(value) ? value : null;
+        var isWindows = windows ?? OperatingSystem.IsWindows();
+        var executable = Get("RULES_MSBUILD_BAZEL") ?? Get("RULES_MSBUILD_BAZELISK") ?? (isWindows ? "bazelisk.exe" : "bazelisk");
+        var command = new ProcessStartInfo(executable) { WorkingDirectory = workspace };
+        if (environment != null)
         {
-            command.FileName = Env("RULES_MSBUILD_BASH") ?? throw new InvalidOperationException("Set RULES_MSBUILD_BASH for a shell launcher");
-            command.ArgumentList.Add(Bazel);
+            command.Environment.Clear();
+            foreach (var (key, value) in environment)
+                if (value != null) command.Environment[key] = value;
+        }
+        if (isWindows && GetExtension(executable).Equals(".sh", StringComparison.OrdinalIgnoreCase))
+        {
+            command.FileName = Get("RULES_MSBUILD_BASH") ?? throw new InvalidOperationException("Set RULES_MSBUILD_BASH for a shell launcher");
+            command.ArgumentList.Add(executable);
         }
         string[] arguments = args.ToArray();
         if (arguments.FirstOrDefault() != "--version")
         {
-            var mode = Env("RULES_MSBUILD_BAZEL_MODE") ?? "server";
-            if (mode is not ("server" or "batch")) throw new ArgumentException("Expected server or batch mode");
+            var mode = Get("RULES_MSBUILD_BAZEL_MODE") ?? "server";
+            if (mode is not ("server" or "batch")) throw new ArgumentException("RULES_MSBUILD_BAZEL_MODE must be batch or server");
             if (mode == "batch" && !arguments.TakeWhile(a => a != "--").Contains("--batch"))
                 command.ArgumentList.Add("--batch");
         }
         foreach (var argument in arguments) command.ArgumentList.Add(argument);
-        command.Environment["USE_BAZEL_VERSION"] = Env("USE_BAZEL_VERSION") ?? File.ReadAllText(Path.Combine(root, ".bazelversion")).Trim();
+        command.Environment["USE_BAZEL_VERSION"] = Get("USE_BAZEL_VERSION") ?? File.ReadAllText(Path.Combine(root, ".bazelversion")).Trim();
         return command;
     }
 

@@ -24,6 +24,13 @@ Use `--local_test_jobs=1` on memory-constrained hosts. Graph acceptance shares t
 | `bazelisk run //tests/suites:buildifier -- <args>` | Format Starlark files |
 | `bazelisk run //tests/suites:dotnet -- --version` | Bazel-managed .NET CLI (`--print-sdk-root` prints SDK path) |
 
+To check install, upgrade and rollback of a pinned Git source dependency, use fresh paths for both the workspace and disk cache. The probe analyzes a graph and checks cache reuse with a synthetic revision marker.
+
+```bash
+bash scripts/managed.sh tests/graph_build/Cache/Cache.csproj source-distribution \
+  "$work/lifecycle" --disk-cache "$work/cache" --bazel "$(command -v bazelisk)"
+```
+
 Windows standalone acceptance: set `RULES_MSBUILD_DOTNET_ROOT`, build Release tools, run `bash scripts/test-managed.sh -class Observations`, then `bash tests/graph_build/acceptance.sh NEW_DIR`.
 
 ## Linux on Apple silicon

@@ -75,6 +75,14 @@ internal static partial class Desktop
         bool portable = Flag("--portable-macos");
         switch (positional.ToArray())
         {
+            case ["self-test-environment"]:
+                Console.WriteLine(Environment.CurrentDirectory);
+                Console.WriteLine(Environment.GetEnvironmentVariable("USE_BAZEL_VERSION"));
+                break;
+            case ["self-test", "fixture-host"]:
+                using (var temporary = new TemporaryDirectory("fixture-host-")) TestFixtureHost(temporary.FullName);
+                Console.WriteLine("PASS fixture host startup, environment and execution logs");
+                break;
             case ["self-test"]: SelfTest(); break;
             case ["windows-desktop", var root]:
                 Windows();
