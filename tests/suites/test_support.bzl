@@ -104,14 +104,13 @@ def _fixture_label(path):
         return "//tests/" + package + ":" + file
     return "//:" + path
 
-def fixture_test(name, project, data, artifacts = False):
+def fixture_test(name, project, data):
     """Run a managed self-test in a writable copy of its declared inputs.
 
     Args:
         name: Bazel test name.
         project: Repository-relative project with a matching sources group.
         data: Workspace files or filegroup labels.
-        artifacts: Supply the managed ArtifactTools commands.
     """
     tool = name + "_tool"
     label = _fixture_label(project)
@@ -123,9 +122,6 @@ def fixture_test(name, project, data, artifacts = False):
         "$(rootpath :%s)/%s.dll" % (tool, project.split("/")[-1].removesuffix(".csproj")),
         "self-test",
     ]
-    if artifacts:
-        inputs.append(":ArtifactTools")
-        args.append("RULES_MSBUILD_ARTIFACTTOOLS=$(rootpath :ArtifactTools)/ArtifactTools.dll")
     sh_test(
         name = name,
         srcs = ["run_managed.sh"],
