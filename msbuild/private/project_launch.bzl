@@ -180,26 +180,8 @@ def create_executable_launcher(ctx, assembly, runtime, runtime_data, test, app_f
         return windows_launcher(ctx, request, [host_inputs.input] + [row.file for row in runtime_data], depset(transitive = [host_inputs.files, runtime_files]), outputs = runtime_files, environment = ctx.attr.env if test else {})
     if split_inputs != None:
         fail("Split executable inputs require a Windows launcher")
-    return shell_executable(ctx, host, assembly, runtime, runtime_data, test, app_files)
-
-def shell_executable(ctx, host, assembly, runtime, runtime_data, test, app_files = None):
-    """Write a POSIX executable script, also exercised directly by shell probes.
-
-    Args:
-        ctx: Project rule context.
-        host: Validated runtime host.
-        assembly: Entry assembly, or None for contract-time selection.
-        runtime: Application output tree, or None for read-only files.
-        runtime_data: Data files and destination paths.
-        test: Whether to apply executable test options.
-        app_files: Read-only runtime files, keyed by app-relative path.
-
-    Returns:
-        Executable and optional test environment providers.
-    """
     launcher = ctx.actions.declare_file(ctx.label.name)
     outputs = ["output_directory " + _quote(path) for path in ctx.attr.test_output_dirs] if test else []
-    collection = ["copy_output " + _quote(path) + " || copy_status=1" for path in ctx.attr.test_output_dirs] if test else []
     owned_environment = ["CORE_ROOT", "DOTNET_ROOT", "DOTNET_HOST_PATH", "DOTNET_MULTILEVEL_LOOKUP"] + ["DOTNET_ROOT_" + architecture for architecture in ["X64", "X86", "ARM", "ARM64"]]
     host_environment = " ".join([_quote(name + "=" + value) for name, value in host.environment.items() if name not in owned_environment])
 
@@ -235,25 +217,23 @@ assembly="$(<"$RULES_MSBUILD_RESOLVED_RUNFILE")" """ % _quote(_runfile(ctx, entr
         output = launcher,
         is_executable = True,
         substitutions = {
-            "@@RUNFILES@@": runfiles_prelude(ctx),
+            "@@RUNFILES@@": runfiles_prelude(),
             "@@HOST@@": bash_dotnet_host_prelude(
                 ctx,
                 host_inputs.input,
                 host_inputs.direct,
                 host.entry_point,
                 exe_var = "host",
-                native_exe_var = "native_host",
                 on_missing = "|| fail 'declared runtime host is missing or not executable'",
                 export_dotnet_root = False,
             ),
             "@@RESOLVE@@": resolve,
-            "@@COLLECT@@": "\n".join(collection) or ":",
             "@@IS_TEST@@": "1" if test else "0",
             "@@READONLY@@": "1" if app_files else "0",
             "@@ASSEMBLY@@": _quote(assembly) if assembly else '"$assembly"',
             "@@WORKING_DIRECTORY@@": _quote(ctx.attr.test_working_directory if test else ""),
             "@@SETUP@@": "\n".join(setup),
-            "@@CORE_ROOT@@": 'export CORE_ROOT="$native_host_root"' if host.launch_mode == "corerun" else "",
+            "@@CORE_ROOT@@": 'export CORE_ROOT="$host_root"' if host.launch_mode == "corerun" else "",
             "@@OUTPUTS@@": "\n".join(outputs),
             "@@HOST_ENV@@": host_environment,
             "@@EXPECTED@@": str(ctx.attr.expected_exit_code if test else 0),
@@ -346,9 +326,9 @@ set -euo pipefail
 export RULES_MSBUILD_RUNFILES="$runfiles_context"
 %s
 resolve_runfile %s
-runner="$RULES_MSBUILD_NATIVE_RUNFILE"
+runner="$RULES_MSBUILD_RESOLVED_RUNFILE"
 resolve_runfile %s
-request="$RULES_MSBUILD_NATIVE_RUNFILE"
+request="$RULES_MSBUILD_RESOLVED_RUNFILE"
 %s
 exec "$dotnet" "$runner" test-protocol "$request" "$@"
 """ % (
@@ -357,9 +337,6 @@ exec "$dotnet" "$runner" test-protocol "$request" "$@"
             adapter_inputs.input,
             adapter_inputs.direct,
             adapter_host.entry_point,
-            root_var = "adapter_root",
-            native_root_var = "adapter_native_root",
-            exe_var = "dotnet",
         ),
         _quote(_runfile(ctx, tc.runner)),
         _quote(_runfile(ctx, launch_request)),

@@ -91,6 +91,7 @@ internal sealed partial class Scenario
             // A Windows PE can bootstrap its runtime and find its sibling request
             // and manifest even when invoked directly outside Bazel.
             if (!Windows) env["RUNFILES_DIR"] = tree;
+            else if (standalone == null) env["RUNFILES_MANIFEST_FILE"] = manifest;
             string output = Complete(WithEnvironment(info, flags), status, error);
             Check(!File.Exists(marker), "Ambient dotnet executed");
             if (error == null) return JsonNode.Parse(output.Split('\n').Single(l => l.StartsWith("SMOKE_PROBE=", StringComparison.Ordinal))[12..])!;
@@ -160,7 +161,6 @@ internal sealed partial class Scenario
         string? Variable(string name) => Environment.GetEnvironmentVariable(name);
         if (args.Contains("hang"))
         {
-            Write(Variable("HOST_PID_FILE")!, Environment.ProcessId.ToString());
             using var child = Process.Start(HostDotnet, [Assembly.GetExecutingAssembly().Location, "launcher-host", "sleep"])!;
             Write(Variable("PID_FILE")!, child.Id.ToString());
             Thread.Sleep(60000);
@@ -171,12 +171,7 @@ internal sealed partial class Scenario
             Write(".hidden", "changed");
             Write("../results with space/nested/file", "output");
         }
-        if (args.Contains("copyfail"))
-        {
-            string target = Variable("TEST_UNDECLARED_OUTPUTS_DIR") + "/files/results with space/nested";
-            Directory.Delete(target);
-            Write(target, "collision");
-        }
+
         // Read the terminal's canonical byte stream without Console.In entering interactive editing mode.
         using var stdin = new StreamReader(Console.OpenStandardInput());
         Console.WriteLine(JsonSerializer.Serialize(new
@@ -196,15 +191,6 @@ internal sealed partial class Scenario
     }
 
     private const string LibraryKey = "bazel_tools/tools/bash/runfiles/runfiles.bash";
-    private string BashPath(string path) => Windows ? Run(Bash, "-c", "cygpath -au \"$1\"", "--", path).Trim() : path;
-    private ProcessStartInfo Shell(string file, params string[] args)
-    {
-        if (!Windows) return Launch(file, args);
-        // MSYS interprets bare apostrophes from a native Windows command line.
-        var info = Launch(Bash);
-        info.Arguments = string.Join(' ', args.Prepend(file).Select(value => "\"" + value.Replace("\"", "\\\"") + "\""));
-        return info;
-    }
 
     private void Launcher()
     {
@@ -223,11 +209,11 @@ internal sealed partial class Scenario
             Copy(IntegrationDir + "/launch_" + mode, launcher);
             Run(Bash, "-n", launcher);
         }
-        ProcessStartInfo Start(params string[] args) => WithEnvironment(Shell(launcher, args),
-            ("RUNFILES_DIR", tree), ("CORE_ROOT", "ambient"), ("PROBE_DOTNET", BashPath(HostDotnet)),
+        ProcessStartInfo Start(params string[] args) => WithEnvironment(Launch(launcher, args),
+            ("RUNFILES_DIR", tree), ("CORE_ROOT", "ambient"), ("PROBE_DOTNET", HostDotnet),
             ("PROBE_ASSEMBLY", Assembly.GetExecutingAssembly().Location));
         ProcessStartInfo Monitor(params string[] args) => WithEnvironment(Start(args),
-            ("PID_FILE", Consumer + "/pid"), ("HOST_PID_FILE", Consumer + "/host-pid"));
+            ("PID_FILE", Consumer + "/pid"));
         Generate("binary");
         string[] argv = ["space argument", "", "$HOME", "a'b"];
         Directory.CreateDirectory("relative tmp");
@@ -241,12 +227,7 @@ internal sealed partial class Scenario
         var write = WithEnvironment(Start("write", "seven"), ("TEST_UNDECLARED_OUTPUTS_DIR", Consumer + "/outputs"));
         Check(JsonNode.Parse(Complete(write))!["cwd"] != null && Read("outputs/files/results with space/nested/file") == "output", "Output not collected");
         Check(Read(app + "/App.dll") == "assembly", "Runtime input mutated");
-        if (Windows)
-        {
-            var fail = WithEnvironment(Start("write", "seven", "copyfail"), ("TEST_UNDECLARED_OUTPUTS_DIR", Consumer + "/failed-outputs"));
-            var state = JsonNode.Parse(Complete(fail, 1, "Failed to collect test output directories"))!;
-            Check(!Directory.Exists(state["cwd"]!.ToString()) && Read("failed-outputs/files/results with space/nested") == "collision", "Copy-out cleanup");
-        }
+
         Complete(Start(), 1);
         Complete(WithEnvironment(Start(), ("TESTBRIDGE_TEST_ONLY", "filter")), 1, "filtering");
         Generate("corerun");
@@ -255,24 +236,21 @@ internal sealed partial class Scenario
         Complete(Start(), 1, "Conflicting");
         Generate("corerun");
         CheckCancellation(Monitor("hang"));
-        if (!Windows)
+        Generate("binary");
+        using var graceful = Process.Start(Start("graceful"))!;
+        try
         {
-            Generate("binary");
-            using var graceful = Process.Start(Start("graceful"))!;
-            try
-            {
-                Check(graceful.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(8)).Result == "ready", "Host not ready");
-                Run("kill", "-INT", graceful.Id.ToString());
-                Check(graceful.WaitForExit(8000) && graceful.ExitCode == 130 && graceful.StandardOutput.ReadToEnd().Trim() == "stopped", "SIGINT");
-            }
-            finally { if (!graceful.HasExited) graceful.Kill(true); }
-            var tty = Monitor();
-            tty.FileName = Env("RULES_MSBUILD_PYTHON") is { Length: > 0 } python ? python : "python3";
-            tty.ArgumentList.Add(runfiles + "/tests/graph_build/launcher_tty.py");
-            tty.ArgumentList.Add(launcher);
-            Complete(tty);
-            CheckChild();
+            Check(graceful.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(8)).Result == "ready", "Host not ready");
+            Run("kill", "-INT", graceful.Id.ToString());
+            Check(graceful.WaitForExit(8000) && graceful.ExitCode == 130 && graceful.StandardOutput.ReadToEnd().Trim() == "stopped", "SIGINT");
         }
+        finally { if (!graceful.HasExited) graceful.Kill(true); }
+        var tty = Monitor();
+        tty.FileName = Env("RULES_MSBUILD_PYTHON") is { Length: > 0 } python ? python : "python3";
+        tty.ArgumentList.Add(runfiles + "/tests/graph_build/launcher_tty.py");
+        tty.ArgumentList.Add(launcher);
+        Complete(tty);
+        CheckChild();
         RunfilesControls(library);
     }
 
@@ -282,40 +260,19 @@ internal sealed partial class Scenario
         Check(ps.Length == 0 || ps.StartsWith('Z'), "Child survived cancellation: " + ps);
     }
 
-    private void CheckCancellation(ProcessStartInfo start)
+    private static void CheckCancellation(ProcessStartInfo start)
     {
-        if (Windows)
-        {
-            Write("observer", "case \"$0\" in */launcher|*\\\\launcher) printf '%s' \"$$\" > \"$CONTROL_PID_FILE\" ;; esac\n");
-            start.Environment["BASH_ENV"] = BashPath(Consumer + "/observer");
-            start.Environment["CONTROL_PID_FILE"] = Consumer + "/signal-pid";
-        }
         using var launcher = Process.Start(start)!;
-        using var sibling = Windows ? Process.Start(HostDotnet, [Assembly.GetExecutingAssembly().Location, "launcher-host", "sleep"])! : null;
-        List<Process> children = [];
         try
         {
             Check(SpinWait.SpinUntil(() => File.Exists("pid") && new FileInfo("pid").Length > 0, 8000), "Child did not start");
-            if (Windows)
-            {
-                foreach (string name in new[] { "host-pid", "pid" }) children.Add(Process.GetProcessById(int.Parse(Read(name))));
-                Run(Bash, "-c", "kill -TERM \"$1\"", "--", Read("signal-pid"));
-            }
-            else Run("kill", "-TERM", launcher.Id.ToString());
+            Run("kill", "-TERM", launcher.Id.ToString());
             Check(launcher.WaitForExit(8000) && launcher.ExitCode == 143, "Launcher did not exit on TERM");
-            if (Windows)
-                Check(children.All(child => child.WaitForExit(5000)) && !sibling!.HasExited, "Native cancellation ownership");
-            else CheckChild();
+            CheckChild();
         }
         finally
         {
             if (!launcher.HasExited) launcher.Kill(true);
-            if (sibling != null && !sibling.HasExited) sibling.Kill();
-            foreach (var child in children)
-            {
-                if (!child.HasExited) child.Kill();
-                child.Dispose();
-            }
         }
     }
 
@@ -331,9 +288,8 @@ internal sealed partial class Scenario
         Copy(physical, directory + "/" + logical);
         void Resolve(string expected, string context, params (string, string)[] settings)
         {
-            string output = Complete(WithEnvironment(Shell(lookup, logical), settings));
-            string Native(string path) => Windows ? path.Replace('\\', '/') : path;
-            Check(output == $"{BashPath(expected)}\0{Native(expected)}\0{Native(context)}\0", "Wrong runfile resolution: " + output);
+            string output = Complete(WithEnvironment(Launch(lookup, logical), settings));
+            Check(output == $"{expected}\0{context}\0", "Wrong runfile resolution: " + output);
         }
         Resolve(directory + "/" + logical, directory, ("RUNFILES_DIR", directory));
         Resolve(directory + "/" + logical, directory, ("TEST_SRCDIR", "library tree"));
@@ -341,7 +297,7 @@ internal sealed partial class Scenario
         Copy(directory, adjacent);
         Resolve(adjacent + "/" + logical, adjacent);
         Delete(adjacent);
-        string bootstrap = workspace + (Windows ? "/bootstrap library space.bash" : "/bootstrap library space\\name.bash");
+        string bootstrap = workspace + "/bootstrap library space\\name.bash";
         CopyLibrary(library, bootstrap);
         void Manifest(string target, string entry)
         {
@@ -353,15 +309,11 @@ internal sealed partial class Scenario
         Copy(manifest, directory + "/MANIFEST");
         Resolve(physical, directory + "/MANIFEST", ("RUNFILES_DIR", directory), ("RUNFILES_MANIFEST_ONLY", "1"));
         Resolve(physical, manifest, ("RUNFILES_MANIFEST_FILE", "lookup manifest"), ("RUNFILES_MANIFEST_ONLY", "1"));
-        foreach (string suffix in new[] { ".runfiles_manifest", ".exe.runfiles_manifest" })
-        {
-            adjacent = lookup + suffix;
-            Copy(manifest, adjacent);
-            Resolve(physical, adjacent);
-            Delete(adjacent);
-        }
-        Complete(WithEnvironment(Shell(lookup, "repo/missing"), ("RUNFILES_MANIFEST_FILE", manifest)), 1, "missing runfile");
-        if (Windows) return;
+        adjacent = lookup + ".runfiles_manifest";
+        Copy(manifest, adjacent);
+        Resolve(physical, adjacent);
+        Delete(adjacent);
+        Complete(WithEnvironment(Launch(lookup, "repo/missing"), ("RUNFILES_MANIFEST_FILE", manifest)), 1, "missing runfile");
         string newline = workspace + "/payload ending\n", trailing = workspace + "/library ending\n";
         Write(newline, "payload");
         CopyLibrary(library, trailing);

@@ -126,16 +126,16 @@ def _inspect_impl(ctx):
     setup = []
     for archive in archives.to_list():
         setup.append("resolve_runfile " + _quote(_runfile(ctx, archive)))
-        setup.append('args+=(--sdk-archive "$RULES_MSBUILD_NATIVE_RUNFILE")')
+        setup.append('args+=(--sdk-archive "$RULES_MSBUILD_RESOLVED_RUNFILE")')
     launcher = ctx.actions.declare_file(ctx.label.name)
     _write_shell_script(ctx, launcher, """#!/usr/bin/env bash
 set -euo pipefail
 %s
 resolve_runfile %s
-runner="$RULES_MSBUILD_NATIVE_RUNFILE"
+runner="$RULES_MSBUILD_RESOLVED_RUNFILE"
 workspace="${BUILD_WORKSPACE_DIRECTORY:-$PWD}"
 if [[ $# -gt 0 && "$1" != -* ]]; then workspace="$1"; shift; fi
-args=(inspect "$(native_path "$workspace")" "$DOTNET_ROOT/sdk/"%s)
+args=(inspect "$workspace" "$DOTNET_ROOT/sdk/"%s)
 %s
 %s
 exec "$dotnet" "$runner" "${args[@]}" "$@"
@@ -411,9 +411,8 @@ def _explain_impl(ctx):
 set -euo pipefail
 %s
 resolve_runfile %s
-runner="$RULES_MSBUILD_NATIVE_RUNFILE"
+runner="$RULES_MSBUILD_RESOLVED_RUNFILE"
 workspace="${BUILD_WORKSPACE_DIRECTORY:?Run with bazel run}"
-case "$rules_msbuild_platform" in windows) workspace="$(native_path "$workspace")" ;; esac
 %s
 exec "$dotnet" "$runner" explain "$workspace" %s "$@"
 """ % (

@@ -295,7 +295,7 @@ def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = No
     for name, file in [("prepared", prepared), ("inputs", manifest), ("mappings", mappings)]:
         if file:
             setup.append("resolve_runfile " + quote(runfile(ctx, file)))
-            setup.append(name + '="$RULES_MSBUILD_NATIVE_RUNFILE"')
+            setup.append(name + '="$RULES_MSBUILD_RESOLVED_RUNFILE"')
     if mode == "sync" and single_node(ctx):
         setup.append("export %s=1" % SINGLE_NODE_ENV)
     argv = {
@@ -313,15 +313,14 @@ def sync_launcher(ctx, tc, payload, prepared = None, manifest = None, files = No
     launcher = ctx.actions.declare_file(ctx.label.name)
     content = ctx.actions.args()
     content.set_param_file_format("multiline")
-    content.add("#!/usr/bin/env bash\n" + runfiles_prelude(ctx) + """
+    content.add("#!/usr/bin/env bash\n" + runfiles_prelude() + """
 set -euo pipefail
 resolve_runfile %s
 dotnet="$RULES_MSBUILD_RESOLVED_RUNFILE"
 resolve_runfile %s
-runner="$RULES_MSBUILD_NATIVE_RUNFILE"
+runner="$RULES_MSBUILD_RESOLVED_RUNFILE"
 export DOTNET_ROOT="${dotnet%%/*}"
 workspace="${BUILD_WORKSPACE_DIRECTORY:?Run with bazel run}"
-case "$rules_msbuild_platform" in windows) export DOTNET_ROOT="$(native_path "$DOTNET_ROOT")"; workspace="$(native_path "$workspace")" ;; esac
 %s
 %s
 exec "$dotnet" "$runner" %s""" % (quote(runfile(ctx, tc.dotnet)), quote(runner), shell_env_exports(DOTNET_ISOLATED_ENV | launcher_env), "\n".join(setup), argv) + " \\")

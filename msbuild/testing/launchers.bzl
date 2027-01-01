@@ -1,6 +1,6 @@
 """Exercise the production executable writer with a synthetic runtime and application."""
 
-load("//msbuild/private:project_launch.bzl", "shell_executable")
+load("//msbuild/private:project_launch.bzl", "create_executable_launcher")
 load("//msbuild/private:providers.bzl", "MSBuildRuntimeInfo")
 load("//msbuild/private:shell_launcher.bzl", "shell_launcher_attrs", "write_shell_script")
 
@@ -8,7 +8,7 @@ visibility(["//tests/analysis", "//tests/integration"])
 
 def _launchers(ctx):
     lookup = ctx.actions.declare_file("lookup")
-    write_shell_script(ctx, lookup, 'resolve_runfile "$1"\nprintf "%s\\0%s\\0%s\\0" "$RULES_MSBUILD_RESOLVED_RUNFILE" "$RULES_MSBUILD_NATIVE_RUNFILE" "$runfiles_context"\n')
+    write_shell_script(ctx, lookup, 'resolve_runfile "$1"\nprintf "%s\\0%s\\0" "$RULES_MSBUILD_RESOLVED_RUNFILE" "$runfiles_context"\n')
     scripts = [lookup]
 
     # The consumer supplies a private copy of these runfiles, including a fake
@@ -31,6 +31,7 @@ def _launchers(ctx):
             attr = struct(
                 _launcher_windows_constraint = ctx.attr._launcher_windows_constraint,
                 _shell_runfiles_dep = ctx.attr._shell_runfiles_dep,
+                runtime_host = {MSBuildRuntimeInfo: runtime},
                 env = {},
                 test_settings = None,
                 test_settings_output = "",
@@ -45,7 +46,7 @@ def _launchers(ctx):
             workspace_name = ctx.workspace_name,
         )
         data = [struct(file = ctx.file._project_launch_template, destination = "App.dll")] if mode == "conflict" else []
-        providers = shell_executable(probe, runtime, "App.dll", app, data, mode != "binary")
+        providers = create_executable_launcher(probe, "App.dll", app, data, mode != "binary")
 
         files = providers[-1].default_runfiles.files.to_list()
         scripts.extend([f for f in files if f.basename == name])
