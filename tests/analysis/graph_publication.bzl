@@ -1,7 +1,7 @@
 """Project output layout selection through the public graph macro."""
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
-load("//msbuild:defs.bzl", "MSBuildGraphInfo", "MSBuildPackageLockInfo", "msbuild_contract", "msbuild_project_group")
+load("//msbuild:defs.bzl", "MSBuildGraphInfo", "MSBuildPackageLockInfo", "msbuild_contract", "msbuild_package_lock", "msbuild_project_group")
 load("//msbuild:graph.bzl", "msbuild_graph_generated")
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 
@@ -98,8 +98,7 @@ def _publication(env, target, directories, workspace):
     env.expect.that_bool("MSBuildGraphWorkspace" in action_names(target)).equals(workspace)
 
 def _sync_scope_probe(ctx):
-    # Exercise the exact ownership validation used by grouped prepare_sync,
-    # without requiring the root-package-only Sync declaration or a real SDK.
+    # Exercise grouped ownership validation without a real SDK.
     scopes = group_scopes([target[ProjectGroupInfo] for target in ctx.attr.groups])
     return [DefaultInfo(files = depset([scope.plan for scope in scopes.values()]))]
 
@@ -160,6 +159,27 @@ def _framework_products(env, target):
         ]
     ])
 
+def _sync_inventories(env, targets):
+    plain = targets.plain[ProjectGroupContractsInfo]
+    env.expect.that_str(plain.qualification_mode).equals("membership")
+    for target, default in [(targets.with_default, Label(":sync_empty")), (targets.additional, None)]:
+        contract = target[ProjectGroupContractsInfo]
+        env.expect.that_str(contract.qualification_mode).equals("full")
+        env.expect.that_bool(contract.restore_sources_only).equals(False)
+        env.expect.that_bool((contract.package_lock.label if contract.package_lock else None) == default).equals(True)
+        env.expect.that_collection(contract.evaluation_inputs.package_locks).contains_exactly([Label(":package_lock")])
+        manifest = request(target, ".sync-inputs.json")
+        env.expect.that_bool(manifest["packageLock"] == (str(default) if default else None)).equals(True)
+        inventories = {lock["label"]: lock["packages"] for lock in manifest["packageLocks"]}
+        expected = {str(Label(":package_lock")): ["fixture/1.0.0"]}
+        if default:
+            expected[str(default)] = []
+        env.expect.that_dict(inventories).contains_exactly(expected)
+        argv = env.expect.that_collection(action(target, "MSBuildSyncPrepare").argv)
+        argv.contains_at_least(["--inputs", "--stage", "--resolve-references"])
+        argv.not_contains("--infer-references")
+        argv.not_contains("-")
+
 def _framework_tests(name):
     msbuild_project_group(
         name = "mixed_extension_group",
@@ -184,6 +204,14 @@ def _framework_tests(name):
         **common,
     )
     msbuild_contract(name = "framework_contract", group = ":framework_group", tags = ["manual"])
+    msbuild_package_lock(name = "sync_empty", tags = ["manual"])
+    msbuild_contract(name = "sync_with_default", group = ":framework_group", package_lock = ":sync_empty", package_locks = [":package_lock"], tags = ["manual"])
+    msbuild_contract(name = "sync_additional", group = ":framework_group", package_locks = [":package_lock"], tags = ["manual"])
+    analysis_test(
+        name = name + "_sync_inventories",
+        targets = {"plain": ":framework_contract", "with_default": ":sync_with_default", "additional": ":sync_additional"},
+        impl = _sync_inventories,
+    )
     msbuild_graph(name = "multi_framework_graph", contract = ":framework_contract", runner = ":runner_payload", split_outputs = True, tags = ["manual"])
     analysis_test(name = name + "_group_frameworks", target = ":multi_framework_graph", impl = _framework_products)
     msbuild_graph(name = "forced_multi_framework", contract = ":framework_contract", runner = ":osx_runner", cache_restore = True, tags = ["manual"])
