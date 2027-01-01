@@ -34,7 +34,10 @@ go_test(
     srcs = ["generate_test.go"],
     embed = [":msbuild"],
     deps = [
+        "@gazelle//v2/config",
         "@gazelle//v2/language",
         "@gazelle//v2/rule",
+        "@gazelle//v2/testtools",
+        "@gazelle//v2/walk",
     ],
 )
