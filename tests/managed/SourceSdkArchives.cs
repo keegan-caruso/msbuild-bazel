@@ -9,6 +9,11 @@ public sealed class SourceSdkArchiveTests : ToolFixture
     {
         using var gzip = new GZipStream(File.Create(PathOf(path)), CompressionLevel.Fastest);
         using var writer = new TarWriter(gzip);
+        if (path == "raw.gz")
+        {
+            // TarWriter gives global headers an absolute name. They are metadata.
+            writer.WriteEntry(new PaxGlobalExtendedAttributesTarEntry(new Dictionary<string, string> { ["comment"] = "bootstrap" }));
+        }
         foreach (var (name, content) in files)
         {
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(content));
