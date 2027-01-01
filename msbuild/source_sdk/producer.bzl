@@ -1,6 +1,8 @@
 """Source SDK actions run with a separate controller to avoid toolchain cycles."""
 
 load("@rules_msbuild//msbuild/source_native:worker.bzl", "worker_constraints")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_runtime")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
 load("//msbuild/private:native_tools.bzl", "NATIVE_TOOLS", "controller_action", "controller_attrs", "controller_labels", "unified_artifact_tools")
@@ -79,11 +81,13 @@ def _sdk_layout(ctx):
     # and runtime-only projection, even when requested as top-level targets.
     product = ctx.attr.product
     groups = product[OutputGroupInfo]
+    components = getattr(groups, "components", depset())
     return [product[MSBuildSdkLayoutInfo], DefaultInfo(files = product[DefaultInfo].files), OutputGroupInfo(
         dotnet = groups.dotnet,
         modes = groups.modes,
-        components = getattr(groups, "components", depset()),
+        components = components,
         profile = getattr(groups, "profile", groups.evidence),
+        **{"component_" + tree.basename: depset([tree]) for tree in components.to_list()},
     )]
 
 _sdk_view = rule(
@@ -211,16 +215,37 @@ def source_sdk_toolchain(name, rid, runtime_only, revision, components = False, 
     native.alias(name = "controller", actual = controller + "sdk_toolchain")
     native.alias(name = "runtime", actual = ":sdk_runtime")
     native.alias(name = "files", actual = ":sdk_files")
+    if components:
+        for part in ["runtime", "compiler"] + (["fsharp"] if split_fsharp else []):
+            group = "component_" + part
+            native.filegroup(name = group, srcs = [":layout"], output_group = group)
     _sdk_archive(name = "archive", layout = ":layout", exec_compatible_with = platforms, **controller_labels(controller))
     native.filegroup(name = "dotnet", srcs = [":layout"], output_group = "dotnet")
+    sdk = "11.0.101"
+    runtime = "11.0.1"
+    sh_binary(
+        name = "distribution",
+        srcs = [Label(":distribution.sh")],
+        args = ["$(rootpath :archive)", rid, sdk, runtime],
+        data = [":archive"],
+        tags = ["manual"],
+    )
+    sh_test(
+        name = "compiler_test",
+        srcs = [Label(":compiler-test.sh")],
+        args = ["$(rootpath :dotnet)", sdk],
+        data = [":dotnet", ":layout"],
+        tags = ["manual"],
+        target_compatible_with = platforms,
+    )
     msbuild_sdk(
         name = "sdk",
         source_revision = revision,
         frameworks = ["Microsoft.NETCore.App", "Microsoft.AspNetCore.App"],
         dotnet = ":dotnet",
         files = [":layout"],
-        sdk_version = "11.0.101",
-        runtime_version = "11.0.1",
+        sdk_version = sdk,
+        runtime_version = runtime,
         runtime_identifier = rid,
         share_native_runtime = True,
     )
