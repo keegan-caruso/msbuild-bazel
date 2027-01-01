@@ -2,7 +2,7 @@
 
 # Copied into the qualification workspace, outside //msbuild/testing:internal.bzl visibility.
 # buildifier: disable=bzl-visibility
-load("@rules_msbuild//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
+load("@rules_msbuild//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 
 def _versions(ctx):

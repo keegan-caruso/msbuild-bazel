@@ -129,8 +129,6 @@ internal sealed partial class Scenario
             return report;
         }
         Check(Test(true, 4).Descendants("skipped").Count() == 1, "Expected one skipped test");
-        if (Env("GRAPH_NATIVE_ADAPTER") is { Length: > 0 } adapter)
-            Check(OperatingSystem.IsWindows() && Hash(adapter) == Hash("bazel-bin/tests.exe"), "Wrong native adapter");
         string output = TestLogs + "/test.outputs/files/" + (protocol == "mtp" ? "logs/output.txt" : "tests/logs/result.txt");
         Check(File.Exists(output), output);
         Check(Test(false, 4, "--test_env=CASE=fail").Descendants("failure").Count() == 1, "Expected one failure");

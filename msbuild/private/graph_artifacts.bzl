@@ -1,6 +1,6 @@
 """Declare configured Build products and compose selected layouts on demand."""
 
-load("//msbuild/private:native_tools.bzl", "artifact_action")
+load("//msbuild/private:artifact_tools.bzl", "artifact_action")
 
 def _safe(path):
     if not path or "\\" in path or any([part in ["", ".", ".."] for part in path.split("/")]):

@@ -11,7 +11,7 @@ bazel run //:app
 bazel test //:tests
 ```
 
-Prints `Hello from MSBuild and Bazel` using the SDK pinned in [global.json](global.json) (`11.0.101`) via [MODULE.bazel](MODULE.bazel). On Windows x64, run from Git Bash (add `"win-arm64"` to `platforms` for Windows ARM64). Commit `MODULE.bazel.lock` and `global.json` together.
+Prints `Hello from MSBuild and Bazel` using the SDK pinned in [global.json](global.json) (`11.0.101`) via [MODULE.bazel](MODULE.bazel). For Windows ARM64, add `"win-arm64"` to `platforms`. Commit `MODULE.bazel.lock` and `global.json` together.
 
 [BUILD.bazel](BUILD.bazel) uses a package-free contract. By default, C# body edits rerun only `//:graph`, while file additions/removals or `.csproj` edits refresh `//:contract`.
 

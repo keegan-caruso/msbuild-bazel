@@ -1,6 +1,6 @@
 """Select a project's build closure and bind already-built project references."""
 
-load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
+load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load("//msbuild/private:sdk_identity.bzl", "same_sdk")
 load(":closure.bzl", "closure_node", "visit_closure")
 

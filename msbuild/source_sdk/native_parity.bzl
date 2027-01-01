@@ -1,7 +1,7 @@
 """Slow, explicit installer check for the System.Native edit experiment."""
 
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo")
-load("//msbuild/private:native_tools.bzl", "controller_action", "controller_attrs")
+load("//msbuild/private:artifact_tools.bzl", "controller_action", "controller_attrs")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo")
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/source_native:worker.bzl", "worker_constraints")

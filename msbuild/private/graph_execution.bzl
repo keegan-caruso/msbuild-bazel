@@ -1,7 +1,7 @@
 """Graph action execution dispatch: direct sandbox and managed ArtifactTools."""
 
+load(":artifact_tools.bzl", "artifact_action")
 load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV", "GraphOptionsInfo", "SINGLE_NODE_ENV")
-load(":native_tools.bzl", "artifact_action")
 load(":paths.bzl", "TOOLCHAIN")
 
 # Keep environment overrides out of runner state, SDK selection, Restore

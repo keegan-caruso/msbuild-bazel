@@ -152,6 +152,12 @@ def windows_launcher(ctx, request, inputs, transitive, outputs = None, environme
     # Bazel emits an empty _main/.runfile entry for external-only trees.
     # Give the main workspace a real file for manifest-only PE launchers.
     aliases = {".rules_msbuild/" + runfile(ctx, request): request} if request.short_path.startswith("../") else {}
+
+    # A launcher in the main repository addresses a downloaded SDK via
+    # bin/external/<repo>. Mirror that relative path when the PE is run
+    # inside its runfiles tree, before managed runfile resolution starts.
+    if not executable.short_path.startswith("../") and host.directory.short_path.startswith("../"):
+        aliases["external/" + host.directory.short_path[3:]] = host.directory
     runfiles = ctx.runfiles(files = inputs + [request, executable, host.directory], transitive_files = transitive, symlinks = aliases)
     return [
         DefaultInfo(executable = executable, files = outputs, runfiles = runfiles),

@@ -1,7 +1,7 @@
 """Compose a shared framework from declared graph and native outputs."""
 
 load("//msbuild:graph.bzl", "MSBuildGraphInfo")
-load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
+load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load(":graph_artifacts.bzl", "runtime_layout_args", "workspace_selection_args")
 load(":layouts.bzl", "add_layout_input")
 load(":paths.bzl", "require_safe_relative_path")

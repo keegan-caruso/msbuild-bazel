@@ -1,7 +1,7 @@
 """Downstream consumer rules for MSBuild graph outputs, layouts, binaries, and tests."""
 
+load(":artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "LAUNCH_TOOLCHAINS", "artifact_action", "windows_target")
 load(":graph_artifacts.bzl", "compose_artifacts", "compose_runtime", "require_output_layout", "runtime_inputs", "runtime_manifest_inputs", "runtime_path_inputs", "workspace_selection_args")
-load(":native_tools.bzl", "ARTIFACT_TOOLCHAINS", "LAUNCH_TOOLCHAINS", "artifact_action", "windows_target")
 load(":paths.bzl", "safe_relative_path", _TOOLCHAIN = "TOOLCHAIN")
 load(":project_launch.bzl", "project_layout", "supports_runfiles", _create_executable_launcher = "create_executable_launcher", _create_test_protocol_launcher = "create_test_protocol_launcher")
 load(":providers.bzl", "DeferredProjectOutputsInfo", "MSBuildGraphInfo", "MSBuildGraphRestoreInfo", "MSBuildLayoutInfo", "MSBuildRuntimeInfo")

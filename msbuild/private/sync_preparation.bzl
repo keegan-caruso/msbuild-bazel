@@ -1,10 +1,10 @@
 """Cache synchronization only when the complete source workspace is declared."""
 
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
+load(":artifact_tools.bzl", "managed_launcher_env", "target_sdk", "windows_launcher", "windows_target")
 load(":closure.bzl", "closure_node")
 load(":defaults.bzl", "ACTION_ENV", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node", "single_node_resources")
 load(":group_metadata.bzl", "authored_paths", "group_scopes", "group_selection_errors", "source_sets")
-load(":native_tools.bzl", "managed_launcher_env", "target_sdk", "windows_launcher", "windows_target")
 load(":paths.bzl", "TOOLCHAIN", "quote", "runfile")
 load(":providers.bzl", "MSBuildCompileMembershipInfo", "MSBuildContractInfo")
 load(":shell_launcher.bzl", "runfiles_prelude", "shell_default_info")

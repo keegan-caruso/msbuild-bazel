@@ -1,6 +1,6 @@
 """Bootstrap tools directly with their SDK and stage runtimes using execution tools."""
 
-load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
+load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV")
 load(":graph_artifacts.bzl", "compose_artifacts")
 load(":paths.bzl", "TOOLCHAIN")

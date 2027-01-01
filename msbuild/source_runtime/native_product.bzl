@@ -1,7 +1,7 @@
 """Standalone CoreCLR, libraries and host actions for Debian 13."""
 
+load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV")
-load("//msbuild/private:native_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load("//msbuild/source_native:native_action.bzl", "native_runtime")
 

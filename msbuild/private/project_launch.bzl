@@ -1,9 +1,9 @@
 """Create launchers for explicit executable and test projects."""
 
+load(":artifact_tools.bzl", "artifact_action", "managed_launcher_env", "target_sdk", "windows_launcher", "windows_target")
 load(":coverage.bzl", "coverage_source_map")
 load(":defaults.bzl", "shell_env_exports")
 load(":graph_artifacts.bzl", "runtime_copy_candidate")
-load(":native_tools.bzl", "artifact_action", "managed_launcher_env", "target_sdk", "windows_launcher", "windows_target")
 load(":paths.bzl", "safe_relative_path", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _quote = "quote", _runfile = "runfile")
 load(":providers.bzl", "MSBuildGraphInfo", "MSBuildPackageInfo", "MSBuildRuntimeInfo")
 load(":shell_launcher.bzl", "bash_dotnet_host_prelude", "resolve_host_inputs", "runfiles_prelude", "shell_default_info", "write_shell_script")
