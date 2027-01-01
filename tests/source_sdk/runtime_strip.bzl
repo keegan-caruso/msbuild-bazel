@@ -2,35 +2,7 @@
 
 load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cpp_toolchain", "use_cc_toolchain")
 load("@rules_msbuild//msbuild:defs.bzl", "MSBuildRuntimeInfo")
-
-# Inspect magic bytes because the muxer has no extension and a .dll may be native.
-_PROJECT = r"""set -eu
-export LC_ALL=C
-root=$1 out=$PWD/$2 tool=$3 mode=$4
-shift 4
-copies=()
-mkdir -p "$out"
-for file in "$@"; do
-    [[ "$file" == "$root"* ]] || exit 1
-    path=${file#"$root"}
-    if IFS= read -r -d '' -n 4 magic < "$file" && [[ "$magic" == $'\177ELF' ]]; then
-        dst=$out/$path
-        mkdir -p "${dst%/*}"
-        if [[ $mode == symbols ]]; then
-            "$tool" --only-keep-debug "$file" "$dst.dbg"
-        else
-            "$tool" --strip-debug -o "$dst" "$file"
-            chmod --reference="$file" "$dst"
-        fi
-    elif [[ $mode == strip ]]; then
-        copies+=("$path")
-    fi
-done
-if (( ${#copies[@]} )); then
-    cd "${root:-.}"
-    cp -L --parents --preserve=mode -t "$out" -- "${copies[@]}"
-fi
-"""
+load("@rules_msbuild//tests/source_sdk:strip_files.bzl", "STRIP_SCRIPT")
 
 def _stripped_runtime(ctx):
     runtime = ctx.attr.runtime[MSBuildRuntimeInfo]
@@ -57,7 +29,7 @@ def _stripped_runtime(ctx):
             tools = cc_toolchain.all_files,
             outputs = [tree],
             arguments = [source + "/" if source else "", tree.path, tool, mode, args],
-            command = _PROJECT,
+            command = STRIP_SCRIPT,
             toolchain = "@bazel_tools//tools/cpp:toolchain_type",
             execution_requirements = {"block-network": "1"},
             mnemonic = mnemonic,

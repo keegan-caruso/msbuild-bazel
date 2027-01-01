@@ -20,6 +20,8 @@ FIXTURE = Path(__file__).with_name("runtime_views")
 
 
 def check_inputs(name, paths):
+    if any(p.endswith(".dbg") for p in paths):
+        raise ValueError(f"{name}: debugger files leaked into execution")
     if name in ("core", "web"):
         web = any("/shared/Microsoft.AspNetCore.App/" in p for p in paths)
         if web != (name == "web") or not any("/shared/Microsoft.NETCore.App/" in p for p in paths):
@@ -33,7 +35,7 @@ def check_inputs(name, paths):
             raise ValueError(f"{name}: unexpected candidate libraries {libraries}")
 
 
-def check_spawns(rows, phase, remote, *, verbose=True):
+def check_spawns(rows, phase, remote, *, verbose=True, stripped=False):
     recover = phase == "recover"
     runner = "remote cache hit" if recover else "remote" if remote else "linux-sandbox"
     counts = Counter()
@@ -83,11 +85,16 @@ def check_spawns(rows, phase, remote, *, verbose=True):
         raise ValueError(f"{phase}: expected direct libraries and a stable JIT")
     if counts["SourceSdkNativeEdit"] or counts["SourceRuntimeLayout"] or counts["SourceRuntimeFramework"] != 2:
         raise ValueError(f"{phase}: expected only the two framework views")
+    expected_strips = 1 if edited else 6  # edited library, muxer, resolver, JIT and both frameworks
+    if counts["SourceSdkRuntimeSymbols"] or counts["SourceSdkStripRuntime"] != (expected_strips if stripped else 0):
+        raise ValueError(f"{phase}: unexpected symbol or strip actions")
     if edited:
         # TestRunner can also include separate XML generation spawns.
         del counts["TestRunner"]
         expected = Counter(RuntimeNativeCompile=2, RuntimeNativeArchive=1, RuntimeNativeLink=1,
                            SourceRuntimeFramework=2)
+        if stripped:
+            expected["SourceSdkStripRuntime"] = 1
         if counts != expected:
             raise ValueError(f"Unexpected edit actions: {counts}")
 
@@ -143,15 +150,19 @@ def run(args, base, phase):
     if result.returncode or "WARNING: Remote Cache:" in text:
         print(text[-4000:], flush=True)
         raise ValueError(f"Failed {phase}, see {log}")
-    check_spawns(records(trace), phase, bool(args.executor))
+    check_spawns(records(trace), phase, bool(args.executor), stripped=args.strip_runtime)
     if phase not in ("sources", "noop"):
         shared, static = hashes("native_objects/edit")
+        kind = "SourceSdkStripRuntime" if args.strip_runtime else "SourceRuntimeParts"
+        outputs = {Path(item["path"]).name: item["digest"]["hash"]
+                   for row in records(trace) if row["mnemonic"] == kind for item in row["actualOutputs"]
+                   if item["path"].endswith(("/libclrjit.so", "/libSystem.Native.so"))}
+        loaded = outputs["libSystem.Native.so"] if args.strip_runtime else shared
         for mode in ("core", "web", "native"):
-            if f"runtime-probe {mode} {shared}" not in text:
-                raise ValueError(f"{phase}: {mode} did not use {shared}")
+            if f"runtime-probe {mode} {loaded}" not in text:
+                raise ValueError(f"{phase}: {mode} did not use {loaded}")
         if phase in ("clean", "recover"):
-            jit, = (output["digest"]["hash"] for row in records(trace) if row["mnemonic"] == "SourceRuntimeParts"
-                    for output in row["actualOutputs"] if output["path"].endswith("/libclrjit.so"))
+            jit = outputs["libclrjit.so"]
             if f"runtime-probe jit {jit}" not in text:
                 raise ValueError(f"{phase}: control did not load the baseline JIT {jit}")
         print(phase, shared, static, flush=True)
@@ -163,6 +174,7 @@ def main():
     parser.add_argument("phase", choices=["seed", "recover"])
     parser.add_argument("producer")
     parser.add_argument("--layout")
+    parser.add_argument("--strip-runtime", action="store_true", help="Strip only execution inputs on the pinned Debian worker")
     parser.add_argument("--cache", required=True)
     parser.add_argument("--repository-cache")
     parser.add_argument("--executor")
@@ -191,7 +203,10 @@ def main():
         rid = {"aarch64": "linux-arm64", "x86_64": "linux-x64"}[platform.machine()]
         with (PACKAGE / "BUILD.bazel").open("a") as build:
             template = Template((FIXTURE / "BUILD.bazel.in").read_text())
-            build.write(template.substitute(producer=args.producer, rid=rid, layout=layout))
+            build.write(template.substitute(
+                producer=args.producer, rid=rid, layout=layout,
+                runtime="stripped" if args.strip_runtime else "candidate",
+            ))
         for name in ["RuntimeProbe.csproj", "Program.cs"]:
             shutil.copyfile(FIXTURE / name, PACKAGE / name)
         selected.touch()

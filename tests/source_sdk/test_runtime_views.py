@@ -37,6 +37,20 @@ class RuntimeViewsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_inputs(name, files)
 
+    def test_execution_strip_is_selective_and_never_stages_symbols(self):
+        for phase, count in [("clean", 6), ("edit", 1), ("recover", 6)]:
+            rows = trace(phase, "remote cache hit" if phase == "recover" else "remote")
+            strip = rows[0] | dict(mnemonic="SourceSdkStripRuntime")
+            stripped = rows + [strip] * count
+            check_spawns(stripped, phase, True, stripped=True, verbose=False)
+            for invalid in (rows, stripped + [strip], stripped + [strip | dict(mnemonic="SourceSdkRuntimeSymbols")]):
+                with self.assertRaises(ValueError):
+                    check_spawns(invalid, phase, True, stripped=True, verbose=False)
+            with self.assertRaises(ValueError):
+                check_spawns(stripped, phase, True, verbose=False)
+        with self.assertRaisesRegex(ValueError, "debugger"):
+            check_inputs("core", [CORE, "app.runfiles/libSystem.Native.so.dbg"])
+
     def test_remote_requires_actual_worker_execution(self):
         args = SimpleNamespace(cache="grpc://cache", executor="grpc://worker", repository_cache=None,
                                jobs=4, lockfile_mode="update", remote_download_regex=None)

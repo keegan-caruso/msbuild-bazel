@@ -87,7 +87,8 @@ def measure(directory):
             raise ValueError("Unexpected runtime test results")
         remote = "remote" in clean["runners"]
         for phase in phases:
-            check_spawns(records(directory / (phase + ".json")), phase, remote, verbose=False)
+            check_spawns(records(directory / (phase + ".json")), phase, remote, verbose=False,
+                         stripped=bool(clean["executed"]["SourceSdkStripRuntime"]))
         expected = [products[name] for name in LIBRARIES]
     elif set(products) in ({"libclrjit.so"}, {"libcoreclr.so"}):
         tests = set()

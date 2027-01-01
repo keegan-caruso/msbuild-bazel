@@ -25,11 +25,11 @@ def _debug_runtime(ctx):
         inputs = [ctx.file.source],
         tools = cc.all_files,
         outputs = outputs,
-        arguments = [cc.compiler_executable, root, ctx.file.source.path],
+        arguments = [cc.compiler_executable, root, ctx.file.source.path, cc.ld_executable],
         command = """set -eu
 mkdir -p "$2/shared"
 # Clang can record the output path in DWARF and change the linker's build ID.
-"$1" -g -gno-record-gcc-switches -Wl,--build-id=sha1 -fdebug-prefix-map="$PWD"=/fixture/source "$3" -o "$2/dotnet"
+"$1" -B"${4%/*}" -gdwarf-4 -gno-record-gcc-switches -Wl,--build-id=sha1 -fdebug-prefix-map="$PWD"=/fixture/source "$3" -o "$2/dotnet"
 cp "$2/dotnet" "$2/shared/runtime.so"
 printf MZdebug > "$2/shared/managed.dll"
 printf debug > "$2/shared/managed.pdb"
