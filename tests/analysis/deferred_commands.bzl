@@ -116,15 +116,18 @@ def _vmr_args(env, targets):
         env.expect.that_collection([f.basename for f in groups.component_aspnetcore.to_list()]).contains_exactly(["aspnetcore"])
         env.expect.that_bool(hasattr(groups, "component_fsharp")).equals(split)
         expected = {
-            "SourceSdkComponentRuntime": (["runtime.tar"], []),
-            "SourceSdkComponentCompiler": (["compiler.tar"] if split else ["compiler.tar", "fsharp.tar"], ["runtime"]),
-            "SourceSdkComponentAspnetcore": (["aspnetcore.tar"], ["runtime", "compiler"]),
-            "SourceSdkAssemble": (["windowsdesktop.tar"], components),
+            "SourceSdkComponentRuntime": ("runtime", ["runtime.tar"], []),
+            "SourceSdkComponentCompiler": ("compiler" if split else "combined", ["compiler.tar"] if split else ["compiler.tar", "fsharp.tar"], ["runtime"]),
+            "SourceSdkComponentAspnetcore": ("aspnetcore", ["aspnetcore.tar"], ["runtime", "compiler"]),
+            "SourceSdkAssemble": ("assemble", ["windowsdesktop.tar"], components),
         }
         if split:
-            expected["SourceSdkComponentFsharp"] = (["fsharp.tar"], ["runtime"])
-        for mnemonic, (parts, previous) in expected.items():
+            expected["SourceSdkComponentFsharp"] = ("fsharp", ["fsharp.tar"], ["runtime"])
+        for mnemonic, (component, parts, previous) in expected.items():
             step = action(sdk, mnemonic)
+            index = step.argv.index("--stage")
+            env.expect.that_str(step.argv[index + 2]).equals(component)
+            env.expect.that_str(step.argv[index + 1].split("/")[-1]).equals("runtime.sh" if component == "runtime" else "compiler.sh")
             scratch = {"SourceSdkComponentCompiler": "compiler", "SourceSdkComponentAspnetcore": "aspnetcore"} if split else {}
             env.expect.that_str(step.env["RULES_MSBUILD_SDK_SCRATCH"]).equals(scratch.get(mnemonic, "vmr"))
             env.expect.that_collection([f.basename for f in step.inputs.to_list()]).contains("scratch.sh")
@@ -151,7 +154,7 @@ def _vmr_args(env, targets):
     # Each predecessor tree occupies one argument, even before its contents exist.
     archive = targets.archive[DefaultInfo].files.to_list()[0].path
     desktop = [path for path in inputs if path.endswith("/windowsdesktop.tar")][0]
-    expected = [workers[0], pins[0], "/etc/rules-msbuild-toolchain.json", archive, reports[0].path, "sdk", archive, "--source-part", desktop, "--stage", stages[0]]
+    expected = [workers[0], pins[0], "/etc/rules-msbuild-toolchain.json", archive, reports[0].path, "sdk", archive, "--source-part", desktop, "--stage", stages[0], "assemble"]
     expected += [value for file in groups.components.to_list() for value in ["--input", file.path]]
     expected += [file.path for file in outputs]
     env.expect.that_str(json.encode(build.argv[build.argv.index(workers[0]):])).equals(json.encode(expected))

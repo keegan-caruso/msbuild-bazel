@@ -73,8 +73,8 @@ def _objects(ctx):
     dirs = {key: ctx.actions.declare_directory(base + "plan/" + key) for key in ["common", "selected", "shared", "static", "minipal"]}
     ctx.actions.run_shell(
         toolchain = SHELL_TOOLCHAIN,
-        inputs = sources.inputs + [ctx.file._pin, ctx.file._recipe],
-        tools = depset([sdk.dotnet, sdk.runner], transitive = [sdk.runtime, sdk.runner_support]),
+        inputs = sources.inputs + [ctx.file._pin],
+        tools = depset([ctx.file._recipe, sdk.dotnet, sdk.runner], transitive = [sdk.runtime, sdk.runner_support]),
         outputs = dirs.values(),
         arguments = [
             ctx.file._pin.path,
@@ -97,7 +97,7 @@ tar --no-same-owner -xkf "$3" -C "$scratch/source" src/runtime/eng/{common/nativ
 tar --no-same-owner -xkf "$4" -C "$scratch/source" src/runtime/src/{native,coreclr}
 recipe="$PWD/$5" driver="$PWD/$6" plan="$PWD/$7" runner="$PWD/$8"
 export HOME="$scratch" TMPDIR="$scratch"
-cd "$scratch/source"
+cd -P "$scratch/source"
 source "$recipe" --configure-only
 "$driver" "$runner" native-plan project "$root" "$obj" "$plan"
 """,

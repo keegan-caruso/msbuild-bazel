@@ -22,7 +22,7 @@ def worker_action(ctx, sources, report, outputs, mnemonic, message, *, bootstrap
         mnemonic: Action name.
         message: Progress message.
         bootstrap: SDK bootstrap tar for VMR actions.
-        stage: Optional SDK stage script.
+        stage: SDK stage with its script and component name.
         source_parts: Additional signed source archives for this invocation.
         previous: SDK trees needed by the stage.
         scratch_key: Stable directory suffix for SDK stages sharing a worker.
@@ -35,8 +35,9 @@ def worker_action(ctx, sources, report, outputs, mnemonic, message, *, bootstrap
         inputs += source_parts
         args.add_all(source_parts, before_each = "--source-part")
     if stage:
-        inputs += [stage] + previous
-        args.add("--stage", stage)
+        inputs += [stage.script] + previous
+        args.add("--stage", stage.script)
+        args.add(stage.component)
         args.add_all(previous, before_each = "--input", expand_directories = False)
     args.add_all(outputs, expand_directories = False)
     env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TZ": "UTC"}

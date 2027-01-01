@@ -78,6 +78,7 @@ internal static partial class Preparation
                 """);
         var stage = Combine(root, "stage.sh");
         File.WriteAllText(stage, """
+            test "$RULES_MSBUILD_SDK_COMPONENT" = compiler
             cat "$RULES_MSBUILD_SDK_INPUTS/runtime/member" "$RULES_MSBUILD_SDK_INPUTS/compiler/member" >> result/sdk/product
             """);
         foreach (var name in new[] { "runtime", "compiler" })
@@ -89,7 +90,7 @@ internal static partial class Preparation
         {
             var output = Directory.CreateDirectory(Combine(root, label)).FullName;
             string[] stages = staged
-                ? ["--stage", stage, "--input", Combine(root, "runtime"), "--input", Combine(root, "compiler")]
+                ? ["--stage", stage, "compiler", "--input", Combine(root, "runtime"), "--input", Combine(root, "compiler")]
                 : [];
             var report = Combine(output, "report.tar");
             var product = Directory.CreateDirectory(Combine(output, "sdk")).FullName;

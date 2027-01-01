@@ -17,7 +17,7 @@ test -d completed/runtime
 # Re-run repository metadata targets, but never invoke a cached repo's build.
 sed -i '/<Target Name="RepoBuild"/,/DependsOnTargets=/s|Condition="|Condition="!Exists(\x27$(RepoRoot)completed/$(RepositoryName)\x27) and |' repo-projects/Directory.Build.targets
 
-component=assemble
+component=${RULES_MSBUILD_SDK_COMPONENT:?Expected SDK component}
 if [[ $component == assemble ]]; then
     test -d completed/fsharp
     test -d completed/roslyn
