@@ -14,6 +14,7 @@ internal sealed partial class Qualification : BazelRunner
 
     private static int Main(string[] args)
     {
+        if (args is ["--pty", var device, var log, _, ..]) return PseudoTerminal.Exec(device, log, args[3..]);
         var suite = new Qualification();
         var options = new Options(args.Skip(1).ToArray());
         try

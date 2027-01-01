@@ -38,6 +38,7 @@ internal sealed partial class Scenario
 
     private static int Main(string[] args)
     {
+        if (args is ["--pty", var device, var log, _, ..]) return PseudoTerminal.Exec(device, log, args[3..]);
         if (args is ["launcher-host", ..]) return LauncherHost(args[1..]);
         try
         {

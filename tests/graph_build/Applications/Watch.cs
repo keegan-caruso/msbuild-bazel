@@ -179,7 +179,7 @@ internal sealed partial class Qualification
             string[] files = ["msbuild/graph.bzl", "tools/GraphBuild/GraphInputs.cs", "tools/GraphBuild/GraphRunOptions.cs",
                 "tools/GraphBuild/GraphRunner.cs", "tools/ProjectSync/GraphGenerator.cs", "msbuild/sync.bzl",
                 "msbuild/private/sync_preparation.bzl", "tests/graph_build/Applications/Watch.cs", "tests/graph_build/Applications/WatchProbe.cs.txt",
-                "tests/graph_build/watch_terminal.py"];
+                "tests/support/PseudoTerminal.cs"];
             result["sourceFiles"] = JsonSerializer.SerializeToNode(files.ToDictionary(path => path, path => Digest(Combine(Rules, path))));
             Write(Combine(root, "result.json"), result);
         }
