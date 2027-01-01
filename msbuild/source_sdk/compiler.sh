@@ -17,20 +17,14 @@ test -d completed/runtime
 # Re-run repository metadata targets, but never invoke a cached repo's build.
 sed -i '/<Target Name="RepoBuild"/,/DependsOnTargets=/s|Condition="|Condition="!Exists(\x27$(RepoRoot)completed/$(RepositoryName)\x27) and |' repo-projects/Directory.Build.targets
 
-component=all
-if test -d "$RULES_MSBUILD_SDK_INPUTS/compiler"; then
+component=assemble
+if [[ $component == assemble ]]; then
     test -d completed/fsharp
     test -d completed/roslyn
     test -d completed/msbuild
     test -d completed/aspnetcore
 else
-    # Visit all SDK dependencies, deferring SDK compilation and publishing.
     disable_vmr_publish
-    sha256sum -c <<'HASHES'
-fb205e9762588282c4de554b1c00a311f2f37e7619d9cccb97006e4163a5ce12  repo-projects/sdk.proj
-HASHES
-    sed -i '/^<Project /a\  <PropertyGroup><IsUtilityProject>true</IsUtilityProject></PropertyGroup>' repo-projects/sdk.proj
-
     case "$component" in
         fsharp)
             select_vmr_entry fsharp
@@ -39,15 +33,38 @@ HASHES
 HASHES
             required=(fsharp)
             ;;
-        compiler)
-            sed -i '/RepositoryReference Include="fsharp"/d' repo-projects/sdk.proj
-            required=(roslyn msbuild aspnetcore)
+        aspnetcore)
+            select_vmr_entry aspnetcore
+            required=(aspnetcore)
             ;;
-        all)
-            component=compiler
-            required=(roslyn msbuild aspnetcore fsharp)
+        compiler|combined)
+            # Walk the SDK graph through ASP.NET Core, deferring both builds.
+            # The VMR resolves its own project references, including transitives.
+            cat > compiler.targets <<'TARGETS'
+  <PropertyGroup Condition="'$(RepositoryName)' == 'sdk' or '$(RepositoryName)' == 'aspnetcore'">
+    <IsUtilityProject>true</IsUtilityProject>
+  </PropertyGroup>
+  <Target Name="ExportAspNetCoreInputs" AfterTargets="PrepareRepositoryReferences" Condition="'$(RepositoryName)' == 'aspnetcore'">
+    <WriteLinesToFile File="$(RepoRoot)aspnetcore.inputs" Lines="@(TransitiveRepositoryReference)" Overwrite="true" />
+  </Target>
+TARGETS
+            required=(roslyn msbuild nuget-client)
+            if [[ $component == compiler ]]; then
+                cat >> compiler.targets <<'TARGETS'
+  <ItemGroup Condition="'$(RepositoryName)' == 'sdk'">
+    <RepositoryReference Remove="fsharp" />
+  </ItemGroup>
+TARGETS
+            else
+                component=compiler
+                required+=(fsharp)
+            fi
+            # Import before the pinned targets convert items to ProjectReference.
+            sed -i '1r compiler.targets' repo-projects/Directory.Build.targets
             ;;
+        *) exit 2 ;;
     esac
+
     finish_component() {
         for name in "${required[@]}"; do
             grep -F "Building $name...done" repositories.log
@@ -58,8 +75,29 @@ HASHES
         mkdir -p "$out/artifacts/obj"
         mv artifacts/{packages,assets} "$out/artifacts/"
         mv artifacts/obj/manifests "$out/artifacts/obj/"
-        (cd "$RULES_MSBUILD_SDK_INPUTS/runtime" && find -L artifacts -type f -print0) |
-            (cd "$out" && xargs -0 -r rm --)
+        for tree in "$RULES_MSBUILD_SDK_INPUTS"/*; do
+            (cd "$tree" && find -L artifacts -type f -print0) |
+                (cd "$out" && xargs -0 -r rm --)
+        done
         find "$out" -depth -type d -empty -delete
+        if [[ $component == compiler ]]; then
+            # Split packages, assets and manifests together by repository.
+            # Asset folders may use different casing (e.g. WindowsDesktop).
+            test -s aspnetcore.inputs
+            test ! -d "$out/artifacts/obj/manifests/Release/aspnetcore"
+            (
+                cd "$out"
+                for path in artifacts/{obj/manifests,assets}/Release/* artifacts/packages/Release/*/*; do
+                    [[ -d $path ]] || continue
+                    if ! grep -Fxiq "${path##*/}" ../../aspnetcore.inputs; then
+                        mkdir -p "../sdkdeps/${path%/*}"
+                        mv "$path" "../sdkdeps/$path"
+                    fi
+                done
+                for name in roslyn msbuild nuget-client; do
+                    test -d "artifacts/obj/manifests/Release/$name"
+                done
+            )
+        fi
     }
 fi

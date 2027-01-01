@@ -47,7 +47,8 @@ internal sealed partial class Qualification
     private static void CheckDirect(string path, bool requireHit, bool split = false)
     {
         string[] expected = split
-            ? ["SourceSdkAssemble", "SourceSdkComponentCompiler", "SourceSdkComponentFsharp", "SourceSdkComponentRuntime"]
+            ? ["SourceSdkAssemble", "SourceSdkComponentAspnetcore", "SourceSdkComponentCompiler",
+                "SourceSdkComponentFsharp", "SourceSdkComponentRuntime"]
             : ["SourceSdkBuild"];
         var producers = Actions(path).Where(x => x.mnemonic is "SourceSdkBuild" or "SourceSdkAssemble" or "SourceSdkArchive" or "SourceSdkLayout"
             || x.mnemonic.StartsWith("SourceSdkComponent", StringComparison.Ordinal)).ToArray();

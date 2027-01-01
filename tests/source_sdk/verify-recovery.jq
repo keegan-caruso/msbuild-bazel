@@ -40,7 +40,7 @@ def component($name; $runner; $cached):
       then error("incomplete component outputs") else {key: .digest.hash, files: ($files | sort_by(.path))} end;
 
 def stages($cache):
-    ["SourceSdkComponentRuntime", "SourceSdkComponentCompiler"] as $required
+    ["SourceSdkComponentRuntime", "SourceSdkComponentCompiler", "SourceSdkComponentAspnetcore"] as $required
     | ([$seed[], $recovery[]] | map(.mnemonic | select(startswith("SourceSdkComponent"))) | unique) as $found
     | if ($required - $found | length) != 0 then error("missing component stages") else . end
     | [$found[] as $name

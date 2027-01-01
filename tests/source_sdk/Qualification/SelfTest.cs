@@ -30,15 +30,18 @@ internal sealed partial class Qualification
             Reject(() => CheckDirect(log, true), "direct SDK");
         }
 
-        var stages = new[] { "SourceSdkComponentRuntime", "SourceSdkComponentCompiler", "SourceSdkComponentFsharp", "SourceSdkAssemble" };
+        var stages = new[] { "SourceSdkComponentRuntime", "SourceSdkComponentCompiler", "SourceSdkComponentFsharp", "SourceSdkComponentAspnetcore", "SourceSdkAssemble" };
         var split = stages.Select(name => hit.Replace("SourceSdkBuild", name)).ToArray();
         File.WriteAllText(log, string.Concat(split));
         CheckDirect(log, true, split: true);
         Reject(() => CheckDirect(log, true), "direct SDK");
-        foreach (var extra in new[] { "", hit, split[0], split[2].Replace("true", "false") })
+        foreach (var stage in split)
         {
-            File.WriteAllText(log, split[0] + split[1] + extra + split[3]);
-            Reject(() => CheckDirect(log, true, split: true), "direct SDK");
+            foreach (var replacement in new[] { "", hit, stage + stage, stage.Replace("true", "false") })
+            {
+                File.WriteAllText(log, string.Concat(split).Replace(stage, replacement));
+                Reject(() => CheckDirect(log, true, split: true), "direct SDK");
+            }
         }
 
         File.WriteAllText(log, """
