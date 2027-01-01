@@ -7,6 +7,7 @@ load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/source_native:native_action.bzl", "native_runtime")
 load("//msbuild/source_native:worker.bzl", "worker_constraints")
 load(":producer.bzl", "source_runtime_layout")
+load(":runtime_views.bzl", "NativeRuntimeInfo")
 load(":source_action.bzl", "declare_sdk_products")
 
 def _baseline(ctx):
@@ -150,6 +151,25 @@ def _libraries(target, names):
         result.append(files[0])
     return result
 
+def _native_files(ctx, shared, edited):
+    # The installer exposes shared/ as a tree. Select the control from the
+    # clean tree once so that changing pal_time.c cannot invalidate it.
+    jit = ctx.actions.declare_file(ctx.label.name + ".generated/libclrjit.so")
+    core = "Microsoft.NETCore.App/11.0.1/"
+    ctx.actions.run_shell(
+        toolchain = SHELL_TOOLCHAIN,
+        inputs = [shared],
+        outputs = [jit],
+        arguments = [shared.path + "/" + core + jit.basename, jit.path],
+        command = 'cp -L "$1" "$2"',
+        mnemonic = "SourceRuntimeJit",
+        execution_requirements = {"block-network": "1"},
+    )
+    return NativeRuntimeInfo(libraries = {
+        "shared/" + core + "libSystem.Native.so": edited,
+        "shared/" + core + jit.basename: jit,
+    })
+
 def _reassemble(ctx):
     sdk = ctx.attr.sdk
     layout = sdk[MSBuildSdkLayoutInfo]
@@ -210,13 +230,17 @@ def _reassemble(ctx):
     # The inspected layout includes tools statically linked against the original
     # library. Never expose its archive inputs or register it as a compiler.
     runtime = sdk_layout_info(dotnet, products.values()).runtime
-    return [
+    result = [
         DefaultInfo(files = runtime),
         OutputGroupInfo(diagnostic = depset(products.values() + [modes])),
         sdk_layout_info(dotnet, runtime.to_list()),
     ]
+    if component == "system_native":
+        result.append(_native_files(ctx, layout.runtime_roots["shared"], edit[0]))
+    return result
 
 _native_layout = rule(
+    toolchains = [SHELL_TOOLCHAIN],
     implementation = _reassemble,
     attrs = controller_attrs() | {
         "sdk": attr.label(providers = [MSBuildSdkLayoutInfo, OutputGroupInfo], mandatory = True),

@@ -20,9 +20,9 @@ def trace(phase, runner):
     kinds = ["SourceSdkNativeEdit", "SourceRuntimeLayout"]
     if edited:
         kinds += ["RuntimeNativeCompile"] * 2 + ["RuntimeNativeLink", "RuntimeNativeArchive"]
-        kinds += ["SourceRuntimeFramework", "SourceRuntimeLibrary"] * 2
+        kinds += ["SourceRuntimeFramework"] * 2
     else:
-        kinds += ["MSBuildGraph"]
+        kinds += ["MSBuildGraph", "SourceRuntimeJit"]
     fields = dict(runner=runner, cacheHit=phase == "recover")
     reference = {"path": "sdk/packs/Microsoft.NETCore.App.Ref/ref/net11.0/System.Runtime.dll"}
     return ([dict(fields, mnemonic=kind, inputs=[reference], targetLabel="//native_probe:graph") for kind in kinds] +
@@ -74,7 +74,7 @@ class RuntimeViewsTests(unittest.TestCase):
         rows = trace("edit", "linux-sandbox")
         check_spawns(rows, "edit", remote=False)
         check_spawns([], "noop", remote=False)
-        for kind in ["MSBuildGraph", "RuntimeNativeCompile", "RuntimeNative", "SourceSdkBuild", "TestRunner"]:
+        for kind in ["SourceRuntimeLibrary", "SourceRuntimeJit", "MSBuildGraph", "RuntimeNativeCompile", "RuntimeNative", "SourceSdkBuild", "TestRunner"]:
             extra = rows[0] | dict(mnemonic=kind, targetLabel="//native_probe:control",
                                    inputs=[{"path": RUNFILES["control"][0]}])
             with self.assertRaises(ValueError):

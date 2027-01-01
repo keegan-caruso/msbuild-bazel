@@ -60,7 +60,7 @@ class NativeMetricsTests(unittest.TestCase):
         self.assertEqual(run["edit"]["host_network_bytes"], {"bytesSent": 27})
         self.assertEqual(run["edit"]["wall_ms"], 223)
         self.assertEqual(run["edit"]["critical_path"], "0.1s")
-        self.assertEqual(run["edit"]["executor_ids"], {"node-a": 13})
+        self.assertEqual(run["edit"]["executor_ids"], {"node-a": 11})
         self.assertEqual(run["recover"]["executor_ids"], {})
         self.assertEqual(len(run["recover"]["tests_cached"]), 5)
 
