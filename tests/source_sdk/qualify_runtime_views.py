@@ -1,0 +1,188 @@
+"""Exercise a real System.Native edit against a fixed compiler on Debian 13."""
+
+import argparse
+from collections import Counter
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import shutil
+from string import Template
+import subprocess
+import tempfile
+
+from qualify_native_objects import EVIDENCE, PACKAGE, declare, hashes, pal_time_inputs, records
+
+AFFECTED = {"core", "web", "native_test"}
+TESTS = AFFECTED | {"control", "stable"}
+FIXTURE = Path(__file__).with_name("runtime_views")
+
+
+def check_inputs(name, paths):
+    if name in ("core", "web"):
+        web = any("/shared/Microsoft.AspNetCore.App/" in p for p in paths)
+        if web != (name == "web") or not any("/shared/Microsoft.NETCore.App/" in p for p in paths):
+            raise ValueError(f"{name}: wrong shared frameworks")
+        if any(part in p for p in paths for part in ("/sdk/", "/packs/", "/templates/")):
+            raise ValueError(f"{name}: leaked compiler inputs")
+    else:
+        expected = {"native_test": ["libSystem.Native.so"], "control": ["libclrjit.so"], "stable": []}
+        libraries = [p.split("/")[-1] for p in paths if "/native_probe/view_" in p]
+        if libraries != expected.get(name):
+            raise ValueError(f"{name}: unexpected candidate libraries {libraries}")
+
+
+def check_spawns(rows, phase, remote):
+    recover = phase == "recover"
+    runner = "remote cache hit" if recover else "remote" if remote else "linux-sandbox"
+    counts = Counter()
+    tested = set()
+    failures = []
+    for row in rows:
+        kind = row["mnemonic"]
+        counts[kind] += 1
+        if row["runner"] != runner or row.get("cacheHit", False) != recover:
+            raise ValueError(f"{phase}: unexpected {kind} runner or status: {row['runner']}")
+        if row.get("exitCode", 0):
+            failures.append((kind, row["targetLabel"], row["exitCode"]))
+        if kind == "MSBuildGraph":
+            if not any("/packs/Microsoft.NETCore.App.Ref/" in f["path"] and
+                       f["path"].endswith("/System.Runtime.dll") for f in row["inputs"]):
+                raise ValueError("Missing compiler reference pack")
+        if kind == "TestRunner":
+            name = row["targetLabel"].split(":")[-1]
+            paths = [f["path"] for f in row["inputs"] if ".runfiles/" in f["path"]]
+            if paths:  # Exclude Bazel's separate XML generation spawn.
+                if phase != "missing":
+                    check_inputs(name, paths)
+                tested.add(name)
+    print(phase, runner, dict(counts), sorted(tested), flush=True)
+    if phase == "missing":
+        if failures != [("TestRunner", "//native_probe:missing", 1)] or tested != {"missing"}:
+            raise ValueError("Expected only the missing-library test to fail")
+        return
+    if failures:
+        raise ValueError(f"{phase}: failed actions {failures}")
+    if phase == "noop":
+        if counts:
+            raise ValueError("No-op ran actions")
+        return
+    if phase == "sources":
+        if counts["SourceSdkNativeSources"] != 1:
+            raise ValueError("Expected a fresh source projection")
+        return
+    edited = phase == "edit"
+    if tested != (AFFECTED if edited else TESTS):
+        raise ValueError(f"{phase}: unexpected tests {sorted(tested)}")
+    if counts["MSBuildGraph"] != (0 if edited else 1):
+        raise ValueError(f"{phase}: unexpected managed compilation")
+    if counts["SourceSdkNativeEdit"] != 1 or counts["SourceRuntimeLayout"] != 1:
+        raise ValueError(f"{phase}: missing reassembly")
+    if edited and (counts["SourceSdkNativeBase"] or counts["RuntimeNativeConfigure"] or
+                   counts["RuntimeNativeCompile"] != 2 or counts["RuntimeNativeArchive"] != 1 or
+                   counts["RuntimeNativeLink"] != 1):
+        raise ValueError("Unexpected native rebuild")
+
+
+def options(args, phase):
+    flags = ["--disk_cache=", "--remote_max_connections=4", "--remote_cache_async=false",
+             "--remote_download_outputs=toplevel", "--remote_timeout=7200",
+             "--remote_cache=" + args.cache, "--noremote_local_fallback"]
+    if args.repository_cache:
+        flags += ["--repository_cache=" + args.repository_cache, "--repo_contents_cache="]
+    if phase == "recover":
+        flags += ["--experimental_remote_require_cached", "--noremote_upload_local_results",
+                  "--remote_executor=", "--spawn_strategy=linux-sandbox"]
+    else:
+        flags += ["--noremote_accept_cached"]
+        if args.executor:
+            flags += ["--remote_executor=" + args.executor, "--spawn_strategy=remote",
+                      "--noremote_upload_local_results"]
+        else:
+            flags += ["--spawn_strategy=linux-sandbox"]
+    return flags
+
+
+def run(args, base, phase):
+    source = phase == "sources"
+    targets = ["reference_sources_clean"] if source else ["native_edit", *sorted(TESTS)]
+    if phase == "missing":
+        targets = ["missing"]
+    prefix = EVIDENCE.resolve() / phase
+    trace = prefix.with_suffix(".json")
+    command = [os.environ.get("RULES_MSBUILD_BAZELISK", "bazelisk"), "--batch", "--ignore_all_rc_files",
+               "--host_jvm_args=-Xmx1400m", "--output_base=" + base, "build" if source else "test",
+               "--jobs=2", "--lockfile_mode=off", "--extra_toolchains=@stable//:all",
+               "--execution_log_json_file=" + str(trace), "--profile=" + str(prefix) + ".profile.gz",
+               "--build_event_json_file=" + str(prefix) + ".bep", *options(args, phase)]
+    if not source:
+        command += ["--local_test_jobs=1", "--test_output=all"]
+    log = prefix.with_suffix(".log")
+    with log.open("w") as stream:
+        result = subprocess.run(command + [f"//{PACKAGE}:{name}" for name in targets],
+                                stdout=stream, stderr=subprocess.STDOUT)
+    text = log.read_text()
+    if phase == "missing":
+        if result.returncode == 3 and "Missing declared probe.so" in text:
+            check_spawns(records(trace), phase, bool(args.executor))
+            return
+        raise ValueError("Missing library did not fail as expected")
+    if result.returncode or "WARNING: Remote Cache:" in text:
+        print(text[-4000:], flush=True)
+        raise ValueError(f"Failed {phase}, see {log}")
+    check_spawns(records(trace), phase, bool(args.executor))
+    if phase not in ("sources", "noop"):
+        shared, static = hashes("native_objects/edit")
+        for mode in ("core", "web", "native"):
+            if f"runtime-probe {mode} {shared}" not in text:
+                raise ValueError(f"{phase}: {mode} did not use {shared}")
+        print(phase, shared, static, flush=True)
+        return [shared, static]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("phase", choices=["seed", "recover"])
+    parser.add_argument("producer")
+    parser.add_argument("--layout")
+    parser.add_argument("--cache", required=True)
+    parser.add_argument("--repository-cache")
+    parser.add_argument("--executor")
+    args = parser.parse_args()
+    if args.phase == "recover" and args.executor:
+        parser.error("Recovery requires the cache alone")
+    selected = PACKAGE / "pal_time.c"
+    receipt = EVIDENCE / "edited.sha256.json"
+    with tempfile.TemporaryDirectory(prefix="runtime-views-") as base:
+        if args.phase == "recover":
+            actual = run(args, base, "recover")
+            if actual != json.loads(receipt.read_text()):
+                raise ValueError("Recovered products differ")
+            return
+        layout = args.layout or f"@{args.producer}//:layout"
+        if not re.fullmatch(r"(@[\w-]+)?//[\w/.-]*:[\w.-]+", layout):
+            parser.error("Expected a fully qualified SDK layout label")
+        declare(args.producer)
+        rid = {"aarch64": "linux-arm64", "x86_64": "linux-x64"}[platform.machine()]
+        with (PACKAGE / "BUILD.bazel").open("a") as build:
+            template = Template((FIXTURE / "BUILD.bazel.in").read_text())
+            build.write(template.substitute(producer=args.producer, rid=rid, layout=layout))
+        for name in ["RuntimeProbe.csproj", "Program.cs"]:
+            shutil.copyfile(FIXTURE / name, PACKAGE / name)
+        selected.touch()
+        run(args, base, "sources")
+        original, changed = pal_time_inputs()
+        selected.write_bytes(original)
+        clean = run(args, base, "clean")
+        run(args, base, "noop")
+        selected.write_bytes(changed)
+        edited = run(args, base, "edit")
+        if any(a == b for a, b in zip(clean, edited)):
+            raise ValueError("Expected both native products to change")
+        run(args, base, "missing")
+        receipt.write_text(json.dumps(edited) + "\n")
+
+
+if __name__ == "__main__":
+    main()

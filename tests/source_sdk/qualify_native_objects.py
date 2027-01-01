@@ -100,16 +100,21 @@ def hashes(directory):
     return [hashlib.sha256((BIN / directory / name).read_bytes()).hexdigest() for name in LIBRARIES]
 
 
-def main(producer, *options):
-    declare(producer)
-    selected = PACKAGE / "pal_time.c"
-    selected.touch()
-    build("reference", options, "reference_clean", "reference_sources_clean")
+def pal_time_inputs():
     with tarfile.open(BIN / "reference_sources/clean.tar") as source:
         original = source.extractfile("src/runtime/src/native/libs/System.Native/pal_time.c").read()
     changed = original.replace(b"return minipal_lowres_ticks();", b"return minipal_lowres_ticks() + 1;")
     if changed == original:
         raise ValueError("Pinned pal_time.c edit point missing")
+    return original, changed
+
+
+def main(producer, *options):
+    declare(producer)
+    selected = PACKAGE / "pal_time.c"
+    selected.touch()
+    build("reference", options, "reference_clean", "reference_sources_clean")
+    original, changed = pal_time_inputs()
     clean = hashes("reference_clean.generated")
     for phase in ["clean", "noop", "edit", "revert"]:
         if phase != "noop":

@@ -1,0 +1,51 @@
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract", "msbuild_graph", "msbuild_graph_test")
+load("@rules_msbuild//msbuild/source_sdk:reassembly.bzl", "native_runtime_candidate")
+load("@rules_msbuild//msbuild/source_sdk:runtime_views.bzl", "source_runtime_views")
+
+native_runtime_candidate(
+    name = "candidate",
+    sdk = "$layout",
+    controller = "@$producer//:controller",
+    rid = "$rid",
+    component = "system_native",
+    baseline = ":native_clean",
+    edit = ":native_edit",
+)
+
+source_runtime_views(
+    name = "view",
+    layout = ":candidate",
+    rid = "$rid",
+    native_libraries = ["libSystem.Native.so", "libclrjit.so"],
+    testonly = True,
+)
+
+msbuild_contract(
+    name = "contract",
+    srcs = ["//:global.json", "RuntimeProbe.csproj", "Program.cs"],
+    projects = ["native_probe/RuntimeProbe.csproj"],
+)
+
+msbuild_graph(
+    name = "graph",
+    contract = ":contract",
+)
+
+[
+    msbuild_graph_test(
+        name = name,
+        graph = ":graph",
+        project = "native_probe/RuntimeProbe.csproj",
+        runtime_host = host,
+        args = [mode],
+        data_paths = {file: "probe.so"} if file else {},
+    )
+    for name, mode, host, file in [
+        ("core", "core", ":view_core", None),
+        ("web", "web", ":view_aspnetcore", None),
+        ("native_test", "native", None, ":view_libSystem.Native.so"),
+        ("control", "jit", None, ":view_libclrjit.so"),
+        ("stable", "stable", None, None),
+        ("missing", "native", None, None),
+    ]
+]
