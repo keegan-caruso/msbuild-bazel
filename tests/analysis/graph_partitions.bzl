@@ -220,6 +220,17 @@ def partitions_tests(name, common):
     cached = dict(partitioned, cache_restore = True)
     msbuild_graph_generated(name = "auto_sandbox_graph", automatic_sandbox_inputs = True, **dict(cached, runner = ":osx_runner"))
     analysis_test(name = name + "_sandbox_inputs_default_staged", target = ":auto_sandbox_graph__app", impl = lambda env, target: _sandbox_inputs_flag(env, target, False))
+
+    # A source file in the root package has no parent directory in the execroot.
+    native.filegroup(name = "root_sdk_files", srcs = ["//:LICENSE"], tags = ["manual"])
+    msbuild_toolchain(name = "root_sdk", dotnet = "//:LICENSE", runner = "Runner.dll", sdk = ":root_sdk_files", runtime_identifier = "linux-arm64", tags = ["manual"])
+    native.toolchain(name = "root_toolchain", toolchain = ":root_sdk", toolchain_type = "//msbuild:toolchain_type", tags = ["manual"])
+    analysis_test(
+        name = name + "_sandbox_inputs_root_sdk",
+        target = ":auto_sandbox_graph__app",
+        config_settings = platform_config(toolchains = [":root_toolchain"]) | {str(Label("//msbuild:sandbox_inputs")): True},
+        impl = lambda env, target: env.expect.that_str(action(target).argv[4]).equals("."),
+    )
     for case, settings in [("flag", platform_config(toolchains = [":osx_toolchain"])), ("linux", {})]:
         for mode, enabled in [("enabled", True), ("disabled", False)]:
             analysis_test(

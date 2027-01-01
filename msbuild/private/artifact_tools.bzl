@@ -131,10 +131,17 @@ def windows_launcher(ctx, request, inputs, transitive, outputs = None, environme
         fail("Windows launchers require a matching target SDK with an apphost template and the same SDK version as the worker")
     executable = ctx.actions.declare_file(ctx.label.name + ".exe")
 
+    # From bin/external/<repo>, reaching the main repo walks one level
+    # above the runfiles root. Bind a sibling link that works in both trees.
+    directory = host.directory
+    if executable.short_path.startswith("../") and not directory.short_path.startswith("../"):
+        directory = ctx.actions.declare_directory(ctx.label.name + ".launcher-runtime")
+        ctx.actions.symlink(output = directory, target_file = host.directory)
+
     # Bind paths only. The runtime tree is needed at launch, never by HostWriter.
     artifact_action(
         ctx,
-        arguments = ["windows-launcher", host.template_path, executable.path, host.directory.path],
+        arguments = ["windows-launcher", host.template_path, executable.path, directory.path],
         inputs = [host.template],
         outputs = [executable],
         mnemonic = "MSBuildWindowsLauncher",
@@ -149,7 +156,7 @@ def windows_launcher(ctx, request, inputs, transitive, outputs = None, environme
     # inside its runfiles tree, before managed runfile resolution starts.
     if not executable.short_path.startswith("../") and host.directory.short_path.startswith("../"):
         aliases["external/" + host.directory.short_path[3:]] = host.directory
-    runfiles = ctx.runfiles(files = inputs + [request, executable, host.directory], transitive_files = transitive, symlinks = aliases)
+    runfiles = ctx.runfiles(files = inputs + [request, executable, directory], transitive_files = transitive, symlinks = aliases)
     return [
         DefaultInfo(executable = executable, files = outputs, runfiles = runfiles),
         RunEnvironmentInfo(environment = dict(environment, RULES_MSBUILD_LAUNCH_REQUEST = runfile(ctx, request))),

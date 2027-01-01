@@ -38,6 +38,16 @@ def _launcher_files(env, target):
     env.expect.that_collection(action_names(target)).not_contains("MSBuildSyncBootstrap")
     assert_runfiles(env, target, ["tests/analysis/Runner.dll"], ["tests/analysis/sdk.txt"])
 
+def _external_windows_executable(env, target):
+    install = action(target, "MSBuildWindowsLauncher")
+    link = action(target, "Symlink")
+    runtime = link.outputs.to_list()[0]
+    env.expect.that_bool(link.inputs.to_list()[0].short_path.startswith("../")).equals(False)
+    env.expect.that_str(runtime.dirname).equals(target[DefaultInfo].files_to_run.executable.dirname)
+    env.expect.that_str(install.argv[5]).equals(runtime.path)
+    env.expect.that_collection(target[DefaultInfo].default_runfiles.files.to_list()).contains(runtime)
+    env.expect.that_collection(install.inputs.to_list()).not_contains(runtime)
+
 def _windows_executable(env, target):
     default = target[DefaultInfo]
     executable = default.files_to_run.executable
@@ -78,6 +88,7 @@ def native_launcher_tests(name):
         ("unused_inputs_managed", ":deep__app", platform_config(win, arm), _unused_inputs_uses_managed_helper),
         ("mtp_posix", mtp, posix, _launcher_files),
         ("mtp_posix_cross", mtp, cross, _launcher_files),
+        ("windows_external", "@workspace_proj//:explain", windows, _external_windows_executable),
         ("windows_executable", prefix + "split_app", windows, _windows_executable),
         ("prepared_graph", ":prepared", FAKE_SDK_PLATFORM, _prepared_graph),
         ("explain_cross", explain, cross, _launcher_files),
