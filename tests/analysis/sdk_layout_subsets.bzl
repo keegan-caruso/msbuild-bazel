@@ -7,7 +7,7 @@ load("//msbuild/source_runtime:native_product.bzl", "runtime_native_sources")
 load("//msbuild/source_runtime:packs.bzl", "runtime_pack_sdk")
 load("//msbuild/source_sdk:native_parity.bzl", "system_native_parity")
 load("//msbuild/source_sdk:producer.bzl", "source_runtime_layout")
-load("//msbuild/source_sdk:reassembly.bzl", "native_runtime_candidate", "system_native_sdk")
+load("//msbuild/source_sdk:reassembly.bzl", "native_runtime_candidate", "native_sdk_baseline", "system_native_sdk")
 load("//msbuild/testing:internal.bzl", "MSBuildSdkLayoutInfo", "sdk_files", "sdk_layout_info")
 load(":helpers.bzl", "action", "expose_output_groups", "fixture_files", "paths", "platform_config")
 
@@ -58,12 +58,13 @@ _vmr_rule = rule(implementation = _vmr)
 
 def _prepared(ctx):
     parts = ["runtime.tar", "compiler.tar", "aspnetcore.tar", "fsharp.tar", "windowsdesktop.tar"]
-    files = fixture_files(ctx, ["sources.tar", "bootstrap.tar", "pal_time.c"] + parts)
+    files = fixture_files(ctx, ["sources.tar", "bootstrap.tar", "pal_time.c", "installer.tar.gz"] + parts)
     return [OutputGroupInfo(
         sources = depset([files["sources.tar"]]),
         component_sources = depset([files[name] for name in parts]),
         bootstrap = depset([files["bootstrap.tar"]]),
         pal_time = depset([files["pal_time.c"]]),
+        installer = depset([files["installer.tar.gz"]]),
     )]
 
 _prepared_rule = rule(implementation = _prepared)
@@ -85,7 +86,18 @@ def _component_edit(env, target, label, component, names, roots):
 def _parity(env, targets, label):
     reference = action(targets.fresh, "SourceSdkBuild")
     inputs = paths(reference.inputs)
-    env.expect.that_collection([path.split("/")[-1] for path in inputs if path.endswith(".tar")]).contains_exactly(["reference.tar", "bootstrap.tar"])
+    env.expect.that_collection([path.split("/")[-1] for path in inputs if path.endswith(".tar")]).contains_exactly([
+        "sources.tar",
+        "runtime.tar",
+        "compiler.tar",
+        "fsharp.tar",
+        "aspnetcore.tar",
+        "bootstrap.tar",
+        "windowsdesktop.tar",
+    ])
+    env.expect.that_collection(inputs).contains("tests/analysis/" + label + "parity_inputs/runtime.tar")
+    env.expect.that_collection([arg for arg in reference.argv if arg == "--source-part"]).contains_exactly(["--source-part"] * 5)
+    env.expect.that_bool("--stage" in reference.argv or "--input" in reference.argv).equals(False)
     relink = action(targets.relinked, "SourceSdkComponentRuntime")
     env.expect.that_collection(paths(relink.inputs)).contains("tests/analysis/" + label + "parity_inputs/runtime.tar")
     compare = action(targets.check, "SourceSdkNativeParity")
@@ -123,6 +135,13 @@ def _native_edit(env, targets, label):
     env.expect.that_collection([path for path in paths(layout.inputs) if path.startswith(prefix)]).contains_exactly([root + name for name in runtime])
     env.expect.that_collection(paths(targets.layout[DefaultInfo].files)).contains_exactly([prefix + "candidate"])
     env.expect.that_bool(MSBuildSdkLayoutInfo in targets.layout).equals(False)
+
+def _baseline(env, target, rid):
+    step = action(target, "SourceSdkNativeBaseline")
+    env.expect.that_collection(paths(step.inputs)).contains_exactly([target[MSBuildSdkLayoutInfo].dotnet.short_path.replace("baseline/dotnet", "prepare/installer.tar.gz")])
+    env.expect.that_collection(step.argv).contains("debian.13-" + rid.removeprefix("linux-"))
+    env.expect.that_collection([f.basename for f in target[OutputGroupInfo].modes.to_list()]).contains_exactly(["sdk.modes"])
+    env.expect.that_collection([f.basename for f in target[MSBuildSdkLayoutInfo].runtime.to_list()]).contains_exactly(["dotnet", "host", "shared", "LICENSE.txt", "ThirdPartyNotices.txt"])
 
 def _subsets(env, targets, tree, replaced):
     base = "tests/analysis/sdk_subset_" + ("source" if tree else "downloaded") + "_input/"
@@ -223,7 +242,14 @@ def _reassembly_tests(name, suffix, rid, platform):
             impl = lambda env, target, c = component, g = groups, r = roots: _component_edit(env, target, prefix, c, g, r),
         )
     _prepared_rule(name = prefix + "prepare", tags = ["manual"])
-    expose_output_groups(prefix + "prepare", ["pal_time"])
+    expose_output_groups(prefix + "prepare", ["pal_time", "installer"])
+    native_sdk_baseline(name = prefix + "baseline", archive = ":" + prefix + "prepare_installer", sha256 = "a" * 64, rid = rid, tags = ["manual"])
+    analysis_test(
+        name = name + "_native_baseline" + suffix,
+        target = ":" + prefix + "baseline",
+        config_settings = platform_config(platform, "//msbuild/source_native:source_build" + suffix + "_platform"),
+        impl = lambda env, target: _baseline(env, target, rid),
+    )
     system_native_sdk(
         name = prefix + "candidate",
         sdk = ":" + prefix + "vmr",

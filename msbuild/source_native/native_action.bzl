@@ -22,16 +22,18 @@ def worker_action(ctx, sources, report, outputs, mnemonic, message, *, bootstrap
         message: Progress message.
         bootstrap: SDK bootstrap tar for VMR actions.
         stage: Optional SDK stage script.
-        source_parts: Stage-specific source archives.
+        source_parts: Additional signed source archives for this invocation.
         previous: SDK trees needed by the stage.
     """
     entry = bootstrap or ctx.file.script
     inputs = [ctx.file._worker_pin, sources, entry]
     args = ctx.actions.args()
     args.add_all([ctx.file._worker, ctx.file._worker_pin, "/etc/rules-msbuild-toolchain.json", sources, report, "sdk" if bootstrap else "runtime", entry])
-    if stage:
-        inputs += [stage] + source_parts + previous
+    if source_parts:
+        inputs += source_parts
         args.add_all(source_parts, before_each = "--source-part")
+    if stage:
+        inputs += [stage] + previous
         args.add("--stage", stage)
         args.add_all(previous, before_each = "--input", expand_directories = False)
     args.add_all(outputs, expand_directories = False)
