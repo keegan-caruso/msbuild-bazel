@@ -118,7 +118,7 @@ internal sealed partial class Qualification
         Directory.CreateDirectory(directory);
         DeclareRuntimeTests("producer", "//:baseline", component, library);
         string build = File.ReadAllText(Combine(package, "BUILD.bazel"));
-        Require(!build.Contains('$') && build.Contains($"component = \"{component}\"") && build.Contains($":{component}_edit") &&
+        Require(!build.Contains('$') && build.Contains("source_runtime_views(") && build.Contains($"component = \"{component}\"") && build.Contains($":{component}_edit") &&
             build.Contains($"{package}/RuntimeProbe.csproj") && build.Contains(library) && build.Contains("//:baseline"),
             "Incomplete object test layout");
         var probe = new NativeProbe(package, ["--remote_executor=grpc://worker"]);
@@ -175,7 +175,7 @@ internal sealed partial class Qualification
             ComponentTestEvidence("coreclr");
             DeclareRuntimeTests("producer", "//:baseline", "system_native", NativeProbe.Libraries[0], strip: true);
             string build = File.ReadAllText("native_probe/BUILD.bazel");
-            Require(!build.Contains('$') && build.Contains(":native_edit") && build.Contains("layout = \":stripped\""), "Missing stripped runtime");
+            Require(!build.Contains('$') && build.Contains("native_runtime_views(") && build.Contains(":native_edit") && build.Contains("layout = \":stripped\""), "Missing stripped runtime");
             Environment.SetEnvironmentVariable("USE_BAZEL_VERSION", "fixture-version");
             foreach (string phase in new[] { "sources", "noop", "missing" })
             {

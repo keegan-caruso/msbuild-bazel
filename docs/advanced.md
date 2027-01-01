@@ -47,6 +47,8 @@ load("@rules_msbuild//msbuild/source_sdk:runtime_views.bzl", "source_runtime_vie
 source_runtime_views(name = "edited", layout = ":candidate_runtime", rid = "linux-x64", native_libraries = ["libSystem.Native.so"])
 ```
 
+For a System.Native candidate with separately declared native files, use `native_runtime_views` from the same module. It requires `NativeRuntimeInfo` and exposes only the libraries listed by the producer.
+
 Pass `runtime_host = ":edited_core"` (or `":edited_aspnetcore"`) on tests, or override across an invocation with `--extra_toolchains=//:edited_core_registered`. For component tests on the stable host, map the file explicitly via `data_paths = {":edited_libSystem.Native.so": "probe/libSystem.Native.so"}` and load from `AppContext.BaseDirectory`.
 
 ### Standalone CoreCLR and ASP.NET Core runtimes

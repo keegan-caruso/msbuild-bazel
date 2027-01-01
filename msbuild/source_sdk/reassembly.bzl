@@ -8,7 +8,7 @@ load("//msbuild/private:source_tools.bzl", "controller_action", "controller_attr
 load("//msbuild/source_native:native_action.bzl", "native_runtime")
 load("//msbuild/source_native:vmr.bzl", "VmrSourcesInfo", "runtime_sources")
 load("//msbuild/source_native:worker.bzl", "worker_constraints")
-load(":producer.bzl", "source_runtime_layout")
+load(":producer.bzl", "native_runtime_layout", "source_runtime_layout")
 load(":runtime_views.bzl", "NativeRuntimeInfo")
 load(":source_action.bzl", "declare_sdk_products")
 
@@ -371,7 +371,8 @@ def native_runtime_candidate(name, sdk, controller, rid, component, baseline, ed
         tags = ["manual"],
         visibility = ["//visibility:private"],
     )
-    source_runtime_layout(
+    layout = native_runtime_layout if component == "system_native" else source_runtime_layout
+    layout(
         name = name,
         sdk = ":" + name + "_diagnostic",
         controller = controller,

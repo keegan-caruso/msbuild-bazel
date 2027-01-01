@@ -32,7 +32,7 @@ driver=(bash "$repo/scripts/managed.sh" tests/source_sdk/Qualification/Qualifica
 | `native-objects dotnet` | Per-TU `System.Native` (`pal_time.c`) edit/revert vs independent CMake builds (zero no-op actions) |
 | `coreclr-objects dotnet jit\|coreclr` | Per-TU `libclrjit.so` (`jit/abi.cpp`) or `libcoreclr.so` (`vm/array.cpp`) edit/revert vs independent Ninja builds |
 | `native-components dotnet host\|jit\|coreclr [--baseline=//:baseline]` | Reassembles native component into runtime via `native_runtime_candidate` and verifies loaded runtime digest |
-| `runtime-views seed\|recover dotnet --cache "$cache" [--layout //:baseline] [--executor "$exec"]` | Verifies selective test reruns (`source_runtime_views`) and read-only cache recovery (stop workers before `recover`; add `--remote-download-regex '.*/baseline/.*'` on remote seeds) |
+| `runtime-views seed\|recover dotnet --cache "$cache" [--layout //:baseline] [--executor "$exec"]` | Verifies selective test reruns (`native_runtime_views`) and read-only cache recovery (stop workers before `recover`; add `--remote-download-regex '.*/baseline/.*'` on remote seeds) |
 | `native-installer dotnet [--baseline=//:baseline] [--phase=...]` | Compares `System.Native` edit against a clean VMR rebuild (`system_native_parity`); four products retain static code (`singlefilehost`, `ilc`, `libaspnetcoretools.so`, `libdotnet-aot.so`) |
 | `native-metrics --case LABEL WORKERS EVIDENCE_DIR [...]` | Compares wall time, critical path, action counts, and digests across probe evidence dirs (`WORKERS=0` for local sandbox) |
 
@@ -59,6 +59,6 @@ The report separates worker traffic from client network counters, Bazel input es
 Key internal rules for custom probes:
 - `msbuild/source_native:{system_native,coreclr}.bzl` (`system_native_objects`, `coreclr_objects`) — per-TU native compilation.
 - `msbuild/source_sdk:reassembly.bzl` (`system_native_sdk`, `native_runtime_candidate`, `native_sdk_baseline`) — stages verified native edits for `system_native`, `jit`, `coreclr`, `fxr`, `policy`, `muxer`, or `host`.
-- `msbuild/source_sdk:runtime_views.bzl` (`source_runtime_views`) — projects edited runtime hosts onto a stable compiler SDK (see [Advanced workflows](../../docs/advanced.md#testing-a-runtime-edit-with-a-stable-sdk)).
+- `msbuild/source_sdk:runtime_views.bzl` (`source_runtime_views`, `native_runtime_views`) — projects complete layouts or independently declared native components onto a stable compiler SDK (see [Advanced workflows](../../docs/advanced.md#testing-a-runtime-edit-with-a-stable-sdk)).
 
 Keep experimental reassembled runtimes out of compiler toolchains and distributions; use a full VMR build for multi-component edits or ReadyToRun changes.

@@ -242,6 +242,7 @@ internal sealed partial class Qualification
         {
             ["producer"] = producer, ["rid"] = NativeProbe.Rid, ["layout"] = layout,
             ["runtime"] = strip ? "stripped" : "candidate", ["component"] = component, ["objects"] = objects, ["library"] = library,
+            ["views"] = component == "system_native" ? "native_runtime_views" : "source_runtime_views",
             ["strip"] = component == "system_native" ? """stripped_candidate(name = "stripped", layout = ":candidate", testonly = True)""" : "",
         })
             template = template.Replace("${" + key + "}", value, StringComparison.Ordinal).Replace("$" + key, value, StringComparison.Ordinal);
