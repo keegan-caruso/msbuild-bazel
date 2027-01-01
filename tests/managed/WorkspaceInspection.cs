@@ -242,7 +242,7 @@ public sealed class WorkspaceInspection : ToolFixture
               "projects":{"App/App.csproj":{"frameworks":["net11.0"],"assembly":"ProbeMatched.dll","kind":"Library","output":"custom/net11.0"}},
               "sources":{{{{Serialize(sources)}}}},"deps":[]}}}
             """);
-        DotnetRun([Runner, "prepare", PathOf("paths.params"), PathOf("out"), "-", PathOf("inputs.json"), "-", SelectedSdk,
+        DotnetRun([Runner, "prepare", PathOf("paths.params"), PathOf("out"), SelectedSdk, "--inputs", PathOf("inputs.json"),
             "App/App.csproj", "--configuration", "Release", "--group-plan", PathOf("groups.json"), "--contract-only"], Root).Check();
         var digests = ReadJson("out/graph.generated.json")["DefinitionDigests"]!;
         foreach (var marker in new[] { "Custom.CS", "App/feature.tag" })

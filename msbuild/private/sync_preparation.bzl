@@ -219,7 +219,12 @@ def _prepare(ctx, tc, payload, manifest, bound_files, validations, stage, scope,
     prefix.add_all([payload], format_each = "%s/ProjectSync.dll", expand_directories = False)
     prefix.add("prepare")
     arguments = ctx.actions.args()
-    arguments.add_all([destination, stage if stage else "-", manifest, ctx.file.mappings if ctx.file.mappings else "-", tc.dotnet.dirname + "/sdk/" + tc.sdk_version], expand_directories = False)
+    arguments.add_all([destination, tc.dotnet.dirname + "/sdk/" + tc.sdk_version])
+    arguments.add("--inputs", manifest)
+    if stage:
+        arguments.add("--stage", stage)
+    if ctx.file.mappings:
+        arguments.add("--mappings", ctx.file.mappings)
     arguments.add_all(scope.projects, expand_directories = False)
     arguments.add_all(flags, expand_directories = False)
     ctx.actions.run(

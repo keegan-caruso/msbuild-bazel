@@ -124,6 +124,23 @@ public sealed class PreparedInputs : ContractFixture
     }
 
     [Fact]
+    public void PrepareRejectsLegacySentinelsAndIncompleteInference()
+    {
+        using var scratch = new TemporaryFolder();
+        var output = scratch.At("prepared");
+        DotnetRun([Runner, "prepare", "paths.params", output, "-", "inputs.json", "-", SelectedSdk, App], Root)
+            .Reject("--inputs");
+        Prepare([App, "Program.cs"], output, flags: ["--infer-references"])
+            .Reject("Reference inference requires prepared POSIX Sync");
+        if (!OperatingSystem.IsWindows())
+        {
+            Prepare([App, "Program.cs"], output, flags: [.. Qualify, "--infer-references"])
+                .Reject("Reference inference requires a default package lock");
+        }
+        Assert.False(File.Exists(Path.Combine(output, Contract)));
+    }
+
+    [Fact]
     public void PreparedSourcesRejectInvalidLists()
     {
         string output = PathOf("prepared");
