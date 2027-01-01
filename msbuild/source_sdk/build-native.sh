@@ -106,6 +106,23 @@ HASHES
     pin_otel_links opentelemetry-dotnet-contrib 0f4a2340b6ea7e5cad83efe2d6d73574794d6388
 )
 
+# Proto restores only netstandard2.0. If Release evaluates those same NuGet
+# imports it can silently omit the other frameworks' XLIFF targets.
+isolate_fsharp_restore() {
+    local props=src/fsharp/src/FSharp.Core/Directory.Build.props
+    sha256sum -c <<'HASHES'
+2d338eb76d04e8d75cfcaa17931dd8ad9f926fb2230769aba008cd141d50b706  src/fsharp/src/FSharp.Core/Directory.Build.props
+HASHES
+    sed '$d' "$props" > "$props.tmp"
+    cat >> "$props.tmp" <<'PROPS'
+  <PropertyGroup Condition="'$(Configuration)' == 'Proto'">
+    <MSBuildProjectExtensionsPath>$(BaseIntermediateOutputPath)Proto/</MSBuildProjectExtensionsPath>
+  </PropertyGroup>
+</Project>
+PROPS
+    mv "$props.tmp" "$props"
+}
+
 select_vmr_entry() {
     local entry="$1"
     sha256sum -c <<'HASHES'
@@ -141,6 +158,9 @@ if [[ -n ${RULES_MSBUILD_SDK_STAGE:-} ]]; then
 else
     pin_otel_sources
 fi
+case "${RULES_MSBUILD_SDK_COMPONENT:-full}" in
+    full|combined|fsharp) isolate_fsharp_restore ;;
+esac
 # Only final assembly and the independent full build run finish-source-only.
 if ! declare -F finish_component >/dev/null; then
     sync_repo_cleanup
