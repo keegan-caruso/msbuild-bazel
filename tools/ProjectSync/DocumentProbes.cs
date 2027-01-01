@@ -131,7 +131,8 @@ internal sealed record DocumentProbes(IReadOnlySet<string> Files, bool RequiresW
             {
                 throw Unsupported(source);
             }
-            if (source.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            // Split groups omit only the exact .cs suffix (see source_sets and PreparedSync).
+            if (source.EndsWith(".cs", StringComparison.Ordinal))
             {
                 throw new InvalidDataException("Split group builds omit dependency C# sources. Use a non-.cs probe file instead of " + source);
             }
