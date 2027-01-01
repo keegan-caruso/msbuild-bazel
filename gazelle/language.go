@@ -191,15 +191,11 @@ func planWorkspace(ctx context.Context, args language.GenerateArgs) (*workspace,
 }
 
 // Macros reserve additional rule names in the same package.
-func targets(r *rule.Rule, subpackage bool) []string {
+func targets(r *rule.Rule) []string {
 	n := r.Name()
 	switch r.Kind() {
 	case "msbuild_library", "msbuild_binary", "msbuild_test":
-		names := []string{n, n + "_group", n + "_graph", n + "_graph_restore"}
-		if subpackage && r.Attr("contract") == nil {
-			names = append(names, n+"_contract")
-		}
-		return names
+		return []string{n, n + "_group", n + "_graph", n + "_graph_restore"}
 	case "msbuild_graph":
 		return []string{n, n + "_restore"}
 	case "msbuild_gazelle":
@@ -248,7 +244,7 @@ func reconcile(gen []*rule.Rule, f *rule.File, subpackage bool) (language.Genera
 	byName := map[string]*rule.Rule{}
 	reserved := map[string]string{}
 	for _, r := range gen {
-		for _, name := range targets(r, subpackage) {
+		for _, name := range targets(r) {
 			if other, ok := reserved[name]; ok {
 				return none, fmt.Errorf("target %q declared by both %s and %s", name, other, r.Name())
 			}
@@ -286,7 +282,7 @@ func reconcile(gen []*rule.Rule, f *rule.File, subpackage bool) (language.Genera
 			if next != nil && old.ShouldKeep() && next.Kind() == old.Kind() {
 				continue
 			}
-			for _, name := range targets(old, subpackage) {
+			for _, name := range targets(old) {
 				if owner, ok := reserved[name]; ok {
 					return none, fmt.Errorf("existing %s %q conflicts with %q at target %q", old.Kind(), old.Name(), owner, name)
 				}
@@ -297,11 +293,7 @@ func reconcile(gen []*rule.Rule, f *rule.File, subpackage bool) (language.Genera
 			if old.Kind() == "msbuild_contract" && keepContracts[old.Name()] {
 				continue
 			}
-			// An implicit project contract replaces the generated explicit
-			// one once the project no longer needs custom Sync settings.
-			owner, reservedName := reserved[old.Name()]
-			implicit := subpackage && old.Kind() == "msbuild_contract" && old.Name() == owner+"_contract"
-			if reservedName && !implicit {
+			if _, reservedName := reserved[old.Name()]; reservedName {
 				return none, fmt.Errorf("retired target %q now conflicts with a macro output", old.Name())
 			}
 			for _, key := range old.AttrKeys() {

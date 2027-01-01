@@ -277,7 +277,7 @@ func planRules(r report, o options) (*workspace, error) {
 			}
 			if custom := w.contracts[pkg+":"+name]; custom != "" {
 				out.SetAttr("contract", custom)
-			} else if pkg != "" && (fullSync[scope] || locks[scope] != "" || o.configuration != "") {
+			} else if pkg != "" {
 				c := newContract(name+"_contract", scope)
 				c.SetAttr("groups", []string{":" + name + "_group"})
 				out.SetAttr("contract", ":"+c.Name())

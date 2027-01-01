@@ -170,6 +170,8 @@ test ! -e eng/props/BUILD.bazel
 grep -Fq '"//eng:props/Common.props"' src/Library/BUILD.bazel
 test "$(grep -c 'exports_files(' eng/BUILD.bazel)" -eq 1
 run run //:gazelle -- --mode=diff
+grep -Fq 'name = "library_contract"' src/Library/BUILD.bazel
+grep -Fq 'contract = ":library_contract"' src/Library/BUILD.bazel
 run build //src/Library:library
 run run //App:app | grep -x 42
 run test //Tests:tests --test_output=errors
@@ -219,18 +221,20 @@ run run //:gazelle
 grep -Fq '"Custom.props"' BUILD.bazel
 run run //App:app | grep -x 44
 
-# Drop keeps and imports. Retire generated rules, exports and the explicit
-# contract while keeping the handwritten target and local sources.
+# Drop keeps and imports. Retire generated rules and exports while keeping
+# the library contract, handwritten target and local sources.
 sed -e '/^# keep$/d' -e 's/ *# keep//' -e '/^msbuild_contract(/,/^)/d' App/BUILD.bazel >changed
 mv changed App/BUILD.bazel
 mv Directory.Packages.props unused.props
 mv src/Directory.Build.props src/unused.props
 run run //:gazelle
 if grep -Eq 'Custom.props|Directory.Packages.props' BUILD.bazel ||
-    grep -Eq 'msbuild_contract|Directory.Build.props' src/Library/BUILD.bazel ||
+    grep -Eq 'full_sync|Directory.Build.props' src/Library/BUILD.bazel ||
     grep -Eq 'msbuild_binary|msbuild_test' App/BUILD.bazel Tests/BUILD.bazel; then exit 1; fi
 grep -Fq 'name = "manual"' src/Library/Extra/BUILD.bazel
 run run //:gazelle -- --mode=diff
+grep -Fq 'name = "library_contract"' src/Library/BUILD.bazel
+grep -Fq 'contract = ":library_contract"' src/Library/BUILD.bazel
 run build //src/Library:library
 
 # Changing the directive alone cannot undo existing package boundaries.
