@@ -30,7 +30,7 @@ def _contract_impl(ctx):
             package_lock = None,
             managed_sdk = True,
             restore_sources_only = True,
-            compile_placeholders = False,
+            qualification_mode = "none",
         ),
     ]
 

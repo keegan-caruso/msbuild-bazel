@@ -44,13 +44,12 @@ MSBuildContractInfo = provider("Private inputs and declared roots of an ordinary
     "managed_sdk",
     "package_lock",
     "restore_sources_only",
-    "compile_placeholders",
+    "qualification_mode",
     "dotnet",
     "sdk",
     "sdk_identity",
     "sdk_version",
 ])
-MSBuildCompileMembershipInfo = provider("A Build contract evaluated using C# source paths.", fields = [])
 DeferredProjectOutputsInfo = provider("An ordinary graph whose configured outputs are in the contract.", fields = [])
 MSBuildGraphInfo = provider("A declared MSBuild graph workspace and its execution SDK.", fields = {
     "target": "Requested MSBuild target.",

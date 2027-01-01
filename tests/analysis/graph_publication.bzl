@@ -47,7 +47,7 @@ def _group_contract_impl(ctx):
             package_lock = ctx.attr.package_lock,
             restore_sources_only = True,
             restore_mode = "partition_cached",
-            compile_placeholders = ctx.attr.compile_placeholders,
+            qualification_mode = ctx.attr.qualification_mode,
             sandbox_layout = False,
         ),
     ]
@@ -58,7 +58,7 @@ _group_contract = rule(
         "contract": attr.label(default = ":contract.json", allow_single_file = True),
         "srcs": attr.label_list(default = [":App.csproj", ":Library.csproj"], allow_files = True),
         "shared_srcs": attr.label_list(allow_files = True),
-        "compile_placeholders": attr.bool(),
+        "qualification_mode": attr.string(default = "none"),
         "package_lock": attr.label(providers = [MSBuildPackageLockInfo]),
         "projects": attr.string_list(default = _PROJECTS),
         "deps": attr.label_list(providers = [ProjectGroupInfo]),
@@ -410,7 +410,7 @@ def _restore_sources(env, targets, direct):
 
 def _source_tests(name):
     _group_contract(name = "source_leaf_contract", projects = ["Leaf/Leaf.csproj"], srcs = ["Library.csproj", "Library.cs"], shared_srcs = ["payload.txt"], tags = ["manual"])
-    _group_contract(name = "source_root_contract", projects = ["App/App.csproj"], srcs = ["App.csproj", "Source.cs"], shared_srcs = ["Group shared's file.cs"], deps = [":source_leaf_contract"], compile_placeholders = True, tags = ["manual"])
+    _group_contract(name = "source_root_contract", projects = ["App/App.csproj"], srcs = ["App.csproj", "Source.cs"], shared_srcs = ["Group shared's file.cs"], deps = [":source_leaf_contract"], qualification_mode = "membership", tags = ["manual"])
     common = {"split_outputs": True, "output_layouts": [], "tags": ["manual"]}
     msbuild_graph(name = "source_leaf", contract = ":source_leaf_contract", runner = ":runner_payload", **common)
     root = dict(common, contract = ":source_root_contract", runner = ":runner_payload", external_projects = [":source_leaf"])

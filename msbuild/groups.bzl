@@ -45,7 +45,7 @@ ProjectGroupContractsInfo = provider(
         "restore_sources_only": "Sync uses authored sources and at most one default lock.",
         "restore_mode": "Restore mode supported by the resolved Sync qualification and package inventory.",
         "sandbox_layout": "Package-free C# membership with separate project folders.",
-        "compile_placeholders": "Sync reviewed the C# files as Compile-only inputs.",
+        "qualification_mode": "Resolved Sync qualification mode for all scopes.",
     },
 )
 
