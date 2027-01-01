@@ -28,7 +28,7 @@ def _inputs(ctx):
             "sha256": platform["bootstrapSdkSha256"],
         },
         "source.sig": {
-            "url": "https://github.com/dotnet/dotnet/releases/download/v11.0.101/dotnet-11.0.101.tar.gz.sig",
+            "url": "https://github.com/dotnet/dotnet/releases/download/%s/dotnet-%s.tar.gz.sig" % (pin["sourceTag"], pin["releaseManifest"]["sdkVersion"]),
             "sha256": "9ff8a195fa41f29343dd31ee6d479103fd7db0240b2dfd2b785e0a3c0c0c1b78",
         },
         "key.asc": {
@@ -77,7 +77,7 @@ def source_doctor(ctx, runtime, rid, selection):
     Returns:
         The shell rule load for the generated doctor target.
     """
-    script = sdk_doctor_script(ctx, "11.0.101", runtime, [rid], selection)
+    script = sdk_doctor_script(ctx, json.decode(ctx.read(_PIN))["releaseManifest"]["sdkVersion"], runtime, [rid], selection)
     digest = ctx.read(Label("//msbuild:debian-trixie.sha256")).strip()
     ctx.template("doctor.sh", Label(":preflight.sh"), {
         "# BAZEL_SDK_SELECTION": script + "\ntoolchain_sha256=" + quote(digest),
@@ -85,10 +85,17 @@ def source_doctor(ctx, runtime, rid, selection):
     return SH_BINARY_LOAD
 
 def _producer(ctx):
-    revision = json.decode(ctx.read(ctx.attr._pin))["sourceRevision"]
+    pin = json.decode(ctx.read(ctx.attr._pin))
+    revision = pin["sourceRevision"]
+    release = pin["releaseManifest"]
     rid = ctx.attr.rid
-    doctor = source_doctor(ctx, "11.0.1", rid, "components" if ctx.attr.components else "source")
-    ctx.template("build-native.sh", ctx.attr._script, {"@SDK_ARCH@": rid.removeprefix("linux-")})
+    doctor = source_doctor(ctx, release["runtimeVersion"], rid, "components" if ctx.attr.components else "source")
+    ctx.template("build-native.sh", ctx.attr._script, {
+        "@SDK_ARCH@": rid.removeprefix("linux-"),
+        "@SDK_VERSION@": release["sdkVersion"],
+        "@RUNTIME_VERSION@": release["runtimeVersion"],
+        "@VMR_REVISION@": revision,
+    })
     ctx.file("BUILD.bazel", doctor + """load(%s, "source_sdk_toolchain")
 package(default_visibility = ["//visibility:public"])
 sh_binary(name = "doctor", srcs = ["doctor.sh"])

@@ -40,7 +40,7 @@ build_vmr() {
     time log_build ./build.sh -sb --clean-while-building \
         --configuration Release --arch "$sdk_arch" --official-build-id 20261119.4 \
         --source-repository https://github.com/dotnet/dotnet \
-        --source-version d203efbcc95e6e682202de9bfe890a1bfd20a3f9 /p:BuildInParallel=false \
+        --source-version @VMR_REVISION@ /p:BuildInParallel=false \
         /p:Deterministic="$Deterministic" /p:DeterministicTimestamp="$DeterministicTimestamp"
     cat repositories.log >&2
 }
@@ -150,7 +150,7 @@ cat > src/sdk/src/Layout/redist/targets/GenerateArchives.targets <<'TARGETS'
 </Project>
 TARGETS
 sed -i '/<Target Name="ExtractSdkArchive"/,/<\/Target>/d' eng/extract-sdk-archive.proj
-sed -i '/<Target Name="DetermineSourceBuiltSdkVersion"/,/<\/Target>/c\  <Target Name="DetermineSourceBuiltSdkVersion"><PropertyGroup><SourceBuiltSdkVersion>11.0.101</SourceBuiltSdkVersion></PropertyGroup></Target>' Directory.Build.targets
+sed -i '/<Target Name="DetermineSourceBuiltSdkVersion"/,/<\/Target>/c\  <Target Name="DetermineSourceBuiltSdkVersion"><PropertyGroup><SourceBuiltSdkVersion>@SDK_VERSION@</SourceBuiltSdkVersion></PropertyGroup></Target>' Directory.Build.targets
 # Preserve the source-build leak checks on the same SDK files.
 sed -i 's|<SdkArchive Include=.*|<SdkArchive Include="$(DotNetSdkExtractDir)**/*" />|' eng/PublishSourceBuild.props
 build_vmr
@@ -162,12 +162,12 @@ if declare -F finish_component >/dev/null; then
 fi
 sdk=artifacts/obj/extracted-dotnet-sdk
 test -x "$sdk/dotnet"
-test -f "$sdk/sdk/11.0.101/MSBuild.dll"
-test -f "$sdk/host/fxr/11.0.1/libhostfxr.so"
+test -f "$sdk/sdk/@SDK_VERSION@/MSBuild.dll"
+test -f "$sdk/host/fxr/@RUNTIME_VERSION@/libhostfxr.so"
 for framework in Microsoft.NETCore.App Microsoft.AspNetCore.App; do
-    stamp="$sdk/shared/$framework/11.0.1/.version"
-    test "$(head -n 1 "$stamp")" = d203efbcc95e6e682202de9bfe890a1bfd20a3f9
-    test "$(sed -n '2p' "$stamp")" = 11.0.1
+    stamp="$sdk/shared/$framework/@RUNTIME_VERSION@/.version"
+    test "$(head -n 1 "$stamp")" = @VMR_REVISION@
+    test "$(sed -n '2p' "$stamp")" = @RUNTIME_VERSION@
 done
 "$sdk/dotnet" --info >&2
 mv "$sdk" result
