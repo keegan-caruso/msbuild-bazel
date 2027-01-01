@@ -27,6 +27,7 @@ if [[ -e $socket || -L $socket ]]; then
 fi
 
 config=$(mktemp "$root/host-cas.XXXXXXXX")
+stage=
 children=()
 # shellcheck disable=SC2329 # Invoked by the EXIT trap.
 cleanup() {
@@ -34,7 +35,11 @@ cleanup() {
     for pid in "${children[@]}"; do kill "$pid" 2>/dev/null || true; done
     wait
     rm -f "$config"
-    if [[ -S $socket ]]; then unlink "$socket"; fi
+    if [[ -d $stage ]]; then
+        if [[ ! -L $socket && $socket -ef $stage/cas ]]; then unlink "$socket"; fi
+        rm -f "$stage/cas"
+        rmdir "$stage"
+    fi
 }
 trap 'cleanup' EXIT
 trap 'exit 0' TERM INT
@@ -42,23 +47,38 @@ jq -n --arg root "$root" --argjson max_bytes "$max_bytes" --argjson zstd "$zstd"
     --arg upstream grpc://127.0.0.1:50053 --arg listen 127.0.0.1:50052 \
     -f "$dir/host-cas.jq" > "$config"
 
-# The host can reach central storage only through its forwarded socket.
-systemd-socket-activate -l 127.0.0.1:50053 "$proxy" "$links/50051" &
+# Match systemd's default for services. Keep proxyd alive if a client
+# disconnects while a response is being spliced into its socket.
+bridge() {
+    trap '' PIPE
+    exec systemd-socket-activate -l "$1" "$proxy" "$2"
+}
+
+bridge 127.0.0.1:50053 "$links/50051" &
 children+=("$!")
 "$binary" "$config" &
 children+=("$!")
-systemd-socket-activate -l "$socket" "$proxy" 127.0.0.1:50052 &
+stage=$(mktemp -d "$links/.cas.XXXXXX")
+bridge "$stage/cas" 127.0.0.1:50052 &
 children+=("$!")
 
-# GET / exercises both bridges without triggering storage writes from /status.
+# GET / exercises both bridges without running store health checks.
 deadline=$((SECONDS + 30))
 while (( SECONDS < deadline )); do
-    for pid in "${children[@]}"; do kill -0 "$pid"; done
+    for pid in "${children[@]}"; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            echo 'Host CAS child failed to start' >&2
+            exit 1
+        fi
+    done
     if curl --noproxy '*' -s --max-time 1 -o /dev/null http://127.0.0.1:50053/ &&
-       curl --noproxy '*' -s --max-time 1 -o /dev/null --unix-socket "$socket" http://localhost/; then
+       curl --noproxy '*' -s --max-time 1 -o /dev/null --unix-socket "$stage/cas" http://localhost/; then
+        # Publish atomically without replacing a competing service's socket.
+        ln -T "$stage/cas" "$socket"
         echo "Host CAS ready at $socket"
-        wait -n
-        echo 'Host CAS child exited unexpectedly' >&2
+        status=0
+        wait -n || status=$?
+        echo "Host CAS child exited unexpectedly with status $status" >&2
         exit 1
     fi
     sleep 0.1

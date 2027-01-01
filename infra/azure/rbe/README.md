@@ -42,6 +42,11 @@ cache stay central. A missing or unreachable local service fails worker startup.
 Omit the variable to use the direct path. Containers keep their own writable
 files and never mount the host store.
 
+NativeLink 1.9.0 checks the size of cached reads but does not rehash them.
+Keep [worker-cas.jq](worker-cas.jq) paired with [host-cas.jq](host-cas.jq).
+The worker verifies downloads during action preparation and rejects
+same-size corruption. If that happens, retire the affected cache before retrying.
+
 The fourth argument sets the eviction limit in bytes (default 32 GiB).
 Set `SDK_HOST_CAS_ZSTD=true` on the host service for upstream compression.
 Stop workers before sending SIGTERM to the service. Restart with the same
@@ -51,6 +56,9 @@ service before removing a stale `50052` socket.
 On an idle host with `grpcurl` 1.9.3, run
 `./test/host-cas.sh /usr/local/bin/nativelink` to exercise both bridges,
 worker configuration, duplicate startup, shutdown and restart without Docker.
+The [worker smoke test](test/host-cas-smoke.sh) checks remote execution
+and rejection of damaged inputs. The `test/host-cas-integrity.sh` probe
+covers concurrent reads, eviction, interrupted fills and refetch.
 
 ## Preview and deploy
 
