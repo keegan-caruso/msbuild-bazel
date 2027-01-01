@@ -21,7 +21,7 @@ load("//msbuild/private:macro.bzl", "require_static")
 load("//msbuild/private:packages.bzl", "package_archive_staging")
 load("//msbuild/private:partitions.bzl", "partition_targets")
 load("//msbuild/private:paths.bzl", "safe_relative_path", _TOOLCHAIN = "TOOLCHAIN")
-load("//msbuild/private:providers.bzl", "DeferredProjectOutputsInfo", "MSBuildBindingInfo", "MSBuildCompileMembershipInfo", "MSBuildContractInfo", "MSBuildPackageLockInfo", _MSBuildGraphInfo = "MSBuildGraphInfo", _MSBuildGraphRestoreInfo = "MSBuildGraphRestoreInfo")
+load("//msbuild/private:providers.bzl", "DeferredProjectOutputsInfo", "MSBuildBindingInfo", "MSBuildContractInfo", "MSBuildPackageLockInfo", _MSBuildGraphInfo = "MSBuildGraphInfo", _MSBuildGraphRestoreInfo = "MSBuildGraphRestoreInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
 load("//msbuild/private:sdk_identity.bzl", "same_sdk", _RunnerSdkInfo = "RunnerSdkInfo")
 
@@ -165,7 +165,7 @@ def _group_contract(ctx):
         sdk_version = sync.sdk_version,
         package_lock = sync.package_lock,
         restore_sources_only = sync.restore_sources_only,
-        compile_placeholders = sync.compile_placeholders,
+        qualification_mode = sync.qualification_mode,
         sandbox_layout = sync.sandbox_layout,
     )
 
@@ -280,7 +280,7 @@ def _split_outputs(ctx, group):
     # A lock alone cannot establish the standard reference boundary required
     # by the group selector. Strict inference checks it during Sync.
     return bool(group and ctx.attr.target == "Build" and not group.selection_error and
-                (group.compile_placeholders or (not group.package_lock and group.source_set.plain_cs)) and
+                (group.qualification_mode in ["membership", "inferred"] or (not group.package_lock and group.source_set.plain_cs)) and
                 (not group.group.direct_deps or ctx.attr.external_projects) and
                 not (ctx.attr.input_paths or ctx.attr.bindings or ctx.attr.packages or ctx.attr.retain_intermediates))
 
@@ -326,7 +326,7 @@ def _register_graph(ctx, prepare, policy = "explicit"):
     sync, group = _sync_contract(ctx, tc)
     package_lock = sync.package_lock if sync else ctx.attr.package_lock
     partial_output_layouts = _partial_output_layouts(ctx, group) if not prepare else False
-    if MSBuildCompileMembershipInfo in ctx.attr.contract and ctx.attr.target == "DesignTimeBuild":
+    if sync and sync.qualification_mode == "membership" and ctx.attr.target == "DesignTimeBuild":
         fail("membership contracts require Build, Pack or Publish")
     runner = ctx.attr.runner[DefaultInfo].files.to_list()
     if len(runner) != 1:
@@ -346,7 +346,7 @@ def _register_graph(ctx, prepare, policy = "explicit"):
     source_inputs = depset()
     source_staging = None
     if source_set:
-        placeholders = prepare and cached and sync.compile_placeholders
+        placeholders = prepare and cached and sync.qualification_mode in ["membership", "inferred"]
         whole = prepare or not selection or (group and not selection.reference_inputs)
         source_inputs = (source_set.content if placeholders else sync.srcs) if whole else source_set.build_files
         source_staging = (source_set.placeholders if placeholders else source_set.staging) if whole else source_set.build_staging
