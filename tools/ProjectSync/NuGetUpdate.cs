@@ -105,9 +105,10 @@ internal static class NuGetUpdate
     private static async Task Execute(Options options, Action<PreparedUpdate>? prepare)
     {
         var source = WorkspaceView.PhysicalPath(options.Workspace);
-        // Init passes its selected SDK view. Keep MSBuild imports under the same root
-        // that the graph callback uses to distinguish SDK files from workspace inputs.
-        var sdk = prepare is null ? WorkspaceView.PhysicalPath(options.SdkRoot) : options.SdkRoot;
+        // Init already owns a view shared with graph evaluation. Standalone updates
+        // also need short SDK paths for MSBuild imports on Windows.
+        using var view = prepare is null ? new ShortDirectory(WorkspaceView.PhysicalPath(options.SdkRoot)) : null;
+        var sdk = view?.Path ?? options.SdkRoot;
         var projects = options.Projects.ToList();
         var configuration = options.Configuration;
         var framework = options.Framework;
