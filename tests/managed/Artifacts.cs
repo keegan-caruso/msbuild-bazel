@@ -14,15 +14,15 @@ public sealed class Artifacts : ArtifactFixture
     }
 
     [Fact]
-    public void UnknownDiagnosticCommandIsRejected()
+    public void DotnetCliIgnoresInheritedLaunchRequests()
     {
         Write("launch.json", """{"command":"unexpected","target":"//:app"}""");
-        DotnetRun([ArtifactRunner, "unused"], env: new Dictionary<string, string?>
+        Assert.Contains("graph-output", DotnetRun([ArtifactRunner, "--help"], env: new Dictionary<string, string?>
         {
             ["BUILD_WORKSPACE_DIRECTORY"] = Root,
             ["RULES_MSBUILD_LAUNCH_REQUEST"] = "request",
             ["RUNFILES_MANIFEST_FILE"] = Manifest(("request", PathOf("launch.json")))
-        }).Reject("Unknown diagnostic command");
+        }).Check());
     }
 
     [Fact]
@@ -138,10 +138,8 @@ public sealed class Artifacts : ArtifactFixture
             {
                 testOptions = new { protocol = "executable", expectedExitCode = 7, outputDirectories = new[] { "out" } }
             });
-            DotnetRun([ArtifactRunner, "a b", "x'y"], env: new Dictionary<string, string?>(env)
+            DotnetRun([ArtifactRunner, "test-protocol", PathOf("executable.json"), "a b", "x'y"], env: new Dictionary<string, string?>(env)
             {
-                ["RULES_MSBUILD_LAUNCH_REQUEST"] = "request",
-                ["RUNFILES_MANIFEST_FILE"] = manifest,
                 ["TEST_UNDECLARED_OUTPUTS_DIR"] = PathOf("results")
             }).Check();
             Assert.Equal("ok", Read("results/files/out/proof"));

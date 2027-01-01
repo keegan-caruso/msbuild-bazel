@@ -156,7 +156,7 @@ public sealed class LauncherStaging : ToolFixture
         {
             foreach (var key in previous.Keys)
                 Environment.SetEnvironmentVariable(key, null);
-            Assert.True(RulesMSBuild.Runfiles.TryResolveLaunchRequest(out var requestPath, out _, out var context, PathOf("bin/app.exe")));
+            Assert.True(RulesMSBuild.Runfiles.TryResolveLaunchRequest(PathOf("bin/app.exe"), out var requestPath, out _, out var context));
             Assert.Equal(PathOf("bin/app.launch.json"), requestPath);
             Assert.Equal(Path.GetFullPath(PathOf("bin/app.exe.runfiles")), context);
 
@@ -176,7 +176,17 @@ public sealed class LauncherStaging : ToolFixture
             Assert.Equal(PathOf("manifest-item"), files.Resolve("repo/item"));
 
             Write("bin/plain.exe", "pe");
-            Assert.False(RulesMSBuild.Runfiles.TryResolveLaunchRequest(out _, out _, out _, PathOf("bin/plain.exe")));
+            Assert.False(RulesMSBuild.Runfiles.TryResolveLaunchRequest(PathOf("bin/plain.exe"), out _, out _, out _));
+            foreach (var executable in new[] { "dotnet", "DOTNET.EXE", "ArtifactTools", "artifacttools.exe", "app.dll", "app" })
+            {
+                Write("bin/" + Path.ChangeExtension(executable, ".launch.json"), "{}");
+                Assert.False(Runfiles.TryResolveLaunchRequest(PathOf("bin/" + executable), out _, out _, out _));
+            }
+            Environment.SetEnvironmentVariable("RULES_MSBUILD_LAUNCH_REQUEST", "repo/item");
+            Assert.False(Runfiles.TryResolveLaunchRequest(PathOf("bin/dotnet.exe"), out _, out _, out _));
+            Assert.True(Runfiles.TryResolveLaunchRequest(PathOf("bin/app.exe"), out requestPath, out _, out _));
+            Assert.Equal(PathOf("manifest-item"), requestPath);
+            Assert.Null(Environment.GetEnvironmentVariable("RULES_MSBUILD_LAUNCH_REQUEST"));
         }
         finally
         {
