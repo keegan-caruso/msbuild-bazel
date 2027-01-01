@@ -116,7 +116,7 @@ def target_sdk(ctx, tc, purpose):
     if host.product.sdk_version != tc.sdk_version:
         fail("%s requires the same SDK version on the execution and target platforms" % purpose)
     direct = host.runfiles_host
-    runtime_host = getattr(runtime.runtime, "runfiles_host", None)
+    runtime_host = runtime.runtime.runfiles_host
     return struct(
         dotnet = direct.dotnet,
         sdk = direct.files,

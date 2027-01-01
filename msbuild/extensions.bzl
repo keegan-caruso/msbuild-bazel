@@ -37,6 +37,7 @@ msbuild_layout(
 msbuild_runtime(
     name = "runtime",
     layout = ":layout",
+    in_place_runfiles = True,
     integrity = %s,
     frameworks = %s,
     entry_point = %s,
