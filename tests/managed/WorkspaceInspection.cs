@@ -28,6 +28,59 @@ public sealed class WorkspaceInspection : ToolFixture
     }
 
     [Fact]
+    public void InspectsAllInnerBuildsInDeclaredOrder()
+    {
+        Write("Lib/Lib.vbproj", Library);
+        Write("App/App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFrameworks>net11.0; net10.0</TargetFrameworks>
+                <OutputType>Exe</OutputType>
+              </PropertyGroup>
+              <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+                <Compile Include="../Shared/Current.cs" />
+                <ProjectReference Include="../Lib/Lib.vbproj" />
+              </ItemGroup>
+              <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+                <Compile Include="../Shared/Previous.cs" />
+                <PackageReference Include="Example" Version="1.0.0" />
+              </ItemGroup>
+            </Project>
+            """);
+        Write("App/Program.cs", "");
+        Write("Shared/Previous.cs", "");
+        Write("Shared/Current.cs", "");
+        var report = Inspect();
+        Assert.Empty(report["diagnostics"]!.AsArray());
+        var app = Assert.Single(report["directories"]!["App"]!.AsArray())!;
+        Assert.Equal("", app["targetFramework"]!.GetValue<string>());
+        Assert.Equal("net11.0;net10.0", app["targetFrameworks"]!.GetValue<string>());
+        Assert.Equal("Exe", app["outputType"]!.GetValue<string>());
+        Assert.True(app["hasPackages"]!.GetValue<bool>());
+        Assert.True(app["requiresFullSync"]!.GetValue<bool>());
+        Assert.Null(app["outputPath"]);
+        EqualJson("""{"net11.0":"App/bin/Release/net11.0","net10.0":"App/bin/Release/net10.0"}""", app["outputPaths"]);
+        EqualJson("""["App/App.csproj","App/Program.cs"]""", app["ownedSources"]);
+        EqualJson("""["Shared/Current.cs","Shared/Previous.cs"]""", app["sharedSources"]);
+        EqualJson("""["Lib/Lib.vbproj"]""", app["projectReferences"]);
+    }
+
+    [Fact]
+    public void DiagnosesConflictingInnerBuildMetadata()
+    {
+        Write("Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+                <AssemblyName Condition="'$(TargetFramework)' == 'net10.0'">Legacy</AssemblyName>
+              </PropertyGroup>
+            </Project>
+            """);
+        var diagnostic = Assert.Single(Inspect()["diagnostics"]!.AsArray())!;
+        Assert.Contains("must agree across TargetFrameworks", diagnostic["message"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void ReportsWhenConditionalItemsRequireFullSync()
     {
         Write("Lib/Lib.csproj", Library);
@@ -148,12 +201,16 @@ public sealed class WorkspaceInspection : ToolFixture
     [InlineData("Exists('*.tag')")]
     [InlineData("Exists('Code.cs')")]
     [InlineData("Exists('../Lib/Lib.csproj')")]
+    [InlineData("Exists('../Lib/Lib.vbproj')")]
+    [InlineData("Exists('../Lib/Lib.fsproj')")]
     [InlineData("$([System.IO.File]::Exists('Code.cs'))")]
     public void DiagnosesUnsupportedProbesWithoutLosingProjects(string condition)
     {
         Write("App/App.csproj", Library.Replace("</PropertyGroup>", $"""<Marked Condition="{condition}">1</Marked></PropertyGroup>"""));
         Write("App/Code.cs", "");
         Write("Lib/Lib.csproj", Library);
+        Write("Lib/Lib.fsproj", Library);
+        Write("Lib/Lib.vbproj", Library);
         var report = Inspect();
         var diagnostic = Assert.Single(report["diagnostics"]!.AsArray())!;
         Assert.Equal("unsupported-probe", diagnostic["code"]!.GetValue<string>());
