@@ -98,9 +98,9 @@ Optional attrs: `shared_srcs`, `assembly_name`, `output_path`, `output_type` (`"
 
 #### Separate Bazel packages
 
-Project macros default to `contract = ":contract"` at the workspace root. In subpackages, specify `contract` explicitly and use package-relative `project` and `srcs`, target-label `deps` (e.g. `//Library:library`), and exported `shared_srcs` (e.g. `//:global.json`). Visibility propagates to `<name>_group` and `<name>_graph`; `testonly` applies to the exposed target only. Lower-level `msbuild_project_group`/`msbuild_contract` still take workspace-relative paths.
+Project macros default to `contract = ":contract"` at the workspace root. In subpackages, specify `contract` explicitly and use package-relative `project` and `srcs`, target-label `deps` (e.g. `//Library:library`), and exported `shared_srcs` (e.g. `//:global.json`). Visibility propagates to `<name>_group` and `<name>_graph`. The `testonly` attribute applies to the exposed target only. Lower-level `msbuild_project_group`/`msbuild_contract` still take workspace-relative paths.
 
-For example, in `Library/BUILD.bazel`:
+A library in `Library/BUILD.bazel` can declare its own contract.
 
 ```starlark
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_contract", "msbuild_library")
