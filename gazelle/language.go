@@ -63,7 +63,7 @@ type options struct {
 	whole, publish, perProject bool
 	lock, entry, configuration string
 	excludes                   []string
-	hasPackage                 func(string) (bool, error)
+	buildFile                  func(string) (*rule.File, error)
 }
 
 func settings(f *rule.File) (options, error) {
@@ -183,9 +183,9 @@ func planWorkspace(ctx context.Context, args language.GenerateArgs) (*workspace,
 	if err != nil {
 		return nil, err
 	}
-	o.hasPackage = func(dir string) (bool, error) {
+	o.buildFile = func(dir string) (*rule.File, error) {
 		info, err := args.Cache.GetDirInfo(dir)
-		return info.File != nil, err
+		return info.File, err
 	}
 	return planRules(r, o)
 }
@@ -254,6 +254,16 @@ func reconcile(gen []*rule.Rule, f *rule.File, subpackage bool) (language.Genera
 	if f == nil {
 		return result, nil
 	}
+	// When a whole project is kept outside the new selection, its scoped
+	// contract remains part of that project.
+	keepContracts := map[string]bool{}
+	if subpackage {
+		for _, old := range f.Rules {
+			if old.ShouldKeep() && byName[old.Name()] == nil && old.AttrString("contract") == ":"+old.Name()+"_contract" {
+				keepContracts[old.Name()+"_contract"] = true
+			}
+		}
+	}
 	var update []*rule.Rule
 	for _, old := range f.Rules {
 		if old.Kind() == "exports_files" {
@@ -276,6 +286,9 @@ func reconcile(gen []*rule.Rule, f *rule.File, subpackage bool) (language.Genera
 			continue
 		}
 		if next == nil {
+			if old.Kind() == "msbuild_contract" && keepContracts[old.Name()] {
+				continue
+			}
 			// An implicit project contract replaces the generated explicit
 			// one once the project no longer needs custom Sync settings.
 			owner, reservedName := reserved[old.Name()]
