@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
@@ -8,18 +7,6 @@ internal static class ProcessRunner
 {
     internal static int Run(ProcessStartInfo start, string startError = "Could not start process") =>
         Execute(start, startError).ExitCode;
-
-    internal static void TryKillTree(Process process)
-    {
-        try
-        {
-            process.Kill(entireProcessTree: true);
-        }
-        catch (Exception error) when (error is InvalidOperationException or AggregateException or Win32Exception)
-        {
-            // Processes may exit during enumeration. Never throw out of a signal handler.
-        }
-    }
 
     internal static (int ExitCode, string Output, string Error) Execute(
         ProcessStartInfo start,
@@ -43,7 +30,7 @@ internal static class ProcessRunner
             {
                 DiscoveryGroup.TryKill(process.Id);
             }
-            TryKillTree(process);
+            ProcessTree.TryKillTree(process);
         }
         void Cancel(PosixSignalContext context)
         {

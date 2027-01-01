@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 
-namespace RulesMSBuild.ArtifactTools;
+namespace RulesMSBuild.SourceTools;
 
 internal static class Checksums
 {

@@ -19,7 +19,12 @@ _RUNNER_REFERENCES = [
     "NuGet.Versioning.dll",
     "System.CommandLine.dll",
 ]
-_RUNNER_FILES = _RUNNER_PAYLOAD + _RUNNER_REFERENCES
+_SOURCE_FILES = [
+    "SourceTools.dll",
+    "SourceTools.deps.json",
+    "SourceTools.runtimeconfig.json",
+    "System.CommandLine.dll",
+]
 
 def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, sdk_version, private_home = True, path_map = False, reuse_sdk_assemblies = False, packages = None, sdk_files = depset()):
     """Build a managed tool against a local restore source.
@@ -46,7 +51,7 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, sdk_versi
         # sdk_runner declares individual files, without a PDB.
         env["DebugType"] = "None"
 
-    # The SDK builds ArtifactTools itself. Pass paths as properties, keeping
+    # The SDK builds its own tools. Pass paths as properties, keeping
     # the project independent of the host shell and the execroot location.
     wrapper = ctx.actions.declare_file(ctx.label.name + "." + mnemonic + ".proj")
     ctx.actions.write(wrapper, _BOOTSTRAP_PROJECT)
@@ -124,9 +129,11 @@ _BOOTSTRAP_PROJECT = """<Project DefaultTargets="Bootstrap">
 """
 
 def _runner(ctx):
-    outputs = [ctx.actions.declare_file(ctx.label.name + "/" + name) for name in _RUNNER_FILES]
+    files = _SOURCE_FILES if ctx.attr.source_tools else _RUNNER_PAYLOAD + _RUNNER_REFERENCES
+    mnemonic = "MSBuildSourceToolsBootstrap" if ctx.attr.source_tools else "MSBuildRunnerBootstrap"
+    outputs = [ctx.actions.declare_file(ctx.label.name + "/" + name) for name in files]
     sdk = sdk_components_for_target(ctx.executable.dotnet, ctx.attr.sdk, ctx.attr.sdk_version)
-    bootstrap_project(ctx, ctx.executable.dotnet, ctx.file.project, ctx.attr.sources[DefaultInfo].files, outputs, "MSBuildRunnerBootstrap", sdk_version = ctx.attr.sdk_version, path_map = True, sdk_files = sdk.managed)
+    bootstrap_project(ctx, ctx.executable.dotnet, ctx.file.project, ctx.attr.sources[DefaultInfo].files, outputs, mnemonic, sdk_version = ctx.attr.sdk_version, path_map = True, sdk_files = sdk.managed)
     return [DefaultInfo(files = depset(outputs)), OutputGroupInfo(runner = depset([outputs[0]]))]
 
 sdk_runner = rule(
@@ -135,6 +142,7 @@ sdk_runner = rule(
         "dotnet": attr.label(executable = True, cfg = "exec", allow_single_file = True, mandatory = True),
         "sdk": attr.label(mandatory = True, cfg = "exec"),
         "sdk_version": attr.string(default = "11.0.101"),
+        "source_tools": attr.bool(),
         "project": attr.label(allow_single_file = True, mandatory = True),
         "sources": attr.label(mandatory = True),
     },

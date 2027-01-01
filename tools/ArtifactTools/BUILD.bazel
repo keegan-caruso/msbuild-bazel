@@ -3,16 +3,6 @@ exports_files(
     visibility = ["//:__pkg__"],
 )
 
-exports_files(
-    ["Staging.cs"],
-    visibility = ["//tests/managed:__pkg__"],
-)
-
-exports_files(
-    ["NativeVersions.cs"],
-    visibility = ["//tests/runtime:__pkg__"],
-)
-
 # sdk_runner takes these explicit inputs from generated SDK repositories.
 exports_files(
     ["ArtifactTools.csproj"],
@@ -31,8 +21,10 @@ filegroup(
         "//tools:MSBuildPolicy.cs",
         "//tools:MSBuildTool.props",
         "//tools:PackageContents.cs",
+        "//tools:ProcessTree.cs",
         "//tools:RelativePathComponents.cs",
         "//tools:Runfiles.cs",
+        "//tools:Staging.cs",
     ],
     visibility = ["//visibility:public"],
 )

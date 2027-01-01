@@ -77,7 +77,7 @@ def contributor_tests(name = "contributor_tests"):
         ("application_qualification", _GRAPH + "Applications", [".bazelversion", "examples/graph-editor/server.sh"]),
         ("cache_recovery", _GRAPH + "Cache", [".bazelversion"]),
     ]:
-        fixture_test(name = target, project = project + "/" + project.split("/")[-1] + ".csproj", data = inputs, artifacts = target == "source_sdk_qualification")
+        fixture_test(name = target, project = project + "/" + project.split("/")[-1] + ".csproj", data = inputs, source_tools = target == "source_sdk_qualification")
     runtime_strip_test(name = "source_sdk_runtime_strip")
     suites = {
         "host_tooling": [":cache_recovery", ":runtime_host"],

@@ -30,6 +30,8 @@ exports_files(
         "NoLinkTree.cs",
         "OfflineRestore.cs",
         "OutputOwnershipIndex.cs",
+        "ProcessTree.cs",
+        "Staging.cs",
         "RelativePathComponents.cs",
         "Runfiles.cs",
         "SdkDirectory.cs",

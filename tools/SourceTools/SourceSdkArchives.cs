@@ -2,7 +2,7 @@ using System.Formats.Tar;
 using System.IO.Compression;
 using System.Text.Json;
 
-namespace RulesMSBuild.ArtifactTools;
+namespace RulesMSBuild.SourceTools;
 
 internal static class SourceSdkArchives
 {

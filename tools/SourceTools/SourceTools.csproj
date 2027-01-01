@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../MSBuildTool.props" />
+  <PropertyGroup>
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../FileDigests.cs" />
+    <Compile Include="../Staging.cs" />
+    <Compile Include="../ProcessTree.cs" />
+    <Compile Include="../RelativePathComponents.cs" />
+  </ItemGroup>
+</Project>

@@ -31,7 +31,7 @@ filegroup(
         "//tools:IsolatedDotnet.cs",
         "//tools:RelativePathComponents.cs",
         "//tools:Runfiles.cs",
-        "//tools/ArtifactTools:Staging.cs",
+        "//tools:Staging.cs",
         "//tools/DesktopGraphHost:Program.cs",
         "//tools/GraphBuild:sources",
         "//tools/ProjectSync:sources",

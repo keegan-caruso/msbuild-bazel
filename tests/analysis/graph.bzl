@@ -20,7 +20,7 @@ def _inputs(env, targets):
 
     # Keep the archive and validation action without staging the expanded package.
     required = ["App.csproj", "Source.cs", "contract.json", "sdk.txt", "fixture.nupkg", "package.validated.json", "tree/bin"]
-    build = assert_inputs(env, targets.graph, ["tests/analysis/" + path for path in required], ["tests/analysis/package.package"])
+    build = assert_inputs(env, targets.graph, ["tests/analysis/" + path for path in required], ["tests/analysis/package.package", "tests/analysis/SourceTools.dll"])
     env.expect.that_collection(paths(targets.graph[OutputGroupInfo].runner)).contains_exactly(["tests/analysis/Runner.dll"])
     env.expect.that_str(build.argv[1]).contains("Runner.dll")
     env.expect.that_bool(request(targets.graph, ".graph-request.json")["retain"]).equals(False)

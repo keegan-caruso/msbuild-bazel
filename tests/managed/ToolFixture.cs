@@ -27,6 +27,7 @@ public abstract class ToolFixture : IDisposable
 
     protected static string Runner => Tool("ProjectSync");
     protected static string GraphRunner => Tool("GraphBuild");
+    protected static string SourceRunner => Tool("SourceTools");
     protected static string ArtifactRunner => Tool("ArtifactTools");
 
     protected static string Tool(string name) =>

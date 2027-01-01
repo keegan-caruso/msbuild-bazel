@@ -1,16 +1,16 @@
 """Standalone CoreCLR, libraries and host actions for Debian 13."""
 
-load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
+load("//msbuild/private:source_tools.bzl", "SOURCE_TOOLCHAINS", "source_action")
 load("//msbuild/source_native:native_action.bzl", "native_runtime")
 
 # Extract only the native inputs from the pinned archive, retaining authored
-# symlinks and nested BUILD files as data. ArtifactTools generates the three
+# symlinks and nested BUILD files as data. SourceTools generates the three
 # version files from this same checkout before sealing the source tar.
 def _prepare(ctx):
     sources = ctx.actions.declare_file(ctx.label.name + ".tar")
-    artifact_action(
+    source_action(
         ctx,
         inputs = [ctx.file.archive],
         env = DOTNET_ISOLATED_ENV,
@@ -28,7 +28,7 @@ runtime_native_sources = rule(
         "revision": attr.string(mandatory = True),
         "version": attr.string(mandatory = True),
     },
-    toolchains = ARTIFACT_TOOLCHAINS,
+    toolchains = SOURCE_TOOLCHAINS,
 )
 
 _CORECLR = {

@@ -45,7 +45,7 @@ qualification_sources(
     shared = [
         "//tests/graph_build:upstream/verifier/Program.cs",
         "//tests/support:harness_sources",
-        "//tools/ArtifactTools:NativeVersions.cs",
+        "//tools/SourceTools:NativeVersions.cs",
         "//tools/ProjectSync:StarlarkLiteral.cs",
     ],
 )
