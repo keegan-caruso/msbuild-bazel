@@ -1,16 +1,15 @@
 """Execution tools shared by bootstrap, graph and artifact actions."""
 
 load(":defaults.bzl", "ACTION_ENV")
-load(":paths.bzl", "RUNTIME_TOOLCHAIN", "TOOLCHAIN")
+load(":paths.bzl", "RUNTIME_TOOLCHAIN", "TOOLCHAIN", "runfile")
 
 LAUNCH_TOOLCHAINS = [
     config_common.toolchain_type(RUNTIME_TOOLCHAIN, mandatory = False),
 ]
-OPTIONAL_SDK_TOOLCHAIN = config_common.toolchain_type(TOOLCHAIN, mandatory = False)
-ARTIFACT_TOOLCHAINS = [OPTIONAL_SDK_TOOLCHAIN]
+ARTIFACT_TOOLCHAINS = [TOOLCHAIN]
 
-def artifact_action(ctx, arguments, inputs, transitive = [], extra_tools = [], env = {}, **kwargs):
-    """Run the selected ArtifactTools implementation.
+def artifact_action(ctx, arguments, inputs, transitive = [], extra_tools = depset(), env = {}, **kwargs):
+    """Run ArtifactTools built by the execution SDK.
 
     Args:
         ctx: Rule context.
@@ -21,20 +20,13 @@ def artifact_action(ctx, arguments, inputs, transitive = [], extra_tools = [], e
         env: Additional action-specific environment variables.
         **kwargs: Remaining ctx.actions.run options.
     """
-    runtime = depset()
     sdk = ctx.toolchains[TOOLCHAIN]
-    if sdk == None:
-        fail("No MSBuild SDK toolchain is registered for this execution platform")
-    toolchain = TOOLCHAIN
-    executable = sdk.dotnet
-    arguments = [sdk.runner.path] + arguments
-    runtime = depset([sdk.runner], transitive = [sdk.runtime, sdk.runner_support])
     ctx.actions.run(
-        executable = executable,
-        toolchain = toolchain,
+        executable = sdk.dotnet,
+        toolchain = TOOLCHAIN,
         env = env | ACTION_ENV,
-        tools = depset(extra_tools, transitive = [runtime]),
-        arguments = arguments,
+        tools = depset([sdk.runner], transitive = [sdk.runtime, sdk.runner_support, extra_tools]),
+        arguments = [sdk.runner.path] + arguments,
         inputs = depset(inputs, transitive = transitive),
         **kwargs
     )
@@ -104,3 +96,51 @@ def target_sdk(ctx, tc, purpose):
         sdk_version = host.product.sdk_version,
         runtime = runtime_host.files if runtime_host and runtime_host.dotnet == direct.dotnet else direct.files,
     )
+
+def windows_target(ctx):
+    """Check the launcher target, independently of the execution SDK."""
+    return ctx.target_platform_has_constraint(ctx.attr._launcher_windows_constraint[platform_common.ConstraintValueInfo])
+
+def windows_launcher(ctx, request, inputs, transitive, outputs = None, environment = {}):
+    """Bind the target apphost to the shared Windows launch runtime.
+
+    Args:
+        ctx: Launcher rule context.
+        request: Launch configuration file.
+        inputs: Runfile inputs.
+        transitive: Additional runfile depset.
+        outputs: Default rule outputs if distinct from the launcher.
+        environment: Extra test environment.
+
+    Returns:
+        Executable and launch environment providers.
+    """
+    runtime = ctx.toolchains[RUNTIME_TOOLCHAIN]
+    host = getattr(runtime, "windows_launcher", None)
+    if not host or not _matches_target(ctx, runtime.sdk_host.runtime_identifier):
+        fail("Windows launchers require a matching target SDK with an apphost template and the same SDK version as the worker")
+    executable = ctx.actions.declare_file(ctx.label.name + ".exe")
+
+    # Bind paths only. The runtime tree is needed at launch, never by HostWriter.
+    artifact_action(
+        ctx,
+        arguments = ["windows-launcher", host.template_path, executable.path, host.directory.path],
+        inputs = [host.template],
+        outputs = [executable],
+        mnemonic = "MSBuildWindowsLauncher",
+    )
+
+    # Bazel emits an empty _main/.runfile entry for external-only trees.
+    # Give the main workspace a real file for manifest-only PE launchers.
+    aliases = {".rules_msbuild/" + runfile(ctx, request): request} if request.short_path.startswith("../") else {}
+
+    # A launcher in the main repository addresses a downloaded SDK via
+    # bin/external/<repo>. Mirror that relative path when the PE is run
+    # inside its runfiles tree, before managed runfile resolution starts.
+    if not executable.short_path.startswith("../") and host.directory.short_path.startswith("../"):
+        aliases["external/" + host.directory.short_path[3:]] = host.directory
+    runfiles = ctx.runfiles(files = inputs + [request, executable, host.directory], transitive_files = transitive, symlinks = aliases)
+    return [
+        DefaultInfo(executable = executable, files = outputs, runfiles = runfiles),
+        RunEnvironmentInfo(environment = dict(environment, RULES_MSBUILD_LAUNCH_REQUEST = runfile(ctx, request))),
+    ]

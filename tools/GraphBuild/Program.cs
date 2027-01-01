@@ -82,19 +82,14 @@ internal static class Program
             var reportPath = parseResult.GetRequiredValue(report);
             var requested = target is null ? "Build" : parseResult.GetRequiredValue(target);
             var publish = publishOption is null ? null : parseResult.GetValue(publishOption);
-            int Run(string directory, string reportFile)
+            var request = new GraphRunRequest(name, rootDir, contractPath, reportPath, requested,
+                output is null ? null : parseResult.GetRequiredValue(output));
+            var result = GraphRunner.Run(request, GraphRunOptions.TakeFromEnvironment(), out var published);
+            if (result == 0 && publish is [var destination, var keep, .. var rest])
             {
-                var request = new GraphRunRequest(name, directory, contractPath, reportFile, requested,
-                    output is null ? null : parseResult.GetRequiredValue(output));
-                var result = GraphRunner.Run(request, GraphRunOptions.TakeFromEnvironment(), out var published);
-                if (result == 0 && publish is [var destination, var keep, .. var rest])
-                {
-                    GraphPublication.Publish(new(contractPath, Path.GetDirectoryName(reportFile)!, destination, requested, keep == "1", rest.ElementAtOrDefault(0) is { } planPath and not "-" ? planPath : null, Handoff: published));
-                }
-                return result;
+                GraphPublication.Publish(new(contractPath, Path.GetDirectoryName(reportPath)!, destination, requested, keep == "1", rest.ElementAtOrDefault(0) is { } planPath and not "-" ? planPath : null, Handoff: published));
             }
-
-            return Run(rootDir, reportPath);
+            return result;
         });
         root.Add(command);
     }

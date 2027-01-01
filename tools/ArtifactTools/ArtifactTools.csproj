@@ -8,6 +8,7 @@
     <Compile Include="../RelativePathComponents.cs" />
     <Compile Include="../PackageContents.cs" />
     <Compile Include="../Runfiles.cs" />
+    <Reference Include="Microsoft.NET.HostModel" HintPath="$(RulesMSBuildEngineRoot)/Microsoft.NET.HostModel.dll" Private="true" />
     <Reference Include="NuGet.Versioning" HintPath="$(RulesMSBuildEngineRoot)/NuGet.Versioning.dll" Private="true" />
   </ItemGroup>
 </Project>

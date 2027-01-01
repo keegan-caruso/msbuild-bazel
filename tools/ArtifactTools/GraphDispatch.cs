@@ -1,6 +1,7 @@
 using System.CommandLine;
 using System.Diagnostics;
 using System.Text.Json;
+using Microsoft.NET.HostModel.AppHost;
 
 namespace RulesMSBuild.ArtifactTools;
 
@@ -13,6 +14,16 @@ internal static class GraphDispatch
 {
     internal static void AddCommands(RootCommand root)
     {
+        var launcher = CliHost.CreateCommand("windows-launcher", "Bind the target SDK apphost to the Bazel-built launcher runtime.");
+        var template = new Argument<string>("template");
+        var destination = new Argument<string>("destination");
+        var support = new Argument<string>("support");
+        launcher.Add(template);
+        launcher.Add(destination);
+        launcher.Add(support);
+        launcher.SetAction(result => WindowsLauncher(result.GetRequiredValue(template), result.GetRequiredValue(destination), result.GetRequiredValue(support)));
+        root.Add(launcher);
+
         var graph = CliHost.CreateCommand("graph", "Stage inputs and execute a graph action.");
         var graphRequest = new Argument<string>("request");
         graph.Add(graphRequest);
@@ -48,6 +59,20 @@ internal static class GraphDispatch
             return Staging.Runtime(path.StartsWith('@') ? path[1..] : path);
         });
         root.Add(runtime);
+    }
+
+    private static void WindowsLauncher(string template, string destination, string support)
+    {
+        // The worker can be Unix. Always embed paths relative to the Windows PE
+        // and search only the SDK runtime in the declared Bazel output tree.
+        var root = Path.GetRelativePath(Path.GetDirectoryName(Path.GetFullPath(destination))!, support).Replace('/', '\\');
+        HostWriter.CreateAppHost(template, destination, root + @"\ArtifactTools.dll",
+            dotNetSearchOptions: new HostWriter.DotNetSearchOptions
+            {
+                Location = HostWriter.DotNetSearchOptions.SearchLocation.AppRelative,
+                // The apphost resolves this from the managed DLL directory.
+                AppRelativeDotNet = ".",
+            });
     }
 
     internal static ProcessStartInfo Dotnet(string executable, string scratch)

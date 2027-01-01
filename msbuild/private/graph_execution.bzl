@@ -1,7 +1,7 @@
-"""Graph action execution dispatch: direct sandbox, and managed ArtifactTools."""
+"""Graph action execution dispatch: direct sandbox and managed ArtifactTools."""
 
+load(":artifact_tools.bzl", "artifact_action")
 load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV", "GraphOptionsInfo", "SINGLE_NODE_ENV")
-
 load(":paths.bzl", "TOOLCHAIN")
 
 # Keep environment overrides out of runner state, SDK selection, Restore
@@ -77,16 +77,9 @@ def _staging_json(row):
     source, destination = row
     return json.encode({"source": source.path if source else "", "destination": destination})
 
-def _input_source(item):
-    source = item["source"]
-    return source.path if type(source) == "File" else source
-
-def _input_arguments(item):
-    return [_input_source(item), item["destination"]]
-
 def _input_json(item):
-    return json.encode({"source": _input_source(item), "destination": item["destination"]})
-
+    source = item["source"]
+    return json.encode({"source": source.path if type(source) == "File" else source, "destination": item["destination"]})
 
 def run_direct_graph(ctx, plan, exec_spec):
     """Run GraphBuild directly inside a local Bazel symlink sandbox.
@@ -145,57 +138,36 @@ def run_direct_graph(ctx, plan, exec_spec):
     )
 
 def run_staged_graph(ctx, plan, exec_spec):
-    """Run a staged graph or Restore action with the SDK.
+    """Run a staged graph or Restore action using a deferred JSON request.
 
     Args:
       ctx: Graph rule context.
       plan: Resolved Restore inputs and project selection.
       exec_spec: Toolchain, arguments, action inputs, outputs and execution settings.
     """
-    tc = exec_spec.tc
     args = exec_spec.args
-    action_inputs = exec_spec.inputs
-    outputs = exec_spec.outputs
-    unused = exec_spec.unused
     action_env = exec_spec.env | DETERMINISTIC_BUILD_ENV
-    resources = exec_spec.resources
     prepare = exec_spec.prepare
-    shared = plan.shared
-    cached = plan.cached
-    scope = plan.scope
-    if scope and cached:
-        action_env["RULES_MSBUILD_SCOPED_RESTORE"] = "1"
-
-    prepared_restore = not (shared or cached) and (prepare or args["prepared"] != None)
+    partitioned = plan.shared or plan.cached
+    prepared_restore = not partitioned and (prepare or args["prepared"] != None)
     if prepared_restore:
         # Bazel keys the SDK payload for both producer and consumer.
         action_env["RULES_MSBUILD_GRAPH_TRUSTED_SDK"] = "1"
-    if shared or cached:
-        action_env["RULES_MSBUILD_PARTITION_RESTORE"] = "create" if prepare else "apply"
-    action = dict(
-        resource_set = resources if prepare or args["prepared"] or ctx.attr.partition_contracts or shared or cached else None,
-        inputs = action_inputs,
-        tools = exec_spec.tools,
-        outputs = outputs,
-        env = action_env,
-        execution_requirements = {"block-network": "1"},
-        mnemonic = "MSBuildGraphRestore" if prepare else "MSBuildGraph",
-    )
-    if unused:
-        action["unused_inputs_list"] = unused
+
+    if exec_spec.graph_args:
+        args["args"] = exec_spec.graph_args
+    args.update({
+        "partitionRestore": ("create" if prepare else "apply") if partitioned else None,
+        "singleNode": action_env.pop(SINGLE_NODE_ENV, None) == "1",
+        "scopedRestore": bool(plan.scope and plan.cached),
+    })
 
     deferred = [rows for rows in [exec_spec.source_staging, exec_spec.package_staging] if rows != None]
     if getattr(plan.selection, "group", None) and plan.selection.has_external:
         deferred.append(plan.selection.compiler_staging)
     staging = depset(transitive = deferred) if deferred else None
-    if exec_spec.graph_args:
-        args["args"] = exec_spec.graph_args
+
     request = ctx.actions.declare_file(ctx.label.name + ".graph-request.json")
-    args.update({
-        "partitionRestore": action_env.pop("RULES_MSBUILD_PARTITION_RESTORE", None),
-        "singleNode": action_env.pop(SINGLE_NODE_ENV, None) == "1",
-        "scopedRestore": action_env.pop("RULES_MSBUILD_SCOPED_RESTORE", None) == "1",
-    })
 
     # Keep direct Files and transitive source/package/compiler rows in
     # Args until request expansion. Empty segments contribute no commas.
@@ -208,6 +180,17 @@ def run_staged_graph(ctx, plan, exec_spec):
         content.add_joined(staging, map_each = _staging_json, join_with = ",", format_joined = ",%s" if args["inputs"] else "%s", expand_directories = False)
     content.add("]}")
     ctx.actions.write(request, content)
-    action["inputs"] = depset([request], transitive = [action_inputs])
-    action["tools"] = depset([tc.runner], transitive = [exec_spec.tools, tc.runner_support, tc.runtime])
-    ctx.actions.run(executable = tc.dotnet, toolchain = TOOLCHAIN, arguments = [tc.runner.path, "graph", request.path], **action)
+
+    artifact_action(
+        ctx,
+        arguments = ["graph", request.path],
+        inputs = [request],
+        transitive = [exec_spec.inputs],
+        extra_tools = exec_spec.tools,
+        outputs = exec_spec.outputs,
+        env = action_env,
+        unused_inputs_list = exec_spec.unused,
+        resource_set = exec_spec.resources if prepared_restore or ctx.attr.partition_contracts or partitioned else None,
+        execution_requirements = {"block-network": "1"},
+        mnemonic = "MSBuildGraphRestore" if prepare else "MSBuildGraph",
+    )
