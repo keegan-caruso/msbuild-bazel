@@ -31,6 +31,7 @@ load("@rules_msbuild//msbuild/source_sdk:reassembly.bzl", "system_native_sdk")
 system_native_objects(
     name = "native",
     prepare = "@{producer}//:prepare",
+    controller = "@{producer}//:controller",
     rid = "linux-{arch}",
     pal_time = "pal_time.c",
 )

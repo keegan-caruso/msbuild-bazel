@@ -12,6 +12,7 @@ _CASES = {
     "PackageExtraction": ["ArtifactTools"],
     "SourceSdkArchiveTests": ["ArtifactTools", "SourceTools"],
     "WorkerLayers": ["SourceTools"],
+    "NativePlanTests": ["SourceTools"],
     "Coverage": ["ArtifactTools"],
     "CodeStyle": [],
     "NuGetUpdate": ["ProjectSync", "GraphBuild"],

@@ -9,6 +9,7 @@ mode=$4
 destination="$PWD/$5"
 recipe="$PWD/$6"
 driver="$PWD/$7"
+runner="$PWD/$8"
 case "$component" in
     jit) unit=jit/abi.cpp; library=jit/libclrjit.so ;;
     coreclr) unit=vm/array.cpp; library=dlls/mscoree/coreclr/libcoreclr.so ;;
@@ -28,11 +29,11 @@ trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/source"
 shared=(src/runtime/eng/{common/native,native})
 if [[ $component == coreclr ]]; then shared+=(src/runtime/docs/design/datacontracts/data); fi
-tar -xkf "$8" -C "$scratch/source" "${shared[@]}"
-tar -xkf "$9" -C "$scratch/source" src/runtime/src/{native,coreclr}
-shift 9
+tar --no-same-owner -xkf "$9" -C "$scratch/source" "${shared[@]}"
+tar --no-same-owner -xkf "${10}" -C "$scratch/source" src/runtime/src/{native,coreclr}
+shift 10
 if [[ $component == coreclr ]]; then
-    tar -xkf "$1" -C "$scratch/source" .dotnet
+    tar --no-same-owner -xkf "$1" -C "$scratch/source" .dotnet
     shift
 fi
 if [[ $# == 1 ]]; then replacement="$PWD/$1"; fi
@@ -76,7 +77,7 @@ fi
     -cmakeargs "-DFEATURE_DYNAMIC_CODE_COMPILED=1" -cmakeargs "-DCLI_CMAKE_COMMIT_HASH=$revision" \
     -numproc 2 -configureonly
 if [[ $mode == project ]]; then
-    /usr/bin/python3 "$driver" project "$root" "$obj" "$library" "$unit" "$destination"
+    "$driver" "$runner" coreclr-plan project "$root" "$obj" "$library" "$unit" "$destination"
 else
     ninja -C "$obj" -j2 "$library"
     cp "$obj/$library" "$destination"

@@ -1,6 +1,7 @@
 """Opt-in per-object JIT and VM links from the signed .NET 11 VMR."""
 
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
+load("//msbuild/private:source_tools.bzl", "controller_attrs", "controller_tool")
 load(":worker.bzl", "DEBIAN_ARCHES", "worker_constraints")
 
 _COMPONENTS = {
@@ -29,21 +30,22 @@ def _compile_units(template_ctx, *, input_directories, output_directories, addit
         pch = [] if pool == "none" else [headers[pool]]
         output = template_ctx.declare_file(obj, directory = output_directories["objects"])
         template_ctx.run(
-            executable = tools["driver"],
+            executable = "/bin/bash",
             tools = tools.values(),
             inputs = files.values() + [source, pin] + pch,
             outputs = [output],
-            arguments = ["compile", pin.path, files["command.json"].path, output.path, source.path] + [file.path for file in pch],
+            arguments = ["-c", 'umask 022; exec "$@"', "native-plan", tools["driver"].path, tools["runner"].path, "coreclr-plan", "compile", pin.path, files["command.json"].path, output.path, source.path] + [file.path for file in pch],
             progress_message = "Compiling " + obj,
         )
 
 def _compile(ctx, units, pch, prefix, edit = None):
+    sdk = controller_tool(ctx)
     objects = ctx.actions.declare_directory(prefix + "/objects")
     ctx.actions.map_directory(
         input_directories = {"units": units, "pch": pch},
         output_directories = {"objects": objects},
         additional_inputs = {"pin": ctx.file._pin} | ({"edit": edit} if edit else {}),
-        tools = {"driver": ctx.file._driver, "support": ctx.file._support},
+        tools = {"driver": sdk.dotnet, "runner": sdk.runner, "runtime": sdk.runtime, "support": sdk.runner_support},
         implementation = _compile_units,
         mnemonic = "RuntimeNativeCompile",
         env = _ENV,
@@ -53,6 +55,7 @@ def _compile(ctx, units, pch, prefix, edit = None):
     return objects
 
 def _recipe(ctx, mode, outputs, archives, edit = None):
+    sdk = controller_tool(ctx)
     args = [
         ctx.file._recipe.path,
         ctx.file._pin.path,
@@ -61,14 +64,14 @@ def _recipe(ctx, mode, outputs, archives, edit = None):
         mode,
         outputs[0].dirname if mode == "project" else outputs[0].path,
         ctx.file._version.path,
-        ctx.file._driver.path,
+        sdk.dotnet.path,
     ]
     inputs = archives + ([edit] if edit else [])
     ctx.actions.run_shell(
         command = 'exec /bin/bash "$@"',
-        arguments = args + [file.path for file in inputs],
+        arguments = args + [sdk.runner.path] + [file.path for file in inputs],
         inputs = inputs + [ctx.file._pin, ctx.file._version],
-        tools = [ctx.file._recipe, ctx.file._driver, ctx.file._support],
+        tools = depset([ctx.file._recipe, sdk.dotnet, sdk.runner], transitive = [sdk.runtime, sdk.runner_support]),
         outputs = outputs,
         mnemonic = "RuntimeNativeConfigure" if mode == "project" else "RuntimeNativeReference",
         progress_message = "Preparing %s %s" % (ctx.attr.component, mode),
@@ -78,6 +81,7 @@ def _recipe(ctx, mode, outputs, archives, edit = None):
     )
 
 def _objects(ctx):
+    sdk = controller_tool(ctx)
     groups = ctx.attr.prepare[OutputGroupInfo]
     common = groups.sources.to_list()
     parts = [file for file in groups.component_sources.to_list() if file.basename == "runtime.tar"]
@@ -107,11 +111,11 @@ def _objects(ctx):
         output = ctx.actions.declare_file(base + kind + "/" + library)
         pin = ctx.file._pin
         ctx.actions.run(
-            executable = ctx.file._driver,
-            tools = [ctx.file._driver, ctx.file._support],
+            executable = "/bin/bash",
+            tools = depset([sdk.dotnet, sdk.runner], transitive = [sdk.runtime, sdk.runner_support]),
             inputs = [dirs["link"], pin, objects, selected_objects],
             outputs = [output],
-            arguments = ["link", pin.path, dirs["link"].path, output.path, objects.path, selected_objects.path],
+            arguments = ["-c", 'umask 022; exec "$@"', "native-plan", sdk.dotnet.path, sdk.runner.path, "coreclr-plan", "link", pin.path, dirs["link"].path, output.path, objects.path, selected_objects.path],
             mnemonic = "RuntimeNativeLink",
             progress_message = "Linking %{output}",
             env = _ENV,
@@ -134,9 +138,7 @@ _native_objects = rule(
         "_pin": attr.label(default = Label("//msbuild:debian-trixie.sha256"), allow_single_file = True),
         "_version": attr.label(default = Label("//msbuild/source_sdk:system-native.sh"), allow_single_file = True),
         "_recipe": attr.label(default = Label(":coreclr.sh"), allow_single_file = True),
-        "_driver": attr.label(default = Label(":coreclr_plan.py"), allow_single_file = True),
-        "_support": attr.label(default = Label(":native_plan.py"), allow_single_file = True),
-    },
+    } | controller_attrs(),
     toolchains = [SHELL_TOOLCHAIN],
 )
 
@@ -153,12 +155,13 @@ _library_view = rule(
     },
 )
 
-def coreclr_objects(name, prepare, rid, component, replacement, **kwargs):
+def coreclr_objects(name, prepare, controller, rid, component, replacement, **kwargs):
     """Create paired framework-dependent runtime libraries sharing unaffected objects.
 
     Args:
         name: Target prefix.
         prepare: Signature-verified VMR SDK preparation.
+        controller: Independent bootstrap SDK toolchain supplying SourceTools.
         rid: Linux SDK runtime identifier.
         component: jit or coreclr.
         replacement: Edited jit/abi.cpp or vm/array.cpp using the pinned header closure.
@@ -168,6 +171,7 @@ def coreclr_objects(name, prepare, rid, component, replacement, **kwargs):
     _native_objects(
         name = objects,
         prepare = prepare,
+        controller = controller,
         rid = rid,
         component = component,
         replacement = replacement,
