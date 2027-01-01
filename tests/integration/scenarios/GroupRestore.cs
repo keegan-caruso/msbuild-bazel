@@ -81,14 +81,13 @@ internal sealed partial class Scenario
         Contains(Fails("build", "//:force_split", "--jobs=1"), "Project requires a standard reference boundary");
 
         // The ordinary contract supplies both source bytes and the package inventory.
-        // Repeating identical declarations remains valid, independent of source order.
         Append(BuildFile, """
 
             TEST_FILES = glob(["Tests/*"])
             msbuild_contract(name="locked", projects=["Tests/Tests.csproj"], srcs=TEST_FILES+COMMON,
                 qualification="restore", package_lock=":lock_tests")
             msbuild_graph(name="inherited_graph", contract=":locked")
-            msbuild_graph(name="explicit_graph", contract=":locked", srcs=COMMON+TEST_FILES,
+            msbuild_graph(name="explicit_graph", contract=":locked",
                 package_lock=":lock_tests", cache_restore=False, managed_sdk=False)
             msbuild_contract(name="with_inputs", projects=["Tests/Tests.csproj"], srcs=TEST_FILES+COMMON,
                 qualification="restore", package_lock=":lock_tests", package_inputs=["global.json"])
@@ -106,7 +105,7 @@ internal sealed partial class Scenario
         Check(JsonNode.DeepEquals(InventoryFiles("bazel-bin/inherited_graph.graph/workspace"),
             InventoryFiles("bazel-bin/explicit_graph.graph/workspace")), "Inherited locked graph output parity");
         foreach (string invalid in new[] { "wrong_sources", "extra_sources" })
-            Contains(Fails("build", "//:" + invalid, "--jobs=1"), "graph srcs must match the selected closure");
+            Contains(Fails("build", "//:" + invalid, "--jobs=1"), "graph inherits srcs from Sync");
         Contains(Fails("build", "//:other_lock", "--jobs=1"), "require the package lock selected by Sync");
         Contains(Fails("build", "//:wrong_root", "--jobs=1"), "workspace-relative sources from Sync");
 

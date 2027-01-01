@@ -254,8 +254,7 @@ internal sealed partial class Scenario
             msbuild_contract(name = "membership", group = ":app")
             msbuild_graph(name = "member_build", contract = ":membership", group = ":left")
             msbuild_graph(name = "member_publish", contract = ":membership", group = ":app", target = "Publish")
-            msbuild_graph(name = "member_pack", contract = ":membership", group = ":left", target = "Pack",
-                srcs = glob(["Left/*", "Leaf/*"]))
+            msbuild_graph(name = "member_pack", contract = ":membership", group = ":left", target = "Pack")
 
             """);
         CheckGroupActions("//:membership", "+group_contracts", "app", "leaf", "left", "right");

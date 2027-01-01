@@ -415,18 +415,15 @@ def _source_tests(name):
     msbuild_graph(name = "source_leaf", contract = ":source_leaf_contract", runner = ":runner_payload", **common)
     root = dict(common, contract = ":source_root_contract", runner = ":runner_payload", external_projects = [":source_leaf"])
     msbuild_graph(name = "grouped_source_root", **root)
-    explicit = _SOURCE_CONTENT + _SOURCE_COMPILE
-    for case, srcs in {"empty": [], "missing": explicit[1:], "extra": explicit + ["contract.json"]}.items():
+    for case, srcs in {"empty": [], "matching": _SOURCE_CONTENT + _SOURCE_COMPILE}.items():
         target = "source_" + case
         msbuild_graph(name = target, srcs = srcs, **root)
-        failure_test(name + "_" + target, ":" + target, "Group graph srcs must match the selected closure")
-    msbuild_graph(name = "grouped_explicit_root", srcs = explicit, **root)
-    for case, target in [("explicit", ":grouped_explicit_root"), ("inferred", ":grouped_source_root")]:
-        analysis_test(
-            name = name + "_sources_" + case,
-            impl = _source_inputs,
-            targets = {"root": target, "contract": ":source_root_contract"},
-        )
+        failure_test(name + "_" + target, ":" + target, "Group graph inherits srcs from Sync")
+    analysis_test(
+        name = name + "_sources",
+        impl = _source_inputs,
+        targets = {"root": ":grouped_source_root", "contract": ":source_root_contract"},
+    )
     for direct in [False, True]:
         target = "source_" + ("direct" if direct else "cached")
         msbuild_graph(name = target, cache_restore = False if direct else None, sandbox_inputs = direct, **dict(root, runner = ":osx_runner"))

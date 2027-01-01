@@ -2,7 +2,6 @@
 
 load("//msbuild:groups.bzl", "ProjectGroupContractsInfo", "ProjectGroupInfo")
 load(":artifact_tools.bzl", "managed_launcher_env", "target_sdk", "windows_launcher", "windows_target")
-load(":closure.bzl", "closure_node")
 load(":defaults.bzl", "ACTION_ENV", "DOTNET_ISOLATED_ENV", "SINGLE_NODE_ENV", "graph_resources", "shell_env_exports", "single_node", "single_node_resources")
 load(":group_metadata.bzl", "authored_paths", "group_scopes", "group_selection_errors", "source_sets")
 load(":paths.bzl", "TOOLCHAIN", "quote", "runfile")
@@ -155,7 +154,6 @@ def prepare_sync(ctx, tc, payload, manifest, bound_files, validations, producer_
                 projects = ctx.attr.projects,
                 srcs = srcs,
                 source_set = sources,
-                source_node = closure_node(prepared, files, []),
                 managed_sdk = all([path.lower().endswith((".csproj", ".proj")) for path in ctx.attr.projects]) and
                               any([file.extension.lower() == "csproj" for file in files]) and
                               not any([file.extension.lower() in ["fsproj", "vbproj", "ilproj", "vcxproj"] for file in files]),
