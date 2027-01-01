@@ -1,7 +1,7 @@
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("//tests/suites:test_support.bzl", "test_adapter")
 load(":deps.bzl", "SDK", "WPF_TOOLS")
-load(":mappings.bzl", "desktop_mapping")
+load(":mappings.bzl", "WINFORMS_REVISION", "desktop_mapping")
 
 _PROJECTS = [
     "System.Windows.Forms",
@@ -103,8 +103,8 @@ _TOOLS = {"@%s//file" % tool.replace("-", "_"): tool + "/" + version for tool, (
     for framework, revision, tools, projects in [
         (
             "winforms",
-            "b49a70610a82133a395227d80efce1ed2c296131",
-            {},
+            WINFORMS_REVISION,
+            {":Desktop.slnx": "Desktop.slnx"},
             _PROJECTS[:1],
         ),
         (
