@@ -70,7 +70,8 @@ internal static class GraphDispatch
             dotNetSearchOptions: new HostWriter.DotNetSearchOptions
             {
                 Location = HostWriter.DotNetSearchOptions.SearchLocation.AppRelative,
-                AppRelativeDotNet = root,
+                // The apphost resolves this from the managed DLL directory.
+                AppRelativeDotNet = ".",
             });
     }
 
