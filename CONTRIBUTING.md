@@ -31,7 +31,13 @@ bash scripts/managed.sh tests/graph_build/Cache/Cache.csproj source-distribution
   "$work/lifecycle" --disk-cache "$work/cache" --bazel "$(command -v bazelisk)"
 ```
 
-Windows standalone acceptance: set `RULES_MSBUILD_DOTNET_ROOT`, build Release tools, run `bash scripts/test-managed.sh -class Observations`, then `bash tests/graph_build/acceptance.sh NEW_DIR`.
+On Windows, the managed test script needs a runfiles tree to locate the SDK and test assemblies. With Git Bash available to Bazel and permission to create symlinks, run this from PowerShell.
+
+```powershell
+bazelisk --windows_enable_symlinks test --enable_runfiles //tests/suites:managed_NuGetUpdate
+```
+
+For Windows standalone acceptance, set `RULES_MSBUILD_DOTNET_ROOT`, build Release tools, run `bash scripts/test-managed.sh -class Observations`, then `bash tests/graph_build/acceptance.sh NEW_DIR`.
 
 ## Pull requests and releases
 
