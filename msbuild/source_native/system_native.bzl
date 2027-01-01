@@ -2,7 +2,7 @@
 
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/private:source_tools.bzl", "controller_attrs", "controller_tool")
-load(":vmr.bzl", "NATIVE_ENV", "OFFLINE", "runtime_sources")
+load(":vmr.bzl", "NATIVE_ENV", "OFFLINE", "VmrSourcesInfo", "runtime_sources")
 load(":worker.bzl", "DEBIAN_ARCHES", "worker_constraints")
 
 _LIBRARIES = {"shared": "libSystem.Native.so", "static": "libSystem.Native.a"}
@@ -120,7 +120,7 @@ source "$recipe" --configure-only
 _native_objects = rule(
     implementation = _objects,
     attrs = {
-        "prepare": attr.label(cfg = "exec", providers = [OutputGroupInfo], mandatory = True),
+        "prepare": attr.label(cfg = "exec", providers = [OutputGroupInfo, VmrSourcesInfo], mandatory = True),
         "pal_time": attr.label(allow_single_file = [".c"], mandatory = True),
         "rid": attr.string(values = DEBIAN_ARCHES.keys(), mandatory = True),
         "_pin": attr.label(default = Label("//msbuild:debian-trixie.sha256"), allow_single_file = True),

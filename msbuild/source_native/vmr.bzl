@@ -10,18 +10,31 @@ NATIVE_ENV = {
 }
 OFFLINE = {"block-network": "1"}
 
+VmrSourcesInfo = provider(
+    "Source partitioning declared by the VMR preparation action.",
+    fields = {"split_sources": "Whether the runtime is a separate component archive."},
+)
+
 def runtime_sources(prepare):
-    """Select native inputs from either a full or split VMR.
+    """Select exactly the native inputs declared by the VMR producer.
 
     Args:
-        prepare: Target providing the verified source archives.
+        prepare: Signature-verified source target providing VmrSourcesInfo.
 
     Returns:
-        The common archive, the archive with runtime sources and their unique action inputs.
+        The common archive, the runtime source archive and their unique action inputs.
     """
     groups = prepare[OutputGroupInfo]
+    split_sources = prepare[VmrSourcesInfo].split_sources
     common = groups.sources.to_list()
-    parts = [f for f in groups.component_sources.to_list() if f.basename == "runtime.tar"]
-    if len(common) != 1 or len(parts) > 1:
-        fail("Expected VMR sources and at most one runtime component")
-    return struct(common = common[0], runtime = (parts or common)[0], inputs = common + parts)
+    components = groups.component_sources.to_list()
+    if len(common) != 1:
+        fail("Expected one common VMR source archive")
+    if not split_sources:
+        if components:
+            fail("A full VMR preparation cannot provide component archives")
+        return struct(common = common[0], runtime = common[0], inputs = common)
+    runtime = [f for f in components if f.basename == "runtime.tar"]
+    if len(runtime) != 1:
+        fail("A split VMR preparation requires exactly one runtime.tar")
+    return struct(common = common[0], runtime = runtime[0], inputs = common + runtime)

@@ -2,6 +2,7 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_layout")
+load("//msbuild/source_native:vmr.bzl", "VmrSourcesInfo", "runtime_sources")
 load("//msbuild/source_runtime:bootstrap.bzl", "bootstrap_product")
 load("//msbuild/source_runtime:native_product.bzl", "runtime_native_sources")
 load("//msbuild/source_runtime:packs.bzl", "runtime_pack_sdk")
@@ -9,7 +10,7 @@ load("//msbuild/source_sdk:native_parity.bzl", "native_runtime_smoke", "system_n
 load("//msbuild/source_sdk:producer.bzl", "source_runtime_layout")
 load("//msbuild/source_sdk:reassembly.bzl", "corehost_sdk", "native_runtime_candidate", "native_sdk_baseline", "system_native_sdk")
 load("//msbuild/testing:internal.bzl", "MSBuildSdkLayoutInfo", "sdk_files", "sdk_layout_info")
-load(":helpers.bzl", "action", "expose_output_groups", "fixture_files", "paths", "platform_config")
+load(":helpers.bzl", "action", "expose_output_groups", "failure_test", "fixture_files", "paths", "platform_config")
 
 def _fixture(ctx):
     names = [] if ctx.attr.trees else [
@@ -58,8 +59,10 @@ _vmr_rule = rule(implementation = _vmr)
 
 def _prepared(ctx):
     parts = ["runtime.tar", "compiler.tar", "aspnetcore.tar", "fsharp.tar", "windowsdesktop.tar"]
+    if not ctx.attr.parts:
+        parts = []
     files = fixture_files(ctx, ["sources.tar", "bootstrap.tar", "pal_time.c", "installer.tar.gz"] + parts)
-    return [OutputGroupInfo(
+    return [VmrSourcesInfo(split_sources = ctx.attr.split_sources), OutputGroupInfo(
         sources = depset([files["sources.tar"]]),
         component_sources = depset([files[name] for name in parts]),
         bootstrap = depset([files["bootstrap.tar"]]),
@@ -67,7 +70,37 @@ def _prepared(ctx):
         installer = depset([files["installer.tar.gz"]]),
     )]
 
-_prepared_rule = rule(implementation = _prepared)
+_prepared_rule = rule(
+    implementation = _prepared,
+    attrs = {
+        "split_sources": attr.bool(mandatory = True),
+        "parts": attr.bool(mandatory = True),
+    },
+)
+
+def _runtime_inputs(ctx):
+    sources = runtime_sources(ctx.attr.prepare)
+    return [DefaultInfo(files = depset(sources.inputs))]
+
+_runtime_input_rule = rule(implementation = _runtime_inputs, attrs = {"prepare": attr.label(mandatory = True)})
+
+def _runtime_source_tests(name):
+    for kind, split, parts, error in [
+        ("missing", True, False, "requires exactly one runtime.tar"),
+        ("unexpected", False, True, "cannot provide component archives"),
+        ("full", False, False, ""),
+    ]:
+        case = name + "_sources_" + kind
+        _prepared_rule(name = case + "_prepare", split_sources = split, parts = parts, tags = ["manual"])
+        _runtime_input_rule(name = case, prepare = ":" + case + "_prepare", tags = ["manual"])
+        if error:
+            failure_test(case + "_test", ":" + case, error)
+        else:
+            analysis_test(
+                name = case + "_test",
+                target = ":" + case,
+                impl = lambda env, target: env.expect.that_collection([f.basename for f in target[DefaultInfo].files.to_list()]).contains_exactly(["sources.tar"]),
+            )
 
 def _native_products(ctx):
     groups = ["jit", "coreclr", "muxer", "fxr", "policy"]
@@ -258,7 +291,7 @@ def _reassembly_tests(name, suffix, rid, platform):
             config_settings = settings,
             impl = lambda env, target, c = component, g = groups, r = roots: _component_edit(env, target, prefix, c, g, r),
         )
-    _prepared_rule(name = prefix + "prepare", tags = ["manual"])
+    _prepared_rule(name = prefix + "prepare", split_sources = True, parts = True, tags = ["manual"])
     expose_output_groups(prefix + "prepare", ["pal_time", "installer"])
     host = prefix + "host_runtime"
     corehost_sdk(
@@ -336,6 +369,7 @@ def sdk_subset_tests(name):
     Args:
         name: Test name prefix.
     """
+    _runtime_source_tests(name)
     native.platform(name = "sdk_subset_linux", constraint_values = ["@platforms//os:linux", "@platforms//cpu:aarch64"])
     settings = platform_config(":sdk_subset_linux", ":sdk_subset_linux")
     native.alias(name = "sdk_toolchain", actual = ":fake_sdk", tags = ["manual"])
