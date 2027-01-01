@@ -85,7 +85,7 @@ internal sealed class ProjectGroupPlan
             var product = group.Projects[path];
             if (!evaluated.IsStandardNetSdk(node))
             {
-                throw new InvalidDataException("Project groups require a standard SDK C# project: " + path);
+                throw new InvalidDataException("Project groups require a standard .NET SDK project: " + path);
             }
 
             var expected = new Dictionary<string, string>(evaluated.EvaluationProperties, StringComparer.OrdinalIgnoreCase);
@@ -107,7 +107,7 @@ internal sealed class ProjectGroupPlan
 
             if (!seen.Add(path))
             {
-                throw new InvalidDataException("Project groups require one standard SDK C# configuration per project: " + path);
+                throw new InvalidDataException("Project groups require one standard SDK configuration per project: " + path);
             }
 
             var directory = product.Output ?? path[..(path.LastIndexOf('/') + 1)] + $"bin/{options.Configuration}/{product.Framework}";

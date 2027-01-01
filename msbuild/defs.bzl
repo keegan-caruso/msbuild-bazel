@@ -95,11 +95,11 @@ def _project(name, project, framework, output_type, expose, *, contract = None, 
     expose(name = name, graph = ":" + name + "_graph", project = project, framework = framework, **kwargs)
 
 def msbuild_library(name, project, framework, **kwargs):
-    """Build a grouped C# library and expose its output layout.
+    """Build a grouped library and expose its output layout.
 
     Args:
         name: Public layout target. Also declares <name>_group and <name>_graph.
-        project: Package-relative .csproj path, automatically included in srcs.
+        project: Package-relative .csproj, .fsproj or .vbproj path, automatically included in srcs.
         framework: Single target framework.
         **kwargs: srcs, shared_srcs, deps (direct project labels), contract (default :contract at the root,
             a private contract per project in subpackages),
@@ -108,11 +108,11 @@ def msbuild_library(name, project, framework, **kwargs):
     _project(name, project, framework, "Library", msbuild_graph_layout, **kwargs)
 
 def msbuild_binary(name, project, framework, output_type = "Exe", **kwargs):
-    """Build a grouped C# executable and expose its launcher.
+    """Build a grouped executable and expose its launcher.
 
     Args:
         name: Public runnable target.
-        project: Package-relative .csproj path.
+        project: Package-relative .csproj, .fsproj or .vbproj path.
         framework: Single target framework.
         output_type: Exe or WinExe.
         **kwargs: Same project options as msbuild_library and msbuild_graph_binary attributes.
@@ -123,11 +123,11 @@ def msbuild_binary(name, project, framework, output_type = "Exe", **kwargs):
     _project(name, project, framework, output_type, msbuild_graph_binary, **kwargs)
 
 def msbuild_test(name, project, framework, test_protocol = "executable", output_type = None, **kwargs):
-    """Build a grouped C# test project and expose its Bazel test.
+    """Build a grouped test project and expose its Bazel test.
 
     Args:
         name: Public test target.
-        project: Package-relative .csproj path.
+        project: Package-relative .csproj, .fsproj or .vbproj path.
         framework: Single target framework.
         test_protocol: executable, mtp or vstest.
         output_type: Exe or WinExe. VSTest also accepts Library, its default.

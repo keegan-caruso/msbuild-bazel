@@ -3,6 +3,8 @@
 load("//msbuild/private:group_metadata.bzl", "authored_paths", _declare_group = "declare_group")
 load("//msbuild/private:paths.bzl", "safe_relative_path")
 
+_PROJECT_EXTENSIONS = (".csproj", ".fsproj", ".vbproj")
+
 ProjectGroupInfo = provider(
     doc = "A declared MSBuild group and its reachable group metadata.",
     fields = {
@@ -18,6 +20,7 @@ ProjectGroupInfo = provider(
         "direct_deps": "Direct group label and declaration plan pairs.",
         "custom_outputs": "Whether this closure declares a custom output path.",
         "multiple_projects": "Whether this scope contains more than one project.",
+        "extensions": "Project extensions in this group and its dependencies.",
         "plan": "Scoped declaration used to validate the evaluated MSBuild graph.",
     },
 )
@@ -54,10 +57,10 @@ def _project_group_impl(ctx):
     src_paths = authored_paths(srcs)
     shared_paths = authored_paths(shared)
     project_paths = sorted(ctx.attr.projects)
-    if project_paths != [path for path in src_paths if path.endswith(".csproj")]:
-        fail("Project group must name each .csproj exactly once in projects and include it in srcs: " + label)
-    if any([path.endswith(".csproj") for path in shared_paths]):
-        fail("Shared group sources cannot include .csproj files: " + label)
+    if project_paths != [path for path in src_paths if path.endswith(_PROJECT_EXTENSIONS)]:
+        fail("Project group must name each .csproj, .fsproj or .vbproj exactly once in projects and include it in srcs: " + label)
+    if any([path.endswith(_PROJECT_EXTENSIONS) for path in shared_paths]):
+        fail("Shared group sources cannot include project files: " + label)
     framework = ctx.attr.framework
     if not safe_relative_path(framework) or "/" in framework or "|" in framework:
         fail("Expected one target framework for project group: " + label)
@@ -71,7 +74,7 @@ def _project_group_impl(ctx):
             fail("Group output metadata must name an owned project: " + project)
     projects = {}
     for path in project_paths:
-        assembly = ctx.attr.assembly_names.get(path, path.split("/")[-1][:-len(".csproj")])
+        assembly = ctx.attr.assembly_names.get(path, path.split("/")[-1].rpartition(".")[0])
         if not safe_relative_path(assembly) or any([separator in assembly for separator in ["/", "|", ":"]]):
             fail("Expected an assembly name without a directory: " + path)
         output = ctx.attr.output_paths.get(path)
@@ -93,7 +96,7 @@ def _project_group_impl(ctx):
 msbuild_project_group = rule(
     implementation = _project_group_impl,
     attrs = {
-        "projects": attr.string_list(mandatory = True, allow_empty = False, doc = "Workspace-relative paths of all owned C# projects."),
+        "projects": attr.string_list(mandatory = True, allow_empty = False, doc = "Workspace-relative paths of all owned C#, F# and Visual Basic projects."),
         "framework": attr.string(mandatory = True, doc = "Single target framework for each owned project."),
         "srcs": attr.label_list(allow_files = True, mandatory = True, doc = "Authored project definitions and source files."),
         "shared_srcs": attr.label_list(allow_files = True, doc = "Shared authored files, including props and targets imported by this group."),
