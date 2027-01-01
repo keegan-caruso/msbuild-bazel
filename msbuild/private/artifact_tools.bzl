@@ -129,6 +129,8 @@ def windows_launcher(ctx, request, inputs, transitive, outputs = None, environme
     host = getattr(runtime, "windows_launcher", None)
     if not host or not _matches_target(ctx, runtime.sdk_host.runtime_identifier):
         fail("Windows launchers require a matching target SDK with an apphost template and the same SDK version as the worker")
+    if ctx.label.name.rsplit("/", 1)[-1].lower() in ["dotnet", "artifacttools"]:
+        fail("Windows launcher basename is reserved for the CLI: " + ctx.label.name)
     executable = ctx.actions.declare_file(ctx.label.name + ".exe")
 
     # From bin/external/<repo>, reaching the main repo walks one level
