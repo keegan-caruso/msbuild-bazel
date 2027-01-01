@@ -3,7 +3,7 @@
 load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load(":providers.bzl", "MSBuildPackageInfo", "MSBuildPackageLockInfo")
 
-_LockedArchiveInfo = provider("Validation request for one locked archive without package dependencies.", fields = ["request", "archive"])
+_LockedArchiveInfo = provider("Validation request for one acquired archive.", fields = ["request", "archive", "has_deps"])
 
 def package_archive_staging(file):
     """Pair an archive File with its validated private Restore destination.
@@ -53,8 +53,8 @@ def _package(ctx):
         validations = depset([validation], transitive = [dep.validations for dep in dependencies]),
     )]
 
-    if not generated and not ctx.attr.deps:
-        providers.append(_LockedArchiveInfo(request = spec, archive = ctx.file.archive))
+    if not generated:
+        providers.append(_LockedArchiveInfo(request = spec, archive = ctx.file.archive, has_deps = bool(ctx.attr.deps)))
     return providers
 
 msbuild_nuget_package = rule(implementation = _package, attrs = {
@@ -91,7 +91,7 @@ def _package_union(infos, allow_multiple_versions = False):
 def _package_lock(ctx):
     dependencies = [dep[MSBuildPackageInfo] for dep in ctx.attr.packages]
     rows, files = _package_union(dependencies, allow_multiple_versions = ctx.attr.allow_multiple_versions)
-    return [DefaultInfo(files = files), MSBuildPackageLockInfo(rows = rows, files = files, archives = depset(transitive = [dep.archives for dep in dependencies]), archive_staging = depset(transitive = [dep.archive_staging for dep in dependencies]), validations = depset(transitive = [dep.validations for dep in dependencies]))]
+    return [DefaultInfo(files = files), MSBuildPackageLockInfo(rows = rows, files = files, archive_by_directory = None, archives = depset(transitive = [dep.archives for dep in dependencies]), archive_staging = depset(transitive = [dep.archive_staging for dep in dependencies]), validations = depset(transitive = [dep.validations for dep in dependencies]))]
 
 msbuild_package_lock = rule(implementation = _package_lock, attrs = {
     "packages": attr.label_list(providers = [MSBuildPackageInfo]),
@@ -106,6 +106,9 @@ def is_inventory_repo(name):
 # Bzlmod inventories are flat and closed. Graph actions consume archives and
 # validation receipts for legacy or local packages. Expansion remains on demand.
 def _nuget_inventory(ctx):
+    for target in ctx.attr.packages:
+        if target[_LockedArchiveInfo].has_deps:
+            fail("NuGet inventories require flat packages without deps: " + str(target.label))
     infos = [target[MSBuildPackageInfo] for target in ctx.attr.packages]
     rows, files = _package_union(infos, allow_multiple_versions = True)
     archives = depset(transitive = [info.archives for info in infos])
