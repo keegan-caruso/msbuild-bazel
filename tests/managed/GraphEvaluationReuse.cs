@@ -16,6 +16,14 @@ public sealed class GraphEvaluationReuse : GraphFixture
         WithSdk(CheckEvaluations);
     }
 
+    [Theory]
+    [InlineData("""{"Source":"template"}""")]
+    [InlineData("""{"Rid":"osx-arm64"}""")]
+    [InlineData("""{"Rid":"","Source":"template"}""")]
+    [InlineData("""{"Rid":"osx-arm64","Source":" "}""")]
+    public void TargetTemplateRequiresBothFields(string request) =>
+        Assert.Throws<InvalidDataException>(() => TargetAppHost.Parse(request));
+
     [Fact]
     public void TargetTemplateOnlyBindsDefaultPortableExecutables()
     {
