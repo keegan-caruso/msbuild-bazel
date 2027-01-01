@@ -282,9 +282,15 @@ def _output(ctx):
         compose_runtime(ctx, output, artifacts, [(path, ".")], "MSBuildGraphOutput")
         return [DefaultInfo(files = depset([output]))]
     workspace = None
-    if tree == None and artifacts and artifacts.omitted_directories:
-        for directory, extras in artifacts.trees.items():
-            if not path.startswith(directory + "/"):
+
+    # A single publisher moves each retained project directory into its own
+    # extras tree. Merged partitions still need workspace collision checks.
+    if artifacts and (artifacts.omitted_directories or (tree and len(artifacts.other) == 1)):
+        parts = path.split("/")
+        for end in range(1, len(parts)):
+            directory = "/".join(parts[:end])
+            extras = artifacts.trees.get(directory)
+            if not extras:
                 continue
             selected = runtime_path_inputs(artifacts, directory, path, subtree = ctx.attr.directory)
             if not selected:
@@ -292,7 +298,7 @@ def _output(ctx):
                 # and plain subtrees directly without duplicating the layout.
                 tree = extras
                 workspace = extras.path[:-len(directory) - 1]
-            else:
+            elif tree == None:
                 # Only selected products and copy-local candidates need to be
                 # merged with extras, retaining each conditional copy index.
                 tree = ctx.actions.declare_directory(ctx.label.name + ".output-layout")
