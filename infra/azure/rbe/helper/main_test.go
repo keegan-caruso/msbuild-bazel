@@ -6,7 +6,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -31,13 +30,11 @@ func TestStatus(t *testing.T) {
 		}
 	}
 }
+
+// Bind and dial relative names so even a deep TMPDIR fits in sockaddr_un.
 func TestBridgeHalfClose(t *testing.T) {
-	dir, err := os.MkdirTemp("", "rbe-proxy-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
-	path := filepath.Join(dir, "upstream")
+	t.Chdir(t.TempDir())
+	const path = "upstream"
 	up, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)
@@ -87,19 +84,17 @@ func TestBridgeHalfClose(t *testing.T) {
 // Run the real fixed-port proxy in a child process so its listeners and goroutines
 // are disposed even if a test fails. This exercises both worker endpoints.
 func TestProxyProcess(t *testing.T) {
-	if os.Getenv("RBE_PROXY_TEST_CHILD") != "" {
-		if err := proxy(os.Getenv("RBE_PROXY_TEST_CHILD")); err != nil {
+	if dir := os.Getenv("RBE_PROXY_TEST_CHILD"); dir != "" {
+		t.Chdir(dir)
+		if err := proxy("."); err != nil {
 			os.Exit(2)
 		}
 		return
 	}
-	dir, err := os.MkdirTemp("", "rbe-proxy-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
+	dir := t.TempDir()
+	t.Chdir(dir)
 	for _, port := range []string{"50051", "50061"} {
-		l, err := net.Listen("unix", filepath.Join(dir, port))
+		l, err := net.Listen("unix", port)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -147,7 +142,7 @@ func TestProxyProcess(t *testing.T) {
 		}
 	}
 	// Missing sockets close just that client; the listening proxy stays usable.
-	if err := os.Remove(filepath.Join(dir, "50051")); err != nil {
+	if err := os.Remove("50051"); err != nil {
 		t.Fatal(err)
 	}
 	c, err := net.Dial("tcp4", "127.0.0.1:50051")

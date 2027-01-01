@@ -20,13 +20,10 @@ func TestWorkerWrapper(t *testing.T) {
 	script := filepath.Join(root, "infra/azure/rbe/sdk-worker.sh")
 	for _, scenario := range []string{"ready", "failed"} {
 		t.Run(scenario, func(t *testing.T) {
-			dir, err := os.MkdirTemp("", "rbe-worker-")
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer os.RemoveAll(dir)
+			dir := t.TempDir()
+			t.Chdir(dir)
 			for _, port := range []string{"50051", "50061"} {
-				l, e := net.Listen("unix", filepath.Join(dir, port))
+				l, e := net.Listen("unix", port)
 				if e != nil {
 					t.Fatal(e)
 				}
