@@ -81,8 +81,12 @@ public sealed class PreparedInputs : ContractFixture
         Write(marker, Package);
         Write("src/Code.cs", "public class Code {}");
         string[] inputs = [App, "Program.cs", "src/Code.cs"];
-        Prepare(inputs, scratch.At("prepared"), mappings).Check();
-        Prepare([.. inputs, marker], scratch.At("invalid"), mappings).Reject("Compile glob crosses a Bazel package");
+        Prepare(inputs, scratch.At("prepared"), mappings, flags: ["--contract-only"]).Check();
+        // Publication validates root-package labels during evaluation. A declared
+        // contract reaches the separate recursive glob boundary check.
+        Prepare([.. inputs, marker], scratch.At("publish"), mappings).Reject("Graph sync requires a root Bazel package");
+        Prepare([.. inputs, marker], scratch.At("contract"), mappings, flags: ["--contract-only"])
+            .Reject("Compile glob crosses a Bazel package: src/**/*.cs");
     }
 
     [Theory]
