@@ -6,19 +6,20 @@ namespace RulesMSBuild.ProjectSync;
 // writable Restore and compiler view, including its MSBuild objects, private.
 internal static class ContractEvaluation
 {
-    private sealed record Request(string Workspace, string[] Entries, string Mappings, SyncInputs Inputs);
+    private sealed record Request(string Workspace, string[] Entries, string Mappings, string PackageLock, SyncPackage[] Packages);
 
     internal static void Run(string sdk, string requestFile, string result, bool qualify)
     {
         var request = JsonSerializer.Deserialize<Request>(File.ReadAllText(requestFile))
             ?? throw new InvalidDataException("Missing contract evaluation request");
+        var workspace = WorkspaceView.PhysicalPath(request.Workspace);
+        var inputs = new SyncInputs([], request.Packages, request.PackageLock);
+        using var view = WorkspaceView.CreateBound(workspace, inputs, new Runfiles("."), WorkspaceStagingMode.PackageCopy);
         using var environment = new EnvironmentScope();
         var dotnet = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
         environment.Set("DOTNET_ROOT", dotnet);
         environment.Set("PATH", IsolatedDotnet.SearchPath(dotnet));
-        environment.ApplyProfile(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(requestFile))!, "home"));
-        var workspace = WorkspaceView.PhysicalPath(request.Workspace);
-        using var view = WorkspaceView.CreateBound(workspace, request.Inputs, new Runfiles("."), WorkspaceStagingMode.PackageCopy);
+        environment.ApplyProfile(Path.Combine(view.Root, ".cli"));
         GraphGenerator.Evaluate(new SyncOptions(view.Root, sdk, request.Entries, false, workspace, View: view,
             PackageBuild: true, Mappings: new GraphMappings(request.Mappings), ResolveReferences: qualify, ClassifyReferences: true),
             (evaluated, analyzed, contract, _) => WriteResult(result, evaluated, analyzed, contract),
@@ -28,8 +29,10 @@ internal static class ContractEvaluation
         // EOF or a rejected preview must never start the private Build.
         void Verify(EvaluatedGraph evaluated, AnalyzedGraph analyzed, GraphContract contract)
         {
-            WriteResult(result + ".preview", evaluated, analyzed, contract);
-            Console.WriteLine("contract-ready");
+            var preview = result + ".preview";
+            WriteResult(preview, evaluated, analyzed, contract);
+            // Terminate any partial tool diagnostic and identify this specific preview.
+            Console.WriteLine("\ncontract-ready " + preview);
             Console.Out.Flush();
             if (Console.ReadLine() != "qualify")
             {
