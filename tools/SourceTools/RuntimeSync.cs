@@ -79,7 +79,12 @@ internal static class RuntimeSync
             Workspace = source,
             Entries = entries,
             Mappings = mapping,
-            Inputs = new { Inputs = Array.Empty<object>(), product.Packages, PackageLock = ":packages" },
+            Inputs = new
+            {
+                Inputs = Array.Empty<object>(),
+                product.Packages,
+                PackageLock = ":packages",
+            },
         }));
 
         var start = new ProcessStartInfo(args[0], [args[1], "evaluate-contract", args[2], request, result]);

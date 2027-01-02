@@ -1,8 +1,42 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Text.Json.Nodes;
 
 public sealed class QualificationContracts : ContractFixture
 {
+    [Theory]
+    [InlineData(null)]
+    [InlineData("reject\n")]
+    public void ContractPreviewRequiresApprovalBeforeBuild(string? reply)
+    {
+        using var scratch = new TemporaryFolder();
+        var request = scratch.At("request.json");
+        var mappings = scratch.At("mappings.json");
+        var result = scratch.At("result.json");
+        Write("Program.cs", "#error Must not compile a rejected evaluation");
+        Write(mappings, "{}");
+        Json(request, new
+        {
+            Workspace = Root,
+            Entries = new[] { App },
+            Mappings = mappings,
+            Inputs = new { Inputs = Array.Empty<object>(), Packages = Array.Empty<object>(), PackageLock = ":packages" },
+        });
+        var start = new ProcessStartInfo(Dotnet, [Runner, "evaluate-contract", SelectedSdk, request, result, "--qualify"])
+        {
+            RedirectStandardInput = true,
+        };
+        start.Environment["DOTNET_ROOT"] = SDK;
+        var (code, stdout, stderr) = ProcessCapture.Run(start, TimeSpan.FromMinutes(2), reply);
+        Assert.NotEqual(0, code);
+        Assert.Contains("contract-ready", stdout);
+        Assert.Contains("Contract qualification was not approved", stderr);
+        Assert.True(File.Exists(result + ".preview"));
+        Assert.False(File.Exists(result));
+        Assert.False(File.Exists(PathOf(Bzl)));
+        Assert.False(Directory.Exists(PathOf("obj")));
+    }
+
     [Fact]
     public void ResolvedCompilerInputsUsePrivateQualificationBuild()
     {
