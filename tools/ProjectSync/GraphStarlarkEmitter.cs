@@ -37,16 +37,15 @@ internal static class GraphStarlarkEmitter
             return new StarlarkEmission(null, workspaceContract, selection.PartitionGraph, selection.Plan);
         }
 
-        var outputRoot = options.OutputRoot;
         var view = options.View;
         var graph = evaluated.Graph;
         var sources = evaluated.Inputs.Values.SelectMany(files => files)
             .Concat(qualified.Shared)
             .Concat(qualified.Restore?.Inputs ?? [])
             .Distinct().Order(StringComparer.Ordinal).ToArray();
-        var sourceGlobs = SourceGlobs.Create(outputRoot,
+        var sourceGlobs = SourceGlobs.Create(options.SourceInventory,
             sources.Where(path => view?.Labels.ContainsKey(path) != true && !path.StartsWith(".graph-tools/", StringComparison.Ordinal)).ToArray(),
-            evaluated.CompilerSources.Keys, qualified.DynamicPatterns, options.DeclaredSources);
+            evaluated.CompilerSources.Keys, qualified.DynamicPatterns);
 
         var runtimeCopies = CollectRuntimeCopies(runtimeOutputs, artifacts, qualified.DependencyCopies);
         var runfiles = CollectRunfiles(evaluated, qualified, runtimeOutputs);

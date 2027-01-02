@@ -23,6 +23,10 @@ internal sealed record SyncOptions(
     bool ClassifyReferences = false,
     bool ContractOnly = false)
 {
+    internal ISourceInventory SourceInventory { get; } = DeclaredSources is { } sources
+        ? new DeclaredSourceInventory(sources)
+        : new WorkspaceSourceInventory(OutputRoot);
+
     internal GraphMappings ResolvedMappings => Mappings ?? new GraphMappings(null);
     internal bool CompilePlaceholders => InferReferences || CompileMembership;
     internal bool LockedGroupRestore => GroupPlan is not null && ResolveReferences &&
