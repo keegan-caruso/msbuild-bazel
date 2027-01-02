@@ -90,7 +90,7 @@ def sdk_layout_tests(name):
 
     def layout(case, files, omit, args, **kwargs):
         target = name + "_" + case
-        sdk_layout(name = target, controller = ":fake_sdk", archive = ":command_archive", tags = ["manual"], **kwargs)
+        sdk_layout(name = target, controller = ":fake_controller", archive = ":command_archive", tags = ["manual"], **kwargs)
         analysis_test(name = target + "_test", target = ":" + target, impl = lambda env, t: _check(env, t, files, omit, args))
         tests.append(":" + target + "_test")
 
@@ -137,7 +137,7 @@ def sdk_layout_tests(name):
     ]
     for index, (message, attrs) in enumerate(invalid):
         target = name + "_invalid_" + str(index)
-        sdk_layout(name = target, controller = ":fake_sdk", archive = ":command_archive", tags = ["manual"], **attrs)
+        sdk_layout(name = target, controller = ":fake_controller", archive = ":command_archive", tags = ["manual"], **attrs)
         failure_test(target + "_test", ":" + target, message)
         tests.append(":" + target + "_test")
     native.test_suite(name = name, tests = tests, visibility = ["//tests/suites:__pkg__"])

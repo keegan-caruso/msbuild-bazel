@@ -193,6 +193,10 @@ def _baseline(env, target, rid):
     env.expect.that_collection([f.basename for f in target[OutputGroupInfo].modes.to_list()]).contains_exactly(["sdk.modes"])
     env.expect.that_collection([f.basename for f in target[MSBuildSdkLayoutInfo].runtime.to_list()]).contains_exactly(["dotnet", "host", "shared", "LICENSE.txt", "ThirdPartyNotices.txt"])
 
+def _source_payload(target):
+    root = "tests/analysis/" + target.label.name + ".tools/"
+    return [root + file for file in ["SourceTools.dll", "SourceTools.deps.json", "SourceTools.runtimeconfig.json", "System.CommandLine.dll"]]
+
 def _subsets(env, targets, tree, replaced):
     base = "tests/analysis/sdk_subset_" + ("source" if tree else "downloaded") + "_input/"
     compiler = ["dotnet", "host", "shared", "sdk"] if tree else ["dotnet", "host/fxr/core.so", "shared/Microsoft.NETCore.App/core.dll", "shared/Microsoft.AspNetCore.App/web.dll", "sdk/11.0.101/Roslyn/csc.dll"]
@@ -200,6 +204,7 @@ def _subsets(env, targets, tree, replaced):
     expected = [base + path for path in compiler + ([] if replaced else aspnet)]
     packs = "tests/analysis/sdk_subset_packs/"
     expected += [packs + name for name in ["ref", "runtime", "apphost"] + (["aspnet"] if replaced else [])]
+    expected += _source_payload(targets.controller)
     build = action(targets.layout, "SourcePackSdkLayout")
     env.expect.that_str(build.argv[2]).equals("pack-sdk-layout")
     env.expect.that_collection(build.argv).contains("tree")
@@ -233,6 +238,27 @@ def _apphost(env, target, rid):
     host = target[MSBuildLayoutInfo].static_files["11.0.1/runtimes/%s/native/apphost" % rid]
     env.expect.that_collection(build.inputs.to_list()).contains(host)
     env.expect.that_collection(build.argv).contains("layout")
+
+def _source_bootstrap(env, targets):
+    for target, consumer, mnemonic in [
+        (targets.controller, targets.layout, "SourceRuntimeLayout"),
+        (targets.native, targets.native, "RuntimeNativeSources"),
+    ]:
+        bootstrap = action(target, "MSBuildSourceToolsBootstrap")
+        inputs = paths(bootstrap.inputs)
+        env.expect.that_collection(inputs).contains_at_least(["tests/analysis/dotnet", "tests/analysis/sdk.txt", "tools/SourceTools/SourceTools.csproj"])
+        env.expect.that_collection(inputs).not_contains("tests/analysis/Runner.dll")
+        env.expect.that_collection([path for path in inputs if path.startswith("tools/")]).contains_exactly([
+            path
+            for path in paths(targets.sources[DefaultInfo].files)
+            if path.startswith("tools/SourceTools/")
+        ])
+        payload = _source_payload(target)
+        env.expect.that_collection(paths(bootstrap.outputs)).contains_exactly(payload)
+        step = action(consumer, mnemonic)
+        env.expect.that_collection(paths(step.inputs)).contains_at_least(payload + ["tests/analysis/dotnet", "tests/analysis/shared/Microsoft.NETCore.App/mock"])
+        for excluded in ["tests/analysis/Runner.dll", "tests/analysis/sdk.txt", "tools/SourceTools/SourceTools.csproj"]:
+            env.expect.that_collection(paths(step.inputs)).not_contains(excluded)
 
 def _runtime_layout(env, target):
     build = action(target, "SourceRuntimeLayout")
@@ -274,7 +300,7 @@ def _reassembly_tests(name, suffix, rid, platform):
         native_runtime_candidate(
             name = prefix + component,
             sdk = ":" + prefix + "vmr",
-            controller = ":fake_sdk",
+            controller = ":fake_controller",
             baseline = ":" + prefix + "before",
             edit = ":" + prefix + "after",
             component = component,
@@ -295,7 +321,7 @@ def _reassembly_tests(name, suffix, rid, platform):
         sdk = ":" + prefix + "vmr",
         prepare = ":" + prefix + "prepare",
         trace = ":" + prefix + "prepare_pal_time",
-        controller = ":fake_sdk",
+        controller = ":fake_controller",
         rid = rid,
         tags = ["manual"],
     )
@@ -324,7 +350,7 @@ def _reassembly_tests(name, suffix, rid, platform):
         sdk = ":" + prefix + "vmr",
         prepare = ":" + prefix + "prepare",
         pal_time = ":" + prefix + "prepare_pal_time",
-        controller = ":fake_sdk",
+        controller = ":fake_controller",
         rid = rid,
         tags = ["manual"],
     )
@@ -344,7 +370,7 @@ def _reassembly_tests(name, suffix, rid, platform):
         name = prefix + "parity",
         diagnostic = ":" + prefix + "candidate_diagnostic",
         prepare = ":" + prefix + "prepare",
-        controller = ":fake_sdk",
+        controller = ":fake_controller",
         pal_time = ":" + prefix + "prepare_pal_time",
         rid = rid,
     )
@@ -391,9 +417,20 @@ def sdk_subset_tests(name):
         for replaced in [False, True]:
             layout = typed + ("_replaced" if replaced else "_default")
             runtime_pack_sdk(name = layout, base = native.package_relative_label(":" + typed + "_forwarded"), muxer = ":" + fixture + "_dotnet", references = ":sdk_subset_ref", runtime = ":sdk_subset_runtime", apphost = ":sdk_subset_apphost", aspnet = ":sdk_subset_aspnet" if replaced else None)
-            analysis_test(name = name + "_" + kind + ("_replaced" if replaced else "_default"), targets = {"layout": ":" + layout + "_layout", "base": ":" + typed + "_forwarded"}, config_settings = settings, impl = lambda env, targets, tree = kind == "source", replaced = replaced: _subsets(env, targets, tree, replaced))
-    source_runtime_layout(name = "sdk_subset_runtime_layout", controller = ":fake_sdk", sdk = ":sdk_subset_source_forwarded", revision = "rev", tags = ["manual"])
+            analysis_test(name = name + "_" + kind + ("_replaced" if replaced else "_default"), targets = {"layout": ":" + layout + "_layout", "controller": ":" + layout + "_controller", "base": ":" + typed + "_forwarded"}, config_settings = settings, impl = lambda env, targets, tree = kind == "source", replaced = replaced: _subsets(env, targets, tree, replaced))
+    source_runtime_layout(name = "sdk_subset_runtime_layout", controller = ":fake_controller", sdk = ":sdk_subset_source_forwarded", revision = "rev", tags = ["manual"])
     runtime_native_sources(name = "sdk_subset_native_sources", archive = "dotnet", revision = "rev", version = "11.0.1", tags = ["manual"])
+    analysis_test(
+        name = name + "_source_bootstrap",
+        targets = {
+            "controller": ":fake_controller",
+            "layout": ":sdk_subset_runtime_layout",
+            "native": ":sdk_subset_native_sources",
+            "sources": "//tools/SourceTools:sources",
+        },
+        config_settings = settings,
+        impl = _source_bootstrap,
+    )
     analysis_test(name = name + "_runtime_layout", target = ":sdk_subset_runtime_layout", config_settings = settings, impl = _runtime_layout)
     analysis_test(name = name + "_native_sources", target = ":sdk_subset_native_sources", config_settings = settings, impl = _native_sources)
     native.platform(name = "sdk_subset_linux_x64", constraint_values = ["@platforms//os:linux", "@platforms//cpu:x86_64"])

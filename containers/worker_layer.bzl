@@ -1,10 +1,7 @@
 """Build a worker layer from a list of Debian package tars."""
 
 load("@rules_distroless//distroless:defs.bzl", "flatten")
-
-# Container helpers share the repository's pinned source-tool bootstrap.
-# buildifier: disable=bzl-visibility
-load("//msbuild/private:source_tools.bzl", "controller_action")
+load("//msbuild/source_native:source_tools.bzl", "controller_action", "controller_attrs")
 
 # Resolve package closures with rules_distroless. Each archive belongs to
 # the first layer that needs it, even when several roots depend on it.
@@ -33,9 +30,8 @@ def _trim(ctx):
 
 _trim_layer = rule(
     implementation = _trim,
-    attrs = {
+    attrs = controller_attrs() | {
         "src": attr.label(allow_single_file = True, mandatory = True),
-        "controller": attr.label(default = "@test_dotnet//:sdk_toolchain", cfg = "exec", providers = [platform_common.ToolchainInfo]),
     },
 )
 
@@ -66,6 +62,7 @@ def worker_packages(name, tiers, exclude = []):
         )
         _trim_layer(
             name = layer,
+            controller = Label("//containers:source_controller"),
             src = ":" + layer + "_untrimmed",
             visibility = ["//visibility:public"],
             tags = ["manual"],

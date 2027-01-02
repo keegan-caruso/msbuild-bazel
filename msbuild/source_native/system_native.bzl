@@ -1,7 +1,7 @@
 """Experimental System.Native translation units from the signed .NET 11 VMR."""
 
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
-load("//msbuild/private:source_tools.bzl", "controller_attrs", "controller_tool")
+load(":source_tools.bzl", "controller_attrs", "controller_tool")
 load(":vmr.bzl", "NATIVE_ENV", "OFFLINE", "VmrSourcesInfo", "runtime_sources")
 load(":worker.bzl", "DEBIAN_ARCHES", "worker_constraints")
 
@@ -153,7 +153,7 @@ def system_native_objects(name, prepare, controller, pal_time, rid, **kwargs):
     Args:
         name: Target prefix.
         prepare: Signature-verified VMR SDK preparation.
-        controller: Independent bootstrap SDK toolchain supplying SourceTools.
+        controller: Independent SourceTools controller.
         pal_time: Replacement pal_time.c using the pinned header closure.
         rid: Linux SDK runtime identifier.
         **kwargs: Common attributes on the library targets.

@@ -7,7 +7,7 @@ load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV")
 load("//msbuild/private:graph_artifacts.bzl", "require_output_layout")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_layout_info")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
-load("//msbuild/private:source_tools.bzl", "controller_action", "controller_attrs")
+load("//msbuild/source_native:source_tools.bzl", "controller_action", "controller_attrs", "source_controller")
 load(":bootstrap.bzl", "bootstrap_product")
 
 _TOOLCHAIN = Label("//msbuild:toolchain_type")
@@ -177,6 +177,7 @@ def runtime_packs(name, bootstrap, prefix, rid, web = None):
     runtime_pack_sdk(
         name = name,
         runtime_identifier = rid,
+        controller = ":controller",
         base = Label(bootstrap).same_package_label("files"),
         muxer = Label(bootstrap).same_package_label("sdk/dotnet"),
         references = ":targeting_packs",
@@ -191,7 +192,7 @@ def runtime_pack_sdk(name, base, muxer, references, runtime, apphost, aspnet = N
     Args:
         name: Prefix for the SDK toolchains.
         base: SDK layout provider rooted beside the muxer.
-        controller: Bootstrap SDK implementation. Defaults to sdk_toolchain beside base.
+        controller: SourceTools controller. Defaults to building one with sdk_toolchain beside base.
         muxer: The compiler's dotnet executable.
         references: Standalone Microsoft.NETCore.App.Ref tree.
         runtime: Standalone Microsoft.NETCore.App.Runtime pack.
@@ -201,11 +202,19 @@ def runtime_pack_sdk(name, base, muxer, references, runtime, apphost, aspnet = N
         aspnet: Optional standalone ASP.NET reference pack.
     """
     constraints = SDK_PLATFORMS[runtime_identifier]
+    if controller == None:
+        source_controller(
+            name = name + "_controller",
+            sdk = native.package_relative_label(base).same_package_label("sdk_toolchain"),
+            tags = ["manual"],
+            exec_compatible_with = constraints,
+        )
+        controller = ":" + name + "_controller"
     _sdk_layout(
         name = name + "_layout",
         rid = runtime_identifier,
         base = base,
-        controller = controller or native.package_relative_label(base).same_package_label("sdk_toolchain"),
+        controller = controller,
         muxer = muxer,
         references = references,
         runtime = runtime,

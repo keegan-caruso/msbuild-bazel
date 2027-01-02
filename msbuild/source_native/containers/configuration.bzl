@@ -4,10 +4,7 @@ load("@rules_pkg//pkg:mappings.bzl", "pkg_attributes", "pkg_files", "strip_prefi
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@worker_llvm_pin//:version.bzl", "LLVM_VERSION")
 load("//containers:configuration.bzl", "configuration_tar")
-
-# Container helpers share the repository's pinned source-tool bootstrap.
-# buildifier: disable=bzl-visibility
-load("//msbuild/private:source_tools.bzl", "controller_action")
+load("//msbuild/source_native:source_tools.bzl", "controller_action", "controller_attrs")
 
 def _glibc_overlay_impl(ctx):
     output = ctx.actions.declare_file(ctx.label.name + ".tar")
@@ -22,9 +19,8 @@ def _glibc_overlay_impl(ctx):
 
 _glibc_overlay = rule(
     implementation = _glibc_overlay_impl,
-    attrs = {
+    attrs = controller_attrs() | {
         "src": attr.label(allow_single_file = True, mandatory = True),
-        "controller": attr.label(default = "@test_dotnet//:sdk_toolchain", cfg = "exec", providers = [platform_common.ToolchainInfo]),
     },
 )
 
@@ -111,6 +107,7 @@ def native_configuration(name = "configuration"):
 def _native_configuration(name):
     _glibc_overlay(
         name = "linker_scripts",
+        controller = Label("//containers:source_controller"),
         src = "@debian_trixie//libc6-dev:data",
         tags = ["manual"],
     )

@@ -10,7 +10,7 @@ load("//msbuild:sdk.bzl", "msbuild_sdk")
 load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
-load("//msbuild/private:source_tools.bzl", "controller_action", "controller_attrs", "controller_labels", "controller_tool")
+load("//msbuild/source_native:source_tools.bzl", "controller_action", "controller_attrs", "controller_tool", "source_controller")
 load("//msbuild/source_runtime:package.bzl", "runtime_archive")
 load(":runtime_views.bzl", "NativeRuntimeInfo")
 load(":source_action.bzl", "source_sdk")
@@ -156,8 +156,8 @@ def source_sdk_toolchain(name, rid, runtime_only, revision, components = False, 
         revision: Expected VMR commit in both shared frameworks.
     """
     inputs = "@" + name + "_inputs//:"
-    controller = "@" + name + "_controller//:"
     platforms = SDK_PLATFORMS[rid]
+    source_controller(name = "controller", sdk = "@" + name + "_controller//:sdk_toolchain", tags = ["manual"], exec_compatible_with = platforms)
     _prepare_sdk(
         name = "prepare",
         components = components,
@@ -170,7 +170,7 @@ def source_sdk_toolchain(name, rid, runtime_only, revision, components = False, 
         pin = inputs + "pin.json",
         script = ":build-native.sh",
         exec_compatible_with = worker_constraints("source_build", rid),
-        **controller_labels(controller),
+        controller = ":controller",
     )
     for group in ["bootstrap", "sources", "component_sources"]:
         native.filegroup(name = group, srcs = [":prepare"], output_group = group)
@@ -192,7 +192,7 @@ def source_sdk_toolchain(name, rid, runtime_only, revision, components = False, 
             revision = revision,
             exec_compatible_with = platforms,
             target_compatible_with = platforms,
-            **controller_labels(controller),
+            controller = ":controller",
         )
         msbuild_runtime(
             name = "runtime",
@@ -204,16 +204,15 @@ def source_sdk_toolchain(name, rid, runtime_only, revision, components = False, 
             version = RUNTIME_VERSION,
             target_compatible_with = platforms,
         )
-        runtime_archive(name = "runtime_package", constraints = platforms, controller = controller)
+        runtime_archive(name = "runtime_package", constraints = platforms, controller = ":controller")
         return
-    native.alias(name = "controller", actual = controller + "sdk_toolchain")
     native.alias(name = "runtime", actual = ":sdk_runtime")
     native.alias(name = "files", actual = ":sdk_files")
     if components:
         for part in ["runtime", "compiler", "aspnetcore"] + (["fsharp"] if split_fsharp else []):
             group = "component_" + part
             native.filegroup(name = group, srcs = [":layout"], output_group = group)
-    _sdk_archive(name = "archive", layout = ":layout", exec_compatible_with = platforms, **controller_labels(controller))
+    _sdk_archive(name = "archive", layout = ":layout", exec_compatible_with = platforms, controller = ":controller")
     native.filegroup(name = "dotnet", srcs = [":layout"], output_group = "dotnet")
     sdk = SDK_VERSION
     runtime = RUNTIME_VERSION

@@ -25,9 +25,9 @@ exports_files(
 filegroup(
     name = "sources",
     srcs = glob(["*.cs"]) + [
+        "Directory.Build.props",
         "SourceTools.csproj",
         "//:.editorconfig",
-        "Directory.Build.props",
     ],
     visibility = ["//visibility:public"],
 )

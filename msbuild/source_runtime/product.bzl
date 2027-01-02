@@ -4,6 +4,7 @@ load("//msbuild:defs.bzl", "msbuild_package_lock", "msbuild_runtime", "msbuild_r
 load("//msbuild:graph.bzl", "graph_restore_rule", "msbuild_graph_generated")
 load("//msbuild/private:sdk_bootstrap.bzl", "sdk_native_runtime_toolchain")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
+load("//msbuild/source_native:source_tools.bzl", "source_controller")
 load(":bootstrap.bzl", "bootstrap_product")
 load(":check.bzl", "runtime_package_check")
 load(":native_product.bzl", "runtime_files")
@@ -26,6 +27,7 @@ def standalone_runtime(name, prefix, bootstrap, platform, source, outputs, overl
         web: Include the ASP.NET Core shared framework and targeting pack.
     """
     constraints = SDK_PLATFORMS[platform]
+    source_controller(name = "controller", sdk = Label(bootstrap).same_package_label("sdk_toolchain"), tags = ["manual"], exec_compatible_with = constraints)
     version = source["version"]
     framework = ".".join(version.split(".")[:-1])
     packages = "@" + prefix + "_packages//:"
@@ -103,7 +105,7 @@ def _coreclr_product(product, packages, packs, revision, managed_count):
     _publish(product, ":product_layout")
     if product.version == "11.0.1":
         runtime_packs("pack_sdk", product.bootstrap, product.prefix, product.platform)
-    runtime_archive(name = "runtime_package", constraints = product.constraints, controller = Label(product.bootstrap))
+    runtime_archive(name = "runtime_package", constraints = product.constraints, controller = ":controller")
     if packs:
         msbuild_package_lock(name = "targeting_packs", packages = [packages + p for p in packs])
     runtime_package_check(
@@ -119,7 +121,7 @@ def _aspnet_product(product):
     companion = "@" + product.prefix + "_web//:"
     _publish(product, companion + "web_layout")
     runtime_packs("pack_sdk", product.bootstrap, product.prefix, product.platform, web = companion)
-    runtime_archive(name = "runtime_package", constraints = product.constraints, controller = Label(product.bootstrap), native_layout = True)
+    runtime_archive(name = "runtime_package", constraints = product.constraints, controller = ":controller", native_layout = True)
 
     # Share the runtime graph configuration with the compiler and archive.
     sdk_native_runtime_toolchain(name = "runtime_toolchain", runtime = ":" + product.name)

@@ -1,6 +1,6 @@
 """Distribution archive and independent inventory for a declared Linux runtime tree."""
 
-load("//msbuild/private:source_tools.bzl", "controller_action", "controller_attrs", "controller_labels")
+load("//msbuild/source_native:source_tools.bzl", "controller_action", "controller_attrs")
 
 def _runtime_output(ctx, command, mnemonic):
     layout = ctx.file.layout
@@ -41,7 +41,7 @@ def _export(output, name, constraints, controller, out):
         out = out,
         exec_compatible_with = constraints,
         target_compatible_with = constraints,
-        **controller_labels(controller),
+        controller = controller,
     )
 
 def runtime_archive(name, constraints, controller, native_layout = False):
@@ -50,7 +50,7 @@ def runtime_archive(name, constraints, controller, native_layout = False):
     Args:
         name: Archive target.
         constraints: Runtime platform constraints.
-        controller: Downloaded SDK repository prefix or bootstrap registration label.
+        controller: SourceTools controller.
         native_layout: Reuse the execution configuration selected by the native runtime toolchain.
     """
     _export(_native_archive if native_layout else _runtime_archive, name, constraints, controller, "runtime.tar.gz")
@@ -61,7 +61,7 @@ def runtime_inventory(name, constraints, controller, out):
     Args:
         name: Inventory target.
         constraints: Runtime platform constraints.
-        controller: Bootstrap registration label.
+        controller: SourceTools controller.
         out: Inventory file.
     """
     _export(_runtime_inventory, name, constraints, controller, out)

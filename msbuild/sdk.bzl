@@ -1,7 +1,7 @@
 """Toolchain declarations for downloaded or Bazel-produced SDK artifacts."""
 
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
-load("//msbuild/private:sdk_bootstrap.bzl", "sdk_native_runtime_toolchain", "sdk_runner", "sdk_runtime", "sdk_runtime_toolchain")
+load("//msbuild/private:sdk_bootstrap.bzl", "ARTIFACT_TOOL_OUTPUTS", "sdk_native_runtime_toolchain", "sdk_runner", "sdk_runtime", "sdk_runtime_toolchain")
 load("//msbuild/private:sdk_components.bzl", "sdk_components_target")
 load("//msbuild/private:sdk_layout_files.bzl", "sdk_file_layout", "sdk_files")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
@@ -47,20 +47,20 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
         tags = ["manual"],
         visibility = ["//visibility:private"],
     )
-    for suffix, tool in [("_runner", "ArtifactTools"), ("_source_runner", "SourceTools")]:
-        sdk_runner(
-            name = name + suffix + "_payload",
-            exec_compatible_with = constraints,
-            dotnet = dotnet,
-            sdk = ":" + name + "_components",
-            sdk_version = sdk_version,
-            project = Label("//tools/%s:%s.csproj" % (tool, tool)),
-            sources = Label("//tools/%s:sources" % tool),
-            source_tools = tool == "SourceTools",
-            tags = ["manual"],
-            **common,
-        )
-        native.filegroup(name = name + suffix, srcs = [":" + name + suffix + "_payload"], output_group = "runner", tags = ["manual"], **common)
+    sdk_runner(
+        name = name + "_runner_payload",
+        exec_compatible_with = constraints,
+        dotnet = dotnet,
+        sdk = ":" + name + "_components",
+        sdk_version = sdk_version,
+        project = Label("//tools/ArtifactTools:ArtifactTools.csproj"),
+        sources = Label("//tools/ArtifactTools:sources"),
+        outputs = ARTIFACT_TOOL_OUTPUTS,
+        mnemonic = "MSBuildRunnerBootstrap",
+        tags = ["manual"],
+        **common,
+    )
+    native.filegroup(name = name + "_runner", srcs = [":" + name + "_runner_payload"], output_group = "runner", tags = ["manual"], **common)
     identity = dict(common, frameworks = frameworks, source_revision = source_revision, integrity = integrity)
     msbuild_toolchain(
         runtime_version = runtime_version,
@@ -70,8 +70,6 @@ def msbuild_sdk(name, dotnet, files, sdk_version, runtime_version, runtime_ident
         sdk = ":" + name + "_components",
         runner = ":" + name + "_runner",
         runner_support = [":" + name + "_runner_payload"],
-        source_runner = ":" + name + "_source_runner",
-        source_runner_support = ":" + name + "_source_runner_payload",
         reuse_sdk_assemblies = reuse_sdk_assemblies,
         sdk_version = sdk_version,
         runtime_identifier = runtime_identifier,

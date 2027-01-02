@@ -1,8 +1,6 @@
 """Declared preparation for the pinned Debian 13 ARM64 native runtime producers."""
 
-# Copied into the qualification workspace, outside //msbuild/testing:internal.bzl visibility.
-# buildifier: disable=bzl-visibility
-load("@rules_msbuild//msbuild/private:source_tools.bzl", "SOURCE_TOOLCHAINS", "source_action")
+load("@rules_msbuild//msbuild/source_native:source_tools.bzl", "SOURCE_TOOLCHAINS", "source_action", "source_attrs")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 
 def _versions(ctx):
@@ -19,7 +17,7 @@ def _versions(ctx):
 
 native_versions = rule(
     implementation = _versions,
-    attrs = {
+    attrs = source_attrs() | {
         "properties": attr.label(allow_single_file = True, mandatory = True),
         "header": attr.label(allow_single_file = True, mandatory = True),
         "runtime_header": attr.label(allow_single_file = True, mandatory = True),
