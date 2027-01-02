@@ -597,7 +597,7 @@ internal static class WorkspaceInit
         var sdkRoot = Path.GetDirectoryName(Path.GetDirectoryName(sdk))!;
         var entries = description.Entries;
         string[] mappingArgs = description.MappingPath is null ? [] : ["--mappings", description.MappingPath];
-        await NuGetUpdate.Run([root, sdkRoot, .. entries, "--sdk-version", Path.GetFileName(sdk), .. mappingArgs],
+        await NuGetUpdate.Run([root, sdkRoot, .. entries, "--sdk-version", Path.GetFileName(sdk), "--no-http-cache", .. mappingArgs],
             update =>
             {
                 var (workspace, packageRoot, packages, products) = update;

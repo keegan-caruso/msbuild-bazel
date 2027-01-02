@@ -37,6 +37,10 @@ internal sealed record SyncLaunch(string Mode, string Dotnet, string Runner, str
             "inspect" => ["inspect", workspace, Path.Combine(root, "sdk", Version)],
             _ => throw new InvalidDataException("Unexpected synchronization mode")
         };
+        if (Mode == "nuget-update" && !args.Any(arg => arg.Split('=', ':')[0] is "--http-cache" or "--no-http-cache"))
+        {
+            args = [.. args, "--no-http-cache"];
+        }
         string[] mappings = Mappings == null ? [] : ["--mappings", files.Resolve(Mappings)];
         string[] inputs = Inputs == null ? [] : ["--inputs", files.Resolve(Inputs), "--runfiles", context];
         var arguments = Mode == "inspect" ? Arguments.SelectMany(path => new[] { "--sdk-archive", files.Resolve(path) }) : Arguments;

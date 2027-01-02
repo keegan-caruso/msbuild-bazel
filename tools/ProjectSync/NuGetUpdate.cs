@@ -19,7 +19,6 @@ internal static class NuGetUpdate
         string? MappingPath,
         string? HttpCache,
         string? Distdir,
-        bool PersistentHttpCache,
         string Framework,
         bool Check);
 
@@ -64,6 +63,17 @@ internal static class NuGetUpdate
         command.Add(noHttpCacheOpt);
         command.Add(checkOpt);
 
+        string? CachePath(ParseResult result)
+        {
+            var path = result.GetValue(httpCacheOpt);
+            var choices = result.Tokens.Count(token => token.Value is "--http-cache" or "--no-http-cache");
+            if (choices != 1 || (!result.GetValue(noHttpCacheOpt) && string.IsNullOrWhiteSpace(path)))
+            {
+                throw new ArgumentException("Choose exactly one of --http-cache <directory> or --no-http-cache");
+            }
+            return path is null ? null : Path.GetFullPath(path);
+        }
+
         Options Bind(ParseResult parseResult) => new(
             parseResult.GetRequiredValue(workspaceArg),
             parseResult.GetRequiredValue(sdkArg),
@@ -72,9 +82,8 @@ internal static class NuGetUpdate
             parseResult.GetRequiredValue(configurationOpt),
             parseResult.GetValue(sdkVersionOpt) is { } sdkVer ? WorkspaceView.Safe(sdkVer) : null,
             parseResult.GetValue(mappingsOpt),
-            parseResult.GetValue(httpCacheOpt) is { } cache ? Path.GetFullPath(cache) : null,
+            CachePath(parseResult),
             parseResult.GetValue(distdirOpt) is { } dist ? Path.GetFullPath(dist) : null,
-            !parseResult.GetValue(noHttpCacheOpt),
             parseResult.GetValue(frameworkOpt) ?? "",
             parseResult.GetValue(checkOpt));
 
@@ -153,14 +162,8 @@ internal static class NuGetUpdate
         var scratch = WorkspaceView.PhysicalPath(Directory.CreateTempSubdirectory("nuget-update-").FullName);
         try
         {
-            // Owned acquisition responses persist across update/check. Package
-            // extraction and all source/configuration writes remain private;
-            // native NuGet verifies cached responses before locks are published.
-            if (!options.PersistentHttpCache && options.HttpCache is not null)
-            {
-                throw new ArgumentException("Choose --http-cache or --no-http-cache");
-            }
-            var httpCache = options.HttpCache ?? (options.PersistentHttpCache ? DefaultHttpCache() : Path.Combine(scratch, "http"));
+            // Only the explicitly selected HTTP cache can outlive this update.
+            var httpCache = options.HttpCache ?? Path.Combine(scratch, "http");
             Directory.CreateDirectory(httpCache);
             var workspace = Path.Combine(scratch, "workspace");
             Directory.CreateDirectory(workspace);
@@ -362,20 +365,6 @@ internal static class NuGetUpdate
         {
             Publish(products);
         }
-    }
-
-    private static string DefaultHttpCache()
-    {
-        var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
-        if (!Path.IsPathRooted(root))
-        {
-            root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify), ".cache");
-        }
-        if (!Path.IsPathRooted(root))
-        {
-            throw new InvalidDataException("A persistent NuGet cache requires an absolute user cache directory; supply --http-cache or --no-http-cache");
-        }
-        return Path.Combine(root, "rules-msbuild", "nuget-http");
     }
 
     private static async Task Restore(string sdk, string workspace, string packages, string project, Dictionary<string, string> properties,

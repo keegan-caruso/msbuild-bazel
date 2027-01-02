@@ -8,7 +8,9 @@ public abstract class NuGetFixture : ToolFixture
     protected const string EmptySources = "<configuration><packageSources><clear/></packageSources></configuration>";
     protected const string PackageName = "fixture.cache.1.0.0.nupkg";
 
-    protected string[] Update(string workspace, string project) =>
+    protected string[] Update(string workspace, string project) => [.. UpdateArguments(workspace, project), "--no-http-cache"];
+
+    protected string[] UpdateArguments(string workspace, string project) =>
         [Runner, "nuget-update", workspace, SDK, project, "--distdir", PathOf("distdir")];
 
     protected static void ExpectSuccess(string[] args, IDictionary<string, string?>? environment = null) =>

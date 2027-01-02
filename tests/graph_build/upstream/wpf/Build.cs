@@ -196,14 +196,14 @@ File.WriteAllText(Combine(extra, "SourceLink.csproj"), """
       </ItemGroup>
     </Project>
     """);
-Run(extra, dotnet, lockEnv, sync, "nuget-update", extra, rc, "SourceLink.csproj", "--sdk-version", version, "--distdir", feed);
+Run(extra, dotnet, lockEnv, sync, "nuget-update", extra, rc, "SourceLink.csproj", "--sdk-version", version, "--http-cache", lockEnv["NUGET_HTTP_CACHE_PATH"]!, "--distdir", feed);
 var lockMapping = defaults.DeepClone();
 lockMapping["properties"]!["PerlCommand"] = perl;
 lockMapping["properties"]!["Platform"] = "x64";
 var locks = Combine(work, "locks.json");
 File.WriteAllText(locks, new JsonObject { ["projectDefaults"] = lockMapping, ["cppCliHelpers"] = mapping["cppCliHelpers"]!.DeepClone() }.ToJsonString());
 lockEnv["VCTargetsPath"] = GetFullPath(Combine(vs, vc)) + "\\";
-Run(root, dotnet, lockEnv, sync, "nuget-update", root, rc, entry, "--sdk-version", version, "--mappings", locks, "--distdir", feed);
+Run(root, dotnet, lockEnv, sync, "nuget-update", root, rc, entry, "--sdk-version", version, "--mappings", locks, "--http-cache", lockEnv["NUGET_HTTP_CACHE_PATH"]!, "--distdir", feed);
 
 Tree(vs, Combine(feed, "vc"), false, vc);
 var kits = Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Windows Kits/10");
