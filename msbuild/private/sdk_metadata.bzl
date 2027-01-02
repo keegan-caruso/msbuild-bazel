@@ -2,6 +2,8 @@
 
 load(":sdk_repositories.bzl", "SDK_PLATFORMS")
 
+visibility(["//msbuild", "//msbuild/testing"])
+
 def validate_sdk_tag(sdk):
     """Reject conflicting dotnet.sdk attributes before any metadata I/O.
 

@@ -23,12 +23,14 @@ toolchain_type(name = "apphost_toolchain_type")
 
 exports_files([
     "defs.bzl",
+    "extension_api.bzl",
     "graph.bzl",
     "groups.bzl",
     "extensions.bzl",
     "sync.bzl",
     "nuget.bzl",
     "sdk.bzl",
+    "sdk-doctor.sh",
     "toolchain.bzl",
     "worker.bzl",
 ])
@@ -37,6 +39,7 @@ filegroup(
     name = "integration_sources",
     srcs = glob([
         "*.bzl",
+        "sdk-doctor.sh",
     ]) + [
         "BUILD.bazel",
         "//msbuild/private:integration_sources",
