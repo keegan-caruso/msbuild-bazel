@@ -63,17 +63,20 @@ internal sealed partial class Scenario
 
         PackageSync(false);
         DeclarePackageTest();
-        Append("BUILD.bazel", """
-            app_graph(name="cached", cache_restore=True)
+        Append(BuildFile, "app_graph(name=\"cached\", cache_restore=True)\n");
+        Bazel(["test", "//:test", .. CacheFlags(), "--test_output=errors"]);
+        CachedPackages("initial", 1);
+        // Exposing the package path later makes the graph ineligible for partitions.
+        Edit(BuildFile, """
             app_graph(name="parts", cache_restore=True, partitions={
                 "app":["App/App.csproj"], "tests":["Tests/Tests.csproj"], "library":["Library/Library.csproj"],
             })
 
-            """);
-        Bazel(["test", "//:test", .. CacheFlags(), "--test_output=errors"]);
-        CachedPackages("initial", 1);
-        PartitionedPackages(true);
-        Edit("App/Program.cs", "// change the application\n", () => PartitionedPackages(false));
+            """, () =>
+        {
+            PartitionedPackages(true);
+            Edit("App/Program.cs", "// change the application\n", () => PartitionedPackages(false));
+        });
         Edit(message, "public class SourceEdit {}\n", () => CachedPackages("source-edit", 0));
         Edit("Tests/Program.cs", "// package input changed\n", () => CachedPackages("package-input", 1));
         Edit(LibraryLock, "\n", () => { PackageSync(false); CachedPackages("lock-edit", 1); });
