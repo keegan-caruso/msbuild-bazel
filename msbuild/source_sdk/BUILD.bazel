@@ -9,6 +9,7 @@ exports_files([
     "compiler-test.sh",
     "distribution.sh",
     "packages.json",
+    "extensions.bzl",
     "producer.bzl",
     "reassembly.bzl",
     "native_parity.bzl",

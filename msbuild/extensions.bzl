@@ -1,12 +1,9 @@
-"""Verified SDK acquisition and downloaded/source-built runtime integration."""
+"""Verified SDK and runtime downloads."""
 
 load("//msbuild:nuget.bzl", _nuget = "nuget")
 load("//msbuild/private:global_json.bzl", "global_json_sdk")
 load("//msbuild/private:sdk_metadata.bzl", "resolve_runtime", "resolve_sdk", "runtime_selection", "sdk_platforms", "sdk_policy_version", "sdk_selection", "sdk_version", "select_sdk_version", "validate_sdk_tag")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS", "reserve_repository", "sdk_archive", "sdk_constraint_names", "sdk_toolchain_hub", "sdk_toolchains")
-load("//msbuild/source_runtime:developer_sdk.bzl", "developer_sdk", "standalone_source")
-load("//msbuild/source_runtime:repositories.bzl", "standalone_repositories")
-load("//msbuild/source_sdk:repositories.bzl", "source_repositories")
 
 def _archive(ctx):
     if not ctx.attr.integrity:
@@ -105,10 +102,10 @@ def _sdk_pin(ctx, declaration, policies, facts, updating = False):
     policies[key] = version
     return (version, metadata)
 
-def _platforms(tag, source = False):
+def _platforms(tag):
     if tag.platforms != ["auto"]:
         return tag.platforms
-    return ["linux-arm64"] if source else ["linux-arm64", "linux-x64", "osx-arm64", "osx-x64"]
+    return ["linux-arm64", "linux-x64", "osx-arm64", "osx-x64"]
 
 def _selection(ctx, declaration, version, platforms, facts, kind, metadata = None):
     urls = _metadata_urls(declaration, version)
@@ -151,20 +148,10 @@ def _runtimes(ctx):
 
     # module_ctx visits the root first and omits non-root dev dependencies.
     toolchains = {}
-    direct = []
     for mod in ctx.modules:
         for sdk in mod.tags.sdk:
             reserve_repository(names, sdk.name)
             updating = mod.is_root and sdk.name == update
-            if sdk.source or sdk.runtime == "standalone":
-                if updating:
-                    fail("Source SDK and runtime pins cannot roll forward. Edit the exact version instead.")
-                platforms = _platforms(sdk, source = True)
-                developer_sdk(ctx, sdk, platforms, names)
-                if sdk.register:
-                    toolchains[sdk.name] = platforms
-                    direct.append(sdk.name)
-                continue
             platforms = _platforms(sdk)
             sdk_platforms(platforms)
             if sdk.releases_json:
@@ -189,18 +176,7 @@ def _runtimes(ctx):
             sdk_toolchains(name = sdk.name, repositories = repositories, update_name = sdk.name if mod.is_root and not sdk.releases_json else "", version = version, runtime_version = locked["runtime"])
         for runtime in mod.tags.runtime:
             reserve_repository(names, runtime.name)
-            platforms = _platforms(runtime, source = runtime.source)
-            if runtime.source:
-                if runtime.metadata_urls:
-                    fail("Source runtimes use pinned inputs. Remove metadata_urls or use the downloaded runtime.")
-                source = struct(name = runtime.name, version = runtime.version, platforms = platforms, kind = runtime.kind)
-                if standalone_source(source, True):
-                    standalone_repositories(ctx, source, names)
-                else:
-                    source_repositories(source, True, names)
-                continue
-            if runtime.kind == "aspnetcore-standalone":
-                fail("aspnetcore-standalone requires source = True")
+            platforms = _platforms(runtime)
             sdk_version(runtime.version)
             if not platforms or len(platforms) != len({p: True for p in platforms}):
                 fail("Runtime platforms must be nonempty and unique")
@@ -217,7 +193,7 @@ def _runtimes(ctx):
                 _runtime_archive(name = name, version = runtime.version, platform = platform, kind = runtime.kind or "coreclr", **locked["platforms"][platform])
             _runtime_aliases(name = runtime.name, repositories = repositories)
 
-    sdk_toolchain_hub(name = "dotnet_toolchains", sdks = toolchains, direct = direct)
+    sdk_toolchain_hub(name = "dotnet_toolchains", sdks = toolchains)
 
     # Imports are optional for SDK users. Leave use_repo choices to the caller.
     return ctx.extension_metadata(
@@ -228,8 +204,7 @@ def _runtimes(ctx):
 _dotnet_runtime = tag_class(attrs = {
     "name": attr.string(mandatory = True),
     "version": attr.string(mandatory = True),
-    "kind": attr.string(values = ["", "coreclr", "aspnetcore", "aspnetcore-standalone"]),
-    "source": attr.bool(),
+    "kind": attr.string(values = ["", "coreclr", "aspnetcore"]),
     "metadata_urls": attr.string_list(),
     "platforms": attr.string_list(default = ["auto"]),
 })
@@ -242,10 +217,6 @@ _dotnet_sdk = tag_class(attrs = {
     "register": attr.bool(default = True),
     "metadata_urls": attr.string_list(),
     "platforms": attr.string_list(default = ["auto"]),
-    "source": attr.bool(),
-    "components": attr.bool(),
-    "split_fsharp": attr.bool(),
-    "runtime": attr.string(default = "bundled", values = ["bundled", "standalone"]),
 })
 
 dotnet = module_extension(

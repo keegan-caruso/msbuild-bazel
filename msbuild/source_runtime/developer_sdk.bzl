@@ -4,6 +4,25 @@ load("@rules_msbuild//msbuild:extension_api.bzl", "global_json_sdk", "reserve_re
 load("//msbuild/source_sdk:repositories.bzl", "source_doctor", "source_repositories")
 load(":repositories.bzl", "standalone_repositories")
 
+def validate_source_sdk(sdk):
+    """Check a dotnet_source.sdk declaration before reading any inputs.
+
+    Args:
+        sdk: Source SDK tag.
+    """
+    if bool(sdk.version) == bool(sdk.global_json):
+        fail("Specify exactly one of sdk.version or sdk.global_json")
+    if not sdk.source and (sdk.components or sdk.split_fsharp):
+        fail("components and split_fsharp require source = True")
+    if sdk.split_fsharp and not sdk.components:
+        fail("split_fsharp requires components = True")
+    if not sdk.source and sdk.runtime != "standalone":
+        fail('source = False requires runtime = "standalone". Use dotnet.sdk for downloaded SDKs.')
+    if sdk.releases_json:
+        fail("releases_json cannot be combined with source builds or standalone packs")
+    if sdk.metadata_urls:
+        fail("Source builds use pinned inputs. Remove metadata_urls or use the downloaded SDK.")
+
 def standalone_source(tag, runtime_only):
     """Validate a source tag before declaring its repositories.
 
@@ -17,14 +36,14 @@ def standalone_source(tag, runtime_only):
     valid_platform = tag.platforms in [["linux-arm64"], ["linux-x64"]]
     if runtime_only and (tag.kind in ["coreclr", "aspnetcore-standalone"] or (not tag.kind and tag.version == "10.0.16")):
         if tag.version not in ["10.0.16", "11.0.1"] or not valid_platform:
-            fail("dotnet.runtime(source = True) supports only 10.0.16 and 11.0.1 for standalone linux-arm64 or linux-x64")
+            fail("dotnet_source.runtime supports only 10.0.16 and 11.0.1 for standalone linux-arm64 or linux-x64")
         if tag.kind == "aspnetcore-standalone" and tag.version != "11.0.1":
             fail("Standalone ASP.NET Core requires 11.0.1")
         return True
     version = "11.0.1" if runtime_only else "11.0.101"
-    kind = "runtime(source = True)" if runtime_only else "sdk for source builds"
+    kind = "runtime" if runtime_only else "sdk"
     if tag.version != version or not valid_platform:
-        fail('dotnet.%s supports only version %s with platforms = ["linux-arm64"] or ["linux-x64"]' % (kind, version))
+        fail('dotnet_source.%s supports only version %s with platforms = ["linux-arm64"] or ["linux-x64"]' % (kind, version))
     return False
 
 def developer_sdk(ctx, sdk, platforms, names):
@@ -34,7 +53,7 @@ def developer_sdk(ctx, sdk, platforms, names):
         ctx: Module extension context.
         sdk: SDK declaration.
         platforms: Resolved target platforms.
-        names: Repository names reserved by the dotnet extension.
+        names: Repository names reserved by the dotnet_source extension.
     """
     standalone = sdk.runtime == "standalone"
     compiler = sdk.name + "_compiler" if standalone else sdk.name

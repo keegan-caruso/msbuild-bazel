@@ -12,15 +12,8 @@ def validate_sdk_tag(sdk):
     """
     if bool(sdk.version) == bool(sdk.global_json):
         fail("Specify exactly one of sdk.version or sdk.global_json")
-    if not sdk.source and (sdk.components or sdk.split_fsharp):
-        fail("components and split_fsharp require source = True")
-    if sdk.split_fsharp and not sdk.components:
-        fail("split_fsharp requires components = True")
-    source_build = sdk.source or sdk.runtime == "standalone"
-    if sdk.releases_json and (source_build or sdk.metadata_urls):
-        fail("releases_json selects a pinned, downloaded SDK and cannot be combined with source, standalone runtime or metadata_urls")
-    if source_build and sdk.metadata_urls:
-        fail("Source builds use pinned inputs. Remove metadata_urls or use the downloaded SDK.")
+    if sdk.releases_json and sdk.metadata_urls:
+        fail("releases_json cannot be combined with metadata_urls")
 
 def sdk_version(value):
     """Validate an exact version without a catalog allowlist.
