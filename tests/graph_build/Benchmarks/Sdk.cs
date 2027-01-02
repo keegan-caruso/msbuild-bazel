@@ -23,7 +23,6 @@ internal sealed partial class Qualification
         string runtimeVersion = RuntimeVersion(sdkVersion);
         Require(!lean || (core && sha == mac), "Lean layout requires the pinned macOS Core SDK");
         Require(!core || managed, "Core SDK requires a split managed layout");
-        File.Copy(Combine(Source, "source_action.bzl"), Combine(root, "source_action.bzl"));
         string module = Combine(root, "MODULE.bazel");
         File.WriteAllText(module, File.ReadAllText(module).Split("dotnet = use_extension")[0] + $"""
             bazel_dep(name="platforms",version="1.1.0")
@@ -56,10 +55,12 @@ internal sealed partial class Qualification
         }
         string files = core ? ":core" : ":layout";
         using var build = File.AppendText(Combine(root, "BUILD.bazel"));
-        build.WriteLine("""load(":source_action.bzl","sdk_layout")""");
         build.WriteLine("""load("@rules_msbuild//msbuild:defs.bzl","msbuild_sdk")""");
-        build.WriteLine($"""msbuild_sdk(name="bootstrap",dotnet="@controller//:dotnet",files=["@controller//:files"],declared_layout=True,sdk_version="{ReleaseSdkVersion}",runtime_version="{RuntimeVersion(ReleaseSdkVersion)}",runtime_identifier="{rid}")""");
-        build.WriteLine($"""sdk_layout(name="layout",controller=":bootstrap_toolchain",exec_compatible_with=["@platforms//os:{os}","@platforms//cpu:aarch64"],archive="sdk.tar.gz"{options})""");
+        build.WriteLine("""load("@rules_msbuild//msbuild/source_native:source_tools.bzl","source_controller")""");
+        build.WriteLine("""load("@rules_msbuild//msbuild/source_sdk:source_action.bzl","sdk_layout")""");
+        string constraints = $"""exec_compatible_with=["@platforms//os:{os}","@platforms//cpu:aarch64"]""";
+        build.WriteLine($"""source_controller(name="bootstrap",sdk="@controller//:sdk_toolchain",{constraints})""");
+        build.WriteLine($"""sdk_layout(name="layout",controller=":bootstrap",{constraints},archive="sdk.tar.gz"{options})""");
         build.WriteLine("""filegroup(name="dotnet",srcs=[":layout"],output_group="dotnet")""");
         if (core) build.WriteLine("""filegroup(name="core",srcs=[":layout"],output_group="core")""");
         build.WriteLine($"""msbuild_sdk(name="built",share_native_runtime=True,dotnet=":dotnet",files=["{files}"],declared_layout={!core},{(lean ? "reuse_sdk_assemblies=True," : "")}sdk_version="{sdkVersion}",runtime_version="{runtimeVersion}",runtime_identifier="{rid}")""");

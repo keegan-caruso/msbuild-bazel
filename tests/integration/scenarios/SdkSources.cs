@@ -33,6 +33,7 @@ internal sealed partial class Scenario
 
         Source("sdk", sdk);
         Targets("doctor", "prepare", "product", "layout", "archive", "distribution", "compiler_test", "sdk_registered", "sdk_native_runtime_registered");
+        Contains(BazelStdout("query", "kind(source_controller, labels(controller, @dotnet//:prepare))"), "//:controller");
         Contains(BazelStdout("query", "labels(product, @dotnet//:layout)"), "//:product");
         Contains(BazelStdout("query", "labels(layout, @dotnet//:archive)"), "//:layout");
         Check(BazelStdout("query", stages) == "", "Unexpected component stages");
@@ -90,6 +91,7 @@ internal sealed partial class Scenario
         Contains(hub, "x86_64");
         Check(!hub.Contains("aarch64"), "Unexpected ARM64 registration for an x64 SDK");
         Contains(BazelStdout("query", "attr(exec_compatible_with, x86_64, @dotnet//:product)"), "//:product");
+        Contains(BazelStdout("query", "attr(exec_compatible_with, x86_64, @dotnet//:controller)"), "//:controller");
         Declare("runtime", $"source = True, version = \"{runtime}\", platforms = [\"linux-x64\"]{core}");
         Targets("runtime", "runtime_packs");
         foreach (var option in new[] { "components", "split_fsharp" })
