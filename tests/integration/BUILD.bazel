@@ -87,18 +87,6 @@ sh_binary(
     srcs = ["managed.sh"],
 )
 
-pkg_tar(
-    name = "native_preparation_helpers",
-    testonly = True,
-    srcs = ["//tests/runtime:native_preparation_sources"],
-    out = "native-preparation.tar",
-    mtime = 0,
-    portable_mtime = False,
-    preserve_mode = True,
-    stamp = 0,
-    strip_prefix = "/",
-)
-
 [integration(name = name) for name in CASES]
 
 test_suite(

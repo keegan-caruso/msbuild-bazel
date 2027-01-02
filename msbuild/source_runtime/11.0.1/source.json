@@ -1,7 +1,0 @@
-{
-  "repository": "https://github.com/dotnet/runtime",
-  "revision": "ee358105ac01d75539f3b08a5afd8230664af4ff",
-  "url": "https://codeload.github.com/dotnet/runtime/tar.gz/ee358105ac01d75539f3b08a5afd8230664af4ff",
-  "sha256": "ff91e86727a1ce1cf744b25797ef7ae2046dc4c652ff8211647022d1e254fa86",
-  "version": "11.0.1"
-}

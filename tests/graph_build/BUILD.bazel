@@ -3,7 +3,10 @@ load("//tests/suites:test_support.bzl", "qualification_sources")
 filegroup(
     name = "starlark_sources",
     testonly = True,
-    srcs = ["BUILD.bazel"] + glob(["**/*.bzl"]),
+    srcs = ["BUILD.bazel"] + glob(
+        ["**/*.bzl"],
+        allow_empty = True,
+    ),
     visibility = ["//:__pkg__"],
 )
 
@@ -21,26 +24,6 @@ exports_files(
 )
 
 exports_files(
-    [
-        "upstream/Qualification/Products.cs",
-        "upstream/verifier/Program.cs",
-    ],
-    visibility = ["//tests/runtime:__pkg__"],
-)
-
-filegroup(
-    name = "runtime_verifier",
-    testonly = True,
-    srcs = [
-        "upstream/verifier/Program.cs",
-        "upstream/verifier/Verify.csproj",
-        "upstream/verifier/contract.json",
-        "upstream/verifier/test.sh",
-    ],
-    visibility = ["//tests/suites:__pkg__"],
-)
-
-exports_files(
     ["Cache/CacheServer.cs"],
     visibility = ["//tests/integration:__pkg__"],
 )
@@ -49,16 +32,8 @@ qualification_sources(
     name = "cache_recovery",
     directory = "Cache",
     shared = [
-        "upstream/Qualification/Products.cs",
         "//tests/support:harness_sources",
     ],
-)
-
-filegroup(
-    name = "runtime_fixtures",
-    testonly = True,
-    srcs = glob(["upstream/runtime*.json"]),
-    visibility = ["//tests/suites:__pkg__"],
 )
 
 _APP = [
@@ -73,29 +48,10 @@ qualification_sources(
 )
 
 qualification_sources(
-    name = "source_sdk_sdk_benchmark",
-    directory = "Benchmarks",
-    shared = _APP + ["Cache/CacheServer.cs"],
-)
-
-qualification_sources(
     name = "desktop_qualification",
     directory = "DesktopQualification",
     shared = [
         "//tests/desktop/packs:WinFormsProducts.cs.txt",
         "//tests/support:harness_sources",
-    ],
-)
-
-qualification_sources(
-    name = "runtime_qualification",
-    directory = "upstream/Qualification",
-    shared = [
-        "Cache/CacheServer.cs",
-        "Cache/Guard.cs",
-        "//tests/runtime:Measurement/RecoveryTools.cs",
-        "//tests/runtime:Preparation/RuntimePins.cs",
-        "//tests/support:harness_sources",
-        "//tools/ProjectSync:StarlarkLiteral.cs",
     ],
 )

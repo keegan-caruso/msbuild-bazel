@@ -23,9 +23,7 @@ on:
       - 'tools/**/*.csproj'
       - 'tools/*.props'
       # Test data, launchers and SDK pins.
-      - 'scripts/build-apple-container-image.sh'
       - 'scripts/managed.sh'
-      - 'scripts/run-apple-container.sh'
       - 'scripts/toolchains.json'
       - 'tests/integration/fixtures/worker/global.json'
       - 'tests/suites/check_toolchain.sh'
@@ -37,8 +35,6 @@ on:
       - 'tests/analysis/*.bzl'
       - 'tests/integration/BUILD.bazel'
       - 'tests/integration/integration.bzl'
-      - 'tests/source_sdk/BUILD.bazel'
-      - 'tests/source_sdk/*strip*.bzl'
       - 'tests/suites/BUILD.bazel'
       - 'tests/suites/*.bzl'
       - 'tests/tooling/BUILD.bazel'

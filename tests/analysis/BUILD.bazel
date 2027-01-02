@@ -1,25 +1,19 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
-load("//msbuild/source_native:source_tools.bzl", "source_controller")
 load("//msbuild/testing:defs.bzl", "sdk_fixture")
 
 # Exercise SDK runtime assembly without executing the fake SDK.
 load("//msbuild/testing:internal.bzl", "sdk_runtime", "sdk_runtime_toolchain")
 load(":contracts.bzl", "contract_tests")
-load(":coreclr_objects.bzl", "coreclr_object_tests")
 load(":deferred_commands.bzl", "deferred_command_tests")
 load(":graph.bzl", "graph_tests")
 load(":graph_project_selection.bzl", "graph_project_selection_tests")
 load(":macro_errors.bzl", "macro_error_tests")
 load(":native_launcher.bzl", "native_launcher_tests")
-load(":native_objects.bzl", "native_object_tests")
 load(":ordinary_partitions.bzl", "ordinary_partition_tests")
 load(":packages.bzl", "packages_tests")
 load(":sdk_identity.bzl", "sdk_identity_tests")
-load(":sdk_layout_subsets.bzl", "sdk_subset_tests")
-load(":sdk_layouts.bzl", "sdk_layout_tests")
 load(":sdk_selection.bzl", "sdk_selection_tests")
-load(":worker_layers.bzl", "worker_layer_test")
 load(":workspace_entries.bzl", "workspace_entry_tests")
 
 # Deliberately unusable at execution: analysis tests must not compile .NET.
@@ -32,12 +26,6 @@ msbuild_toolchain(
     runtime_identifier = "linux-arm64",
     runtime_version = "11.0.0",
     sdk = ":sdk_files_components",
-    tags = ["manual"],
-)
-
-source_controller(
-    name = "fake_controller",
-    sdk = ":fake_sdk",
     tags = ["manual"],
 )
 
@@ -97,41 +85,13 @@ filegroup(
 
 native_launcher_tests(name = "native_launcher")
 
-native_object_tests(name = "native_objects")
-
-coreclr_object_tests(name = "native_object")
-
 ordinary_partition_tests(name = "ordinary_partitions")
 
 packages_tests(name = "packages")
 
 sdk_identity_tests(name = "sdk_identity")
 
-sdk_subset_tests(name = "sdk_subsets")
-
-sdk_layout_tests(name = "sdk_layouts")
-
 sdk_selection_tests(name = "sdk_selection")
-
-test_suite(
-    name = "sdk_declarations",
-    tests = [
-        "@sdk_declaration_tests//default:test",
-        "@sdk_declaration_tests//shared:test",
-        "@sdk_declaration_tests//split:test",
-    ],
-    visibility = ["//tests/suites:__pkg__"],
-)
-
-worker_layer_test(
-    name = "worker_layers",
-    arch = "arm64",
-)
-
-worker_layer_test(
-    name = "worker_layers_amd64",
-    arch = "amd64",
-)
 
 workspace_entry_tests(name = "workspace_entries")
 
@@ -141,7 +101,6 @@ filegroup(
     srcs = [
         "BUILD.bazel",
         "//tests/analysis/windows_sdk:BUILD.bazel",
-        "@sdk_declaration_tests//:starlark_sources",
     ] + glob(["*.bzl"]),
     visibility = ["//:__pkg__"],
 )

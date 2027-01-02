@@ -104,15 +104,13 @@ def _fixture_label(path):
         return "//tests/" + package + ":" + file
     return "//:" + path
 
-def fixture_test(name, project, data, source_tools = False, buildifier = False):
+def fixture_test(name, project, data):
     """Run a managed self-test in a writable copy of its declared inputs.
 
     Args:
         name: Bazel test name.
         project: Repository-relative project with a matching sources group.
         data: Workspace files or filegroup labels.
-        buildifier: Parse generated BUILD files with the pinned Buildifier.
-        source_tools: Supply the managed SourceTools commands.
     """
     tool = name + "_tool"
     label = _fixture_label(project)
@@ -124,12 +122,6 @@ def fixture_test(name, project, data, source_tools = False, buildifier = False):
         "$(rootpath :%s)/%s.dll" % (tool, project.split("/")[-1].removesuffix(".csproj")),
         "self-test",
     ]
-    if buildifier:
-        inputs.append("@starlark_tools//:buildifier")
-        args.append("RULES_MSBUILD_BUILDIFIER=$(rootpath @starlark_tools//:buildifier)")
-    if source_tools:
-        inputs.append(":SourceTools")
-        args.append("RULES_MSBUILD_SOURCETOOLS=$(rootpath :SourceTools)/SourceTools.dll")
     sh_test(
         name = name,
         srcs = ["run_managed.sh"],

@@ -1,27 +1,9 @@
-"""Fast source SDK controls and contributor script tests."""
+"""Contributor checks for the core rules."""
 
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("//tests/source_sdk:strip_fixture.bzl", "runtime_strip_test")
 load(":test_support.bzl", "fixture_test")
 
-_SDK = "tests/source_sdk/"
 _GRAPH = "tests/graph_build/"
-_UPSTREAM = _GRAPH + "upstream/"
-
-_TEMPLATES = ["//msbuild/source_sdk:pin-linux-11.json"] + [_SDK + file for file in [
-    "pin.json",
-    "pin-linux-x64.json",
-    "runtime_strip.bzl",
-    "sdk_declarations.bzl",
-    "sdk-layout-linux-arm64-11.json",
-]]
-_NATIVE = [
-    "global.json",
-    "//msbuild/source_native:debian-trixie.sha256",
-    "//tests/runtime:native_preparation_sources",
-]
-
-_PREPARATION = [".bazelversion", "//:runtime_preparation_fixtures", "//tests/runtime:subset_slices.json", "//tests/graph_build:runtime_fixtures"]
 
 def contributor_tests(name = "contributor_tests"):
     """Run each module with just its declared scripts and fixtures.
@@ -35,44 +17,14 @@ def contributor_tests(name = "contributor_tests"):
         args = ["$(rootpath //tests/analysis:sdk_commands)", "$(rootpath @test_dotnet//:dotnet)"],
         data = ["//tests/analysis:sdk_commands", "@test_dotnet//:dotnet", "@test_dotnet//:files"],
     )
-    preparation = _NATIVE + _PREPARATION + [
-        "//msbuild/source_native/containers:worker-manifest.json",
-        "//msbuild/source_runtime:10.0.16/source.json",
-        "//msbuild/source_runtime:10.0.16/linux-arm64/nuget.lock.json",
-        "//tests/graph_build:runtime_verifier",
-        "scripts/toolchains.json",
-    ]
-    host = [
-        ".bazelversion",
-        "global.json",
-        "//msbuild/source_native:debian-trixie.sha256",
-        "//msbuild/source_native/containers:worker-manifest.json",
-        "examples/source-runtime-app/source.json",
-        "scripts/toolchains.json",
-        "scripts/setup-source-runtime.sh",
-        "scripts/setup-runtime-demo.sh",
-        "scripts/source_runtime/bazel-options.sh",
-        "scripts/source_runtime/extract-rules.sh",
-        "scripts/source_runtime/relay.sh",
-        "tests/host_tooling/RuntimeHost/container.sh",
-    ]
     for target, project, inputs in [
-        ("source_sdk_sdk_benchmark", _GRAPH + "Benchmarks", [".bazelversion", "global.json", "scripts/toolchains.json", _SDK + "sdk_declarations.bzl", "//msbuild/source_sdk:pin-linux-11.json"]),
-        ("source_sdk_qualification", _SDK + "Qualification", _TEMPLATES + ["global.json", ".bazelversion", "//tests/source_sdk:scenarios", "//tests/source_sdk:runtime_view_fixtures"]),
-        ("runtime_qualification", _UPSTREAM + "Qualification", _PREPARATION),
-        ("runtime_preparation", "tests/runtime/Preparation", preparation),
-        ("runtime_measurement", "tests/runtime/Measurement", [".bazelversion"]),
-        ("runtime_host", "tests/host_tooling/RuntimeHost", host),
         ("application_qualification", _GRAPH + "Applications", [".bazelversion", "examples/graph-editor/server.sh"]),
         ("cache_recovery", _GRAPH + "Cache", [".bazelversion"]),
     ]:
-        fixture_test(name = target, project = project + "/" + project.split("/")[-1] + ".csproj", data = inputs, source_tools = target == "source_sdk_qualification", buildifier = target == "source_sdk_sdk_benchmark")
-    runtime_strip_test(name = "source_sdk_runtime_strip")
+        fixture_test(name = target, project = project + "/" + project.split("/")[-1] + ".csproj", data = inputs)
     suites = {
-        "host_tooling": [":cache_recovery", ":runtime_host"],
+        "host_tooling": [":cache_recovery"],
         "applications": [":application_qualification"],
-        "runtime": [":runtime_host", ":runtime_measurement", ":runtime_preparation", ":runtime_qualification"],
-        "source_sdk": [":source_sdk_runtime_strip", ":source_sdk_qualification", ":source_sdk_sdk_benchmark", ":managed_SourceSdkArchiveTests", "//tests/analysis:sdk_declarations", "//tests/analysis:sdk_layouts"],
         "sdk_contracts": [":sdk_contracts_sdk_bootstrap"],
     }
     for directory, tests in suites.items():

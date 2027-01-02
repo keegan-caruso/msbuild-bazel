@@ -27,7 +27,7 @@ internal sealed partial class Scenario
     {
         string[] options = ["--remote_cache=" + Env("SDK_CACHE_URL"), "--disk_cache=" + Scratch + "/action-cache",
             "--remote_upload_local_results=false", "--jobs=2"];
-        string logs = Env("SOURCE_SDK_VB_ROOT") is { Length: > 0 } root ? root : Temp;
+        string logs = Temp;
         string Log(string name) => $"--execution_log_json_file={logs}/{name}.json";
         void App(string stage, int value, params string[] extra)
         {

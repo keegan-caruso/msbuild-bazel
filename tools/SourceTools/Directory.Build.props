@@ -1,7 +1,0 @@
-<Project>
-  <PropertyGroup>
-    <!-- Stop parent imports at this project, including in external workspaces. -->
-    <ImportDirectoryBuildTargets>false</ImportDirectoryBuildTargets>
-    <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
-  </PropertyGroup>
-</Project>

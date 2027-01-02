@@ -35,9 +35,9 @@ use_repo(
 
 register_toolchains("//msbuild:restricted_ipc_toolchain")
 
-source_pins = use_repo_rule("//msbuild/source_sdk:pins.bzl", "source_pins")
+worker_pins = use_repo_rule("//containers:worker_pins.bzl", "worker_pins")
 
-source_pins(name = "msbuild_source_pins")
+worker_pins(name = "msbuild_worker_pins")
 
 dotnet = use_extension("//msbuild:extensions.bzl", "dotnet")
 use_repo(dotnet, "dotnet_toolchains")
@@ -93,35 +93,6 @@ bazel_dep(name = "aspect_bazel_lib", version = "2.22.4", dev_dependency = True)
 # Run the worker wrapper with the same jq toolchain used for image assembly.
 bazel_lib_tools = use_extension("@aspect_bazel_lib//lib:extensions.bzl", "toolchains", dev_dependency = True)
 use_repo(bazel_lib_tools, "jq_toolchains")
-
-bazel_dep(name = "rules_distroless", version = "0.11.2", dev_dependency = True)
-bazel_dep(name = "rules_img", version = "0.3.28", dev_dependency = True)
-
-# Remove the override when the Bazel Central Registry publishes 0.11.2.
-archive_override(
-    module_name = "rules_distroless",
-    integrity = "sha256-QsyUvqBqhx3/6Fftqz+m38V9SR/8xO2gjqG1me9jFDA=",
-    strip_prefix = "rules_distroless-0.11.2",
-    urls = ["https://github.com/bazel-contrib/rules_distroless/releases/download/v0.11.2/rules_distroless-v0.11.2.tar.gz"],
-)
-
-# Image construction is local to the development checkout.
-include(
-    "//msbuild/source_native:workers.MODULE.bazel",
-    dev_dependency = True,
-)
-
-images = use_extension("//containers:dependencies.bzl", "images", dev_dependency = True)
-use_repo(images, "container_bazelisk_amd64", "container_bazelisk_arm64")
-
-# Isolate qualification macro expansions from recursive main-repository builds.
-local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "local_repository")
-
-local_repository(
-    name = "sdk_declaration_tests",
-    dev_dependency = True,
-    path = "tests/analysis/sdk_declarations",
-)
 
 # msbuild_workspace declares fixed target names in the repository root.
 workspace_entries = use_extension("//tests/analysis:workspace_entries.bzl", "workspace_entries", dev_dependency = True)

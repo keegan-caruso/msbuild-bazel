@@ -101,7 +101,7 @@ msbuild_package_lock = rule(implementation = _package_lock, attrs = {
 })
 
 def is_inventory_repo(name):
-    """Recognize repositories created by the pinned Bazel's NuGet and SDK extensions."""
+    """Recognize repositories created by the pinned Bazel's NuGet extension."""
     owner = Label("//msbuild:nuget.bzl").repo_name
     return name.startswith(owner + "+nuget+")
 
