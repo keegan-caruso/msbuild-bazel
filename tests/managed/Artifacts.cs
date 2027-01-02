@@ -182,6 +182,69 @@ public sealed class Artifacts : ArtifactFixture
     }
 
     [Fact]
+    public void VsTestShardsRequireDiscoveryEvenWithAFilter()
+    {
+        var app = CompileReporter("Discovery", """
+            const string prefix = "/ListTestsTargetPath:";
+            if (args.SingleOrDefault(a => a.StartsWith(prefix)) is { } list)
+            {
+                File.WriteAllText(list[prefix.Length..], Environment.GetEnvironmentVariable("DISCOVERED") ?? "");
+                return;
+            }
+            var results = args.Single(arg => arg.StartsWith("/ResultsDirectory:"))[18..];
+            File.WriteAllText(Path.Combine(results, "results.trx"),
+                "<TestRun xmlns='http://microsoft.com/schemas/VisualStudio/TeamTest/2010'><Results><UnitTestResult testName='Row' outcome='Passed'/></Results><ResultSummary outcome='Completed'><Counters total='1'/></ResultSummary></TestRun>");
+            File.AppendAllText(Environment.GetEnvironmentVariable("EXECUTED")!, Environment.GetEnvironmentVariable("TEST_SHARD_INDEX"));
+            """);
+        var manifest = Manifest(("app", app), ("host", SDK), ("runner", Path.Combine(app, "Discovery.dll")));
+        var request = new
+        {
+            entry = "app",
+            assembly = "Discovery",
+            data = Array.Empty<object>(),
+            testOptions = new { protocol = "vstest", runner = "runner", allowEmpty = false },
+            runtimeHost = RuntimeHost
+        };
+        var temp = Directory.CreateDirectory(PathOf("test-tmp")).FullName;
+        var env = new Dictionary<string, string?>
+        {
+            ["RULES_MSBUILD_RUNFILES"] = manifest, ["TEST_TMPDIR"] = temp, ["TEST_TOTAL_SHARDS"] = "2",
+            ["EXECUTED"] = PathOf("executed"), ["DISCOVERED"] = ""
+        };
+        foreach (var index in new[] { "0", "1" })
+        {
+            env["TEST_SHARD_INDEX"] = index;
+            foreach (var filter in new[] { "", "DisplayName~Row" })
+            {
+                env["TESTBRIDGE_TEST_ONLY"] = filter;
+                Assert.Contains("No tests were discovered for sharding", Invoke("test-protocol", request, success: false, env: env));
+            }
+        }
+        Assert.False(File.Exists(PathOf("executed")));
+        var permissive = request with { testOptions = request.testOptions with { allowEmpty = true } };
+        env["TESTBRIDGE_TEST_ONLY"] = "";
+        Invoke("test-protocol", permissive, env: env);
+        Assert.False(File.Exists(PathOf("executed")));
+        env["TESTBRIDGE_TEST_ONLY"] = "DisplayName~Row";
+        foreach (var index in new[] { "0", "1" })
+        {
+            env["TEST_SHARD_INDEX"] = index;
+            Invoke("test-protocol", permissive, env: env);
+        }
+        Assert.Equal("0", Read("executed"));
+
+        // One discovered identity leaves one empty shard even under the strict policy.
+        env["TESTBRIDGE_TEST_ONLY"] = "";
+        env["DISCOVERED"] = "Tests.Row";
+        foreach (var index in new[] { "0", "1" })
+        {
+            env["TEST_SHARD_INDEX"] = index;
+            Invoke("test-protocol", request, env: env);
+        }
+        Assert.Equal(2, Read("executed").Length);
+    }
+
+    [Fact]
     public void SingleShardTouchesStatusFileWithoutRunningDiscovery()
     {
         var app = CompileReporter("SingleShardApp", """

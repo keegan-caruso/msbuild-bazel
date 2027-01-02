@@ -67,6 +67,10 @@ internal static class TestSharding
         {
             File.WriteAllText(status, "");
         }
+        if (names.Length == 0 && !options.AllowEmpty)
+        {
+            throw new InvalidDataException("No tests were discovered for sharding. Set allow_empty_tests = True only for intentionally empty suites.");
+        }
         if (protocol is VsTestProtocol && names.Length == 0 &&
             start.ArgumentList.Any(argument => argument.StartsWith("/TestCaseFilter:", StringComparison.OrdinalIgnoreCase)))
         {
@@ -76,10 +80,6 @@ internal static class TestSharding
             // policy, instead of broadening it or inventing success.
             Console.WriteLine("VSTest filter was not resolved by discovery; only shard 0 executes the original filter");
             return index == 0;
-        }
-        if (names.Length == 0 && !options.AllowEmpty)
-        {
-            throw new InvalidDataException("No tests were discovered for sharding");
         }
         // Framework UIDs may include the physical assembly path, which differs
         // in each shard's private staging directory. Partition by display name;
