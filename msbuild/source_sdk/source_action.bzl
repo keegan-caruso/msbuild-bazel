@@ -1,9 +1,9 @@
 """SDK source producer shared by the public toolchain and qualification workspaces."""
 
 load("@rules_msbuild//msbuild:extension_api.bzl", "SHELL_TOOLCHAIN", "sdk_layout_info")
-load("@rules_msbuild//msbuild/source_native:native_action.bzl", "sdk_worker_action", "worker_attrs")
-load("@rules_msbuild//msbuild/source_native:source_tools.bzl", "controller_action", "controller_attrs")
-load("@rules_msbuild//msbuild/source_native:worker.bzl", "worker_constraints")
+load("//msbuild/source_native:native_action.bzl", "sdk_worker_action", "worker_attrs")
+load("//msbuild/source_native:source_tools.bzl", "controller_action", "controller_attrs")
+load("//msbuild/source_native:worker.bzl", "worker_constraints")
 
 def declare_sdk_products(ctx):
     """Declare the installer roots and mode manifest common to VMR layouts.
@@ -90,7 +90,7 @@ def _source_sdk(ctx):
 _source_sdk_rule = rule(
     implementation = _source_sdk,
     attrs = {
-        "_scratch": attr.label(default = Label("@rules_msbuild//msbuild/source_native:scratch.sh"), allow_single_file = True),
+        "_scratch": attr.label(default = Label("//msbuild/source_native:scratch.sh"), allow_single_file = True),
         "component_sources": attr.label(allow_files = [".tar"]),
         "split_fsharp": attr.bool(),
         "stages": attr.label_list(allow_files = [".sh"]),
