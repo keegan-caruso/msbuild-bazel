@@ -16,6 +16,30 @@ public sealed class GraphEvaluationReuse : GraphFixture
         WithSdk(CheckEvaluations);
     }
 
+    [Fact]
+    public void OnlyDeclaredRestoreDiagnosticsAreRequired()
+    {
+        const string cache = "P0/obj/project.nuget.cache";
+        const string spec = "P0/obj/P0.csproj.nuget.dgspec.json";
+        var contract = Contract.Deserialize<GraphContract>()! with { Restore = new RestoreContract([], [spec]) };
+        var project = contract.Projects["P0/P0.csproj"];
+        contract.Projects["P0/P0.csproj"] = project with { Inputs = project.Inputs.Except([cache, spec]).ToArray() };
+        var options = new GraphEvaluationOptions(Root, SDK, Restored: true);
+        WithSdk(() =>
+        {
+            Assert.True(File.Exists(PathOf(cache)));
+            using (var inputs = new GraphInputs(contract, options))
+            {
+                var node = inputs.Graph.ProjectNodes.Single(node => inputs.Relative(node) == "P0/P0.csproj");
+                Assert.Contains(spec, inputs.For(node).Inputs);
+                Assert.DoesNotContain(cache, inputs.For(node).Inputs);
+            }
+            File.Delete(PathOf(spec));
+            var error = Assert.Throws<InvalidDataException>(() => { using var inputs = new GraphInputs(contract, options); });
+            Assert.Contains("Missing evaluated graph Restore output: " + spec, error.Message);
+        });
+    }
+
     [Theory]
     [InlineData("""{"Source":"template"}""")]
     [InlineData("""{"Rid":"osx-arm64"}""")]

@@ -186,13 +186,18 @@ internal sealed class GraphInputs : IDisposable
             return project;
         }
         var directory = Path.GetDirectoryName(instance.FullPath)!;
+        var extensionRoot = Path.GetFullPath(extensions, directory);
         var generated = new[]
         {
             Path.GetFullPath(assets, directory),
-            Path.Combine(Path.GetFullPath(extensions, directory), Path.GetFileName(instance.FullPath) + ".nuget.g.props"),
-            Path.Combine(Path.GetFullPath(extensions, directory), Path.GetFileName(instance.FullPath) + ".nuget.g.targets"),
+            Path.Combine(extensionRoot, Path.GetFileName(instance.FullPath) + ".nuget.g.props"),
+            Path.Combine(extensionRoot, Path.GetFileName(instance.FullPath) + ".nuget.g.targets"),
         };
-        var relative = generated.Select(path => RelativePathComponents.LogicalRelative(Files.Root, path)).ToArray();
+        // Only a Restore declaration can make NuGet diagnostics graph inputs.
+        var diagnostics = new[] { Path.GetFileName(instance.FullPath) + ".nuget.dgspec.json", "project.nuget.cache" }
+            .Select(name => RelativePathComponents.LogicalRelative(Files.Root, Path.Combine(extensionRoot, name)))
+            .Where(declaredRestore.Contains);
+        var relative = generated.Select(path => RelativePathComponents.LogicalRelative(Files.Root, path)).Concat(diagnostics).ToArray();
         foreach (var path in relative)
         {
             if (!File.Exists(Files.Resolve(path)))
@@ -200,14 +205,11 @@ internal sealed class GraphInputs : IDisposable
                 throw new InvalidDataException("Missing evaluated graph Restore output: " + path);
             }
         }
-        var diagnostics = new[] { Path.GetFileName(instance.FullPath) + ".nuget.dgspec.json", "project.nuget.cache" }
-            .Select(name => Path.Combine(Path.GetFullPath(extensions, directory), name))
-            .Where(File.Exists).Select(path => RelativePathComponents.LogicalRelative(Files.Root, path));
         var sharedImports = imports[instance].Select(path => RelativePathComponents.LogicalRelative(Files.Root, path))
             .Where(declaredRestore.Contains);
         return project with
         {
-            Inputs = project.Inputs.Concat(relative).Concat(diagnostics).Concat(sharedImports).Distinct().ToArray()
+            Inputs = project.Inputs.Concat(relative).Concat(sharedImports).Distinct().ToArray()
         };
     }
 
