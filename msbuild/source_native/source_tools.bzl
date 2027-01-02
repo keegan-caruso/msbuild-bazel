@@ -1,7 +1,6 @@
 """Build and run SourceTools independently of the SDK's graph helpers."""
 
-load("//msbuild/private:artifact_tools.bzl", "managed_action")
-load("//msbuild/private:sdk_bootstrap.bzl", "bootstrap_project")
+load("@rules_msbuild//msbuild:extension_api.bzl", "bootstrap_project", "managed_action")
 
 _TOOLCHAIN = Label("//msbuild:toolchain_type")
 SOURCE_TOOLCHAINS = [_TOOLCHAIN]

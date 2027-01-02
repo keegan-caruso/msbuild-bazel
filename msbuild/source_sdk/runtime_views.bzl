@@ -1,11 +1,8 @@
 """Framework-dependent execution views of the .NET 11 source runtime."""
 
 load("@msbuild_source_pins//:versions.bzl", _VERSION = "RUNTIME_VERSION")
+load("@rules_msbuild//msbuild:extension_api.bzl", "RUNTIME_TOOLCHAIN", "SDK_PLATFORMS", "SHELL_TOOLCHAIN", "safe_relative_path", "sdk_runtime_toolchain")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_runtime")
-load("//msbuild/private:paths.bzl", "RUNTIME_TOOLCHAIN", "safe_relative_path")
-load("//msbuild/private:sdk_bootstrap.bzl", "sdk_runtime_toolchain")
-load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
-load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 
 NativeRuntimeInfo = provider(
     "Native files available independently of the reassembled runtime tree.",

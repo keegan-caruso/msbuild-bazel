@@ -1,3 +1,6 @@
+# Each .bzl file also declares its load visibility.
+package(default_visibility = ["//visibility:private"])
+
 exports_files(
     [
         "sdk-update.sh",
@@ -6,21 +9,16 @@ exports_files(
         exclude = [
             "defaults.bzl",
             "graph_execution.bzl",
-            "sdk_bootstrap.bzl",
             "sdk_components.bzl",
-            "sdk_layout_files.bzl",
             "sync_preparation.bzl",
         ],
     ),
     visibility = ["//msbuild:__pkg__"],
 )
 
+# Used as an implicit input by public launcher rules.
 exports_files(
-    [
-        "project_launch.sh.tpl",
-        "sdk_bootstrap.bzl",
-        "sdk_layout_files.bzl",
-    ],
+    ["project_launch.sh.tpl"],
     visibility = ["//visibility:public"],
 )
 
@@ -38,7 +36,6 @@ exports_files(
     [
         "defaults.bzl",
         "graph_execution.bzl",
-        "sdk-doctor.sh",
         "sdk_components.bzl",
         "sync_preparation.bzl",
     ],

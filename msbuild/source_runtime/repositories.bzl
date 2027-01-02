@@ -1,7 +1,7 @@
 """Pinned developer runtime from dotnet/runtime, independent of the full SDK build."""
 
+load("@rules_msbuild//msbuild:extension_api.bzl", "sdk_archive")
 load("//msbuild:nuget.bzl", "nuget_repositories")
-load("//msbuild/private:sdk_repositories.bzl", "sdk_archive")
 load(":aspnet.bzl", "aspnet_repository")
 load(":native.bzl", "native_repository")
 

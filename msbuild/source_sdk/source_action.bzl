@@ -1,7 +1,6 @@
 """SDK source producer shared by the public toolchain and qualification workspaces."""
 
-load("@rules_msbuild//msbuild/private:sdk_layout_files.bzl", "sdk_layout_info")
-load("@rules_msbuild//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
+load("@rules_msbuild//msbuild:extension_api.bzl", "SHELL_TOOLCHAIN", "sdk_layout_info")
 load("@rules_msbuild//msbuild/source_native:native_action.bzl", "sdk_worker_action", "worker_attrs")
 load("@rules_msbuild//msbuild/source_native:source_tools.bzl", "controller_action", "controller_attrs")
 load("@rules_msbuild//msbuild/source_native:worker.bzl", "worker_constraints")

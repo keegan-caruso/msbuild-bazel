@@ -1,7 +1,6 @@
 """Pinned Linux VMR inputs for source-built SDKs and runtimes."""
 
-load("//msbuild/private:paths.bzl", "quote")
-load("//msbuild/private:sdk_repositories.bzl", "SH_BINARY_LOAD", "reserve_repository", "sdk_archive", "sdk_doctor_script")
+load("@rules_msbuild//msbuild:extension_api.bzl", "SH_BINARY_LOAD", "quote", "reserve_repository", "sdk_archive", "sdk_doctor_script")
 
 _FEEDS = {
     "dotnet11": "2303eb2b-8177-4b47-977a-e7278e3abf72",

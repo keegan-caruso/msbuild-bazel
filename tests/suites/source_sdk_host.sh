@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 sdk_dir="$PWD/msbuild/source_sdk"
-mkdir -p "$TEST_TMPDIR/source_sdk" "$TEST_TMPDIR/private"
-cp msbuild/private/sdk-doctor.sh "$TEST_TMPDIR/private/"
+mkdir -p "$TEST_TMPDIR/source_sdk"
+cp msbuild/sdk-doctor.sh "$TEST_TMPDIR/"
 assert_contains() { grep -Fq -- "$2" "$1" || { cat "$1" >&2; echo "Missing: $2" >&2; exit 1; }; }
 # Check early host rejection without fetching inputs or starting a producer.
 (

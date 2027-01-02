@@ -1,6 +1,6 @@
 """Opt-in per-object JIT and VM links from the signed .NET 11 VMR."""
 
-load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
+load("@rules_msbuild//msbuild:extension_api.bzl", "SHELL_TOOLCHAIN")
 load(":source_tools.bzl", "controller_attrs", "controller_tool")
 load(":vmr.bzl", "NATIVE_ENV", "OFFLINE", "VmrSourcesInfo", "runtime_sources")
 load(":worker.bzl", "DEBIAN_ARCHES", "worker_constraints")

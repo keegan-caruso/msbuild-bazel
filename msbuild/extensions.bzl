@@ -2,9 +2,9 @@
 
 load("//msbuild:nuget.bzl", _nuget = "nuget")
 load("//msbuild/private:global_json.bzl", "global_json_sdk")
-load("//msbuild/private:sdk_metadata.bzl", "resolve_runtime", "resolve_sdk", "runtime_selection", "sdk_platforms", "sdk_policy_version", "sdk_selection", "sdk_version", "select_sdk_version", "standalone_source", "validate_sdk_tag")
+load("//msbuild/private:sdk_metadata.bzl", "resolve_runtime", "resolve_sdk", "runtime_selection", "sdk_platforms", "sdk_policy_version", "sdk_selection", "sdk_version", "select_sdk_version", "validate_sdk_tag")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS", "reserve_repository", "sdk_archive", "sdk_constraint_names", "sdk_toolchain_hub", "sdk_toolchains")
-load("//msbuild/source_runtime:developer_sdk.bzl", "developer_sdk")
+load("//msbuild/source_runtime:developer_sdk.bzl", "developer_sdk", "standalone_source")
 load("//msbuild/source_runtime:repositories.bzl", "standalone_repositories")
 load("//msbuild/source_sdk:repositories.bzl", "source_repositories")
 

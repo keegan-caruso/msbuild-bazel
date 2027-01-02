@@ -1,8 +1,8 @@
 """Validate the standalone runtime tar against the declared layout."""
 
+load("@rules_msbuild//msbuild:extension_api.bzl", "SDK_PLATFORMS")
 load("//msbuild:defs.bzl", "msbuild_graph")
 load("//msbuild:graph.bzl", "graph_test_rule")
-load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
 load(":bootstrap.bzl", "producer_transition")
 load(":package.bzl", "runtime_inventory")
 

@@ -2,6 +2,8 @@
 
 load(":sdk_repositories.bzl", "SDK_PLATFORMS")
 
+visibility(["//msbuild", "//msbuild/testing"])
+
 def validate_sdk_tag(sdk):
     """Reject conflicting dotnet.sdk attributes before any metadata I/O.
 
@@ -19,29 +21,6 @@ def validate_sdk_tag(sdk):
         fail("releases_json selects a pinned, downloaded SDK and cannot be combined with source, standalone runtime or metadata_urls")
     if source_build and sdk.metadata_urls:
         fail("Source builds use pinned inputs. Remove metadata_urls or use the downloaded SDK.")
-
-def standalone_source(tag, runtime_only):
-    """Validate a source tag before declaring its repositories.
-
-    Args:
-        tag: A pinned SDK or runtime declaration.
-        runtime_only: Whether this selects only a runtime.
-
-    Returns:
-        True for a standalone runtime and False for the VMR.
-    """
-    valid_platform = tag.platforms in [["linux-arm64"], ["linux-x64"]]
-    if runtime_only and (tag.kind in ["coreclr", "aspnetcore-standalone"] or (not tag.kind and tag.version == "10.0.16")):
-        if tag.version not in ["10.0.16", "11.0.1"] or not valid_platform:
-            fail("dotnet.runtime(source = True) supports only 10.0.16 and 11.0.1 for standalone linux-arm64 or linux-x64")
-        if tag.kind == "aspnetcore-standalone" and tag.version != "11.0.1":
-            fail("Standalone ASP.NET Core requires 11.0.1")
-        return True
-    version = "11.0.1" if runtime_only else "11.0.101"
-    kind = "runtime(source = True)" if runtime_only else "sdk for source builds"
-    if tag.version != version or not valid_platform:
-        fail('dotnet.%s supports only version %s with platforms = ["linux-arm64"] or ["linux-x64"]' % (kind, version))
-    return False
 
 def sdk_version(value):
     """Validate an exact version without a catalog allowlist.

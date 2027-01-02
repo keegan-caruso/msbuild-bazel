@@ -1,15 +1,13 @@
 """Source SDK actions run with a separate controller to avoid toolchain cycles."""
 
 load("@msbuild_source_pins//:versions.bzl", "RUNTIME_VERSION", "SDK_VERSION")
+load("@rules_msbuild//msbuild:extension_api.bzl", "MSBuildSdkLayoutInfo", "SDK_PLATFORMS", "SHELL_TOOLCHAIN")
 load("@rules_msbuild//msbuild/source_native:vmr.bzl", "VmrSourcesInfo")
 load("@rules_msbuild//msbuild/source_native:worker.bzl", "worker_constraints")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_runtime")
 load("//msbuild:sdk.bzl", "msbuild_sdk")
-load("//msbuild/private:sdk_layout_files.bzl", "MSBuildSdkLayoutInfo")
-load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
-load("//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
 load("//msbuild/source_native:source_tools.bzl", "controller_action", "controller_attrs", "controller_tool", "source_controller")
 load("//msbuild/source_runtime:package.bzl", "runtime_archive")
 load(":runtime_views.bzl", "NativeRuntimeInfo")
