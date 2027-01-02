@@ -149,7 +149,7 @@ def _sdk_toolchain_hub(ctx):
     for index, (name, platforms) in enumerate(ctx.attr.sdks.items()):
         prefix = "sdk_" + ("00000000" + str(index))[-8:] + "_"
 
-        # Source and standalone variants expose their toolchains directly.
+        # Direct SDK repositories expose both portable and native runtime toolchains.
         direct = name in ctx.attr.direct
         for platform in platforms:
             repo = name if direct else name + "_" + platform.replace("-", "_")

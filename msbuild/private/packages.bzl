@@ -103,7 +103,7 @@ msbuild_package_lock = rule(implementation = _package_lock, attrs = {
 def is_inventory_repo(name):
     """Recognize repositories created by the pinned Bazel's NuGet and SDK extensions."""
     owner = Label("//msbuild:nuget.bzl").repo_name
-    return name.startswith(owner + "+nuget+") or name.startswith(owner + "+dotnet+")
+    return name.startswith(owner + "+nuget+")
 
 # Bzlmod inventories are flat and closed. Graph actions consume archives and
 # validation receipts for legacy or local packages. Expansion remains on demand.

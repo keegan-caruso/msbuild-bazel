@@ -1,7 +1,7 @@
 """SDK policy and source declaration checks independent of repository fetching."""
 
 load("@rules_testing//lib:unit_test.bzl", "unit_test")
-load("//msbuild/source_runtime:developer_sdk.bzl", "standalone_source")
+load("//msbuild/source_runtime:developer_sdk.bzl", "standalone_source", "validate_source_sdk")
 load("//msbuild/testing:internal.bzl", "global_json_sdk", "select_sdk_version", "validate_sdk_tag")
 load(":helpers.bzl", "failure_test")
 
@@ -27,9 +27,11 @@ def _policies(env):
 def _validate(ctx):
     if ctx.attr.settings:
         _select(ctx.attr.settings)
+    elif ctx.attr.downloaded:
+        validate_sdk_tag(ctx.attr)
     else:
         if not ctx.attr.runtime_only:
-            validate_sdk_tag(ctx.attr)
+            validate_source_sdk(ctx.attr)
         standalone_source(ctx.attr, ctx.attr.runtime_only)
     return []
 
@@ -38,6 +40,7 @@ _declaration = rule(
     attrs = {
         "settings": attr.string(),
         "runtime_only": attr.bool(),
+        "downloaded": attr.bool(),
         "version": attr.string(),
         "platforms": attr.string_list(default = ["linux-arm64"]),
         "kind": attr.string(),
@@ -70,16 +73,17 @@ def sdk_selection_tests(name):
         _declaration(name = label + "_invalid", tags = ["manual"], settings = contents)
         failure_test(label, ":" + label + "_invalid", message)
 
-    sdk = "dotnet.sdk for source builds supports only"
-    runtime = "dotnet.runtime(source = True) supports only"
+    sdk = "dotnet_source.sdk supports only"
+    runtime = "dotnet_source.runtime supports only"
     for case, version, attrs, message in [
         ("sdk_missing", "", {}, "Specify exactly one"),
         ("sdk_multiple", "11.0.101", {"global_json": ":sdk_files"}, "Specify exactly one"),
+        ("sdk_downloaded", "11.0.101", {"source": False}, "Use dotnet.sdk"),
         ("sdk_components", "11.0.101", {"source": False, "components": True}, "require source = True"),
         ("sdk_metadata", "11.0.101", {"metadata_urls": ["file://unused"]}, "Remove metadata_urls"),
         ("sdk_source_manifest", "11.0.101", {"releases_json": ":sdk_files"}, "cannot be combined"),
         ("sdk_standalone_manifest", "11.0.101", {"source": False, "runtime": "standalone", "releases_json": ":sdk_files"}, "cannot be combined"),
-        ("sdk_manifest_urls", "11.0.101", {"source": False, "metadata_urls": ["file://unused"], "releases_json": ":sdk_files"}, "cannot be combined"),
+        ("sdk_manifest_urls", "11.0.101", {"downloaded": True, "metadata_urls": ["file://unused"], "releases_json": ":sdk_files"}, "cannot be combined"),
         ("sdk_old", "10.0.100", {}, sdk),
         ("sdk_patch", "11.0.100", {}, sdk),
         ("sdk_platform", "11.0.101", {"platforms": ["linux-x64", "linux-arm64"]}, sdk),
