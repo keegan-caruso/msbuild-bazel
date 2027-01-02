@@ -35,6 +35,6 @@ Rerun Sync to refresh existing contracts. Hand-authored graph JSON must include 
 
 - **Staged actions (default):** Inputs are staged into a private action workspace with deterministic env (`TZ=UTC`, `LANG=C.UTF-8`, `Deterministic=true`) for local/remote portability.
 - **Direct local sandbox (`sandbox_inputs`):** Opt-in local POSIX mode reading eligible partitioned/grouped inputs directly inside Bazel's symlink sandbox.
-- **Declared toolchains:** SDKs/runtimes come from verified downloads (`dotnet.sdk`, `dotnet.runtime`) or source builds (`source = True`); host-path SDK repos are unsupported.
+- **Declared toolchains:** SDKs/runtimes come from verified downloads (`dotnet.sdk`, `dotnet.runtime`) or source builds (`dotnet_source.sdk`, `dotnet_source.runtime`); host-path SDK repos are unsupported.
 
 See [API reference](reference.md) and [Support and limits](support.md).

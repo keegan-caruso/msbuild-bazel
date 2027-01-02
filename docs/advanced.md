@@ -9,24 +9,28 @@ Register the execution platform matching your [Debian 13 worker image](support.m
 Source-build platforms request `rules-msbuild-worker=source_build_worker_v2`, `cpu_count=1`, and a private disk-backed `/tmp`. Independent stages use distinct stable directories. Actions sharing an embedded path wait for its current owner. See [NativeLink worker setup](../infra/azure/rbe/README.md#run-sdk-workers). Choose one RID per declaration (`linux-x64` or `linux-arm64`):
 
 ```starlark
-dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
+dotnet_source = use_extension("@rules_msbuild//msbuild/source_sdk:extensions.bzl", "dotnet_source")
 register_execution_platforms("@rules_msbuild//msbuild/source_native:source_build_x64_platform")
-dotnet.sdk(version = "11.0.101", platforms = ["linux-x64"], source = True, components = True, split_fsharp = True)
+dotnet_source.sdk(version = "11.0.101", platforms = ["linux-x64"], components = True, split_fsharp = True)
+use_repo(dotnet_source, "dotnet", "dotnet_source_toolchains")
+register_toolchains("@dotnet_source_toolchains//:all")
 ```
 
-Set `runtime = "standalone"` to pair a downloaded or component compiler with standalone CoreCLR 11.0.1 packs. See [examples/source-sdk-app](../examples/source-sdk-app/README.md) and [examples/runtime-packs](../examples/runtime-packs/README.md).
+Set `runtime = "standalone"` to pair the compiler with standalone CoreCLR 11.0.1 packs. For a downloaded compiler, also set `source = False` and omit the component options. See [examples/source-sdk-app](../examples/source-sdk-app/README.md) and [examples/runtime-packs](../examples/runtime-packs/README.md).
 
 ### Testing and distributing an SDK candidate
 
 Keep the ordinary SDK registered and declare a `register = False` source candidate alongside it (export `releases.json` from the root `BUILD.bazel`; omit `releases_json` until a CI manifest exists):
 
 ```starlark
+dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
 dotnet.sdk(version = "11.0.101", platforms = ["linux-x64"], releases_json = "//:releases.json")
-dotnet.sdk(
+dotnet_source = use_extension("@rules_msbuild//msbuild/source_sdk:extensions.bzl", "dotnet_source")
+dotnet_source.sdk(
     name = "candidate", version = "11.0.101", platforms = ["linux-x64"],
-    register = False, source = True, components = True, split_fsharp = True,
+    register = False, components = True, split_fsharp = True,
 )
-use_repo(dotnet, "candidate")
+use_repo(dotnet_source, "candidate")
 ```
 
 Use a separate `--output_base="$CANDIDATE_BASE"` to preserve the ordinary action cache. Stage targets: `@candidate//:component_{runtime,compiler,aspnetcore,fsharp}`, `@candidate//:layout`, `@candidate//:compiler_test`.
@@ -54,10 +58,10 @@ Pass `runtime_host = ":edited_core"` (or `":edited_aspnetcore"`) on tests, or ov
 ### Standalone CoreCLR and ASP.NET Core runtimes
 
 ```starlark
-dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
+dotnet_source = use_extension("@rules_msbuild//msbuild/source_sdk:extensions.bzl", "dotnet_source")
 register_execution_platforms("@rules_msbuild//msbuild/source_native:native_runtime_x64_platform")
-dotnet.runtime(name = "app_runtime", version = "11.0.1", kind = "coreclr", platforms = ["linux-x64"], source = True)
-use_repo(dotnet, "app_runtime")
+dotnet_source.runtime(name = "app_runtime", version = "11.0.1", kind = "coreclr", platforms = ["linux-x64"])
+use_repo(dotnet_source, "app_runtime")
 ```
 
 Use `kind = "aspnetcore-standalone"` for ASP.NET Core, and pass `runtime_host = "@app_runtime//:runtime"` to binaries/tests. See [examples/standalone-runtime-11](../examples/standalone-runtime-11/README.md) and [examples/standalone-aspnet-11](../examples/standalone-aspnet-11/README.md).

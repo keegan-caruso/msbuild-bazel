@@ -43,12 +43,12 @@ internal sealed partial class Qualification
         }
         module.Add("bazel_dep(name=\"rules_cc\",version=\"0.2.31\")");
         module.Add($"local_path_override(module_name=\"rules_msbuild\",path={Literal(rules)})");
-        module.Add("dotnet=use_extension(\"@rules_msbuild//msbuild:extensions.bzl\",\"dotnet\")");
+        module.Add("dotnet_source=use_extension(\"@rules_msbuild//msbuild/source_sdk:extensions.bzl\",\"dotnet_source\")");
         var rid = "linux-" + arch;
         var worker = arch == "x64" ? "source_build_x64_platform" : "source_build_platform";
-        module.Add($"dotnet.sdk(source=True,name=\"producer\",version={Literal(sdk)},platforms=[{Literal(rid)}])");
+        module.Add($"dotnet_source.sdk(name=\"producer\",version={Literal(sdk)},platforms=[{Literal(rid)}])");
         module.Add($"register_execution_platforms(\"@rules_msbuild//msbuild/source_native:{worker}\")");
-        module.Add("use_repo(dotnet,\"producer\")");
+        module.Add("use_repo(dotnet_source,\"producer\")");
         module.Add("register_toolchains(\"//:produced_managed_registered\",\"//:produced_managed_native_runtime_registered\",\"//:produced_runtime_registered\")");
         File.WriteAllLines(Combine(workspace, "MODULE.bazel"), module);
 

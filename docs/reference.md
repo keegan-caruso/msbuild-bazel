@@ -12,10 +12,7 @@ Automatically registers compiler and runtime toolchains (root module declaration
 | --- | --- | --- |
 | `name` | `"dotnet"` | SDK repository name |
 | `version` / `global_json` | — | Specify one: exact version or `//:global.json` label (supports `disable`, `patch`, `latestPatch`, `latestFeature`, `allowPrerelease`) |
-| `platforms` | `["auto"]` | Downloaded: `linux-{arm64,x64}`, `osx-{arm64,x64}`, `win-{x64,arm64}`. Source/standalone: `["linux-x64"]` or `["linux-arm64"]` |
-| `source` | `False` | Build SDK 11.0.101 from signed VMR source on a [Debian 13 worker](advanced.md#source-built-sdks-and-standalone-runtimes) |
-| `components`, `split_fsharp` | `False` | With `source = True`, split runtime/compiler/ASP.NET Core/SDK assembly (`split_fsharp` requires `components = True` and caches F# separately) |
-| `runtime` | `"bundled"` | `"bundled"` or `"standalone"` (source-built CoreCLR 11.0.1 packs) |
+| `platforms` | `["auto"]` | `linux-{arm64,x64}`, `osx-{arm64,x64}`, `win-{x64,arm64}` |
 | `metadata_urls` | `[]` | Optional `releases.json` mirrors for downloaded SDKs with bundled runtimes |
 | `releases_json` | — | Checked-in release manifest label (URLs + SHA-512; downloaded + bundled runtime; omit `metadata_urls`) |
 | `register` | `True` | `False` skips automatic toolchain registration (`--extra_toolchains` and explicit registration still work) |
@@ -28,11 +25,17 @@ Declares an execution host independent of the compiler SDK (`runtime_host = "@<n
 
 | Attribute | Default | Description |
 | --- | --- | --- |
-| `name`, `version` | *(required)* | Repository name and runtime version (`10.0.16` or `11.0.1` for `source = True`) |
-| `kind` | `""` | `"coreclr"`, `"aspnetcore"`, or (with `source = True`) `"aspnetcore-standalone"` |
-| `source` | `False` | Build from source on a [Debian 13 worker](advanced.md#source-built-sdks-and-standalone-runtimes) |
-| `platforms` | `["auto"]` | Source builds: `["linux-x64"]` or `["linux-arm64"]` |
+| `name`, `version` | *(required)* | Repository name and runtime version |
+| `kind` | `""` | `"coreclr"` or `"aspnetcore"` |
+| `platforms` | `["auto"]` | Same platform choices as `dotnet.sdk` |
 | `metadata_urls` | `[]` | Optional mirrors for downloaded runtimes |
+
+### `dotnet_source.sdk` and `dotnet_source.runtime`
+
+Load `dotnet_source` from `@rules_msbuild//msbuild/source_sdk:extensions.bzl`. Choose one Linux platform per declaration, `linux-arm64` (default) or `linux-x64`. See [source examples and toolchain registration](advanced.md#source-built-sdks-and-standalone-runtimes).
+
+- `sdk` builds 11.0.101 from signed VMR source. Set `components = True` to separate stages and optionally `split_fsharp = True` to cache F# separately. Use `runtime = "standalone"` for standalone CoreCLR 11.0.1 packs. Add `source = False` to use a downloaded compiler with these packs. Register `@dotnet_source_toolchains//:all` for automatic selection. Set `register = False` to omit a candidate from that hub.
+- `runtime` takes a repository `name` and a pinned `version`. Use `kind = "coreclr"` for standalone 10.0.16 or 11.0.1, or `kind = "aspnetcore-standalone"` for standalone ASP.NET Core 11.0.1. With no kind, 11.0.1 selects VMR and 10.0.16 selects standalone CoreCLR.
 
 ### `nuget.lock`
 
@@ -215,6 +218,7 @@ generated_constraints = json.encode(sdk_constraint_names("linux-arm64"))
 | --- | --- |
 | Declare SDK repositories | `SDK_PLATFORMS[rid]` gives constraint labels. `sdk_constraint_names(rid)` returns canonical strings for generated BUILD files. Use `reserve_repository(names, name)` to reject duplicate names, `global_json_sdk(text)` to read SDK settings and `sdk_archive` with `urls`, `integrity`, `version`, `runtime_version` and `platform` for a verified download. |
 | Generate SDK host checks | `sdk_doctor_script(ctx, version, runtime, platforms, selection)` supplies Bash functions and settings. `quote` escapes one shell argument and `SH_BINARY_LOAD` loads the shell rule in generated BUILD files. |
+| Register an SDK hub | `sdk_toolchain_hub(name, sdks, direct)` takes a map from SDK name to platform identifiers. List repositories providing native runtime toolchains in `direct`. Other entries use per-platform repositories. |
 | Describe an SDK layout | `sdk_layout_info(dotnet, files)` classifies files beside the muxer. `sdk_file_layout` performs this for a filegroup. `sdk_declared_layout` takes explicit subsets and `sdk_apphost` declares the matching template. `MSBuildSdkLayoutInfo` carries `dotnet`, the `pack_compiler`, `aspnet_ref`, `runtime` and `host_runtime` depsets, and a `runtime_roots` map for individually declared roots. |
 | Register runtimes | `sdk_runtime` binds a layout to its muxer. Register `sdk_runtime_toolchain` for a target platform or `sdk_native_runtime_toolchain` for a matching execution and target platform under `RUNTIME_TOOLCHAIN`. |
 | Run a managed helper | `bootstrap_project` builds a declared tool project with the selected SDK. `managed_action` uses a host with `dotnet` and `runner` files plus `runtime` and `runner_support` depsets. Use `DOTNET_ISOLATED_ENV` for SDK defaults, `graph_resources` for local scheduling and `SHELL_TOOLCHAIN` for shell actions. |
