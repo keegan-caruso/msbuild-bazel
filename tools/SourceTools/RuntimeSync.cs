@@ -79,61 +79,16 @@ internal static class RuntimeSync
             Workspace = source,
             Entries = entries,
             Mappings = mapping,
-            Inputs = new
-            {
-                Inputs = Array.Empty<object>(),
-                product.Packages,
-                PackageLock = ":packages",
-            },
+            PackageLock = ":packages",
+            product.Packages,
         }));
 
         var start = new ProcessStartInfo(args[0], [args[1], "evaluate-contract", args[2], request, result]);
-        if (verify is not null)
+        RunEvaluator(start, result + ".preview", verify is null ? null : file =>
         {
-            start.ArgumentList.Add("--qualify");
-            start.RedirectStandardInput = true;
-            start.RedirectStandardOutput = true;
-        }
-        using var process = Process.Start(start) ?? throw new IOException("Cannot start contract evaluation");
-        if (verify is not null)
-        {
-            var approved = false;
-            try
-            {
-                while (process.StandardOutput.ReadLine() is { } line)
-                {
-                    if (!approved && line == "contract-ready" && File.Exists(result + ".preview"))
-                    {
-                        var preview = Read(result + ".preview");
-                        verify(preview.Projection, preview.Projects);
-                        process.StandardInput.WriteLine("qualify");
-                        approved = true;
-                    }
-                    else
-                    {
-                        Console.WriteLine(line);
-                    }
-                }
-            }
-            finally
-            {
-                // On rejection, send EOF and let the evaluator dispose its private workspace.
-                process.StandardInput.Close();
-                process.WaitForExit();
-            }
-            if (!approved && process.ExitCode == 0)
-            {
-                throw new InvalidDataException("Missing contract preview before qualification");
-            }
-        }
-        else
-        {
-            process.WaitForExit();
-        }
-        if (process.ExitCode != 0)
-        {
-            throw new InvalidDataException($"Contract evaluation exited with {process.ExitCode}");
-        }
+            var preview = Read(file);
+            verify(preview.Projection, preview.Projects);
+        });
         return Read(result);
 
         (RuntimeProjection Projection, JsonElement Projects) Read(string file)
@@ -150,6 +105,55 @@ internal static class RuntimeSync
             var projection = RuntimeProjection.Create(source, product.Version, evaluation.Contract);
             projection.ValidateScope();
             return (projection, evaluation.Projects);
+        }
+    }
+
+    private static void RunEvaluator(ProcessStartInfo start, string preview, Action<string>? verify)
+    {
+        if (verify is not null)
+        {
+            start.ArgumentList.Add("--qualify");
+            start.RedirectStandardInput = true;
+            start.RedirectStandardOutput = true;
+        }
+        using var process = Process.Start(start) ?? throw new IOException("Cannot start contract evaluation");
+        var approved = false;
+        try
+        {
+            if (verify is not null)
+            {
+                while (process.StandardOutput.ReadLine() is { } line)
+                {
+                    if (!approved && line == "contract-ready " + preview)
+                    {
+                        verify(preview);
+                        process.StandardInput.WriteLine("qualify");
+                        process.StandardInput.Close();
+                        approved = true;
+                    }
+                    else
+                    {
+                        Console.WriteLine(line);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            // On rejection, send EOF and let the evaluator dispose its private workspace.
+            if (verify is not null && !approved)
+            {
+                process.StandardInput.Close();
+            }
+            process.WaitForExit();
+        }
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidDataException($"Contract evaluation exited with {process.ExitCode}");
+        }
+        if (verify is not null && !approved)
+        {
+            throw new InvalidDataException("Missing contract preview before qualification");
         }
     }
 }
