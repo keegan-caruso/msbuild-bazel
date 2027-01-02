@@ -2,6 +2,7 @@
 
 load("@rules_testing//lib:analysis_test.bzl", "analysis_test")
 load("//msbuild:defs.bzl", "MSBuildPackageInfo", "MSBuildPackageLockInfo", "msbuild_nuget_package", "msbuild_package_lock")
+load("//msbuild:extension_api.bzl", "locked_package_archives")
 load("//msbuild:nuget.bzl", "nuget_inventory")
 load("//msbuild/testing:defs.bzl", "msbuild_graph")
 load(":helpers.bzl", "action", "failure_test", "paths", "request")
@@ -31,6 +32,14 @@ def _closures(env, targets):
 
 def _canonical(env, targets):
     canonical = targets.canonical[MSBuildPackageLockInfo]
+    feed = locked_package_archives(canonical)
+    env.expect.that_collection(feed.packages).has_size(1)
+    package_id, version, archive = feed.packages[0]
+    env.expect.that_str(package_id).equals("Canonical")
+    env.expect.that_str(version).equals("1.0.0")
+    env.expect.that_str(archive.basename).equals("canonical.1.0.0.nupkg")
+    env.expect.that_collection(paths(depset(transitive = feed.inputs))).contains_exactly(paths(canonical.archives) + paths(canonical.validations))
+    env.expect.that_bool(locked_package_archives(targets.renamed[MSBuildPackageLockInfo]) == None).equals(True)
     env.expect.that_int(len(canonical.rows)).equals(1)
     env.expect.that_int(len(canonical.validations.to_list())).equals(1)
     row = canonical.rows[0]

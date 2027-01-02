@@ -39,5 +39,31 @@ managed_action = _managed_action
 DOTNET_ISOLATED_ENV = _DOTNET_ISOLATED_ENV
 graph_resources = _graph_resources
 SHELL_TOOLCHAIN = _SHELL_TOOLCHAIN
-require_output_layout = _require_output_layout
 safe_relative_path = _safe_relative_path
+
+def require_output_layout(graph, path, directory = False):
+    """Reject a graph export if its producer omitted the required output layout.
+
+    Args:
+        graph: MSBuildGraphInfo from the producer.
+        path: Logical output path, or empty for the whole workspace.
+        directory: Include all children of path.
+    """
+    _require_output_layout(graph.artifacts, path, directory = directory)
+
+def locked_package_archives(lock):
+    """Expose canonical package archives together with their validation inputs.
+
+    Args:
+        lock: MSBuildPackageLockInfo from a NuGet inventory.
+
+    Returns:
+        A struct with packages (ID, version, archive File) and inputs for
+        depset(transitive = ...), or None without a nonempty canonical inventory.
+    """
+    if not lock.archive_by_directory:
+        return None
+    return struct(
+        packages = [(row["id"], row["version"], lock.archive_by_directory[row["directory"]]) for row in lock.rows],
+        inputs = [lock.archives, lock.validations],
+    )

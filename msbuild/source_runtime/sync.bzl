@@ -1,6 +1,6 @@
 """ProjectSync for the pinned Linux runtime, without publishing into the source tree."""
 
-load("@rules_msbuild//msbuild:extension_api.bzl", "DOTNET_ISOLATED_ENV", "MSBuildPackageLockInfo", "graph_resources")
+load("@rules_msbuild//msbuild:extension_api.bzl", "DOTNET_ISOLATED_ENV", "MSBuildPackageLockInfo", "graph_resources", "locked_package_archives")
 
 _SDK = Label("//msbuild:toolchain_type")
 _ROOT = ["Directory.Build.props", "Directory.Build.targets", "global.json"]
@@ -21,9 +21,9 @@ def _write_request(ctx, output, request, packages):
 
 def _sync(ctx):
     tc = ctx.toolchains[_SDK]
-    lock = ctx.attr.packages[MSBuildPackageLockInfo]
+    feed = locked_package_archives(ctx.attr.packages[MSBuildPackageLockInfo])
     runner = ctx.file._runner
-    if not lock.archive_by_directory:
+    if feed == None:
         fail("Runtime sync requires canonical locked NuGet archives")
     overlay = {}
     for target in ctx.attr.overlay:
@@ -43,14 +43,12 @@ def _sync(ctx):
     env = DOTNET_ISOLATED_ENV | {"DOTNET_MULTILEVEL_LOOKUP": "0"}
     tools = depset([runner], transitive = [tc.sdk])
     metadata = [ctx.file.recipe, ctx.file.outputs, ctx.file._common]
-    dependencies = [lock.archives, lock.validations]
     product = {
         "Version": ctx.attr.version,
         "Recipe": ctx.file.recipe.path,
         "Common": ctx.file._common.path,
         "Outputs": ctx.file.outputs.path,
     }
-    packages = [(row["id"], row["version"], lock.archive_by_directory[row["directory"]]) for row in lock.rows]
     projection = ctx.actions.declare_file(ctx.label.name + ".projection.json")
     roots = {name: file.path for name, file in root_files.items()}
     _write_request(ctx, projection, product | {
@@ -63,7 +61,7 @@ def _sync(ctx):
         "RootFiles": roots,
         "Config": config.path,
         "Inventory": inventory.path,
-    }, packages)
+    }, feed.packages)
     ctx.actions.run(
         mnemonic = "RuntimeSourceProjection",
         progress_message = "Projecting standalone runtime sources %s" % ctx.label,
@@ -71,7 +69,7 @@ def _sync(ctx):
         tools = tools,
         toolchain = _SDK,
         arguments = [assembly, "runtime-project", sdk, projection.path],
-        inputs = depset(metadata + [projection, ctx.file.archive] + ctx.files.overlay, transitive = dependencies),
+        inputs = depset(metadata + [projection, ctx.file.archive] + ctx.files.overlay, transitive = feed.inputs),
         outputs = trees.values() + root_files.values() + [config, inventory],
         env = env,
         execution_requirements = {"block-network": "1"},
@@ -87,7 +85,7 @@ def _sync(ctx):
         "RootFiles": roots,
         "Config": config.path,
         "Inventory": inventory.path,
-    }, packages)
+    }, feed.packages)
     ctx.actions.run(
         mnemonic = "RuntimeGraphSync",
         progress_message = "Synchronizing standalone runtime %s" % ctx.label,
@@ -95,7 +93,7 @@ def _sync(ctx):
         tools = tools,
         toolchain = _SDK,
         arguments = [assembly, "runtime-qualify", sdk, request.path],
-        inputs = depset(metadata + [request, config, inventory] + root_files.values() + build_trees.values(), transitive = dependencies),
+        inputs = depset(metadata + [request, config, inventory] + root_files.values() + build_trees.values(), transitive = feed.inputs),
         outputs = [contract],
         env = env,
         execution_requirements = {"block-network": "1"},
