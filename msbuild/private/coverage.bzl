@@ -1,5 +1,7 @@
 """Share coverage source metadata until a coverage launcher needs its map."""
 
+visibility(["//msbuild", "//tests/analysis"])
+
 def merge_coverage_sources(local, transitive = []):
     """Retain dict.update precedence without copying dependency source maps.
 

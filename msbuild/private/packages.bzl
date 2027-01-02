@@ -3,6 +3,8 @@
 load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_action")
 load(":providers.bzl", "MSBuildPackageInfo", "MSBuildPackageLockInfo")
 
+visibility(["//msbuild"])
+
 _LockedArchiveInfo = provider("Validation request for one acquired archive.", fields = ["request", "archive", "has_deps"])
 
 def package_archive_staging(file):

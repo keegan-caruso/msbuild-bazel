@@ -3,6 +3,8 @@
 load(":coverage.bzl", "merge_coverage_sources")
 load(":paths.bzl", "safe_relative_path")
 
+visibility(["//msbuild", "//tests/analysis"])
+
 def authored_paths(files, *, root_only = False):
     """Validate authored inputs and return their unique workspace-relative paths.
 

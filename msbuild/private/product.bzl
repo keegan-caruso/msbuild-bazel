@@ -1,5 +1,7 @@
 """Common product identity, independent of the layout's storage representation."""
 
+visibility(["//msbuild"])
+
 MSBuildProductInfo = provider(
     "Declared SDK or runtime identity. None means that the producer made no claim.",
     fields = {

@@ -8,6 +8,8 @@ load(":paths.bzl", "TOOLCHAIN", "quote", "runfile")
 load(":providers.bzl", "MSBuildBindingInfo", "MSBuildContractInfo", "MSBuildPackageLockInfo")
 load(":shell_launcher.bzl", "runfiles_prelude", "shell_default_info")
 
+visibility(["//msbuild"])
+
 QUALIFICATION_FLAGS = {
     "full": ["--package-build", "--resolve-references"],
     "none": [],

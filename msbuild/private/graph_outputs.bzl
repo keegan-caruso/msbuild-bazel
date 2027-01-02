@@ -8,6 +8,8 @@ load(":providers.bzl", "DeferredProjectOutputsInfo", "MSBuildGraphInfo", "MSBuil
 load(":shell_launcher.bzl", _shell_launcher_attrs = "shell_launcher_attrs")
 load(":test_options.bzl", _TEST_OPTIONS_ATTRS = "TEST_OPTIONS_ATTRS", _validate_test = "validate_test")
 
+visibility(["//msbuild"])
+
 def _project_key(graph, project, framework):
     candidates = [key for key in graph.projects if key.split("|")[0] == project and (not framework or key.split("|")[1] == framework)]
     if len(candidates) != 1:
