@@ -14,7 +14,7 @@ internal sealed partial class Scenario
         WorkerNode(W2, resolved ? drop + late : drop);
         Copy(BuildFile + ".in", BuildFile);
         var config = resolved ? "resolved.json" : "compiler.json";
-        var options = resolved ? ", qualification = \"auto\"" : "";
+        var options = resolved ? ", qualification_mode = \"full\"" : "";
         Replace(BuildFile, "projects = [\"P2/P2.csproj\"]", $"projects = [\"P2/P2.csproj\"], mappings = \"{config}\"{options}");
         void Mapping(string mode)
         {
@@ -113,8 +113,8 @@ internal sealed partial class Scenario
         Write("Generator/Code.cs", """using Microsoft.CodeAnalysis; [Generator] public class Generate : ISourceGenerator { public void Initialize(GeneratorInitializationContext context) {} public void Execute(GeneratorExecutionContext context) { context.AddSource("Value.g.cs", "public static class Generated { public const int Value = 1; }"); } }""");
         WorkerWrite("outer.json", new { projectDefaults = new { referenceBoundary = true, preparedRestore = true } });
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild/testing:defs.bzl","msbuild_sync")
-            msbuild_sync(name="sync",projects=["Multi/Multi.csproj"],mappings="outer.json",qualification="auto")
+            load("@rules_msbuild//msbuild:defs.bzl","msbuild_sync")
+            msbuild_sync(name="sync",projects=["Multi/Multi.csproj"],mappings="outer.json",qualification_mode="full")
             """ + "\n");
         WorkerSync();
         var rows = Json(Contract)["Projects"]!["Multi/Multi.csproj"]!["Configurations"]!.AsArray();

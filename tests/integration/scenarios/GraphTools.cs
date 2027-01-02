@@ -26,7 +26,7 @@ internal sealed partial class Scenario
                 projectDefaults = new { documents = Document(AppProject, [target], task == null ? [] : [task]) }
             });
         }
-        Write(BuildFile, "load(\"@rules_msbuild//msbuild/testing:defs.bzl\",\"msbuild_sync\")\n" + declarations + "\n");
+        Write(BuildFile, "load(\"@rules_msbuild//msbuild:defs.bzl\",\"msbuild_sync\")\n" + declarations + "\n");
         PackageSync();
         BuildFileBuilder.AppendApp(AppProject);
         WorkerRun(41, flags: []);
@@ -211,7 +211,7 @@ internal sealed partial class Scenario
         }});
         GenerateApp("""
             genrule(name="task",srcs=["Task.dll"],outs=["generated/Task.dll"],cmd="cp $(location Task.dll) $@")
-            msbuild_sync(name="sync",qualification="auto",projects=["App/App.csproj"],mappings="mapping.json",inputs={":task":"tools/Task.dll"})
+            msbuild_sync(name="sync",qualification_mode="full",projects=["App/App.csproj"],mappings="mapping.json",inputs={":task":"tools/Task.dll"})
             """, "GenerateCode", null, null);
         Write("value.txt", "42");
         WorkerRun(42, flags: []);

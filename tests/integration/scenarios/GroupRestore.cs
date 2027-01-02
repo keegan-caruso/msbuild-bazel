@@ -28,8 +28,7 @@ internal sealed partial class Scenario
                 msbuild_package_lock(name="lock_{{suffix}}", packages=[":package_{{suffix}}"])
                 """;
             Write(BuildFile, $$"""
-                load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_project_group")
-                load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")
+                load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_binary", "msbuild_nuget_package", "msbuild_package_lock", "msbuild_project_group", "msbuild_contract")
                 exports_files(["global.json"])
                 {{Lock("app", version)}}
                 {{Lock("tests", "1.0.0")}}
@@ -40,7 +39,7 @@ internal sealed partial class Scenario
                     srcs=glob(["App/*"]), shared_srcs=COMMON, deps=[":library"], executable_projects=["App/App.csproj"])
                 msbuild_project_group(name="independent", projects=["Tests/Tests.csproj"], framework="net11.0",
                     srcs=glob(["Tests/*"]), shared_srcs=COMMON, executable_projects=["Tests/Tests.csproj"])
-                [msbuild_contract(name=name + "_sync", group=":" + group, qualification="restore", package_lock=":lock_" + name) for name, group in [("app", "application"), ("tests", "independent")]]
+                [msbuild_contract(name=name + "_sync", group=":" + group, qualification_mode="restore", package_lock=":lock_" + name) for name, group in [("app", "application"), ("tests", "independent")]]
                 [msbuild_graph(name=name + "_graph", contract=":" + name + "_sync")
                     for name in ["app", "tests"]]
                 msbuild_graph_binary(name="app", graph=":app_graph", assembly="App/bin/Release/net11.0/App.dll")
@@ -94,12 +93,12 @@ internal sealed partial class Scenario
 
             TEST_FILES = glob(["Tests/*"])
             msbuild_contract(name="locked", projects=["Tests/Tests.csproj"], srcs=TEST_FILES+COMMON,
-                qualification="restore", package_lock=":lock_tests")
+                qualification_mode="restore", package_lock=":lock_tests")
             msbuild_graph(name="inherited_graph", contract=":locked")
             msbuild_graph(name="explicit_graph", contract=":locked",
                 package_lock=":lock_tests", cache_restore=False, managed_sdk=False)
             msbuild_contract(name="with_inputs", projects=["Tests/Tests.csproj"], srcs=TEST_FILES+COMMON,
-                qualification="restore", package_lock=":lock_tests", package_inputs=["global.json"])
+                qualification_mode="restore", package_lock=":lock_tests", package_inputs=["global.json"])
             msbuild_graph(name="custom_graph", contract=":with_inputs")
             msbuild_graph(name="forced_custom", contract=":with_inputs", cache_restore=True)
             msbuild_graph(name="wrong_sources", contract=":locked", srcs=TEST_FILES)

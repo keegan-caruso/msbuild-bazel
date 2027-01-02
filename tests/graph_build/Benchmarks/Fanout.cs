@@ -147,11 +147,11 @@ internal sealed partial class Qualification
         LockFanout(root, feed, inventory);
         Write(Combine(root, "mappings.json"), Mappings(true, useStatic ? "true" : null));
         File.AppendAllText(build, $"""
-            load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
             {Restricted}
             msbuild_sync(name="sync", projects=["Entry/Entry.csproj"], mappings="mappings.json",
                          srcs=glob(["Entry/*","Leaf*/*","Middle*/*","global.json"]), package_lock="@nuget//:packages",
-                         qualification="{(infer ? "inferred" : "auto")}")
+                         qualification_mode="{(infer ? "inferred" : "full")}")
 
             """);
         var groups = Groups(sizes);
