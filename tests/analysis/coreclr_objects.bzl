@@ -16,7 +16,7 @@ def _objects(env, targets, test, component):
         "tests/analysis/sdk_native_prepare/" + name
         for name in parts
     ])
-    env.expect.that_collection(paths(configure.inputs)).contains("tests/analysis/SourceTools.dll")
+    env.expect.that_collection(paths(configure.inputs)).contains("tests/analysis/fake_controller.tools/SourceTools.dll")
     actions = targets.objects[TestingAspectInfo].actions
     links = {paths(a.outputs)[0]: a for a in actions if a.mnemonic == "RuntimeNativeLink"}
     refs = {paths(a.outputs)[0]: a for a in actions if a.mnemonic == "RuntimeNativeReference"}
@@ -26,7 +26,7 @@ def _objects(env, targets, test, component):
         deps = [p.removeprefix(root) for p in paths(links[path].inputs) if p.startswith(root)]
         env.expect.that_collection(deps).contains_exactly(["plan/link", "common/objects", kind + "/objects"])
         env.expect.that_collection(links[path].argv).contains("coreclr-plan")
-        env.expect.that_collection(paths(links[path].inputs)).contains("tests/analysis/SourceTools.dll")
+        env.expect.that_collection(paths(links[path].inputs)).contains("tests/analysis/fake_controller.tools/SourceTools.dll")
         reference = refs[root + "reference_" + kind + "/" + file]
         env.expect.that_bool(replacement in paths(reference.inputs)).equals(kind == "edit")
         target = getattr(targets, kind)
@@ -48,7 +48,7 @@ def coreclr_object_tests(name):
             coreclr_objects(
                 name = test,
                 prepare = ":sdk_native_prepare",
-                controller = ":fake_sdk",
+                controller = ":fake_controller",
                 replacement = ":" + test + "_replacement",
                 rid = "linux-" + arch,
                 component = component,
@@ -57,7 +57,7 @@ def coreclr_object_tests(name):
             native_runtime_candidate(
                 name = test + "_runtime",
                 sdk = ":sdk_native" + suffix + "_vmr",
-                controller = ":fake_sdk",
+                controller = ":fake_controller",
                 rid = "linux-" + arch,
                 component = component,
                 baseline = ":" + test + "_clean",

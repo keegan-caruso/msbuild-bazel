@@ -1,5 +1,6 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//msbuild:toolchain.bzl", "msbuild_toolchain")
+load("//msbuild/source_native:source_tools.bzl", "source_controller")
 load("//msbuild/testing:defs.bzl", "sdk_fixture")
 
 # Exercise SDK runtime assembly without executing the fake SDK.
@@ -31,7 +32,12 @@ msbuild_toolchain(
     runtime_identifier = "linux-arm64",
     runtime_version = "11.0.0",
     sdk = ":sdk_files_components",
-    source_runner = "SourceTools.dll",
+    tags = ["manual"],
+)
+
+source_controller(
+    name = "fake_controller",
+    sdk = ":fake_sdk",
     tags = ["manual"],
 )
 

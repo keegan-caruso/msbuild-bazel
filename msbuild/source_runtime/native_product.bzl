@@ -2,8 +2,8 @@
 
 load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV")
 load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
-load("//msbuild/private:source_tools.bzl", "SOURCE_TOOLCHAINS", "source_action")
 load("//msbuild/source_native:native_action.bzl", "native_runtime")
+load("//msbuild/source_native:source_tools.bzl", "SOURCE_TOOLCHAINS", "source_action", "source_attrs")
 
 # Extract only the native inputs from the pinned archive, retaining authored
 # symlinks and nested BUILD files as data. SourceTools generates the three
@@ -23,7 +23,7 @@ def _prepare(ctx):
 
 runtime_native_sources = rule(
     implementation = _prepare,
-    attrs = {
+    attrs = source_attrs() | {
         "archive": attr.label(allow_single_file = True, mandatory = True),
         "revision": attr.string(mandatory = True),
         "version": attr.string(mandatory = True),

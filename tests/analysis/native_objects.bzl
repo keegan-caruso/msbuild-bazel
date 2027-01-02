@@ -12,7 +12,7 @@ def _objects(env, targets, name):
     prep = "tests/analysis/sdk_native_prepare/"
     configure = action(targets.objects, "RuntimeNativeConfigure")
     env.expect.that_collection([p for p in paths(configure.inputs) if p.startswith(prep)]).contains_exactly([prep + "sources.tar", prep + "runtime.tar"])
-    env.expect.that_collection(paths(configure.inputs)).contains("tests/analysis/SourceTools.dll")
+    env.expect.that_collection(paths(configure.inputs)).contains("tests/analysis/fake_controller.tools/SourceTools.dll")
     env.expect.that_str(" ".join(configure.argv)).contains('"$driver" "$runner" native-plan project')
     actions = targets.objects[TestingAspectInfo].actions
     links = {paths(a.outputs)[0]: a for a in actions if a.mnemonic in ["RuntimeNativeLink", "RuntimeNativeArchive"]}
@@ -20,7 +20,7 @@ def _objects(env, targets, name):
     def check_link(output, expected):
         inputs = paths(links[root + output].inputs)
         env.expect.that_collection([p.removeprefix(root) for p in inputs if p.startswith(root)]).contains_exactly(expected)
-        env.expect.that_collection(inputs).contains("tests/analysis/SourceTools.dll")
+        env.expect.that_collection(inputs).contains("tests/analysis/fake_controller.tools/SourceTools.dll")
 
     check_link("libminipal.a", ["plan/minipal", "objects/minipal"])
     for kind in ["clean", "edit"]:
@@ -73,7 +73,7 @@ def native_object_tests(name):
         system_native_objects(
             name = test,
             prepare = ":sdk_native_prepare",
-            controller = ":fake_sdk",
+            controller = ":fake_controller",
             pal_time = ":sdk_native_prepare_pal_time",
             rid = "linux-" + arch,
             tags = ["manual"],
@@ -81,7 +81,7 @@ def native_object_tests(name):
         native_runtime_candidate(
             name = test + "_runtime",
             sdk = ":sdk_native" + suffix + "_vmr",
-            controller = ":fake_sdk",
+            controller = ":fake_controller",
             rid = "linux-" + arch,
             component = "system_native",
             baseline = ":" + test + "_clean",

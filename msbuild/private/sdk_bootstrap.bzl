@@ -19,12 +19,7 @@ _RUNNER_REFERENCES = [
     "NuGet.Versioning.dll",
     "System.CommandLine.dll",
 ]
-_SOURCE_FILES = [
-    "SourceTools.dll",
-    "SourceTools.deps.json",
-    "SourceTools.runtimeconfig.json",
-    "System.CommandLine.dll",
-]
+ARTIFACT_TOOL_OUTPUTS = _RUNNER_PAYLOAD + _RUNNER_REFERENCES
 
 def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, sdk_version, private_home = True, path_map = False, reuse_sdk_assemblies = False, packages = None, sdk_files = depset()):
     """Build a managed tool against a local restore source.
@@ -94,7 +89,7 @@ def bootstrap_project(ctx, dotnet, project, inputs, outputs, mnemonic, sdk_versi
         arguments.append("-p:LocalFeed=" + packages)
     if reuse_sdk_assemblies:
         arguments.extend(["-p:UseAppHost=false", "-p:RulesMSBuildCopyEngine=false"])
-    wrapper_inputs = [wrapper]
+    wrapper_inputs = [wrapper, project]
     if packages and dotnet.extension == "exe":
         # Windows locks task assemblies in the restored package tree until
         # MSBuild exits. Let a child run the same build before removing it.
@@ -143,11 +138,19 @@ _BOOTSTRAP_PROJECT = """<Project DefaultTargets="Bootstrap;Cleanup">
 """
 
 def _runner(ctx):
-    files = _SOURCE_FILES if ctx.attr.source_tools else _RUNNER_PAYLOAD + _RUNNER_REFERENCES
-    mnemonic = "MSBuildSourceToolsBootstrap" if ctx.attr.source_tools else "MSBuildRunnerBootstrap"
-    outputs = [ctx.actions.declare_file(ctx.label.name + "/" + name) for name in files]
+    outputs = [ctx.actions.declare_file(ctx.label.name + "/" + name) for name in ctx.attr.outputs]
     sdk = sdk_components_for_target(ctx.executable.dotnet, ctx.attr.sdk, ctx.attr.sdk_version)
-    bootstrap_project(ctx, ctx.executable.dotnet, ctx.file.project, ctx.attr.sources[DefaultInfo].files, outputs, mnemonic, sdk_version = ctx.attr.sdk_version, path_map = True, sdk_files = sdk.managed)
+    bootstrap_project(
+        ctx,
+        ctx.executable.dotnet,
+        ctx.file.project,
+        ctx.attr.sources[DefaultInfo].files,
+        outputs,
+        ctx.attr.mnemonic,
+        sdk_version = ctx.attr.sdk_version,
+        path_map = True,
+        sdk_files = sdk.managed,
+    )
     return [DefaultInfo(files = depset(outputs)), OutputGroupInfo(runner = depset([outputs[0]]))]
 
 sdk_runner = rule(
@@ -156,7 +159,8 @@ sdk_runner = rule(
         "dotnet": attr.label(executable = True, cfg = "exec", allow_single_file = True, mandatory = True),
         "sdk": sdk_components_attr(),
         "sdk_version": attr.string(mandatory = True),
-        "source_tools": attr.bool(),
+        "outputs": attr.string_list(mandatory = True, allow_empty = False, doc = "Payload filenames, with the runner DLL first."),
+        "mnemonic": attr.string(mandatory = True),
         "project": attr.label(allow_single_file = True, mandatory = True),
         "sources": attr.label(mandatory = True),
     },

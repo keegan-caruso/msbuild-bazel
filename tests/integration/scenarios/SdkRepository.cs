@@ -280,16 +280,16 @@ internal sealed partial class Scenario
         foreach (var (name, data) in sdkFiles)
             Check(File.ReadAllBytes(Path.Combine(tree, name)).SequenceEqual(data), $"Mismatched payload for {name}");
 
-        // Both tool payloads execute dotnet. Runtime projections only stage target files.
+        // Only ArtifactTools executes the downloaded SDK. Runtime projections stage target files.
         var projections = Bazel("query",
             """kind("sdk_runner rule|sdk_runtime rule", siblings(kind("sdk_runtime rule", deps(@downloaded//:runtime, 2))))""",
             "--output=build", "--lockfile_mode=update");
-        foreach (var tool in new[] { "ArtifactTools", "SourceTools" })
-            Contains(projections, $"//tools/{tool}:{tool}.csproj");
-        foreach (var attribute in new[] { "exec_compatible_with", "target_compatible_with" })
+        Contains(projections, "//tools/ArtifactTools:ArtifactTools.csproj");
+        Check(!projections.Contains("SourceTools", StringComparison.Ordinal), "Ordinary SDK declares a source-build helper");
+        foreach (var (attribute, count) in new[] { ("exec_compatible_with", 1), ("target_compatible_with", 2) })
         {
             var constraints = projections.Split('\n').Where(line => line.TrimStart().StartsWith(attribute + " =", StringComparison.Ordinal)).ToArray();
-            Check(constraints.Length == 2, $"Unexpected {attribute} declarations in {projections}");
+            Check(constraints.Length == count, $"Unexpected {attribute} declarations in {projections}");
             foreach (var line in constraints)
             {
                 Contains(line, "//os:windows");

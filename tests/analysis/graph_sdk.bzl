@@ -28,9 +28,12 @@ def _deterministic_bootstrap(env, bootstrap):
     env.expect.that_collection(args).contains_at_least(["-p:MapSources=true", "-p:Deterministic=true", "-p:UseSharedCompilation=false"])
 
 def _sdk_runner_exec_alignment(env, target):
-    bootstrap = action(target, "MSBuildRunnerBootstrap")
+    bootstrap = action(target, "CustomBootstrap")
     _deterministic_bootstrap(env, bootstrap)
-    env.expect.that_collection(paths(bootstrap.outputs)).contains("tests/analysis/generated_sdk_runner/ArtifactTools.dll")
+    root = "tests/analysis/generated_sdk_runner/"
+    env.expect.that_collection(paths(bootstrap.outputs)).contains_exactly([root + "Custom.dll", root + "Custom.deps.json"])
+    env.expect.that_collection(paths(target[OutputGroupInfo].runner)).contains_exactly([root + "Custom.dll"])
+    env.expect.that_collection(paths(bootstrap.inputs)).contains("tests/analysis/App.csproj")
 
 def _sdk_host_runfiles_host(env, target):
     host = target[MSBuildRuntimeInfo]
@@ -71,8 +74,9 @@ def sdk_tests(name):
     expose_output_groups("generated_sdk", ["dotnet", "host_runtime"])
     common = dict(dotnet = ":generated_sdk_dotnet", sdk_version = "11.0.101", tags = ["manual"])
     sdk_components_target(name = "generated_sdk_components", sdk = ":generated_sdk", sdk_version = common["sdk_version"], tags = ["manual"])
-    sdk_runner(name = "generated_sdk_runner", sdk = ":generated_sdk_components", project = "App.csproj", sources = ":sdk_files", **common)
-    sdk_runner(name = "unclassified_sdk_runner", sdk = ":generated_sdk", project = "App.csproj", sources = ":sdk_files", **common)
+    payload = dict(common, project = "App.csproj", sources = ":sdk_files", outputs = ["Custom.dll", "Custom.deps.json"], mnemonic = "CustomBootstrap")
+    sdk_runner(name = "generated_sdk_runner", sdk = ":generated_sdk_components", **payload)
+    sdk_runner(name = "unclassified_sdk_runner", sdk = ":generated_sdk", **payload)
     failure_test(name + "_runner_requires_components", ":unclassified_sdk_runner", "_SdkComponentsInfo")
     msbuild_toolchain(name = "unclassified_toolchain", sdk = ":generated_sdk", runner = "Runner.dll", **common)
     failure_test(name + "_toolchain_requires_components", ":unclassified_toolchain", "_SdkComponentsInfo")
@@ -84,7 +88,7 @@ def sdk_tests(name):
     analysis_test(
         name = name + "_classified_sdk_runner",
         target = ":generated_sdk_runner",
-        impl = lambda env, target: env.expect.that_collection(paths(action(target, "MSBuildRunnerBootstrap").inputs)).contains_at_least(["tests/analysis/generated_sdk/dotnet", "tests/analysis/generated_sdk/sdk/11.0.101/mock.targets", "tests/analysis/sdk.txt"]),
+        impl = lambda env, target: env.expect.that_collection(paths(action(target, "CustomBootstrap").inputs)).contains_at_least(["tests/analysis/generated_sdk/dotnet", "tests/analysis/generated_sdk/sdk/11.0.101/mock.targets", "tests/analysis/sdk.txt"]),
     )
     failure_cases(name + "_classified_sdk_bad", msbuild_toolchain, dict(common, sdk = ":generated_sdk_components", runner = "Runner.dll"), [
         (case, overrides, "SDK classification must match the declared dotnet and SDK version")

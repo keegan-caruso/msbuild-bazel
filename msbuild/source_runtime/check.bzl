@@ -33,7 +33,7 @@ def runtime_package_check(name, bootstrap, version, rid, commit, managed_count):
     runtime_inventory(
         name = name + "_inventory",
         constraints = constraints,
-        controller = Label(bootstrap),
+        controller = ":controller",
         out = name + ".inventory",
     )
     msbuild_graph(

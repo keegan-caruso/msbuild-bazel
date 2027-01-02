@@ -180,7 +180,7 @@ def deferred_command_tests(name):
         sdk_layout(
             name = target,
             archive = ":command_archive",
-            controller = ":fake_sdk",
+            controller = ":fake_controller",
             sdk_version = "11.0.101" if large else "",
             sdk_files = ["file" + str(index) + ".props" for index in range(256)] if large else [],
             sdk_directories = ["DotnetTools", "FSharp"] if large else [],
@@ -191,11 +191,11 @@ def deferred_command_tests(name):
         analysis_test(name = target + "_test", target = ":" + target, impl = lambda env, target, large = large: _sdk_args(env, target, large))
 
     native.genrule(name = "command_zstd_tool", outs = ["command_zstd_tool.sh"], cmd = "touch $@", executable = True, tags = ["manual"])
-    sdk_zstd(name = "command_zstd", controller = ":fake_sdk", archive = ":command_archive", compressor = ":command_zstd_tool", tags = ["manual"])
-    sdk_layout(name = "command_zstd_layout", controller = ":fake_sdk", archive = ":command_zstd", compressor = ":command_zstd_tool", tags = ["manual"])
-    sdk_layout(name = "command_missing_zstd", controller = ":fake_sdk", archive = ":command_zstd", tags = ["manual"])
+    sdk_zstd(name = "command_zstd", controller = ":fake_controller", archive = ":command_archive", compressor = ":command_zstd_tool", tags = ["manual"])
+    sdk_layout(name = "command_zstd_layout", controller = ":fake_controller", archive = ":command_zstd", compressor = ":command_zstd_tool", tags = ["manual"])
+    sdk_layout(name = "command_missing_zstd", controller = ":fake_controller", archive = ":command_zstd", tags = ["manual"])
     failure_test(name + "_missing_zstd", ":command_missing_zstd", "requires a declared compressor")
-    sdk_layout(name = "command_extra_zstd", controller = ":fake_sdk", archive = ":command_archive", compressor = ":command_zstd_tool", tags = ["manual"])
+    sdk_layout(name = "command_extra_zstd", controller = ":fake_controller", archive = ":command_archive", compressor = ":command_zstd_tool", tags = ["manual"])
     failure_test(name + "_extra_zstd", ":command_extra_zstd", "only valid for a .tar.zst SDK")
     analysis_test(name = name + "_zstd_tools", targets = {"archive": ":command_zstd", "layout": ":command_zstd_layout"}, impl = _zstd_tools)
 
