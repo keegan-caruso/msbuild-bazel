@@ -20,7 +20,8 @@ public sealed class QualificationContracts : ContractFixture
             Workspace = Root,
             Entries = new[] { App },
             Mappings = mappings,
-            Inputs = new { Inputs = Array.Empty<object>(), Packages = Array.Empty<object>(), PackageLock = ":packages" },
+            PackageLock = ":packages",
+            Packages = Array.Empty<object>(),
         });
         var start = new ProcessStartInfo(Dotnet, [Runner, "evaluate-contract", SelectedSdk, request, result, "--qualify"])
         {
@@ -29,7 +30,7 @@ public sealed class QualificationContracts : ContractFixture
         start.Environment["DOTNET_ROOT"] = SDK;
         var (code, stdout, stderr) = ProcessCapture.Run(start, TimeSpan.FromMinutes(2), reply);
         Assert.NotEqual(0, code);
-        Assert.Contains("contract-ready", stdout);
+        Assert.Contains("contract-ready " + result + ".preview", stdout);
         Assert.Contains("Contract qualification was not approved", stderr);
         Assert.True(File.Exists(result + ".preview"));
         Assert.False(File.Exists(result));
