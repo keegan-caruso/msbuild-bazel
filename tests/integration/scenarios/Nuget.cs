@@ -17,8 +17,9 @@ internal sealed partial class Scenario
                 msbuild_nuget_update(name="update_packages", {settings})
 
                 """);
-        Bazel("run", "//:update_packages");
-        Bazel("run", "//:update_packages", "--", "--check");
+        string cache = Path.Combine(Scratch, "nuget-http");
+        Bazel("run", "//:update_packages", "--", "--http-cache", cache);
+        Bazel("run", "//:update_packages", "--", "--check", "--http-cache=" + cache);
         return Json(Inventory);
     }
 
@@ -83,6 +84,8 @@ internal sealed partial class Scenario
         Save("mappings.json", mappings);
         const string settings = MappedPair + """, framework="net11.0" """;
         var m = UpdatePackages(settings);
+        Contains(Fails("run", "//:update_packages", "--", "--http-cache", Scratch, "--no-http-cache"),
+            "Choose exactly one of --http-cache <directory> or --no-http-cache");
         Check((string?)m["properties"]!["PackageVersion"] == "12.0.3" && (string?)m["properties"]!["TargetFramework"] == "net11.0", "Configured defaults");
         Check(m["packages"]!.AsArray().Where(p => (string?)p!["id"] == PackageId).Select(p => (string?)p!["version"]).ToHashSet().SetEquals(["13.0.3"]), "Entry override");
         var locks = Json(LibraryLock)["dependencies"]!.AsObject();

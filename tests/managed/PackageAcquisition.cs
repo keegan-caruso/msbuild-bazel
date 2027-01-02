@@ -93,37 +93,33 @@ public sealed class PackageAcquisition : NuGetFixture
         Assert.DoesNotContain("packages.Unused.lock.json", graph);
     }
 
-    public enum CacheMode { Explicit, Default, Disabled }
+    [Fact]
+    public void NuGetUpdateRequiresOneExplicitCachePolicy()
+    {
+        var cache = PathOf("http");
+        string[] command = UpdateArguments(Root, "App.csproj");
+        const string error = "Choose exactly one of --http-cache <directory> or --no-http-cache";
+        DotnetRun(command, env: new Dictionary<string, string?> { ["CI"] = "true", ["NUGET_HTTP_CACHE_PATH"] = cache }).Reject(error);
+        DotnetRun(command, env: new Dictionary<string, string?> { ["BUILD_WORKSPACE_DIRECTORY"] = Root }).Reject(error);
+        DotnetRun([.. command, "--http-cache", cache, "--no-http-cache"]).Reject(error);
+        DotnetRun([.. command, "--no-http-cache", "--no-http-cache"]).Reject("--no-http-cache");
+        DotnetRun([.. command, "--http-cache", cache, "--http-cache=" + cache]).Reject("--http-cache");
+        Assert.False(Path.Exists(cache));
+    }
 
     [Theory]
-    [InlineData(CacheMode.Explicit)]
-    [InlineData(CacheMode.Default)]
-    [InlineData(CacheMode.Disabled)]
-    public async Task AcquisitionFollowsHttpCachePolicyWithoutChangingLocks(CacheMode mode)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AcquisitionFollowsHttpCachePolicyWithoutChangingLocks(bool persistent)
     {
         await using var feed = new PackageFeed();
         WritePackageProject(feed);
-        string home = Directory.CreateDirectory(PathOf("home")).FullName;
-        var environment = new Dictionary<string, string?> { ["HOME"] = home, ["XDG_DATA_HOME"] = PathOf("data") };
-        if (OperatingSystem.IsMacOS())
-            environment["CFFIXED_USER_HOME"] = home;
-
-        string[] command = Update(PathOf("source"), "App.csproj");
         string cache = PathOf("http");
-        if (mode == CacheMode.Disabled)
-            command = [.. command, "--no-http-cache"];
-        else if (mode == CacheMode.Explicit)
-            command = [.. command, "--http-cache", cache];
-        else
-        {
-            // The Windows known folder ignores HOME and XDG_DATA_HOME.
-            string local = OperatingSystem.IsWindows()
-                ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify)
-                : OperatingSystem.IsMacOS() ? Path.Combine(home, "Library/Application Support") : PathOf("data");
-            cache = Path.Combine(local, "rules-msbuild", "nuget-http");
-        }
-
-        ExpectSuccess(command, environment);
+        string ambient = PathOf("ambient");
+        var environment = new Dictionary<string, string?> { ["NUGET_HTTP_CACHE_PATH"] = ambient };
+        var command = UpdateArguments(PathOf("source"), "App.csproj");
+        string[] policy = persistent ? ["--http-cache", cache] : ["--no-http-cache"];
+        ExpectSuccess([.. command, .. policy], environment);
         var locks = new[] { "nuget.lock.json", "packages.lock.json" }
             .ToDictionary(name => PathOf("source", name), name => Bytes("source", name));
         Assert.Equal(1, feed.Downloads);
@@ -131,13 +127,14 @@ public sealed class PackageAcquisition : NuGetFixture
         Assert.Equal(feed.Package, File.ReadAllBytes(exported));
         File.Delete(exported);
 
-        string[] check = [.. command, "--check"];
+        string[] check = [.. command, persistent ? "--http-cache=" + cache : "--no-http-cache", "--check"];
         ExpectSuccess(check, environment);
-        Assert.Equal(mode == CacheMode.Disabled ? 2 : 1, feed.Downloads);
+        Assert.Equal(persistent ? 1 : 2, feed.Downloads);
         foreach (var (file, expected) in locks)
             Assert.Equal(expected, File.ReadAllBytes(file));
         bool cached = Directory.Exists(cache) && Directory.EnumerateFiles(cache, "nupkg_fixture.cache.1.0.0.dat", SearchOption.AllDirectories).Any();
-        Assert.Equal(mode != CacheMode.Disabled, cached);
+        Assert.Equal(persistent, cached);
+        Assert.False(Path.Exists(ambient));
         Assert.False(Path.Exists(PathOf("source/bin")));
         Assert.False(Path.Exists(PathOf("source/obj")));
         Assert.Equal(feed.Package, File.ReadAllBytes(exported));

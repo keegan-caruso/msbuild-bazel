@@ -73,7 +73,7 @@ For the first `bazel run //:sync`, omit the `graph.generated.bzl` load and `grap
 | `msbuild_contract` | Build-time JSON contract (`projects` + `srcs`, `group`, or `groups`). Common attrs: `configuration` (`"Release"`), `framework`, `package_lock`, `package_locks`, `package_inputs`, `mappings`, `inputs`, `build_inputs`, `bindings`, `qualification_mode`, `full_sync`. |
 | `msbuild_sync` | Runnable publisher (`bazel run //:sync`) writing `graph.generated.json` and `graph.generated.bzl`. |
 | `msbuild_project_group` | Declares C#/F#/VB `projects`, `framework`/`frameworks`/`project_frameworks`, `srcs`, `shared_srcs`, direct `deps`, `assembly_names`, `output_paths` (workspace-relative final dir matching `TargetPath`), `executable_projects`, `winexe_projects`. |
-| `msbuild_nuget_update` | Online NuGet lock updater (`bazel run //:update_packages`) writing `packages.lock.json` and `nuget.lock.json`. |
+| `msbuild_nuget_update` | Online NuGet lock updater (`bazel run //:update_packages`) writing `packages.lock.json` and `nuget.lock.json`. Uses a temporary HTTP cache by default (`--no-http-cache`). To reuse responses, run `bazel run //:update_packages -- --http-cache /path/to/cache`. |
 | `msbuild_init` / `msbuild_update` / `msbuild_explain` | Workspace initialization, disposable refresh, and incremental input diffing. |
 
 For multi-root contracts (`groups = [":app", ":tests"]`), use `--output_groups=group_contract_<name>` or `+group_contracts` and set `group` on each `msbuild_graph`. Declare files probed by `Exists(...)` or `GetPathOfFileAbove(...)` in `srcs`/`shared_srcs` (use a dedicated marker file; missing/wildcard probes are unsupported).

@@ -74,7 +74,7 @@ public sealed class NuGetUpdate : NuGetFixture
         File.Copy(Dotnet, Path.Combine(sdk, "dotnet.exe"));
         Write("NuGet.Config", EmptySources);
         Write("App.csproj", """<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>""");
-        ExpectSuccess([Runner, "nuget-update", Root, sdk, "App.csproj", "--sdk-version", SdkVersion]);
+        ExpectSuccess([Runner, "nuget-update", Root, sdk, "App.csproj", "--sdk-version", SdkVersion, "--no-http-cache"]);
         Assert.True(File.Exists(PathOf("packages.lock.json")));
     }
 
