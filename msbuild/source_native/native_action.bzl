@@ -1,13 +1,13 @@
 """Native runtime and SDK builds on the pinned Linux worker."""
 
 load("@rules_msbuild//msbuild:extension_api.bzl", "SHELL_TOOLCHAIN")
-load("@rules_msbuild//msbuild/source_native:worker.bzl", "worker_constraints")
+load("//msbuild/source_native:worker.bzl", "worker_constraints")
 
 def worker_attrs():
     """Declare the shared worker script and the Debian manifest digest."""
     return {
-        "_worker": attr.label(default = Label("@rules_msbuild//msbuild/source_native:build.sh"), allow_single_file = True),
-        "_worker_pin": attr.label(default = Label("@rules_msbuild//msbuild/source_native:debian-trixie.sha256"), allow_single_file = True),
+        "_worker": attr.label(default = Label("//msbuild/source_native:build.sh"), allow_single_file = True),
+        "_worker_pin": attr.label(default = Label("//msbuild/source_native:debian-trixie.sha256"), allow_single_file = True),
     }
 
 def _worker_args(ctx, sources, report, mode, entry):

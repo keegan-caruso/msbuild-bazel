@@ -1,7 +1,7 @@
 """Scope the producer SDK to a product and its transitive dependencies."""
 
-load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildProductInfo")
-load("//msbuild:graph.bzl", "MSBuildGraphInfo")
+load("@rules_msbuild//msbuild:defs.bzl", "MSBuildLayoutInfo", "MSBuildProductInfo")
+load("@rules_msbuild//msbuild:graph.bzl", "MSBuildGraphInfo")
 
 _EXTRA = "//command_line_option:extra_toolchains"
 

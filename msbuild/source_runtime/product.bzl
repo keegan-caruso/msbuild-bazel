@@ -1,8 +1,8 @@
 """Compose the standalone runtime from matching native and managed products."""
 
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_package_lock", "msbuild_runtime", "msbuild_runtime_layout")
 load("@rules_msbuild//msbuild:extension_api.bzl", "SDK_PLATFORMS", "sdk_native_runtime_toolchain")
-load("//msbuild:defs.bzl", "msbuild_package_lock", "msbuild_runtime", "msbuild_runtime_layout")
-load("//msbuild:graph.bzl", "graph_restore_rule", "msbuild_graph_generated")
+load("@rules_msbuild//msbuild:graph.bzl", "graph_restore_rule", "msbuild_graph_generated")
 load("//msbuild/source_native:source_tools.bzl", "source_controller")
 load(":bootstrap.bzl", "bootstrap_product")
 load(":check.bzl", "runtime_package_check")
@@ -127,7 +127,7 @@ def _aspnet_product(product):
     native.toolchain(
         name = "runtime_registered",
         toolchain = ":runtime_toolchain",
-        toolchain_type = Label("//msbuild:runtime_toolchain_type"),
+        toolchain_type = Label("@rules_msbuild//msbuild:runtime_toolchain_type"),
         exec_compatible_with = product.constraints,
         target_compatible_with = product.constraints,
     )

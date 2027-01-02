@@ -1,13 +1,13 @@
 """Build .NET 11 Linux developer packs from the declared runtime graph."""
 
+load("@rules_msbuild//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_graph", "msbuild_graph_layout", "msbuild_layout")
 load("@rules_msbuild//msbuild:extension_api.bzl", "DOTNET_ISOLATED_ENV", "MSBuildSdkLayoutInfo", "SDK_PLATFORMS", "require_output_layout", "sdk_layout_info")
-load("//msbuild:defs.bzl", "MSBuildLayoutInfo", "msbuild_graph", "msbuild_graph_layout", "msbuild_layout")
-load("//msbuild:graph.bzl", "MSBuildGraphInfo")
-load("//msbuild:sdk.bzl", "msbuild_sdk")
+load("@rules_msbuild//msbuild:graph.bzl", "MSBuildGraphInfo")
+load("@rules_msbuild//msbuild:sdk.bzl", "msbuild_sdk")
 load("//msbuild/source_native:source_tools.bzl", "controller_action", "controller_attrs", "source_controller")
 load(":bootstrap.bzl", "bootstrap_product")
 
-_TOOLCHAIN = Label("//msbuild:toolchain_type")
+_TOOLCHAIN = Label("@rules_msbuild//msbuild:toolchain_type")
 
 def _apphost_path(rid):
     return "11.0.1/runtimes/%s/native/apphost" % rid

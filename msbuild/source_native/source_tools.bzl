@@ -2,7 +2,7 @@
 
 load("@rules_msbuild//msbuild:extension_api.bzl", "bootstrap_project", "managed_action")
 
-_TOOLCHAIN = Label("//msbuild:toolchain_type")
+_TOOLCHAIN = Label("@rules_msbuild//msbuild:toolchain_type")
 SOURCE_TOOLCHAINS = [_TOOLCHAIN]
 _SOURCE_FILES = [
     "SourceTools.dll",

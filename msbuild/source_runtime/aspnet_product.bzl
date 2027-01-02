@@ -1,7 +1,7 @@
 """Compose the ASP.NET Core and CoreCLR products for framework-dependent apps."""
 
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_runtime_layout")
 load("@rules_msbuild//msbuild:extension_api.bzl", "SDK_PLATFORMS")
-load("//msbuild:defs.bzl", "msbuild_graph", "msbuild_runtime_layout")
 
 def aspnet_framework(name, core, platform, inputs, outputs, provenance):
     """Build the shared framework and combine it with the CoreCLR layout.
