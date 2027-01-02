@@ -135,7 +135,7 @@ Set `False` to disable; explicit `True` requires compatible inputs. Build-time c
 ```starlark
 msbuild_graph(
     name = "custom_build",
-    contract = "graph.generated.json",  # or ":contract"
+    contract = "graph.generated.json",
     srcs = SOURCES,
     target = "Build",                   # "Build" | "Pack" | "Publish" | "DesignTimeBuild"
     bindings = [":my_tool"],

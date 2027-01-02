@@ -146,7 +146,7 @@ filegroup(
     visibility = ["//tests/integration:__pkg__"],
 )
 
-# Cached Sync requires the root package. Use the same sources as the nested consumer.
+# Use the same authored files as the nested quickstart consumer.
 msbuild_contract(
     name = "quickstart_contract",
     testonly = True,
@@ -161,7 +161,6 @@ msbuild_contract(
 msbuild_graph(
     name = "quickstart_graph",
     testonly = True,
-    srcs = _QUICKSTART_PROJECTS + ["global.json"],
     contract = ":quickstart_contract",
     managed_sdk = True,
     tags = ["manual"],
