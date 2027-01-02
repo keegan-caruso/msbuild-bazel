@@ -2,6 +2,8 @@
 
 load(":paths.bzl", "quote", "runfile")
 
+visibility(["//msbuild", "//msbuild/testing"])
+
 SHELL_TOOLCHAIN = Label("@rules_shell//shell:toolchain_type")
 
 def shell_launcher_attrs():

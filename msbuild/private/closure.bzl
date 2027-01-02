@@ -1,5 +1,7 @@
 """Walk direct graph metadata without materializing a depset per consumer."""
 
+visibility("private")
+
 def closure_node(key, value, children):
     """Keep one local record and direct edges, keyed by a unique output file."""
     return struct(key = key, value = value, children = children, height = 1 + max([0] + [child.height for child in children]))

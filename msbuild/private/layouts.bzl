@@ -6,6 +6,8 @@ load(":paths.bzl", "safe_relative_path")
 load(":product.bzl", "MSBuildProductInfo", "product", "product_attrs")
 load(":providers.bzl", "MSBuildLayoutInfo", "MSBuildRuntimeInfo")
 
+visibility(["//msbuild"])
+
 def add_layout_input(args, source, destination):
     """Expand Bazel-declared children into a layout manifest.
 

@@ -9,6 +9,8 @@ load(":providers.bzl", "MSBuildGraphInfo", "MSBuildPackageInfo", "MSBuildRuntime
 load(":sdk_bootstrap.bzl", "windows_launcher_runtime")
 load(":shell_launcher.bzl", "bash_dotnet_host_prelude", "resolve_host_inputs", "runfiles_prelude", "shell_default_info", "write_shell_script")
 
+visibility(["//msbuild/testing"])
+
 def _runtime_entry(context, file, destination, index):
     entry = {"source": _runfile(context, file), "path": destination, "directory": file.is_directory}
     if index:

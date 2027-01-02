@@ -1,5 +1,7 @@
 """Compare SDK artifact sets without expanding transitive depsets at consumers."""
 
+visibility(["//msbuild", "//msbuild/testing"])
+
 RunnerSdkInfo = provider("SDK artifact identity used to build a GraphBuild runner.", fields = ["dotnet", "sdk", "sdk_identity"])
 
 def same_sdk(left, right):

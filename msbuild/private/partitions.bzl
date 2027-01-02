@@ -1,5 +1,7 @@
 """Translate explicit project ownership into graph entries and Bazel edges."""
 
+visibility(["//msbuild"])
+
 def _owners(partitions, references):
     if type(partitions) != "dict" or not partitions:
         fail("partitions must map names to nonempty lists of synchronized projects")

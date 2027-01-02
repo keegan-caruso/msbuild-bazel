@@ -32,6 +32,18 @@ internal sealed partial class Scenario
         }
 
         Source("sdk", sdk);
+        // Exercise load visibility in a real source package inside the rules repository.
+        const string probe = "msbuild/source_sdk/visibility_probe";
+        var build = Path.Combine(Rules, probe, "BUILD.bazel");
+        var query = $"@rules_msbuild//{probe}:all";
+        Write(build, """
+            load("//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
+            filegroup(name = "platforms", tags = SDK_PLATFORMS.keys())
+            """);
+        Contains(Fails("query", query), "sdk_repositories.bzl is not visible for loading");
+        Replace(build, "//msbuild/private:sdk_repositories.bzl", "@rules_msbuild//msbuild:extension_api.bzl");
+        Contains(BazelStdout("query", query), ":platforms");
+
         Targets("doctor", "prepare", "product", "layout", "archive", "distribution", "compiler_test", "sdk_registered", "sdk_native_runtime_registered");
         Contains(BazelStdout("query", "kind(source_controller, labels(controller, @dotnet//:prepare))"), "//:controller");
         Contains(BazelStdout("query", "labels(product, @dotnet//:layout)"), "//:product");
