@@ -16,6 +16,24 @@ internal static class Program
 
         if (preparation is null)
         {
+            var evaluate = CliHost.CreateCommand("evaluate-contract", "Evaluate a locked workspace without publishing Starlark.");
+            var sdkArgument = new Argument<string>("sdk-directory");
+            var requestFile = new Argument<string>("request");
+            var result = new Argument<string>("result");
+            var qualify = new Option<bool>("--qualify") { Description = "Require caller approval on stdin before compiler qualification." };
+            evaluate.Add(sdkArgument);
+            evaluate.Add(requestFile);
+            evaluate.Add(result);
+            evaluate.Add(qualify);
+            evaluate.SetAction(parseResult =>
+            {
+                using var sdk = ConfigureSdk(parseResult.GetRequiredValue(sdkArgument));
+                ContractEvaluation.Run(sdk.Path, parseResult.GetRequiredValue(requestFile),
+                    parseResult.GetRequiredValue(result), parseResult.GetValue(qualify));
+                return 0;
+            });
+            root.Add(evaluate);
+
             var init = CliHost.CreateCommand("init", "Initialize a Bazel MSBuild workspace.", passthrough: true);
             var initWorkspace = new Argument<string>("workspace");
             var initSdk = new Argument<string>("sdk-directory");
