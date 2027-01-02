@@ -26,9 +26,5 @@ def tooling_tests(name = "portable_tooling"):
         tests = [
             ":application_qualification",
             ":desktop_qualification",
-            ":runtime_host",
-            ":runtime_measurement",
-            ":runtime_preparation",
-            ":runtime_qualification",
         ],
     )

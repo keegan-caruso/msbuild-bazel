@@ -30,13 +30,6 @@ Declares an execution host independent of the compiler SDK (`runtime_host = "@<n
 | `platforms` | `["auto"]` | Same platform choices as `dotnet.sdk` |
 | `metadata_urls` | `[]` | Optional mirrors for downloaded runtimes |
 
-### `dotnet_source.sdk` and `dotnet_source.runtime`
-
-Load `dotnet_source` from `@rules_msbuild//msbuild/source_sdk:extensions.bzl`. Choose one Linux platform per declaration, `linux-arm64` (default) or `linux-x64`. See [source examples and toolchain registration](advanced.md#source-built-sdks-and-standalone-runtimes).
-
-- `sdk` builds 11.0.101 from signed VMR source. Set `components = True` to separate stages and optionally `split_fsharp = True` to cache F# separately. Use `runtime = "standalone"` for standalone CoreCLR 11.0.1 packs. Add `source = False` to use a downloaded compiler with these packs. Register `@dotnet_source_toolchains//:all` for automatic selection. Set `register = False` to omit a candidate from that hub.
-- `runtime` takes a repository `name` and a pinned `version`. Use `kind = "coreclr"` for standalone 10.0.16 or 11.0.1, or `kind = "aspnetcore-standalone"` for standalone ASP.NET Core 11.0.1. With no kind, 11.0.1 selects VMR and 10.0.16 selects standalone CoreCLR.
-
 ### `nuget.lock`
 
 ```starlark

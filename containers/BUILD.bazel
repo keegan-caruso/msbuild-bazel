@@ -1,118 +1,53 @@
-load("@rules_img//img:image.bzl", "image_manifest")
+load("@msbuild_worker_pins//:lock.bzl", "LOCK_SHA256")
 load("//msbuild:worker.bzl", "DEBIAN_ARCHES", "debian_constraints")
-load("//msbuild/source_native:source_tools.bzl", "source_controller")
-load(":apple_container.bzl", "WORKER_ARCH", "apple_container_dev", "apple_container_tools")
-load(":configuration.bzl", "worker_configuration")
-load(":worker_layer.bzl", "worker_packages")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["debian-trixie.sha256"])
 
 [
     platform(
         name = "linux_" + arch,
         constraint_values = debian_constraints(rid),
-        visibility = ["//visibility:public"],
     )
     for rid, arch in DEBIAN_ARCHES.items()
 ]
 
-source_controller(
-    name = "source_controller",
-    sdk = "@test_dotnet//:sdk_toolchain",
-    tags = ["manual"],
-    visibility = ["//msbuild/source_native/containers:__pkg__"],
-)
-
-worker_packages(
-    name = "packages",
-    tiers = [
-        (
-            "managed",
-            [
-                "@debian_trixie//base-files:data",
-                "@debian_trixie//libc-bin",
-                "@debian_trixie//libcom-err2:data",
-                "@debian_trixie//libgssapi-krb5-2:data",
-                "@debian_trixie//libicu76:data",
-                "@debian_trixie//libk5crypto3:data",
-                "@debian_trixie//libkeyutils1:data",
-                "@debian_trixie//libkrb5-3:data",
-                "@debian_trixie//libkrb5support0:data",
-                "@debian_trixie//libssl3t64:data",
-                "@debian_trixie//libstdc++6:data",
-                "@debian_trixie//libzstd1:data",
-                "@debian_trixie//tzdata:data",
-                "@debian_trixie//zlib1g:data",
-            ],
-        ),
-        (
-            "test",
-            [
-                "@debian_trixie//bash",
-                "@debian_trixie//coreutils",
-                "@debian_trixie//findutils",
-                "@debian_trixie//grep",
-                "@debian_trixie//sed",
-            ],
-        ),
-        (
-            "archive",
-            [
-                "@debian_trixie//libarchive-tools",
-            ],
-        ),
-    ],
-)
-
-worker_configuration()
-
-# Each worker extends the previous tier.
-image_manifest(
-    name = "managed_graph_worker",
-    env = {
-        "LANG": "C.UTF-8",
-        "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-        "SSL_CERT_FILE": "/etc/ssl/certs/ca-certificates.crt",
-    },
-    layers = [
-        ":managed_packages",
-        ":certificates",
-        ":managed_configuration",
-    ],
-    tags = ["manual"],
-    target_compatible_with = ["@platforms//os:linux"],
-    visibility = ["//visibility:public"],
-)
-
-image_manifest(
-    name = "managed_test_worker",
-    base = ":managed_graph_worker",
-    cmd = ["/bin/bash"],
-    layers = [
-        ":test_packages",
-        ":test_configuration",
-    ],
-    tags = ["manual"],
-    visibility = ["//visibility:public"],
-)
-
-# Developer guests add Bazelisk and bsdtar to the selected worker.
-apple_container_tools()
-
-apple_container_dev(
-    name = "apple_container_managed_dev",
-    base = ":managed_test_worker",
-    tag = "rules_msbuild-debian13-managed-dev:" + WORKER_ARCH,
-    tars = [":archive_packages"],
-)
+# Managed test workers also satisfy managed graph requests.
+[
+    platform(
+        name = tier + ("_x64" if rid == "linux-x64" else "") + "_platform",
+        constraint_values = debian_constraints(rid) + capabilities,
+        exec_properties = {
+            "rules-msbuild-arch": arch,
+            "rules-msbuild-lock": LOCK_SHA256,
+            "rules-msbuild-worker": tier + "_worker",
+        },
+    )
+    for rid, arch in DEBIAN_ARCHES.items()
+    for tier, capabilities in {
+        "managed_graph": ["//msbuild:debian13_managed_graph"],
+        "managed_test": [
+            "//msbuild:debian13_managed_graph",
+            "//msbuild:debian13_managed_test",
+        ],
+    }.items()
+]
 
 filegroup(
     name = "starlark_sources",
-    testonly = True,
     srcs = [
         "BUILD.bazel",
-        "apple_container.bzl",
-        "configuration.bzl",
-        "dependencies.bzl",
-        "worker_layer.bzl",
+        "worker_pins.bzl",
+    ],
+    visibility = ["//:__pkg__"],
+)
+
+filegroup(
+    name = "integration_sources",
+    srcs = [
+        "debian-trixie.sha256",
+        ":starlark_sources",
     ],
     visibility = ["//:__pkg__"],
 )

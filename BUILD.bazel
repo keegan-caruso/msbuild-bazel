@@ -108,10 +108,8 @@ filegroup(
         "MODULE.bazel",
         "README.md",
         "global.json",
+        "//containers:integration_sources",
         "//msbuild:integration_sources",
-        "//msbuild/source_native:integration_sources",
-        "//msbuild/source_runtime:integration_sources",
-        "//msbuild/source_sdk:integration_sources",
         "//tools:BUILD.bazel",
         "//tools/ArtifactTools:BUILD.bazel",
         "//tools/ArtifactTools:sources",
@@ -119,13 +117,8 @@ filegroup(
         "//tools/GraphBuild:sources",
         "//tools/ProjectSync:BUILD.bazel",
         "//tools/ProjectSync:sources",
-        "//tools/SourceTools:BUILD.bazel",
-        "//tools/SourceTools:sources",
     ],
-    visibility = [
-        "//tests/integration:__pkg__",
-        "//tests/suites:__pkg__",
-    ],
+    visibility = ["//visibility:public"],
 )
 
 _QUICKSTART_PROJECTS = [
@@ -192,19 +185,13 @@ filegroup(
         "MODULE.bazel",
         "//containers:starlark_sources",
         "//msbuild:integration_sources",
-        "//msbuild/source_native:integration_sources",
-        "//msbuild/source_native/containers:starlark_sources",
-        "//msbuild/source_runtime:integration_sources",
-        "//msbuild/source_sdk:integration_sources",
         "//msbuild/testing:starlark_sources",
         "//tests/analysis:starlark_sources",
         "//tests/desktop:starlark_sources",
         "//tests/graph_build:starlark_sources",
-        "//tests/host_tooling:BUILD.bazel",
         "//tests/integration:starlark_sources",
         "//tests/managed:BUILD.bazel",
         "//tests/runtime:starlark_sources",
-        "//tests/source_sdk:starlark_sources",
         "//tests/support:starlark_sources",
         "//tests/tooling:starlark_sources",
         "//tools:BUILD.bazel",
@@ -212,57 +199,18 @@ filegroup(
         "//tools/DesktopGraphHost:BUILD.bazel",
         "//tools/GraphBuild:BUILD.bazel",
         "//tools/ProjectSync:BUILD.bazel",
-        "//tools/SourceTools:BUILD.bazel",
     ],
     visibility = ["//tests/suites:__pkg__"],
 )
 
-_RUNTIME_APP = [
-    "examples/source-runtime-app/App.csproj",
-    "examples/source-runtime-app/BUILD.bazel",
-    "examples/source-runtime-app/Program.cs",
-    "examples/source-runtime-app/README.md",
-    "examples/source-runtime-app/contract.json",
-    "examples/source-runtime-app/runtime_product.bzl",
-    "examples/source-runtime-app/source-x64.json",
-    "examples/source-runtime-app/source.json",
-]
-
-filegroup(
-    name = "runtime_preparation_fixtures",
-    testonly = True,
-    srcs = _RUNTIME_APP + ["//msbuild/source_runtime:mappings.json"],
-    visibility = ["//tests/suites:__pkg__"],
-)
-
-filegroup(
-    name = "runtime_setup_sources",
-    testonly = True,
-    srcs = glob(
-        ["scripts/source_runtime/*.cs"],
-        allow_empty = True,
-    ),
-    visibility = ["//tests/host_tooling:__pkg__"],
-)
-
-# The public rules archive omits these dev-only test inputs.
 exports_files(
-    glob(
-        [
-            "scripts/source_runtime/*.sh",
-        ],
-        allow_empty = True,
-    ) + [
+    [
+        ".bazelversion",
         "examples/graph-editor/server.sh",
         "global.json",
-        ".bazelversion",
-        "scripts/build-apple-container-image.sh",
         "scripts/managed.sh",
-        "scripts/run-apple-container.sh",
-        "scripts/setup-source-runtime.sh",
-        "scripts/setup-runtime-demo.sh",
         "scripts/starlark-tools.json",
         "scripts/toolchains.json",
-    ] + _RUNTIME_APP,
+    ],
     visibility = ["//tests/suites:__pkg__"],
 )

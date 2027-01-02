@@ -1,7 +1,6 @@
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@yq.bzl//yq:yq.bzl", "yq_test")
-load("//msbuild/source_native:worker.bzl", "DEBIAN_ARCHES", "DEBIAN_GLIBC")
 load("//tests/suites:test_support.bzl", "managed_tool", "test_adapter")
 load("//tests/tooling:bazel_tests.bzl", "tooling_tests")
 load(":contributor_tests.bzl", "contributor_tests")
@@ -14,7 +13,6 @@ TOOLS = [
     "ArtifactTools",
     "GraphBuild",
     "ProjectSync",
-    "SourceTools",
 ]
 
 [test_adapter(name = tool) for tool in TOOLS]
@@ -45,17 +43,13 @@ test_suite(
 test_suite(
     name = "fast_unit_tests",
     tests = [
-        ":managed_AppleContainer",
         ":managed_Coverage",
         ":managed_GraphOutputs",
         ":managed_LauncherStaging",
-        ":managed_NativePlanTests",
         ":managed_Observations",
         ":managed_PackageExtraction",
         ":managed_RuntimeLayouts",
-        ":managed_SourceSdkArchiveTests",
         ":managed_ToolChecks",
-        ":managed_WorkerLayers",
         ":managed_WorkspaceInspection",
         ":toolchain_checks",
     ],
@@ -164,15 +158,6 @@ test_suite(
     ]
 ]
 
-# Compare both resolved libc6 packages, including transitive dependencies.
-yq_test(
-    name = "worker_glibc_test",
-    file1 = "@debian_trixie//:lock.json",
-    file2 = None,
-    filter1 = '[.packages[] | select(.name == "libc6") | .architecture + "=" + (.version | split("-") | .[0])] | sort',
-    filter2 = json.encode(sorted([arch + "=" + DEBIAN_GLIBC for arch in DEBIAN_ARCHES.values()])),
-)
-
 test_suite(
     name = "repo_checks",
     tests = [
@@ -184,12 +169,10 @@ test_suite(
         ":rbe_helper_package",
         ":release_bundle_test",
         ":shell_syntax",
-        ":source_sdk_host",
         ":starlark_lint",
         ":toolchain_checks",
         ":unit_bazelisk_test",
         ":unit_tests",
-        ":worker_glibc_test",
         "//infra/azure/rbe/helper:helper_test",
     ],
 )
@@ -268,22 +251,6 @@ test_suite(
         ":graph_source_groups",
         ":integration_smoke",
         "//tests/integration:graph_acceptance",
-    ],
-)
-
-sh_test(
-    name = "source_sdk_host",
-    size = "small",
-    srcs = ["source_sdk_host.sh"],
-    args = ["$(rootpath @test_dotnet//:dotnet)"],
-    data = [
-        "//msbuild:sdk-doctor.sh",
-        "//msbuild/source_native:debian-trixie.sha256",
-        "//msbuild/source_native/containers:worker-manifest.json",
-        "//msbuild/source_sdk:build-native.sh",
-        "//msbuild/source_sdk:preflight.sh",
-        "@test_dotnet//:dotnet",
-        "@test_dotnet//:files",
     ],
 )
 

@@ -1,0 +1,9 @@
+filegroup(
+    name = "fsharp",
+    testonly = True,
+    srcs = ["BUILD.bazel.in"] + glob([
+        "App/*.fs*",
+        "Library/*.fs*",
+    ]),
+    visibility = ["//tests/integration:__pkg__"],
+)

@@ -13,14 +13,6 @@ exports_files(
     ],
 )
 
-exports_files(
-    ["StarlarkLiteral.cs"],
-    visibility = [
-        "//tests/graph_build:__pkg__",
-        "//tests/runtime:__pkg__",
-    ],
-)
-
 filegroup(
     name = "sources",
     srcs = glob(["*.cs"]) + [

@@ -11,7 +11,6 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Compile Include="*.cs" />
-    <Compile Include="../upstream/Qualification/Products.cs" />
     <Compile Include="../../support/*.cs" />
   </ItemGroup>
 </Project>

@@ -14,8 +14,6 @@
     <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.4" />
     <Compile Include="../support/ProcessCapture.cs" />
     <Compile Include="../../tools/Staging.cs;../../tools/Runfiles.cs;../../tools/PackageContents.cs" />
-    <Compile Include="../../tools/SourceTools/NativePlan.cs;../../tools/SourceTools/SystemNativePlan.cs;../../tools/SourceTools/CoreClrPlan.cs" />
-    <Compile Include="../../tools/SourceTools/RuntimeMappings.cs;../../tools/SourceTools/RuntimeProjection.cs;../../tools/SourceTools/Staging.cs" />
     <Compile Include="../../tools/GraphBuild/*.cs;../../tools/ProjectSync/*.cs"
              Exclude="../../tools/GraphBuild/Program.cs;../../tools/ProjectSync/Program.cs" />
     <Reference Include="NuGet.Versioning" HintPath="$(MSBuildBinPath)/NuGet.Versioning.dll" />

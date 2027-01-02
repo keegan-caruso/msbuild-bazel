@@ -3,16 +3,11 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 _CASES = {
-    "AppleContainer": [],
     "LauncherStaging": [],
     "Artifacts": ["ArtifactTools"],
     "GraphOutputs": ["ArtifactTools"],
     "RuntimeLayouts": ["ArtifactTools"],
-    "RuntimeRecipes": ["ProjectSync", "SourceTools"],
     "PackageExtraction": ["ArtifactTools"],
-    "SourceSdkArchiveTests": ["ArtifactTools", "SourceTools"],
-    "WorkerLayers": ["SourceTools"],
-    "NativePlanTests": ["SourceTools"],
     "Coverage": ["ArtifactTools"],
     "CodeStyle": [],
     "NuGetUpdate": ["ProjectSync", "GraphBuild"],
@@ -77,27 +72,13 @@ _GRAPH_CASES = {
 _RAW_GRAPH = ["//tests/graph_build:upstream/RuntimeRawGraph.cs.txt", "//tests/graph_build:upstream/RuntimeRawGraph.csproj.txt"]
 
 _DATA = {
-    "SourceSdkArchiveTests": select({
-        "@platforms//os:windows": [],
-        "//conditions:default": ["@zstd//:zstd_cli"],
-    }),
     "GraphEntryProperties": _RAW_GRAPH,
     "GraphMeasurements": _RAW_GRAPH,
     "GraphManagedInputs": _RAW_GRAPH + ["//tests/runtime:Inventory.csproj.txt", "//tests/runtime:RawTimingLog.cs.txt"],
     "GraphReviewedDependencies": ["//tests/graph_build:ShortDirectory.cs.txt", "//tools:ShortDirectory.cs"],
-    "AppleContainer": ["//:.bazelversion", "//:scripts/build-apple-container-image.sh", "//:scripts/run-apple-container.sh"],
     "LauncherStaging": ["//msbuild/private:defaults.bzl"],
     "CodeStyle": ["//:.editorconfig", "//tools:Directory.Build.props"],
     "DesktopInputs": ["//tools/DesktopGraphHost:Program.cs"],
-    "RuntimeRecipes": [
-        "//msbuild/source_runtime:packs/Packs.csproj",
-        "//msbuild/source_runtime:packs/Program.cs",
-        "//msbuild/source_runtime:mappings.json",
-        "//msbuild/source_runtime:10.0.16/linux-arm64/mappings.json",
-        "//msbuild/source_runtime:10.0.16/linux-arm64/outputs.json",
-        "//msbuild/source_runtime:11.0.1/linux-arm64/mappings.json",
-        "//msbuild/source_runtime:11.0.1/linux-arm64/outputs.json",
-    ],
     "ToolChecks": ["//:scripts/managed.sh", "check_toolchain.sh"],
 }
 
@@ -106,11 +87,6 @@ def _managed_test(case, tools):
     args = ["$(rootpath @test_dotnet//:dotnet)", "$(rootpath :ManagedTests)/ManagedTests.dll", case]
     for tool in tools:
         args.append("RULES_MSBUILD_%s=$(rootpath :%s)/%s.dll" % (tool.upper(), tool, tool))
-    if case == "SourceSdkArchiveTests":
-        args = args + select({
-            "@platforms//os:windows": [],
-            "//conditions:default": ["RULES_MSBUILD_ZSTD=$(rootpath @zstd//:zstd_cli)"],
-        })
     sh_test(
         name = target,
         srcs = ["run_managed.sh"],

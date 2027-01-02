@@ -9,14 +9,14 @@ internal sealed partial class Scenario
         string endpoint = Env("RULES_MSBUILD_REMOTE_EXECUTOR");
         Check(endpoint.Length > 0, "Set RULES_MSBUILD_REMOTE_EXECUTOR to a managed graph worker");
         string testEndpoint = Env("RULES_MSBUILD_REMOTE_TEST_EXECUTOR");
-        string workerLock = Read(Path.Combine(Rules, "msbuild/source_native/debian-trixie.sha256")).Trim();
+        string workerLock = Read(Path.Combine(Rules, "containers/debian-trixie.sha256")).Trim();
         string evidence = Env("TEST_UNDECLARED_OUTPUTS_DIR");
         string Log(string name) => Path.Combine(Temp, name + ".execution.json");
         string Remote(string name, string verb, string[] args, params string[] required)
         {
             string log = Log(name);
             string tier = verb == "test" ? "managed_test" : "managed_graph";
-            string platform = "@rules_msbuild//msbuild/source_native:" + tier + "_platform";
+            string platform = "@rules_msbuild//containers:" + tier + "_platform";
             string[] target = verb == "test" ? ["--platforms=" + platform, "--nocache_test_results", "--test_output=errors"] : [];
             string result = Bazel([verb, "--remote_executor=" + (verb == "test" ? testEndpoint : endpoint),
                 "--spawn_strategy=remote", "--noremote_local_fallback", "--extra_execution_platforms=" + platform, .. target,

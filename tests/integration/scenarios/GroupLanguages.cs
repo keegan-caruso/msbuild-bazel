@@ -29,7 +29,7 @@ internal sealed partial class Scenario
         Replace("Basic/Answer.vb", "Return 42", "Return 43");
         Contains(Bazel("run", "//:consumer", "--jobs=2"), "VB:43");
 
-        Copy(Path.Combine(runfiles, "tests/source_sdk/fsharp"), Consumer);
+        Copy(Path.Combine(runfiles, "tests/fixtures/fsharp"), Consumer);
         Write(BuildFile, macros + Read("BUILD.bazel.in").Replace("@dotnet//:layout", "@dotnet//:files") + """
 
             msbuild_library(name = "library", project = "Library/Library.fsproj", framework = "net11.0",

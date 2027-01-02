@@ -253,8 +253,8 @@ cat >>BUILD.bazel <<'EOF'
 EOF
 sed -e '1d' -e '/^msbuild_sync(/,$d' -e 's|@dotnet//:layout|@dotnet//:files|' -e '/^msbuild_package_lock(/a\
     visibility = ["//:__subpackages__"],
-' "$root/tests/source_sdk/fsharp/BUILD.bazel.in" >>BUILD.bazel
-cp -R "$root/tests/source_sdk/fsharp/Library" FSharp
+' "$root/tests/fixtures/fsharp/BUILD.bazel.in" >>BUILD.bazel
+cp -R "$root/tests/fixtures/fsharp/Library" FSharp
 mkdir Basic
 sed 's|net10.0</TargetFramework>|net11.0</TargetFramework><AssemblyName>BasicLibrary</AssemblyName>|' \
     "$root/tests/integration/fixtures/visual_basic/Library/Library.vbproj" >Basic/Library.vbproj

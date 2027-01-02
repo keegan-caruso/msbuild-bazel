@@ -44,7 +44,7 @@ def _manifests(env, targets, protocols, root):
         env.expect.that_bool(license.startswith("../") or license.startswith("_main/")).equals(False)
         env.expect.that_collection(paths(target[DefaultInfo].files)).contains_exactly(files)
         runfiles = runfile_paths(target)
-        env.expect.that_collection(runfiles).not_contains("tests/analysis/fake_controller.tools/SourceTools.dll")
+        env.expect.that_collection([path.split("/")[-1] for path in runfiles]).not_contains("SourceTools.dll")
         env.expect.that_collection([path for path in runfiles if ".graph/" in path]).contains_exactly(files)
         actions = action_names(target)
         env.expect.that_collection(actions).not_contains("MSBuildGraphRuntime")

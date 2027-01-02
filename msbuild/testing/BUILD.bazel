@@ -12,5 +12,5 @@ filegroup(
         "BUILD.bazel",
         "defs.bzl",
     ],
-    visibility = ["//tests/integration:__pkg__"],
+    visibility = ["//visibility:public"],
 )
