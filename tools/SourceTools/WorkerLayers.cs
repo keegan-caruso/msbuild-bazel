@@ -12,7 +12,7 @@ internal static partial class WorkerLayers
     {
         foreach (var name in new[] { "trim-worker-layer", "glibc-overlay" })
         {
-            var command = CliHost.CreateCommand(name, "Transform Debian worker package archives without extracting links.");
+            var command = Program.CreateCommand(name, "Transform Debian worker package archives without extracting links.");
             var source = new Argument<string>("source");
             var output = new Argument<string>("output");
             command.Add(source);
