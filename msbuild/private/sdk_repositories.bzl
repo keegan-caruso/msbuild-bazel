@@ -2,6 +2,8 @@
 
 load(":paths.bzl", "quote")
 
+visibility(["//msbuild", "//msbuild/testing"])
+
 SDK_PLATFORMS = {
     os + "-" + cpu: [Label("@platforms//os:" + system), Label("@platforms//cpu:" + arch)]
     for os, system in [("linux", "linux"), ("osx", "osx"), ("win", "windows")]
@@ -87,7 +89,7 @@ sdk_archive = repository_rule(
         "version": attr.string(mandatory = True),
         "runtime_version": attr.string(mandatory = True),
         "_declarations": attr.label(default = Label("//msbuild:defs.bzl")),
-        "_layout_files": attr.label(default = Label("//msbuild/private:sdk_layout_files.bzl")),
+        "_layout_files": attr.label(default = Label("//msbuild:extension_api.bzl")),
         "platform": attr.string(mandatory = True),
     },
 )
@@ -108,7 +110,7 @@ def sdk_doctor_script(ctx, version, runtime, platforms, selection):
         Shell functions and variables for the repository's doctor command.
     """
     return "\n".join([
-        ctx.read(Label(":sdk-doctor.sh")),
+        ctx.read(Label("//msbuild:sdk-doctor.sh")),
         "doctor=true",
         "sdk=" + quote(version),
         "runtime=" + quote(runtime),

@@ -1,10 +1,31 @@
 """Developer SDK selection and standalone runtime pack composition."""
 
-load("//msbuild/private:global_json.bzl", "global_json_sdk")
-load("//msbuild/private:sdk_metadata.bzl", "standalone_source")
-load("//msbuild/private:sdk_repositories.bzl", "reserve_repository")
+load("@rules_msbuild//msbuild:extension_api.bzl", "global_json_sdk", "reserve_repository")
 load("//msbuild/source_sdk:repositories.bzl", "source_doctor", "source_repositories")
 load(":repositories.bzl", "standalone_repositories")
+
+def standalone_source(tag, runtime_only):
+    """Validate a source tag before declaring its repositories.
+
+    Args:
+        tag: A pinned SDK or runtime declaration.
+        runtime_only: Whether this selects only a runtime.
+
+    Returns:
+        True for a standalone runtime and False for the VMR.
+    """
+    valid_platform = tag.platforms in [["linux-arm64"], ["linux-x64"]]
+    if runtime_only and (tag.kind in ["coreclr", "aspnetcore-standalone"] or (not tag.kind and tag.version == "10.0.16")):
+        if tag.version not in ["10.0.16", "11.0.1"] or not valid_platform:
+            fail("dotnet.runtime(source = True) supports only 10.0.16 and 11.0.1 for standalone linux-arm64 or linux-x64")
+        if tag.kind == "aspnetcore-standalone" and tag.version != "11.0.1":
+            fail("Standalone ASP.NET Core requires 11.0.1")
+        return True
+    version = "11.0.1" if runtime_only else "11.0.101"
+    kind = "runtime(source = True)" if runtime_only else "sdk for source builds"
+    if tag.version != version or not valid_platform:
+        fail('dotnet.%s supports only version %s with platforms = ["linux-arm64"] or ["linux-x64"]' % (kind, version))
+    return False
 
 def developer_sdk(ctx, sdk, platforms, names):
     """Compose a pinned SDK with the bundled or standalone runtime.

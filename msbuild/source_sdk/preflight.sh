@@ -11,7 +11,7 @@ toolchain_sha256=""
 # BAZEL_SDK_SELECTION
 
 if [[ $doctor == false ]]; then
-    . "$(dirname -- "${BASH_SOURCE[0]}")/../private/sdk-doctor.sh"
+    . "$(dirname -- "${BASH_SOURCE[0]}")/../sdk-doctor.sh"
 fi
 if [[ $(uname -s) != Linux ]]; then
     fail "Use the Debian 13 x64 or ARM64 source-build image."

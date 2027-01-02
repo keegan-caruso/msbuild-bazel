@@ -1,7 +1,6 @@
 """ProjectSync for the pinned Linux runtime, without publishing into the source tree."""
 
-load("//msbuild/private:defaults.bzl", "DOTNET_ISOLATED_ENV", "graph_resources")
-load("//msbuild/private:providers.bzl", "MSBuildPackageLockInfo")
+load("@rules_msbuild//msbuild:extension_api.bzl", "DOTNET_ISOLATED_ENV", "MSBuildPackageLockInfo", "graph_resources")
 
 _SDK = Label("//msbuild:toolchain_type")
 _ROOT = ["Directory.Build.props", "Directory.Build.targets", "global.json"]

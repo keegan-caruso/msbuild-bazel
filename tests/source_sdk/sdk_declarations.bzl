@@ -1,16 +1,7 @@
 """Targets for the source SDK archive qualification workspace."""
 
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_test", "msbuild_sdk")
-
-# Copied into the qualification workspace, matching its existing runtime binding.
-# buildifier: disable=bzl-visibility
-load("@rules_msbuild//msbuild/private:sdk_bootstrap.bzl", "sdk_runtime")
-
-# buildifier: disable=bzl-visibility
-load("@rules_msbuild//msbuild/private:sdk_layout_files.bzl", "sdk_file_layout")
-
-# buildifier: disable=bzl-visibility
-load("@rules_msbuild//msbuild/private:sdk_repositories.bzl", "SDK_PLATFORMS")
+load("@rules_msbuild//msbuild:extension_api.bzl", "SDK_PLATFORMS", "sdk_file_layout", "sdk_runtime")
 load("@rules_msbuild//msbuild/source_sdk:source_action.bzl", "sdk_layout", "sdk_zstd")
 load(":runtime_strip.bzl", "stripped_runtime")
 

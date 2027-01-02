@@ -1,6 +1,6 @@
 """Native runtime and SDK builds on the pinned Linux worker."""
 
-load("@rules_msbuild//msbuild/private:shell_launcher.bzl", "SHELL_TOOLCHAIN")
+load("@rules_msbuild//msbuild:extension_api.bzl", "SHELL_TOOLCHAIN")
 load("@rules_msbuild//msbuild/source_native:worker.bzl", "worker_constraints")
 
 def worker_attrs():
