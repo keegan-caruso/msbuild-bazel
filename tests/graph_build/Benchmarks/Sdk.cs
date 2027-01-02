@@ -24,10 +24,10 @@ internal sealed partial class Qualification
         Require(!lean || (core && sha == mac), "Lean layout requires the pinned macOS Core SDK");
         Require(!core || managed, "Core SDK requires a split managed layout");
         string module = Combine(root, "MODULE.bazel");
-        File.WriteAllText(module, File.ReadAllText(module).Split("dotnet = use_extension")[0] + $"""
+        File.WriteAllText(module, WorkspaceFixtures.Module("graph_publication", Literal(Rules.Replace('\\', '/'))) + $"""
             bazel_dep(name="platforms",version="1.1.0")
             dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
-            dotnet.sdk(name="controller",version="{ReleaseSdkVersion}",platforms=["{rid}"])
+            dotnet.sdk(name="controller",version="{ReleaseSdkVersion}",platforms=["{rid}"],register=False)
             use_repo(dotnet,"controller")
             register_toolchains("//:built_registered","//:built_native_runtime_registered","//:built_runtime_registered")
 
