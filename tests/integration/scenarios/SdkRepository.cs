@@ -130,6 +130,9 @@ internal sealed partial class Scenario
         CheckCase();
         CheckCase("version=\"10.0.400\",global_json=\"//:global.json\"", error: "Specify exactly one");
         CheckCase("register=True", error: "Specify exactly one");
+        foreach (var option in new[] { "source", "components", "split_fsharp" })
+            CheckCase($"version=\"11.0.101\",{option}=True", error: option);
+        CheckCase("version=\"11.0.101\",runtime=\"standalone\"", error: "runtime");
         CheckCase("version=\"11.0.101\",releases_json=\"//:missing.json\"", error: "cannot be combined");
         // The first declaration cannot resolve. A later conflict must still fail before any reads.
         Write(ModuleFile, SdkExtensionModule + """
@@ -179,6 +182,8 @@ internal sealed partial class Scenario
         QueryCase("dotnet.runtime(name=\"runtime\",version=\"10.0.0\",platforms=[\"unknown\"])",
             error: "Unsupported runtime platform");
         QueryCase("dotnet.runtime(name=\"runtime\",version=\"10.0.0\",kind=\"unknown\")", error: "kind");
+        QueryCase("dotnet.runtime(name=\"runtime\",version=\"11.0.1\",source=True)", error: "source");
+        QueryCase("dotnet.runtime(name=\"runtime\",version=\"11.0.1\",kind=\"aspnetcore-standalone\")", error: "kind");
         QueryCase("dotnet.runtime(name=\"runtime\",version=\"42.0.7\",kind=\"aspnetcore\",metadata_urls=[METADATA])",
             error: "Release metadata must identify exactly one aspnetcore");
     }
