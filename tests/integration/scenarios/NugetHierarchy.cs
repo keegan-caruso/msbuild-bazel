@@ -104,7 +104,7 @@ internal sealed partial class Scenario
 
     private void CachedPackages(string row, int restores)
     {
-        var actions = PackageActions("cached", row, restores);
+        var actions = PackageActions("cached", row, restores, "--output_groups=+workspace,+diagnostics");
         actions.Expect(("MSBuildSdkDigest", 0), ("MSBuildGraph", 1));
         foreach (var a in actions.Rows.Where(a => (string?)a["mnemonic"] is "MSBuildGraph" or "MSBuildGraphRestore"))
             Check(!a["inputs"]!.AsArray().Any(i => i!["path"]!.ToString().EndsWith(".sdk.sha256", StringComparison.Ordinal)), row);
