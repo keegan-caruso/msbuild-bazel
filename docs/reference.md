@@ -27,7 +27,7 @@ Declares an execution host independent of the compiler SDK (`runtime_host = "@<n
 | --- | --- | --- |
 | `name`, `version` | *(required)* | Repository name and runtime version |
 | `kind` | `""` | `"coreclr"` or `"aspnetcore"` |
-| `platforms` | `["auto"]` | Target RIDs |
+| `platforms` | `["auto"]` | Same platform choices as `dotnet.sdk` |
 | `metadata_urls` | `[]` | Optional mirrors for downloaded runtimes |
 
 ### `nuget.lock`
@@ -211,6 +211,7 @@ generated_constraints = json.encode(sdk_constraint_names("linux-arm64"))
 | --- | --- |
 | Declare SDK repositories | `SDK_PLATFORMS[rid]` gives constraint labels. `sdk_constraint_names(rid)` returns canonical strings for generated BUILD files. Use `reserve_repository(names, name)` to reject duplicate names, `global_json_sdk(text)` to read SDK settings and `sdk_archive` with `urls`, `integrity`, `version`, `runtime_version` and `platform` for a verified download. |
 | Generate SDK host checks | `sdk_doctor_script(ctx, version, runtime, platforms, selection)` supplies Bash functions and settings. `quote` escapes one shell argument and `SH_BINARY_LOAD` loads the shell rule in generated BUILD files. |
+| Register an SDK hub | `sdk_toolchain_hub(name, sdks, direct)` takes a map from SDK name to platform identifiers. List repositories providing native runtime toolchains in `direct`. Other entries use per-platform repositories. |
 | Describe an SDK layout | `sdk_layout_info(dotnet, files)` classifies files beside the muxer. `sdk_file_layout` performs this for a filegroup. `sdk_declared_layout` takes explicit subsets and `sdk_apphost` declares the matching template. `MSBuildSdkLayoutInfo` carries `dotnet`, the `pack_compiler`, `aspnet_ref`, `runtime` and `host_runtime` depsets, and a `runtime_roots` map for individually declared roots. |
 | Register runtimes | `sdk_runtime` binds a layout to its muxer. Register `sdk_runtime_toolchain` for a target platform or `sdk_native_runtime_toolchain` for a matching execution and target platform under `RUNTIME_TOOLCHAIN`. |
 | Run a managed helper | `bootstrap_project` builds a declared tool project with the selected SDK. `managed_action` uses a host with `dotnet` and `runner` files plus `runtime` and `runner_support` depsets. Use `DOTNET_ISOLATED_ENV` for SDK defaults, `graph_resources` for local scheduling and `SHELL_TOOLCHAIN` for shell actions. |
