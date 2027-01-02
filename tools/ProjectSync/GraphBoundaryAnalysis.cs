@@ -255,14 +255,11 @@ internal static class GraphBoundaryAnalysis
         var globOutputDirectories = !hasAnyCompileGlobs ? [] : graph.ProjectNodes
             .SelectMany(node => metadata[node].OutputDirectories.Concat(metadata[node].TemporaryDirectories))
             .ToArray();
-        var reservedForGlobs = shared.Concat(evaluated.Definitions.Keys).Concat(restore?.Inputs ?? []).Concat(restore?.Outputs ?? []).ToArray();
-        var allOutputFiles = evaluated.Outputs.Values.SelectMany(paths => paths).ToArray();
+        var reservedForGlobs = shared.Concat(evaluated.Definitions.Keys).Concat(restore?.Inputs ?? []).Concat(restore?.Outputs ?? [])
+            .Concat(evaluated.Outputs.Values.SelectMany(paths => paths)).Concat((options.View?.Labels ?? []).Keys).ToArray();
         var compileGlobs = graph.ProjectNodes.ToDictionary(node => node, node => CompileGlobs.Qualify(
-            options.OutputRoot, evaluated.Root, node.ProjectInstance,
-            metadata[node].Binding,
-            evaluated.FixedInputs[evaluated.Key(node)],
-            reservedForGlobs,
-            allOutputFiles, globOutputDirectories, (options.View?.Labels ?? []).Keys, options.DeclaredSources));
+            options.SourceInventory, evaluated.Root, node.ProjectInstance, metadata[node].Binding,
+            evaluated.FixedInputs[evaluated.Key(node)], reservedForGlobs, globOutputDirectories));
         var dynamicPatterns = compileGlobs.Values.SelectMany(patterns => patterns).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         return (compileGlobs, dynamicPatterns);
     }

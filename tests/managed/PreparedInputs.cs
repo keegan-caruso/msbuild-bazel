@@ -60,13 +60,29 @@ public sealed class PreparedInputs : ContractFixture
             File.WriteAllText(mappings, "{\"projectDefaults\":" + defaults + "}");
             Sync(flags: ["--mappings", mappings]);
             var expected = TakeOutputs();
-            Write("Undeclared.cs", "#error Not a sync input");
+            Write(Sources + "/Undeclared.cs", "#error Not a sync input");
+            Write(Sources + "/BUILD.bazel", Package);
             Prepare(sources, output, mappings).Check();
             Assert.Equal(expected, Directory.GetFileSystemEntries(output).ToDictionary(path => Path.GetFileName(path), File.ReadAllBytes));
             Assert.All(Outputs, name => Assert.False(Path.Exists(PathOf(name))));
             Assert.Equal(original, Snapshot(sources));
-            File.Delete(PathOf("Undeclared.cs"));
+            Delete(Sources + "/Undeclared.cs");
+            Delete(Sources + "/BUILD.bazel");
         }
+    }
+
+    [Fact]
+    public void PreparedRecursiveGlobsRespectDeclaredPackageBoundaries()
+    {
+        using var scratch = new TemporaryFolder();
+        string mappings = scratch.At("mappings.json");
+        File.WriteAllText(mappings, """{"projectDefaults":{"compileGlobs":["src/**/*.cs"]}}""");
+        const string marker = "src/nested/BUILD";
+        Write(marker, Package);
+        Write("src/Code.cs", "public class Code {}");
+        string[] inputs = [App, "Program.cs", "src/Code.cs"];
+        Prepare(inputs, scratch.At("prepared"), mappings).Check();
+        Prepare([.. inputs, marker], scratch.At("invalid"), mappings).Reject("Compile glob crosses a Bazel package");
     }
 
     [Theory]

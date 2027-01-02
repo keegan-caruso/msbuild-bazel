@@ -8,33 +8,39 @@ internal readonly record struct CompiledGraphSourcePattern(string Pattern, strin
 
     internal bool Matches(string path)
     {
+        var name = FileNameInScope(path);
+        return !name.StartsWith('.') && name.EndsWith(".cs", StringComparison.Ordinal);
+    }
+
+    // Inventory validation also needs hidden files and package markers.
+    internal ReadOnlySpan<char> FileNameInScope(string path)
+    {
         if (!path.StartsWith(Prefix, StringComparison.Ordinal))
         {
-            return false;
+            return [];
         }
         var name = path.AsSpan(Prefix.Length);
         var lastSlash = name.LastIndexOf('/');
+        if (lastSlash < 0)
+        {
+            return name;
+        }
         if (!Recursive)
         {
-            return lastSlash < 0 && !name.StartsWith('.') && name.EndsWith(".cs", StringComparison.Ordinal);
+            return [];
         }
-        var file = lastSlash < 0 ? name : name[(lastSlash + 1)..];
-        if (file.StartsWith('.') || !file.EndsWith(".cs", StringComparison.Ordinal))
-        {
-            return false;
-        }
-        var dirs = lastSlash < 0 ? ReadOnlySpan<char>.Empty : name[..lastSlash];
+        var dirs = name[..lastSlash];
         while (!dirs.IsEmpty)
         {
             var slash = dirs.IndexOf('/');
             var segment = slash < 0 ? dirs : dirs[..slash];
             if (GraphSourcePattern.ExcludedDirectory(segment))
             {
-                return false;
+                return [];
             }
             dirs = slash < 0 ? ReadOnlySpan<char>.Empty : dirs[(slash + 1)..];
         }
-        return true;
+        return name[(lastSlash + 1)..];
     }
 
     internal string[] Members(string root, bool checkPackages = false)
