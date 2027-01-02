@@ -23,7 +23,10 @@ internal sealed record SyncOptions(
     bool ClassifyReferences = false,
     bool ContractOnly = false)
 {
-    internal ISourceInventory SourceInventory { get; } = DeclaredSources is { } sources
+    internal ISourceInventory SourceInventory
+    {
+        get;
+    } = DeclaredSources is { } sources
         ? new DeclaredSourceInventory(sources)
         : new WorkspaceSourceInventory(OutputRoot);
 
