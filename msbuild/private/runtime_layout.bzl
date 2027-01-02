@@ -8,6 +8,8 @@ load(":paths.bzl", "require_safe_relative_path")
 load(":product.bzl", "MSBuildProductInfo")
 load(":providers.bzl", "MSBuildLayoutInfo")
 
+visibility(["//msbuild"])
+
 def _safe(value):
     return require_safe_relative_path(value, "Runtime layout requires a safe relative path")
 

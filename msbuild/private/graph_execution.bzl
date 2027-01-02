@@ -5,6 +5,8 @@ load(":defaults.bzl", "DETERMINISTIC_BUILD_ENV", "DOTNET_ISOLATED_ENV", "GraphOp
 load(":paths.bzl", "TOOLCHAIN")
 load(":sdk_identity.bzl", "RunnerSdkInfo")
 
+visibility(["//msbuild", "//msbuild/testing"])
+
 # Keep environment overrides out of runner state, SDK selection, Restore
 # sources, user profiles and deterministic output settings on every OS.
 _RESERVED = {key.upper(): True for key in list(DOTNET_ISOLATED_ENV) + list(DETERMINISTIC_BUILD_ENV) + [

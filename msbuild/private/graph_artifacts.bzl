@@ -2,6 +2,8 @@
 
 load("//msbuild/private:artifact_tools.bzl", "artifact_action")
 
+visibility(["//msbuild", "//msbuild/testing"])
+
 def _safe(path):
     if not path or "\\" in path or any([part in ["", ".", ".."] for part in path.split("/")]):
         fail("Expected a workspace-relative graph product: " + path)

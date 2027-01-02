@@ -9,6 +9,8 @@ load(":providers.bzl", "MSBuildRuntimeInfo")
 load(":sdk_components.bzl", "sdk_components_attr", "sdk_components_for_target")
 load(":sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_prefix")
 
+visibility(["//msbuild", "//msbuild/testing"])
+
 _RUNNER_PAYLOAD = [
     "ArtifactTools.dll",
     "ArtifactTools.deps.json",

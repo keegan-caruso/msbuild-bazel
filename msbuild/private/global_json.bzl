@@ -1,5 +1,7 @@
 """Deterministic SDK selection from an explicitly declared global.json."""
 
+visibility(["//msbuild", "//msbuild/testing"])
+
 def _json_comments(text):
     # Keep strings intact, including URLs and escaped quotes. Preserve separators
     # when removing comments so adjacent tokens cannot accidentally be joined.

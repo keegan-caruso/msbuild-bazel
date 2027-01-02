@@ -3,6 +3,8 @@
 load(":paths.bzl", "safe_relative_path")
 load(":providers.bzl", "MSBuildPackageInfo", "MSBuildRuntimeInfo")
 
+visibility("private")
+
 TEST_OPTIONS_ATTRS = {
     "adapter_host": attr.label(providers = [MSBuildRuntimeInfo], doc = "Explicit dotnet host for the managed test adapter. Required for corerun MTP."),
     "test_coverage_collector": attr.label_keyed_string_dict(providers = [MSBuildPackageInfo], doc = "Single locked package mapped to the VSTest coverage data-collector directory; searched in place without copying framework dependencies."),

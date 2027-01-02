@@ -1,5 +1,7 @@
 """Precise source-declared SDK subsets for layout composition."""
 
+visibility(["//msbuild", "//msbuild/testing"])
+
 MSBuildSdkLayoutInfo = provider(
     "SDK layout subsets shared without enumerating the complete SDK.",
     fields = ["dotnet", "pack_compiler", "aspnet_ref", "runtime", "host_runtime", "runtime_roots"],

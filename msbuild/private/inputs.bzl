@@ -3,6 +3,8 @@
 load(":paths.bzl", "safe_relative_path")
 load(":providers.bzl", "MSBuildBindingInfo", "MSBuildLayoutInfo")
 
+visibility(["//msbuild"])
+
 def _tool(ctx):
     entry = ctx.attr.entry_point
     if not safe_relative_path(entry):

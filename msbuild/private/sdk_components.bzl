@@ -2,6 +2,8 @@
 
 load(":sdk_layout_files.bzl", "MSBuildSdkLayoutInfo", "sdk_prefix")
 
+visibility(["//msbuild", "//msbuild/testing"])
+
 def sdk_components(dotnet, files, version):
     """Return SDK component sets and conservative per-action unions.
 

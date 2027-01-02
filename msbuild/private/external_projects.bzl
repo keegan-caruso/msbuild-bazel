@@ -4,6 +4,8 @@ load("//msbuild/private:artifact_tools.bzl", "ARTIFACT_TOOLCHAINS", "artifact_ac
 load("//msbuild/private:sdk_identity.bzl", "same_sdk")
 load(":closure.bzl", "closure_node", "visit_closure")
 
+visibility(["//msbuild", "//msbuild/testing"])
+
 ProjectReferencesInfo = provider(
     "Synchronized project dependencies, without build actions or source files.",
     fields = {"project": "Project path", "edges": "Transitive depset of (path, direct references) pairs"},

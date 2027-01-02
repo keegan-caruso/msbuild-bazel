@@ -1,5 +1,7 @@
 """Shared providers. See docs/providers.md for the supported downstream fields."""
 
+visibility(["//msbuild", "//msbuild/testing", "//tests/analysis"])
+
 _PACKAGE_FIELDS = {
     "files": "Depset of extracted package trees in the closure.",
     "archives": "Depset of package archives in the closure.",

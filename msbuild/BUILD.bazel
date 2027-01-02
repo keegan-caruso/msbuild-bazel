@@ -39,9 +39,9 @@ filegroup(
     name = "integration_sources",
     srcs = glob([
         "*.bzl",
-        "sdk-doctor.sh",
     ]) + [
         "BUILD.bazel",
+        "sdk-doctor.sh",
         "//msbuild/private:integration_sources",
     ],
     visibility = ["//:__pkg__"],

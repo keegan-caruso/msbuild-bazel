@@ -1,22 +1,17 @@
-# Each .bzl file also declares its load visibility.
+# Source-file dependencies are separate from each .bzl file's load visibility.
 package(default_visibility = ["//visibility:private"])
 
 exports_files(
-    [
-        "sdk-update.sh",
-    ] + glob(
-        ["*.bzl"],
-        exclude = [
-            "defaults.bzl",
-            "graph_execution.bzl",
-            "sdk_components.bzl",
-            "sync_preparation.bzl",
-        ],
-    ),
+    ["sdk-update.sh"],
     visibility = ["//msbuild:__pkg__"],
 )
 
-# Used as an implicit input by public launcher rules.
+exports_files(
+    ["defaults.bzl"],
+    visibility = ["//tests/suites:__pkg__"],
+)
+
+# Public graph_test_rule callers receive this implicit file dependency.
 exports_files(
     ["project_launch.sh.tpl"],
     visibility = ["//visibility:public"],
@@ -30,17 +25,4 @@ filegroup(
         "*.sh.tpl",
     ]) + ["BUILD.bazel"],
     visibility = ["//msbuild:__pkg__"],
-)
-
-exports_files(
-    [
-        "defaults.bzl",
-        "graph_execution.bzl",
-        "sdk_components.bzl",
-        "sync_preparation.bzl",
-    ],
-    visibility = [
-        "//msbuild:__pkg__",
-        "//tests/suites:__pkg__",
-    ],
 )

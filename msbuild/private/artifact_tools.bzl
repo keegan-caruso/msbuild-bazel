@@ -3,6 +3,8 @@
 load(":defaults.bzl", "ACTION_ENV")
 load(":paths.bzl", "RUNTIME_TOOLCHAIN", "TOOLCHAIN", "runfile")
 
+visibility(["//msbuild"])
+
 ARTIFACT_TOOLCHAINS = [TOOLCHAIN]
 LAUNCH_TOOLCHAINS = ARTIFACT_TOOLCHAINS + [RUNTIME_TOOLCHAIN]
 

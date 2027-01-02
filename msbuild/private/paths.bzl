@@ -1,5 +1,7 @@
 """Logical paths, runfiles and request serialization."""
 
+visibility(["//msbuild"])
+
 TOOLCHAIN = Label("//msbuild:toolchain_type")
 RUNTIME_TOOLCHAIN = Label("//msbuild:runtime_toolchain_type")
 

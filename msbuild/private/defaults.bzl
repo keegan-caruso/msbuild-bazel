@@ -1,5 +1,7 @@
 """Defaults qualified by the selected execution platform, never the target OS."""
 
+visibility(["//msbuild", "//msbuild/testing"])
+
 _RESTRICTED_IPC_TOOLCHAIN = Label("//msbuild:restricted_ipc_toolchain_type")
 SINGLE_NODE_ENV = "RULES_MSBUILD_GRAPH_SINGLE_NODE"
 ACTION_ENV = {"LANG": "C.UTF-8", "TZ": "UTC"}
