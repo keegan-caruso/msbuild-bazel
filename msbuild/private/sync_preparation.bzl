@@ -411,6 +411,17 @@ def _launcher(ctx, mode, arguments, *, prepared = None, mappings = None, manifes
             setup.append(name + '="$RULES_MSBUILD_RESOLVED_RUNFILE"')
     if mode == "sync" and single_node(ctx):
         setup.append("export %s=1" % SINGLE_NODE_ENV)
+    if mode == "nuget-update":
+        setup.append("""
+cache_flag=--no-http-cache
+for arg in "$@"; do
+    case "${arg%%[=:]*}" in
+        --http-cache|--no-http-cache) cache_flag=; break ;;
+    esac
+done
+if [[ -n "$cache_flag" ]]; then
+    set -- "$@" "$cache_flag"
+fi""")
     argv = {
         "publish": 'publish "$prepared" "$workspace"',
         "nuget-update": 'nuget-update "$workspace" "$DOTNET_ROOT"',
