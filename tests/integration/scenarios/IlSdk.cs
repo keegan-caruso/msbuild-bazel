@@ -4,9 +4,7 @@ internal sealed partial class Scenario
     {
         const string code = "Library/Code.il";
         Copy("BUILD.bazel.in", "BUILD.bazel");
-        Replace(BuildFile, "\"msbuild_sync\", ", "");
-        Write(BuildFile, "load(\"@rules_msbuild//msbuild/testing:defs.bzl\", \"msbuild_sync\")\n" +
-            Read(BuildFile).Replace("msbuild_sync(", "msbuild_sync(qualification = \"restore\", "));
+        Replace(BuildFile, "msbuild_sync(", "msbuild_sync(qualification_mode = \"restore\", ");
         Bazel("run", "//:update_packages", "--", "--check");
         var original = Read(code);
         string[] products = ["App/bin/Release/net10.0/App.dll", "App/bin/Release/net10.0/App.pdb", "Library/bin/Release/net10.0/Library.dll"];
@@ -16,7 +14,7 @@ internal sealed partial class Scenario
 
         // Reference selection changes Sync only. Both modes must match the
         // same independently restored ordinary and graph MSBuild products.
-        Write(BuildFile, authored.Replace("qualification = \"restore\"", "qualification = \"auto\""));
+        Write(BuildFile, authored.Replace("qualification_mode = \"restore\"", "qualification_mode = \"full\""));
         var mappings = Json("mappings.json");
         mappings["projectDefaults"]!["referenceBoundary"] = true;
         Save("mappings.json", mappings);
@@ -60,7 +58,7 @@ internal sealed partial class Scenario
             Contains(Fails("run", "//:sync"), "runtime.linux-arm64.microsoft.netcore.ilasm");
             Write(Inventory, inventory);
             SdkEntry(AppProject, "Library/Library.ilproj");
-            if (resolve) Replace("BUILD.bazel", "qualification = \"auto\"", "qualification = \"restore\"");
+            if (resolve) Replace("BUILD.bazel", "qualification_mode = \"full\"", "qualification_mode = \"restore\"");
             Bazel("run", "//:sync");
             Bazel(["build", "//:graph", ..options]);
             Check((int)Json(GraphReport)["evaluatedProjects"]! == 1 && Json(Contract)["Projects"]!.AsObject().Single().Key == "Library/Library.ilproj",

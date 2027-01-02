@@ -9,8 +9,7 @@ internal sealed partial class Scenario
         bool mapped = variant == DiamondVariant.DirectReferences;
         bool recovery = variant is DiamondVariant.Recovery or DiamondVariant.Independent;
         var build = new BuildFileBuilder();
-        build.Load("graph", "graph_binary", "graph_layout", "graph_output", "project_group");
-        build.Add("""load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")""");
+        build.Load("graph", "graph_binary", "graph_layout", "graph_output", "project_group", "contract");
         if (package != null)
         {
             build.Load("nuget_package", "package_lock");
@@ -21,8 +20,8 @@ internal sealed partial class Scenario
         string apps = build.DiamondGroups(variant);
         string controlRestore = package == null ? "" : ", cache_restore = False";
         string settings = package != null ? """package_lock = ":lock", mappings = "mappings.json" """ :
-            mapped ? """qualification = "none", mappings = "mappings.json" """ : "qualification = \"none\"";
-        string scoped = package != null || mapped || variant == DiamondVariant.MixedOutputs ? settings : "qualification = \"membership\"";
+            mapped ? """qualification_mode = "none", mappings = "mappings.json" """ : "qualification_mode = \"none\"";
+        string scoped = package != null || mapped || variant == DiamondVariant.MixedOutputs ? settings : "qualification_mode = \"membership\"";
         build.Add($"""msbuild_contract(name = "scoped", group = ":app", {scoped})""");
         string split = inlineRestore ? "split_outputs = True, cache_restore = False" : "split_outputs = True";
         foreach (var group in new[] { "leaf", "left", "right", "app" })
@@ -105,7 +104,7 @@ internal sealed partial class Scenario
         Contains(Fails("build", "//:app_build", "--jobs=1"), "Split group contracts require distinct assembly names");
         Write(BuildFile, DiamondBuild());
 
-        Replace(BuildFile, "qualification = \"membership\"", "qualification = \"none\"");
+        Replace(BuildFile, "qualification_mode = \"membership\"", "qualification_mode = \"none\"");
         Replace("App/App.csproj", """<ProjectReference Include="../Right/Right.csproj" />""",
             """<ProjectReference Include="../Right/Right.csproj" Condition="'$(Configuration)' == 'Debug'" />""");
         Replace("App/Code.cs", "Left.Value() + Right.Value()", "Left.Value()");

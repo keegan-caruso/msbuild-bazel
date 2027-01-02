@@ -5,8 +5,8 @@ internal sealed partial class Scenario
     public void RestoreInputs()
     {
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_sync")
-            msbuild_sync(name="sync",projects=["P0/P0.csproj"],mappings="producer.json",qualification="auto")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
+            msbuild_sync(name="sync",projects=["P0/P0.csproj"],mappings="producer.json",qualification_mode="full")
             """ + "\n");
         Write("producer.json", """{"projectDefaults":{"preparedRestore":true}}""");
         void Producer(int value) => Write(WCode, $"public class P0 {{ public const int Value = {value}; }}\n");
@@ -16,12 +16,11 @@ internal sealed partial class Scenario
         Write("producer.generated.bzl", Read(GraphDefs).Replace(Contract, "producer.generated.json"));
         Delete(GraphDefs);
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_output")
-            load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_sync")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph_binary", "msbuild_graph_output", "msbuild_sync")
             load(":producer.generated.bzl", producer_graph="app_graph")
             producer_graph(name="producer")
             msbuild_graph_output(name="references",graph=":producer",path="P0/bin/Release/net10.0",directory=True)
-            msbuild_sync(name="sync",projects=["Use/Use.csproj"],mappings="consumer.json",qualification="auto",build_inputs={":references":"refs"})
+            msbuild_sync(name="sync",projects=["Use/Use.csproj"],mappings="consumer.json",qualification_mode="full",build_inputs={":references":"refs"})
             """ + "\n");
         const string use = "Use/Use.csproj";
         Write(use, """

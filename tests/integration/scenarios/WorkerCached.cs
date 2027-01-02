@@ -22,10 +22,9 @@ internal sealed partial class Scenario
             """ + "\n");
         Write(BuildFile, """
             load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
-            load("@rules_msbuild//msbuild/testing:defs.bzl", baseline_sync = "msbuild_sync")
             load(":producer.bzl", "source_tree")
             source_tree(name="extra", src="Extra.input")
-            baseline_sync(name="baseline", projects=["P2/P2.csproj"], mappings="mappings.json", inputs={":extra":"inputs"}, qualification="auto")
+            msbuild_sync(name="baseline", projects=["P2/P2.csproj"], mappings="mappings.json", inputs={":extra":"inputs"}, qualification_mode="full")
             msbuild_sync(name="sync", projects=["P2/P2.csproj"], mappings="mappings.json", inputs={":extra":"inputs"}, srcs=glob(["P*/**", "global.json", "Directory.Build.*", "NuGet.Config"]))
             """ + "\n");
         string Log(string step) => $"{Temp}/{step}.actions.json";
