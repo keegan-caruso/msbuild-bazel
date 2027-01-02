@@ -173,6 +173,7 @@ msbuild_graph_test(
 - **VSTest** requires one locked `test_runner`. For Init or Gazelle, add `<PackageReference Include="Microsoft.TestPlatform.CLI" Version="18.13.0" PrivateAssets="all" ExcludeAssets="all" />` to each VSTest project. Handwritten rules can map other package layouts explicitly.
 - **Runtime hosts** default to the target runtime toolchain. Set `runtime_host` to select a custom host. MTP with `corerun` also requires a dotnet `adapter_host`. VSTest requires a dotnet runtime. Windows PE launchers need a matching target SDK with an apphost template, supplied by the runtime toolchain or a full SDK `adapter_host`.
 - **Options:** `expected_exit_code` (0–255, `executable` only), `test_settings` / `test_settings_output`, `test_working_directory`, `test_output_dirs`, `test_filter_argument` (MTP), `allow_empty_tests`, `data_paths`, `env`, `runtime_host`, `native_runfiles`.
+- **Sharding** fails when discovery finds zero tests, including filtered runs. Empty individual shards are valid. With `allow_empty_tests = True`, shard 0 can run an unresolved VSTest filter for data rows exposed only at execution.
 - **Coverage:** `bazel coverage //:tests --combined_report=lcov` (`bazel-out/_coverage/_coverage_report.dat`).
 
 ### Layouts, outputs, packages, and tools
