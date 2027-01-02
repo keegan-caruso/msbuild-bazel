@@ -2,9 +2,10 @@
 
 load("//msbuild:graph.bzl", _graph = "graph_for_testing")
 load("//msbuild/private:sdk_components.bzl", "sdk_components_target")
-load("//msbuild/private:sdk_layout_files.bzl", "sdk_file_layout")
+load("//msbuild/private:sdk_layout_files.bzl", "sdk_file_layout", _sdk_files = "sdk_files")
 
 msbuild_graph = _graph
+sdk_files = _sdk_files
 
 def sdk_fixture(name, dotnet, srcs):
     """Expose a synthetic SDK layout and its classified compiler inputs.
