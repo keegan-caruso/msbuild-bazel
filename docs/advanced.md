@@ -2,7 +2,7 @@
 
 ## Source-built SDKs and standalone runtimes
 
-The [source build extension](https://github.com/keegan-caruso/msbuild-bazel-source) is maintained in a separate private repository. Its SDK, runtime, and worker examples require access. Downloaded toolchains continue to use the [core extension](reference.md#dotnetsdk).
+The [source build extension](https://github.com/keegan-caruso/msbuild-bazel-source) is maintained in a separate private repository. To migrate a source build, declare both modules in your root `MODULE.bazel` and load `dotnet_source` from `@rules_msbuild_source//msbuild/source_sdk:extensions.bzl`. Follow the [SDK example](https://github.com/keegan-caruso/msbuild-bazel-source/blob/main/examples/source-sdk-app/MODULE.bazel) for the core pin, toolchain hub and worker platform. Downloaded toolchains continue to use the [core extension](reference.md#dotnetsdk).
 
 ## Custom toolchains and cross-OS execution
 
