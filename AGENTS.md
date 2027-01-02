@@ -22,7 +22,7 @@ Use explicit tool overrides instead of `PATH` changes. Keep SDK and Bazelisk ver
 
 - Keep standard SDK-style `.csproj` files and MSBuild compilation; do not replace MSBuild with `rules_dotnet` without discussion.
 - Evaluate MSBuild project/solution/traversal graphs via the MSBuild SDK (`Microsoft.Build.Graph.ProjectGraph` and evaluation APIs) rather than hand-parsing project/solution files; likewise consume CMake/Ninja's evaluated build model rather than parsing `CMakeLists.txt`.
-- Keep core Bazel rules (`msbuild/defs.bzl`, `msbuild/graph.bzl`, `msbuild/sdk.bzl`) general.
+- Keep core Bazel rules (`msbuild/defs.bzl`, `msbuild/graph.bzl`, `msbuild/sdk.bzl`) general; keep VMR builds, runtime source recipes and native worker assembly in the separate source repository.
 - Prefer explicit project inputs, dependency edges, and configuration in `BUILD` files.
 - Keep the MSBuild graph model as the sole backend; identify graph nodes by project path + global properties (MSBuild result caches hold metadata, not artifact bytes).
 - Distinguish project-graph isolation from filesystem hermeticity; never claim remote-cache correctness from a warm local build. Document limitations rather than disabling isolation/sandboxing.

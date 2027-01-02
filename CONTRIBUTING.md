@@ -39,6 +39,10 @@ bazelisk --windows_enable_symlinks test --enable_runfiles //tests/suites:managed
 
 For Windows standalone acceptance, set `RULES_MSBUILD_DOTNET_ROOT`, build Release tools, run `bash scripts/test-managed.sh -class Observations`, then `bash tests/graph_build/acceptance.sh NEW_DIR`.
 
+## Linux on Apple silicon
+
+Worker images and Apple Container scripts live in the [private source repository](https://github.com/keegan-caruso/msbuild-bazel-source/blob/main/CONTRIBUTING.md#linux-on-apple-silicon). Core tests run directly with Bazelisk on supported hosts.
+
 ## Pull requests and releases
 
 - **PRs:** Describe problem, change, validation commands/results, and limits. Keep SDKs, packages, build outputs, and raw reports out of Git.

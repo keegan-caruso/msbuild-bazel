@@ -1,5 +1,9 @@
 # Advanced workflows
 
+## Source-built SDKs and standalone runtimes
+
+The [source build extension](https://github.com/keegan-caruso/msbuild-bazel-source) is maintained in a separate private repository. Its SDK, runtime, and worker examples require access. Downloaded toolchains continue to use the [core extension](reference.md#dotnetsdk).
+
 ## Custom toolchains and cross-OS execution
 
 Bazel builds `ArtifactTools.dll` from source with the execution SDK; launchers use the target runtime.

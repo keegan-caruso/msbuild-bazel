@@ -4,7 +4,7 @@ Build, test, and cache .NET project graphs with Bazel while keeping standard SDK
 
 - **Explicit inputs, Bazel caching:** Bazel owns action inputs, toolchains, caching, and tests; MSBuild runs fresh graphs per action.
 - **Incremental builds:** Split compilation across `msbuild_project_group` targets or `partitions` and reuse unchanged reference assemblies.
-- **Declared toolchains:** Pin downloaded .NET SDKs/runtimes via Bzlmod.
+- **Declared toolchains:** Pin downloaded .NET SDKs/runtimes via Bzlmod, or use the [private source extension](https://github.com/keegan-caruso/msbuild-bazel-source) for .NET 11 SDKs and standalone runtimes.
 - **First-class testing:** Run executable, MTP, and VSTest suites with sharding and Coverlet LCOV coverage.
 
 ## Quick start
@@ -44,9 +44,9 @@ Requires [Bazelisk](https://github.com/bazelbuild/bazelisk) (Bazel **9.4.0**, .N
 - [Gazelle](gazelle/README.md) — generate root or per-project BUILD files for a C# workspace
 - [Concepts](docs/concepts.md) — Bazel/MSBuild ownership, contracts, incremental groups & partitions, Restore caching
 - [API reference](docs/reference.md) — Bzlmod extensions, BUILD rules, providers, and build flags
-- [Advanced workflows](docs/advanced.md) — custom mappings, C++/CLI, editors, remote execution
+- [Advanced workflows](docs/advanced.md) — source-built SDKs & runtimes, custom mappings, C++/CLI, editors, remote execution
 - [Support and limits](docs/support.md) — platform matrix, pins, qualified SDKs, and known limits
-- [Examples](examples/quickstart/README.md) — quickstart, web/NuGet, editor export
+- [Examples](examples/quickstart/README.md) — quickstart, web/NuGet and editor export
 
 ## Contributing and community
 

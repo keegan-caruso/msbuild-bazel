@@ -18,7 +18,7 @@ neither Go nor Python. Pass the binary matching the worker image architecture.
 
 ## Run SDK workers
 
-On dedicated Linux Docker hosts (with Bash, `jq`, NativeLink 1.9.0, and the matching Debian worker image matching [server.json](server.json)), forward server ports `50051`/`50061` to Unix sockets `50051`/`50061` readable by UID 1000 and run one supervisor per worker. Use absolute paths for the executable, sockets directory and helper. The launcher checks the NativeLink executable against the Linux musl 1.9.0 release for the image architecture.
+On dedicated Linux Docker hosts (with Bash, `jq`, NativeLink 1.9.0, and the matching [Debian source-build image](../../../docs/support.md#debian-13-arm64-worker-images) matching [server.json](server.json)), forward server ports `50051`/`50061` to Unix sockets `50051`/`50061` readable by UID 1000 and run one supervisor per worker. Use absolute paths for the executable, sockets directory and helper. The launcher checks the NativeLink executable against the Linux musl 1.9.0 release for the image architecture.
 
 ```bash
 while ./sdk-worker.sh rules_msbuild-debian13-dev:arm64 /usr/local/bin/nativelink /home/builder/links /absolute/path/rbe-helper-linux-arm64; do

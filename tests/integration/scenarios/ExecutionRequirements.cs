@@ -28,7 +28,10 @@ internal sealed partial class Scenario
             load("@rules_msbuild//msbuild:graph.bzl", "graph_restore_rule", "msbuild_graph_generated", "msbuild_graph_runner")
             load("@rules_msbuild//msbuild/testing:defs.bzl", "sdk_fixture")
             load("@rules_msbuild//msbuild:toolchain.bzl", "msbuild_toolchain")
+            load("@rules_msbuild//msbuild:worker.bzl", "debian_constraints")
 
+            # Match the worker ABI without granting any worker capabilities.
+            platform(name = "generic", constraint_values = debian_constraints("linux-arm64"))
             sdk_fixture(name = "sdk_files", dotnet = "sdk/dotnet", srcs = ["sdk/dotnet", "sdk/sdk.txt"])
             filegroup(name = "runner_payload", srcs = ["Runner.dll"])
 
@@ -43,8 +46,13 @@ internal sealed partial class Scenario
                 srcs = select({"//conditions:default": ["App.csproj", "Source.cs"]}))
             """);
 
+        var capabilities = BazelStdout("query", "kind(constraint_value, @rules_msbuild//msbuild:all)", "--lockfile_mode=off");
+        foreach (var tier in new[] { "native_runtime", "source_build" })
+            Check(!capabilities.Contains("//msbuild:debian13_" + tier), "Unexpected source capability in core: " + tier);
+
+        const string workers = "--extra_execution_platforms=//:generic,@rules_msbuild//containers:managed_test_platform";
         var raw = BazelStdout("aquery", "mnemonic(\"MSBuild(Graph|GraphRestore|GraphBootstrap|Layout)\", set(//:graph //:restore //:tool_layout //:bootstrap))",
-            "--output=jsonproto", "--lockfile_mode=off");
+            "--output=jsonproto", "--lockfile_mode=off", workers);
         var graph = JsonNode.Parse(raw)!;
         var labels = graph["targets"]!.AsArray().ToDictionary(
             row => row!["id"]!.GetValue<int>(),

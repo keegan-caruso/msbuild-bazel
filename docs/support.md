@@ -7,17 +7,23 @@ Current pins: Bazel **9.4.0**, Bazelisk **1.31.0**, .NET SDK **11.0.101**, runti
 | Execution host | Downloaded SDK builds & tests | Cache & RBE | Key limits |
 | --- | --- | --- | --- |
 | **macOS ARM64** | Qualified (Build, Pack, Publish, `init`, MTP/VSTest, sharding, Coverlet) | Local, HTTP cache, Linux RBE client | Linux checks run in an ARM64 guest |
-| **Debian 13 ARM64** | Qualified (quickstart, web/Razor, MTP/VSTest) | Same-guest HTTP recovery, downloaded-SDK RBE worker | Cross-host recovery unqualified |
-| **Linux x64** | Qualified (downloaded SDK quickstart) | RBE & HTTP cache | `linux-sandbox` unqualified |
+| **Debian 13 ARM64** | Qualified (quickstart, web/Razor, MTP/VSTest, standalone runtime) | Same-guest HTTP recovery, downloaded-SDK RBE worker | Clang 22.1.8; cross-host recovery & source-build RBE unqualified |
+| **Linux x64** | Qualified (downloaded SDK quickstart) | RBE & HTTP cache | Source builds tested with network-isolated Bubblewrap and `processwrapper-sandbox`; component SDK, `linux-sandbox`, and source-build RBE unqualified |
 | **Windows x64** (Server 2025) | In progress (ordinary graphs, MTP/VSTest, downloaded & experimental source WPF/WinForms) | Loopback RBE (Buildbarn) | No filesystem isolation; sharding and coverage unqualified |
 | **Windows ARM64** | In progress (ordinary graphs, MTP/VSTest, quickstart) | Unqualified | Desktop and launchers unqualified |
 
 ## Qualified SDKs and test frameworks
 
 - **Project SDKs:** `Microsoft.NET.Sdk`, `.Web`, `.Razor`, `.Worker`, plus locked package SDKs (`Traversal`, `NoTargets`, `IL`, `Arcade`). Requires C# 12+, .NET 10+, MSBuild 18+ (SDKs 8/9 and unknown workloads unsupported).
-- **Languages:** C# (full, including reference inference and `compileGlobs`), F# and VB (Build/Publish; reference inference and `compileGlobs` are C#-only).
+- **Languages:** C# (full, including reference inference and `compileGlobs`), F# and VB (Build/Publish/source SDK; reference inference and `compileGlobs` are C#-only).
 - **Desktop & web:** Avalonia Desktop, Blazor Wasm (interpreter Build), Blazor Server, Windows WPF & WinForms ([windows-desktop](../tests/fixtures/windows-desktop/README.md)).
 - **Test protocols:** `executable`, `mtp` (`xunit.v3.mtp-v2`, TRX), `vstest` (xUnit 2, NUnit 4, MSTest 3). Sharding and Coverlet LCOV coverage are qualified on macOS ARM64 only.
+
+<a id="debian-13-arm64-worker-images"></a>
+
+## Debian 13 worker images
+
+The [private source repository](https://github.com/keegan-caruso/msbuild-bazel-source/blob/main/docs/support.md) contains worker image recipes and the source-build platform matrix. Core managed execution platforms remain under `//containers`.
 
 ## Known limits
 
