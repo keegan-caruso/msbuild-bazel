@@ -218,9 +218,11 @@ internal sealed partial class Scenario
         }
         if (protocol == "vstest")
         {
+            Contains(Fails([.. command, "--test_filter=DisplayName~Absent", "--nocache_test_results"]), "No tests were discovered for sharding");
+            // Adapters can expose individual theory rows only at execution.
+            Replace(BuildFile, "shard_count=3,", "shard_count=3,allow_empty_tests=True,");
             RunTests("row", "--test_filter=DisplayName~1");
             Contains(Identities(true).Single(), "n: 1");
-            Fails([.. command, "--test_filter=DisplayName~Absent", "--nocache_test_results"]);
         }
         Fails([.. command, "--test_env=CASE=fail", "--nocache_test_results"]);
     }
