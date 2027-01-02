@@ -35,10 +35,9 @@ internal sealed partial class Scenario
         {
             Write("inferred.json", """{"projectDefaults":{"referenceBoundary":true,"properties":{"DisableTransitiveProjectReferences":"true"}}}""");
             Append("BUILD.bazel", $"""
-                load("@rules_msbuild//msbuild/testing:defs.bzl", test_sync="msbuild_sync")
-                [test_sync(name=name, {Pair},
+                [msbuild_sync(name=name, {Pair},
                     srcs=glob(["App/*","Library/*","Tests/*","global.json","NuGet.Config"]),
-                    package_lock="@nuget//:packages", mappings="inferred.json", qualification="inferred" if infer else "auto",
+                    package_lock="@nuget//:packages", mappings="inferred.json", qualification_mode="inferred" if infer else "full",
                 ) for name, infer in [("full_sync",False),("inferred_sync",True)]]
 
                 """);

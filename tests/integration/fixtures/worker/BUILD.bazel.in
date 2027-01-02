@@ -1,2 +1,2 @@
-load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_sync")
+load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
 msbuild_sync(name = "sync", projects = ["P2/P2.csproj"])

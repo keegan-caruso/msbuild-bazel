@@ -53,8 +53,8 @@ MODULE
     projects=${projects%,}
     cat > "$workspace/BUILD.bazel" <<BUILD
 load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
-msbuild_sync(name="baseline", projects=[$projects], qualification="auto")
-msbuild_sync(name="sync", projects=[$projects], srcs=glob(["Root*/**", "Shared*/**", "global.json"]), qualification="auto")
+msbuild_sync(name="baseline", projects=[$projects], qualification_mode="full")
+msbuild_sync(name="sync", projects=[$projects], srcs=glob(["Root*/**", "Shared*/**", "global.json"]), qualification_mode="full")
 BUILD
     # Acquire SDK/registry facts before timing. Cold rows include runner bootstrap.
     bazel fetch //:baseline //:sync > "$output/$size-fetch.log" 2>&1

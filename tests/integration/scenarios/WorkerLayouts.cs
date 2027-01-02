@@ -129,8 +129,8 @@ internal sealed partial class Scenario
         WorkerWrite("mappings.json", new { projectDefaults = new { referenceBoundary = true, preparedRestore = true,
             documents = WorkerDocs(DirectoryTargets, "RestoreWalkProbe", "RestoreRootProbe") } });
         Write(BuildFile, """
-            load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_sync")
-            msbuild_sync(name="sync", projects=["P2/P2.csproj", "Other/Other.csproj"], mappings="mappings.json", qualification="auto")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_sync")
+            msbuild_sync(name="sync", projects=["P2/P2.csproj", "Other/Other.csproj"], mappings="mappings.json", qualification_mode="full")
             """ + "\n");
         var log = Bazel("run", "//:sync");
         foreach (var message in new[] { "WALK: P0", "WALK: P1", "ROOT: P2", "ROOT: Other" })

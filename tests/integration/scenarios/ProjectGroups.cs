@@ -32,15 +32,14 @@ internal sealed partial class Scenario
         Write("mappings.json", """{"projectDefaults":{"properties":{"Flavor":"full"}}}""");
 
         var build = new BuildFileBuilder();
-        build.Load("graph", "project_group");
-        build.Add("""load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")""");
+        build.Load("graph", "project_group", "contract");
         build.DiamondGroups(imports: true);
         string declarations = build + """
             msbuild_contract(
                 name = "scoped",
                 group = ":app",
                 mappings = "mappings.json",
-                qualification = "none",
+                qualification_mode = "none",
             )
 
             msbuild_contract(
@@ -48,7 +47,7 @@ internal sealed partial class Scenario
                 projects = ["App/App.csproj"],
                 srcs = glob(["App/*", "Leaf/*", "Left/*", "Right/*"]) + ["Directory.Build.props", "GroupRefs.props"],
                 mappings = "mappings.json",
-                qualification = "none",
+                qualification_mode = "none",
             )
 
             """;

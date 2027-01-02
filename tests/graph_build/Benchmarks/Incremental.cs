@@ -72,12 +72,11 @@ internal sealed partial class Qualification
         string[] branches = [.. Enumerable.Range(0, sizes.Length).Select(i => $"branch{i}")];
         using var build = File.CreateText(Combine(root, "BUILD.bazel"));
         build.WriteLine("""
-            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_project_group")
-            load("@rules_msbuild//msbuild/testing:defs.bzl", "msbuild_contract")
+            load("@rules_msbuild//msbuild:defs.bzl", "msbuild_graph", "msbuild_graph_layout", "msbuild_project_group", "msbuild_contract")
             """);
         // The original payloads are EmbeddedResources. Package-free Sync must
         // use content inputs for these projects and retain the original mappings.
-        string preparation = locked ? "package_lock=\"@nuget//:packages\", qualification=\"inferred\"" : "qualification=\"none\"";
+        string preparation = locked ? "package_lock=\"@nuget//:packages\", qualification_mode=\"inferred\"" : "qualification_mode=\"none\"";
         build.WriteLine($"""
             msbuild_contract(name="contract", group=":entry", mappings="mappings.json", {preparation})
             """);
