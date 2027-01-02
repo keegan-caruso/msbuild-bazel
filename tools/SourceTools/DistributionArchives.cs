@@ -14,7 +14,7 @@ internal static partial class DistributionArchives
     {
         foreach (var operation in new[] { "runtime-archive", "runtime-inventory", "sdk-archive" })
         {
-            var command = CliHost.CreateCommand(operation, "Package a declared .NET layout or write its file inventory.");
+            var command = Program.CreateCommand(operation, "Package a declared .NET layout or write its file inventory.");
             var layout = new Argument<string>("layout");
             var output = new Argument<string>("output");
             var modes = new Argument<string>("modes");
@@ -142,7 +142,7 @@ internal static partial class DistributionArchives
         }
         foreach (var file in files)
         {
-            writer.WriteLine($"{FileDigests.Sha256Lower(file.Path)}  ./{file.Name}");
+            writer.WriteLine($"{Checksums.Sha256(file.Path)}  ./{file.Name}");
         }
     }
 

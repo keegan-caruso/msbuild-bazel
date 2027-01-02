@@ -17,7 +17,6 @@ exports_files(
     visibility = ["//tests/managed:__pkg__"],
 )
 
-# sdk_runner takes these explicit inputs from generated SDK repositories.
 exports_files(
     ["SourceTools.csproj"],
     visibility = ["//visibility:public"],
@@ -28,15 +27,7 @@ filegroup(
     srcs = glob(["*.cs"]) + [
         "SourceTools.csproj",
         "//:.editorconfig",
-        "//tools:CliHost.cs",
-        "//tools:Directory.Build.props",
-        "//tools:FileDigests.cs",
-        "//tools:IsolatedDotnet.cs",
-        "//tools:MSBuildPolicy.cs",
-        "//tools:MSBuildTool.props",
-        "//tools:ProcessTree.cs",
-        "//tools:RelativePathComponents.cs",
-        "//tools:Staging.cs",
+        "Directory.Build.props",
     ],
     visibility = ["//visibility:public"],
 )

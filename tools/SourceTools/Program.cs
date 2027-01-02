@@ -1,17 +1,29 @@
 using System.CommandLine;
+using System.CommandLine.Help;
 
 namespace RulesMSBuild.SourceTools;
 
 internal static class Program
 {
+    internal static Command CreateCommand(string name, string description)
+    {
+        var command = new Command(name, description);
+        command.Options.Add(new HelpOption());
+        return command;
+    }
+
     public static int Main(string[] args)
     {
-        var root = CliHost.CreateRoot("Prepare, assemble and verify source-built SDKs and runtimes.");
+        var root = new RootCommand("Prepare, assemble and verify source-built SDKs and runtimes.");
+        foreach (var option in root.Options)
+        {
+            option.Recursive = false;
+        }
         SourceLayouts.AddCommands(root);
         WorkerLayers.AddCommands(root);
         DistributionArchives.AddCommands(root);
 
-        var prepareSdk = CliHost.CreateCommand("prepare-sdk", "Prepare source-built SDK archive inputs.", passthrough: true);
+        var prepareSdk = new Command("prepare-sdk", "Prepare source-built SDK archive inputs.") { TreatUnmatchedTokensAsErrors = false };
         var sourceDir = new Argument<string>("source-dir");
         var rc = new Argument<string>("rc");
         var raw = new Argument<string>("raw");
@@ -44,6 +56,15 @@ internal static class Program
         });
         root.Add(prepareSdk);
 
-        return CliHost.Run(root, args);
+        try
+        {
+            var parser = new ParserConfiguration { ResponseFileTokenReplacer = null, EnablePosixBundling = false };
+            return root.Parse(args, parser).Invoke(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error.Message);
+            return 1;
+        }
     }
 }

@@ -14,7 +14,7 @@ internal static class SourceLayouts
     {
         void Add(string name, string description, int minimum, int maximum, Action<string[]> run)
         {
-            var command = CliHost.CreateCommand(name, description);
+            var command = Program.CreateCommand(name, description);
             var arguments = new Argument<string[]>("inputs") { Arity = maximum == int.MaxValue ? ArgumentArity.OneOrMore : new ArgumentArity(minimum, maximum) };
             command.Add(arguments);
             command.SetAction(result =>
@@ -102,7 +102,19 @@ internal static class SourceLayouts
         Directory.CreateDirectory(output);
         foreach (var path in args[2..])
         {
-            Staging.Input(path, output, Path.GetFileName(path));
+            var destination = Staging.Under(output, Path.GetFileName(path));
+            if (Path.Exists(destination))
+            {
+                throw new InvalidDataException("Duplicate staged input: " + path);
+            }
+            if (Directory.Exists(path))
+            {
+                Staging.CopyDirectory(path, destination, []);
+            }
+            else
+            {
+                File.Copy(path, destination);
+            }
         }
         if (!File.Exists(Path.Combine(output, "host/fxr", RuntimeVersion, "libhostfxr.so")) ||
             !OperatingSystem.IsWindows() && (File.GetUnixFileMode(Path.Combine(output, "dotnet")) & UnixFileMode.UserExecute) == 0)
@@ -126,7 +138,7 @@ internal static class SourceLayouts
             throw new PlatformNotSupportedException("Native runtime preparation requires Unix file modes");
         }
         var prefix = "runtime-" + args[1] + "/";
-        using var scratch = new Scratch();
+        using var scratch = new NativeScratch();
         string[] subtrees = ["eng/native", "eng/common/native", "src/coreclr", "src/native"];
         string? Select(string name)
         {

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO.Compression;
@@ -30,7 +31,9 @@ internal static class SdkExtraction
         {
             using (var output = process.StandardInput.BaseStream)
             {
-                tarHash = FileDigests.CopyAndSha256Lower(input, output);
+                using var hashing = new HashingReadStream(input);
+                hashing.CopyTo(output);
+                tarHash = hashing.GetHashHexLower();
             }
             process.WaitForExit();
             if (process.ExitCode != 0)
@@ -40,13 +43,13 @@ internal static class SdkExtraction
         }
         finally
         {
-            ProcessTree.TryKillTree(process);
+            StopCompressor(process);
         }
         var provenance = new JsonObject
         {
-            ["upstreamGzipSha256"] = FileDigests.Sha256Lower(args[1]),
+            ["upstreamGzipSha256"] = Checksums.Sha256(args[1]),
             ["tarSha256"] = tarHash,
-            ["zstdSha256"] = FileDigests.Sha256Lower(args[2]),
+            ["zstdSha256"] = Checksums.Sha256(args[2]),
             ["zstdVersion"] = reported,
             ["compression"] = new JsonObject
             {
@@ -58,6 +61,18 @@ internal static class SdkExtraction
             }
         };
         File.WriteAllText(args[3], provenance.ToJsonString() + "\n");
+    }
+
+    private static void StopCompressor(Process process)
+    {
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch (Exception error) when (error is InvalidOperationException or AggregateException or Win32Exception)
+        {
+            // The compressor may already have exited.
+        }
     }
 
     internal static void Extract(string[] args)
@@ -215,7 +230,7 @@ internal static class SdkExtraction
             }
             finally
             {
-                ProcessTree.TryKillTree(process);
+                StopCompressor(process);
             }
         }
         else

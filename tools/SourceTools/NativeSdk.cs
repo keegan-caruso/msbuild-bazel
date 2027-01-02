@@ -60,7 +60,7 @@ internal static partial class DistributionArchives
         foreach (var file in files)
         {
             var root = consumers.Contains(file.Name) ? relinked : diagnostic;
-            if (FileDigests.Sha256Lower(Path.Combine(root, file.Name)) != FileDigests.Sha256Lower(Path.Combine(reference, file.Name)))
+            if (Checksums.Sha256(Path.Combine(root, file.Name)) != Checksums.Sha256(Path.Combine(reference, file.Name)))
             {
                 throw new InvalidDataException("Installer differs from the independent VMR at " + file.Name);
             }
@@ -156,7 +156,7 @@ internal static partial class DistributionArchives
         {
             foreach (var (name, clean) in files)
             {
-                if (FileDigests.Sha256Lower(Path.Combine(args[0], name)) != FileDigests.Sha256Lower(clean))
+                if (Checksums.Sha256(Path.Combine(args[0], name)) != Checksums.Sha256(clean))
                 {
                     throw new InvalidDataException("Clean native build differs from the VMR SDK at " + name);
                 }
