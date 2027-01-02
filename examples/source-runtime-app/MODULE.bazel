@@ -12,13 +12,15 @@ dotnet.sdk(
     platforms = ["linux-arm64"],
     version = "11.0.101",
 )
-dotnet.runtime(
+use_repo(dotnet, "compiler")
+
+dotnet_source = use_extension("@rules_msbuild//msbuild/source_sdk:extensions.bzl", "dotnet_source")
+dotnet_source.runtime(
     name = "dotnet",
     platforms = ["linux-arm64"],
-    source = True,
     version = "10.0.16",
 )
-use_repo(dotnet, "compiler", "dotnet")
+use_repo(dotnet_source, "dotnet")
 
 register_toolchains("@compiler//:all")
 

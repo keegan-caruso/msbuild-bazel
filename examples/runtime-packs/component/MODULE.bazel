@@ -13,15 +13,14 @@ local_path_override(
     path = "..",
 )
 
-dotnet = use_extension("@rules_msbuild//msbuild:extensions.bzl", "dotnet")
-dotnet.sdk(
+dotnet_source = use_extension("@rules_msbuild//msbuild/source_sdk:extensions.bzl", "dotnet_source")
+dotnet_source.sdk(
     name = "dotnet",
     components = True,
     platforms = ["linux-arm64"],
-    source = True,
     version = "11.0.101",
 )
-use_repo(dotnet, compiler = "dotnet")
+use_repo(dotnet_source, compiler = "dotnet")
 
 register_toolchains("//:compiler_registered", "//:compiler_runtime_registered")
 

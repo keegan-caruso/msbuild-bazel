@@ -128,7 +128,7 @@ internal sealed partial class Qualification
         var module = File.ReadAllText(Combine(Rules, "examples/source-sdk-app/MODULE.bazel"));
         if (split)
         {
-            const string declaration = "source = True,";
+            const string declaration = "dotnet_source.sdk(";
             Require(module.Contains(declaration), "Missing source SDK declaration");
             module = module.Replace(declaration, declaration + "\n    components = True,\n    split_fsharp = True,");
         }
