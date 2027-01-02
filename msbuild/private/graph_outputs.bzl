@@ -232,7 +232,7 @@ def _launcher(name, test, native_runfiles, kwargs):
         launcher = _host_test if test else _host_binary
         if kwargs.get("adapter_host") == None or type(kwargs.get("adapter_host")) == "select":
             kwargs["pe_toolchain"] = select({
-                "@platforms//os:windows": Label("//msbuild:pe_toolchain"),
+                str(Label("@platforms//os:windows")): Label("//msbuild:pe_toolchain"),
                 "//conditions:default": None,
             })
     launcher(name = name, infer_runfiles = native_runfiles == None, native_runfiles = native_runfiles, **kwargs)
