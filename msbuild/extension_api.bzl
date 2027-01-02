@@ -8,13 +8,14 @@ load("//msbuild/private:paths.bzl", _RUNTIME_TOOLCHAIN = "RUNTIME_TOOLCHAIN", _q
 load("//msbuild/private:providers.bzl", _MSBuildPackageLockInfo = "MSBuildPackageLockInfo")
 load("//msbuild/private:sdk_bootstrap.bzl", _bootstrap_project = "bootstrap_project", _sdk_native_runtime_toolchain = "sdk_native_runtime_toolchain", _sdk_runtime = "sdk_runtime", _sdk_runtime_toolchain = "sdk_runtime_toolchain")
 load("//msbuild/private:sdk_layout_files.bzl", _MSBuildSdkLayoutInfo = "MSBuildSdkLayoutInfo", _sdk_apphost = "sdk_apphost", _sdk_declared_layout = "sdk_declared_layout", _sdk_file_layout = "sdk_file_layout", _sdk_layout_info = "sdk_layout_info")
-load("//msbuild/private:sdk_repositories.bzl", _SDK_PLATFORMS = "SDK_PLATFORMS", _SH_BINARY_LOAD = "SH_BINARY_LOAD", _reserve_repository = "reserve_repository", _sdk_archive = "sdk_archive", _sdk_constraint_names = "sdk_constraint_names", _sdk_doctor_script = "sdk_doctor_script")
+load("//msbuild/private:sdk_repositories.bzl", _SDK_PLATFORMS = "SDK_PLATFORMS", _SH_BINARY_LOAD = "SH_BINARY_LOAD", _reserve_repository = "reserve_repository", _sdk_archive = "sdk_archive", _sdk_constraint_names = "sdk_constraint_names", _sdk_doctor_script = "sdk_doctor_script", _sdk_toolchain_hub = "sdk_toolchain_hub")
 load("//msbuild/private:shell_launcher.bzl", _SHELL_TOOLCHAIN = "SHELL_TOOLCHAIN")
 
 # SDK repositories
 SDK_PLATFORMS = _SDK_PLATFORMS
 sdk_constraint_names = _sdk_constraint_names
 sdk_archive = _sdk_archive
+sdk_toolchain_hub = _sdk_toolchain_hub
 reserve_repository = _reserve_repository
 global_json_sdk = _global_json_sdk
 sdk_doctor_script = _sdk_doctor_script
