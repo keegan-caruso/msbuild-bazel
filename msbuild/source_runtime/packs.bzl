@@ -31,7 +31,7 @@ def _pack(ctx, kind, source, inputs, arguments):
 
 def _graph_pack_impl(ctx):
     graph = ctx.attr.graph[MSBuildGraphInfo]
-    require_output_layout(graph.artifacts, "", directory = True)
+    require_output_layout(graph, "", directory = True)
     if graph.directory == None:
         fail("Source runtime packs require a complete graph workspace")
     selection = ctx.actions.declare_file(ctx.label.name + ".json")
