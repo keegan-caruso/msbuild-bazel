@@ -1,14 +1,17 @@
 using System.Formats.Tar;
 using System.IO.Compression;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using static RulesMSBuild.SourceTools.Staging;
 
-namespace RulesMSBuild.ProjectSync;
+namespace RulesMSBuild.SourceTools;
 
 // Materialize only authored files from the validated managed source closure.
-internal sealed record RuntimeProjection(GraphContract Contract, string[] Restore, string[] Build)
+internal sealed record RuntimeProjection(JsonObject Contract, string[] Restore, string[] Build)
 {
     internal static string ExtractArchive(string archive, string revision, string destination)
     {
-        if (!RelativePathComponents.IsSimpleAsciiName(revision))
+        if (revision.Length == 0 || revision.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_' or '-')))
         {
             throw new InvalidDataException("Expected a simple runtime source revision");
         }
@@ -18,20 +21,40 @@ internal sealed record RuntimeProjection(GraphContract Contract, string[] Restor
         return root;
     }
 
-    internal static RuntimeProjection Create(string source, string version, GraphContract contract)
+    internal static RuntimeProjection Create(string source, string version, JsonObject contract)
     {
-        if (contract.SdkVersion is not ("11.0.100" or "11.0.101") || contract.Properties["TargetArchitecture"] is not ("arm64" or "x64") ||
-            contract.Properties["TargetOS"] != "linux" || contract.Restore is not { } restore)
+        var properties = contract["Properties"]!;
+        if (contract["SdkVersion"]?.GetValue<string>() is not ("11.0.100" or "11.0.101") ||
+            properties["TargetArchitecture"]?.GetValue<string>() is not ("arm64" or "x64") ||
+            properties["TargetOS"]?.GetValue<string>() != "linux" || contract["Restore"] is not JsonObject restore)
         {
             throw new InvalidDataException("Expected a prepared Linux ARM64 or x64 runtime graph with SDK 11.0.100 or 11.0.101");
         }
-        var inputs = contract.Projects.Values.SelectMany(project => project.AllInputs()).ToHashSet(StringComparer.Ordinal);
-        inputs.UnionWith(contract.SharedInputs);
+        var projects = contract["Projects"]!.AsObject();
+        var shared = contract["SharedInputs"]!.Deserialize<string[]>()!;
+        var restoreInputs = restore["Inputs"]!.Deserialize<string[]>()!;
+        var inputs = new HashSet<string>(shared, StringComparer.Ordinal);
+        foreach (var project in projects.Select(pair => pair.Value!))
+        {
+            IncludeInputs(project);
+            foreach (var configuration in project["Configurations"]?.AsArray() ?? [])
+            {
+                IncludeInputs(configuration!);
+            }
+        }
+        void IncludeInputs(JsonNode declaration)
+        {
+            if (declaration["CompileGlobs"] is JsonArray { Count: > 0 })
+            {
+                throw new InvalidDataException("Runtime source projection requires exact, declared source files");
+            }
+            inputs.UnionWith(declaration["Inputs"]!.Deserialize<string[]>()!);
+        }
         if (version == "11.0.1")
         {
             // XliffTasks and ApiCompat read these after compilation in .NET 11.
             var extra = new SortedSet<string>(StringComparer.Ordinal);
-            foreach (var project in contract.Projects.Keys)
+            foreach (var (project, _) in projects)
             {
                 var directory = Path.GetDirectoryName(Safe(project))!;
                 var suppression = directory + "/CompatibilitySuppressions.xml";
@@ -51,28 +74,32 @@ internal sealed record RuntimeProjection(GraphContract Contract, string[] Restor
                 throw new InvalidDataException("Recheck pinned source translations and compatibility suppressions");
             }
             string[] Include(string[] paths) => paths.Union(extra).Order(StringComparer.Ordinal).ToArray();
-            restore = restore with
-            {
-                Inputs = Include(restore.Inputs)
-            };
-            contract = contract with
-            {
-                SharedInputs = Include(contract.SharedInputs),
-                Restore = restore
-            };
+            restoreInputs = Include(restoreInputs);
+            contract["SharedInputs"] = JsonSerializer.SerializeToNode(Include(shared));
+            restore["Inputs"] = JsonSerializer.SerializeToNode(restoreInputs);
         }
-        inputs.UnionWith(restore.Inputs);
-        return new(contract, restore.Inputs, inputs.Order(StringComparer.Ordinal).ToArray());
+        inputs.UnionWith(restoreInputs);
+        return new(contract, restoreInputs, inputs.Order(StringComparer.Ordinal).ToArray());
     }
 
     internal void ValidateScope()
     {
-        if (Contract.InputTrees is { Count: > 0 } || Contract.InputDirectories is { Length: > 0 } ||
-            Contract.Projects.Values.Any(project => project.AllCompileGlobs().Any()) ||
-            Contract.DefinitionDigests?.Keys.Except(Restore, StringComparer.Ordinal).Any() != false)
+        if (Contract["InputTrees"] is JsonObject { Count: > 0 } || Contract["InputDirectories"] is JsonArray { Count: > 0 } ||
+            Contract["DefinitionDigests"] is not JsonObject definitions || definitions.Select(pair => pair.Key).Except(Restore, StringComparer.Ordinal).Any())
         {
             throw new InvalidDataException("Runtime source projection requires exact, declared source files and Restore definitions");
         }
+    }
+
+    internal static void CopyFileBytes(string source, string destination, bool overwrite = false)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destination))!);
+        if (overwrite)
+        {
+            // Replace an archive link itself, never write through to its target.
+            File.Delete(destination);
+        }
+        File.Copy(source, destination);
     }
 
     internal static HashSet<string> MaterializeBuild(string destination, IReadOnlyDictionary<string, string> trees,
@@ -132,7 +159,7 @@ internal sealed record RuntimeProjection(GraphContract Contract, string[] Restor
             {
                 throw new InvalidDataException("Missing or invalid projected runtime file: " + relative);
             }
-            SyncFiles.Copy(file, Path.Combine(destination, Safe(relative)));
+            CopyFileBytes(file, Path.Combine(destination, Safe(relative)));
         }
     }
 
@@ -176,16 +203,13 @@ internal sealed record RuntimeProjection(GraphContract Contract, string[] Restor
             var input = Path.Combine(source, Safe(path));
             if (File.ResolveLinkTarget(input, returnFinalTarget: true) is { } target)
             {
-                if (!target.Exists || !RelativePathComponents.IsSafeRelative(Path.GetRelativePath(source, target.FullName)))
+                if (!target.Exists || !target.FullName.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(source)) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                 {
                     throw new InvalidDataException("Runtime source link must resolve inside the archive: " + path);
                 }
                 input = target.FullName;
             }
-            SyncFiles.Copy(input, output);
+            CopyFileBytes(input, output);
         }
     }
-
-    private static string Safe(string path) => RelativePathComponents.IsSafeRelative(path) ? path :
-        throw new InvalidDataException("Expected a safe relative runtime input path: " + path);
 }

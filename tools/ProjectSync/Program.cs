@@ -16,24 +16,23 @@ internal static class Program
 
         if (preparation is null)
         {
-            AddRuntimeCommand("runtime-project", "Project the standalone runtime's managed source closure.", RuntimeSync.Project);
-            AddRuntimeCommand("runtime-qualify", "Qualify the standalone runtime graph against its projected Build inputs.", RuntimeSync.Qualify);
-
-            void AddRuntimeCommand(string name, string description, Action<string, string> run)
+            var evaluate = CliHost.CreateCommand("evaluate-contract", "Evaluate a locked workspace without publishing Starlark.");
+            var sdkArgument = new Argument<string>("sdk-directory");
+            var requestFile = new Argument<string>("request");
+            var result = new Argument<string>("result");
+            var qualify = new Option<bool>("--qualify") { Description = "Require caller approval on stdin before compiler qualification." };
+            evaluate.Add(sdkArgument);
+            evaluate.Add(requestFile);
+            evaluate.Add(result);
+            evaluate.Add(qualify);
+            evaluate.SetAction(parseResult =>
             {
-                var runtime = CliHost.CreateCommand(name, description);
-                var sdkArgument = new Argument<string>("sdk-directory");
-                var request = new Argument<string>("request");
-                runtime.Add(sdkArgument);
-                runtime.Add(request);
-                runtime.SetAction(parseResult =>
-                {
-                    using var sdk = ConfigureSdk(parseResult.GetRequiredValue(sdkArgument));
-                    run(sdk.Path, parseResult.GetRequiredValue(request));
-                    return 0;
-                });
-                root.Add(runtime);
-            }
+                using var sdk = ConfigureSdk(parseResult.GetRequiredValue(sdkArgument));
+                ContractEvaluation.Run(sdk.Path, parseResult.GetRequiredValue(requestFile),
+                    parseResult.GetRequiredValue(result), parseResult.GetValue(qualify));
+                return 0;
+            });
+            root.Add(evaluate);
 
             var init = CliHost.CreateCommand("init", "Initialize a Bazel MSBuild workspace.", passthrough: true);
             var initWorkspace = new Argument<string>("workspace");

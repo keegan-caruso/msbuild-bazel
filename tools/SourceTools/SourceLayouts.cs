@@ -26,6 +26,8 @@ internal static class SourceLayouts
         }
         Add("pack-sdk-layout", "Compose a compiler with standalone application packs.", 7, 8, PackSdk);
         Add("source-runtime-layout", "Stage the two VMR shared frameworks.", 7, 7, Runtime);
+        Add("runtime-project", "Project standalone runtime managed sources.", 4, 4, RuntimeSync.Project);
+        Add("runtime-qualify", "Qualify the standalone runtime using projected Build inputs.", 4, 4, RuntimeSync.Qualify);
         Add("runtime-native-sources", "Prepare native runtime sources and version inputs.", 4, 4, NativeSources);
         Add("runtime-native-versions", "Generate native runtime version files.", 8, 8, args => NativeVersions.Write(args));
         Add("native-plan", "Project or replay System.Native Ninja commands.", 1, int.MaxValue, args => NativePlan.Dispatch(false, args));

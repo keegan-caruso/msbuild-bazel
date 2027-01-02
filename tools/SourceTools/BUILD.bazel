@@ -13,6 +13,9 @@ exports_files(
         "NativePlan.cs",
         "SystemNativePlan.cs",
         "CoreClrPlan.cs",
+        "Staging.cs",
+        "RuntimeProjection.cs",
+        "RuntimeMappings.cs",
     ],
     visibility = ["//tests/managed:__pkg__"],
 )
