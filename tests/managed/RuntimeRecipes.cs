@@ -5,7 +5,7 @@ using System.Reflection.Emit;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using RulesMSBuild;
-using RulesMSBuild.ProjectSync;
+using RulesMSBuild.SourceTools;
 
 public sealed class RuntimeRecipes : ToolFixture
 {
@@ -186,7 +186,7 @@ public sealed class RuntimeRecipes : ToolFixture
             Assert.Contains("restore/src/managed/CompatibilitySuppressions.xml", baseline.Keys);
             Assert.Contains("build/src/managed/Resources/xlf/Strings.0.xlf", baseline.Keys);
             File.Delete(PathOf(Source + "/src/managed/Resources/xlf/Strings.0.xlf"));
-            Assert.Throws<InvalidDataException>(() => RuntimeProjection.Create(PathOf(Source), version, contract));
+            Assert.Throws<InvalidDataException>(() => RuntimeProjection.Create(PathOf(Source), version, JsonSerializer.SerializeToNode(contract)!.AsObject()));
         }
 
         SortedDictionary<string, string> Project(string destination)
@@ -195,7 +195,7 @@ public sealed class RuntimeRecipes : ToolFixture
             var extraction = PathOf(destination + "-extract");
             Directory.CreateDirectory(extraction);
             var extracted = RuntimeProjection.ExtractArchive(archive, Revision, extraction);
-            var projection = RuntimeProjection.Create(extracted, version, contract);
+            var projection = RuntimeProjection.Create(extracted, version, JsonSerializer.SerializeToNode(contract)!.AsObject());
             projection.ValidateScope();
             projection.Stage(extracted, ["global.json"], ["global.json"],
                 Trees(destination),
@@ -318,7 +318,7 @@ public sealed class RuntimeRecipes : ToolFixture
         string Execute(string command, JsonObject request, bool success = true)
         {
             Json(command + ".json", request);
-            return DotnetRun([Runner, command, SelectedSdk, PathOf(command + ".json")]).Check(success);
+            return DotnetRun([SourceRunner, command, Dotnet, Runner, SelectedSdk, PathOf(command + ".json")]).Check(success);
         }
     }
 }

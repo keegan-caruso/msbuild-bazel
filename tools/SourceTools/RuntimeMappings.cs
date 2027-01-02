@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace RulesMSBuild.ProjectSync;
+namespace RulesMSBuild.SourceTools;
 
 // Expand the reviewed Linux runtime selection into ordinary ProjectSync mappings.
 // Only product roots and upstream build conventions are known here. ProjectSync

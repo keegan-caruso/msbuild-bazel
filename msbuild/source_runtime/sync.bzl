@@ -1,8 +1,9 @@
-"""ProjectSync for the pinned Linux runtime, without publishing into the source tree."""
+"""Project and qualify managed runtime inputs using the generic contract evaluator."""
 
 load("@rules_msbuild//msbuild:extension_api.bzl", "DOTNET_ISOLATED_ENV", "MSBuildPackageLockInfo", "graph_resources", "locked_package_archives")
+load("//msbuild/source_native:source_tools.bzl", "controller_action", "controller_attrs")
 
-_SDK = Label("//msbuild:toolchain_type")
+_SDK = Label("@rules_msbuild//msbuild:toolchain_type")
 _ROOT = ["Directory.Build.props", "Directory.Build.targets", "global.json"]
 _BUILD = _ROOT + [".editorconfig", "THIRD-PARTY-NOTICES.TXT"]
 _TREES = ["restore/src", "restore/eng", "build/src", "build/eng"]
@@ -41,7 +42,7 @@ def _sync(ctx):
     assembly = runner.path + "/ProjectSync.dll"
     sdk = tc.dotnet.dirname + "/sdk/" + tc.sdk_version
     env = DOTNET_ISOLATED_ENV | {"DOTNET_MULTILEVEL_LOOKUP": "0"}
-    tools = depset([runner], transitive = [tc.sdk])
+    tools = depset([runner, tc.dotnet], transitive = [tc.sdk])
     metadata = [ctx.file.recipe, ctx.file.outputs, ctx.file._common]
     product = {
         "Version": ctx.attr.version,
@@ -62,14 +63,14 @@ def _sync(ctx):
         "Config": config.path,
         "Inventory": inventory.path,
     }, feed.packages)
-    ctx.actions.run(
+    controller_action(
+        ctx,
         mnemonic = "RuntimeSourceProjection",
         progress_message = "Projecting standalone runtime sources %s" % ctx.label,
-        executable = tc.dotnet,
-        tools = tools,
-        toolchain = _SDK,
-        arguments = [assembly, "runtime-project", sdk, projection.path],
-        inputs = depset(metadata + [projection, ctx.file.archive] + ctx.files.overlay, transitive = feed.inputs),
+        extra_tools = tools,
+        transitive = feed.inputs,
+        arguments = ["runtime-project", tc.dotnet.path, assembly, sdk, projection.path],
+        inputs = metadata + [projection, ctx.file.archive] + ctx.files.overlay,
         outputs = trees.values() + root_files.values() + [config, inventory],
         env = env,
         execution_requirements = {"block-network": "1"},
@@ -86,14 +87,14 @@ def _sync(ctx):
         "Config": config.path,
         "Inventory": inventory.path,
     }, feed.packages)
-    ctx.actions.run(
+    controller_action(
+        ctx,
         mnemonic = "RuntimeGraphSync",
         progress_message = "Synchronizing standalone runtime %s" % ctx.label,
-        executable = tc.dotnet,
-        tools = tools,
-        toolchain = _SDK,
-        arguments = [assembly, "runtime-qualify", sdk, request.path],
-        inputs = depset(metadata + [request, config, inventory] + root_files.values() + build_trees.values(), transitive = feed.inputs),
+        extra_tools = tools,
+        transitive = feed.inputs,
+        arguments = ["runtime-qualify", tc.dotnet.path, assembly, sdk, request.path],
+        inputs = metadata + [request, config, inventory] + root_files.values() + build_trees.values(),
         outputs = [contract],
         env = env,
         execution_requirements = {"block-network": "1"},
@@ -116,7 +117,7 @@ def _root_group(path):
 _runtime_sync = rule(
     implementation = _sync,
     toolchains = [_SDK],
-    attrs = {
+    attrs = controller_attrs() | {
         "archive": attr.label(allow_single_file = True, mandatory = True),
         "revision": attr.string(mandatory = True),
         "version": attr.string(mandatory = True),
@@ -125,7 +126,7 @@ _runtime_sync = rule(
         "recipe": attr.label(allow_single_file = True, mandatory = True),
         "outputs": attr.label(allow_single_file = True, mandatory = True),
         "_common": attr.label(default = Label(":mappings.json"), allow_single_file = True),
-        "_runner": attr.label(default = Label("//tools/ProjectSync:runner"), cfg = "exec", allow_single_file = True),
+        "_runner": attr.label(default = Label(":contract_evaluator"), cfg = "exec", allow_single_file = True),
     },
 )
 
@@ -145,6 +146,7 @@ def runtime_sync(name, prefix, source, overlay, packages, constraints):
     """
     _runtime_sync(
         name = name,
+        controller = ":controller",
         archive = "@" + prefix + "_native//:source_archive",
         revision = source["revision"],
         version = source["version"],
