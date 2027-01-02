@@ -4,20 +4,25 @@ internal sealed partial class Scenario
     {
         const string arm = "linux-arm64", sdk = "11.0.101", runtime = "11.0.1";
         const string duplicate = "Duplicate SDK/runtime repository name", runtimeDuplicate = "Duplicate runtime repository name";
-        const string standalone = $"dotnet.sdk for source builds supports only version {sdk}";
+        const string standalone = $"dotnet_source.sdk supports only version {sdk}";
         const string web = ", kind = \"aspnetcore-standalone\"", core = ", kind = \"coreclr\"";
         const string stages = "labels(stages, @dotnet//:product)";
         const string all = "@dotnet//:all";
-        var original = Read(ModuleFile);
-        var prefix = original[..original.IndexOf("dotnet.sdk(", StringComparison.Ordinal)];
+        const string sourceModule = SdkExtensionModule + """
+            dotnet_source = use_extension("@rules_msbuild//msbuild/source_sdk:extensions.bzl", "dotnet_source")
+
+            """;
         void Declare(string kind, string attrs, string? extra = null)
         {
-            var register = kind == "runtime" ? "" : "register_toolchains(\"@dotnet//:all\")\n";
-            Write(ModuleFile, $"{prefix}dotnet.{kind}(name = \"dotnet\", {attrs})\n{extra}\nuse_repo(dotnet, \"dotnet\")\n{register}");
+            var register = kind == "runtime" ? "" : """
+                use_repo(dotnet_source, "dotnet_source_toolchains")
+                register_toolchains("@dotnet_source_toolchains//:all")
+                """;
+            Write(ModuleFile, $"{sourceModule}dotnet_source.{kind}(name = \"dotnet\", {attrs})\n{extra}\nuse_repo(dotnet_source, \"dotnet\")\n{register}\n");
         }
         void Source(string kind, string version, string options = "", string? conflict = null) =>
-            Declare(kind, $"source = True, version = \"{version}\", platforms = [\"{arm}\"]{options}",
-                conflict == null ? null : $"dotnet.sdk(source = True, name = \"{conflict}\", version = \"{sdk}\")");
+            Declare(kind, $"version = \"{version}\", platforms = [\"{arm}\"]{options}",
+                conflict == null ? null : $"dotnet_source.sdk(name = \"{conflict}\", version = \"{sdk}\")");
         void Reject(string message) => Contains(Fails("query", all), message);
         void Targets(params string[] targets)
         {
@@ -27,7 +32,7 @@ internal sealed partial class Scenario
         void Inventory(string version, string options, string package)
         {
             Source("runtime", version, options: options);
-            Append(ModuleFile, "use_repo(dotnet, \"dotnet_packages\")\n");
+            Append(ModuleFile, "use_repo(dotnet_source, \"dotnet_packages\")\n");
             Contains(BazelStdout("query", "@dotnet_packages//:all"), "//:" + package);
         }
 
@@ -57,7 +62,19 @@ internal sealed partial class Scenario
         var components = BazelStdout("query", stages);
         foreach (var stage in new[] { "runtime", "compiler" }) Contains(components, "//msbuild/source_sdk:" + stage + ".sh");
 
-        Declare("sdk", $"version = \"{sdk}\", platforms = [\"{Rid}\"]");
+        Write(ModuleFile, sourceModule + $$"""
+            dotnet_source.sdk(name = "producer", version = "{{sdk}}", platforms = ["linux-x64"], register = False)
+            use_repo(dotnet_source, "producer", "dotnet_source_toolchains")
+            dotnet.sdk(version = "{{sdk}}", platforms = ["{{Rid}}"])
+            use_repo(dotnet, "dotnet", "dotnet_toolchains")
+            """);
+        Contains(BazelStdout("query", "@producer//:all"), "//:product");
+        foreach (var hubName in new[] { "dotnet_toolchains", "dotnet_source_toolchains" })
+        {
+            var registrations = BazelStdout("query", $"@{hubName}//:all", "--output=build");
+            Check(!registrations.Contains("producer"), registrations);
+        }
+
         // Downloaded SDKs must work without source-worker prerequisites in the rules archive.
         var preflight = Path.Combine(Rules, "msbuild/source_sdk/preflight.sh");
         var pin = Path.Combine(Rules, "msbuild/source_native/debian-trixie.sha256");
@@ -70,6 +87,8 @@ internal sealed partial class Scenario
             var doctor = BazelStdout("run", "@dotnet//:doctor");
             Contains(doctor, $"SDK {sdk} (downloaded)");
             Contains(doctor, "remote_cache option found");
+            Check(!Directory.EnumerateDirectories(Path.Combine(OutputBase, "external"), "*+producer_inputs").Any(),
+                "Ordinary builds fetched source inputs");
             Directory.CreateDirectory(Temp + "/execroot");
             var storage = BazelStdout("run", "@dotnet//:doctor", "--", "--storage");
             Contains(storage, Temp + "/execroot");
@@ -83,51 +102,57 @@ internal sealed partial class Scenario
         }
 
         Write("global.json", JsonSerializer.Serialize(new { sdk = new { version = sdk, rollForward = "disable" } }));
-        Declare("sdk", "source = True, components = True, global_json = \"//:global.json\"");
+        Declare("sdk", "components = True, global_json = \"//:global.json\"");
         Contains(BazelStdout("query", stages), "//msbuild/source_sdk:compiler.sh");
-        Declare("sdk", "source = True, global_json = \"//:global.json\"");
+        Declare("sdk", "global_json = \"//:global.json\"");
         Check(BazelStdout("query", stages) == "", "Source SDK must default to the full VMR");
         foreach (var source in new[] { "True", "False" })
         {
             Declare("sdk", $"source = {source}, version = \"{sdk}\", runtime = \"standalone\"");
             Targets("doctor", "runtime", "sdk_registered", "sdk_runtime_registered", "sdk_layout");
         }
-        Declare("sdk", "source = True, version = \"10.0.100\"");
+        Declare("sdk", "version = \"10.0.100\"");
         Reject(standalone);
-        Declare("sdk", $"version = \"{sdk}\", runtime = \"standalone\", platforms = [\"linux-x64\"]");
+        Declare("sdk", $"source = False, version = \"{sdk}\", runtime = \"standalone\", platforms = [\"linux-x64\"]");
         Targets("sdk_registered", "sdk_runtime_registered", "sdk_layout");
-        Declare("sdk", $"source = True, version = \"{sdk}\", platforms = [\"linux-x64\"]");
+        Declare("sdk", $"version = \"{sdk}\", platforms = [\"linux-x64\"]");
         Targets("product", "archive", "sdk_registered");
-        Append(ModuleFile, "use_repo(dotnet, \"dotnet_toolchains\")\n");
-        var hub = BazelStdout("query", "@dotnet_toolchains//:all", "--output=build");
+        var hub = BazelStdout("query", "@dotnet_source_toolchains//:all", "--output=build");
         Contains(hub, "x86_64");
         Check(!hub.Contains("aarch64"), "Unexpected ARM64 registration for an x64 SDK");
         Contains(BazelStdout("query", "attr(exec_compatible_with, x86_64, @dotnet//:product)"), "//:product");
         Contains(BazelStdout("query", "attr(exec_compatible_with, x86_64, @dotnet//:controller)"), "//:controller");
-        Declare("runtime", $"source = True, version = \"{runtime}\", platforms = [\"linux-x64\"]{core}");
+        Declare("runtime", $"version = \"{runtime}\", platforms = [\"linux-x64\"]{core}");
         Targets("runtime", "runtime_packs");
+        Source("sdk", sdk, ", source = False");
+        Reject("source = False requires runtime");
         foreach (var option in new[] { "components", "split_fsharp" })
         {
-            Declare("sdk", $"version = \"{sdk}\", {option} = True");
+            Declare("sdk", $"version = \"{sdk}\", source = False, runtime = \"standalone\", {option} = True");
             Reject("require source = True");
         }
-        Source("sdk", sdk, ", split_fsharp = True");
+        // Reject invalid declarations before another SDK can read a missing pin.
+        Write(ModuleFile, sourceModule + $$"""
+            dotnet_source.sdk(name = "first", global_json = "//:missing.json")
+            dotnet_source.sdk(version = "{{sdk}}", split_fsharp = True)
+            use_repo(dotnet_source, "dotnet")
+            """);
         Reject("split_fsharp requires components = True");
-        Declare("runtime", $"version = \"{runtime}\"{web}");
-        Reject("aspnetcore-standalone requires source = True");
+        Source("sdk", sdk, ", releases_json = \"//:missing.json\"");
+        Reject("cannot be combined");
         foreach (var kind in new[] { "sdk", "runtime" })
         {
             Source(kind, kind == "sdk" ? sdk : runtime, ", metadata_urls = [\"https://example.invalid/releases.json\"]");
             Reject("Remove metadata_urls");
         }
-        foreach (var conflict in new[] { "dotnet", "dotnet_controller", "dotnet_inputs" })
+        foreach (var conflict in new[] { "dotnet", "dotnet_controller", "dotnet_inputs", "dotnet_source_toolchains" })
         {
             Source("sdk", sdk, conflict: conflict);
             Reject(duplicate + ": " + conflict);
         }
         Source("sdk", sdk, conflict: "dotnet_native");
         Targets("product");
-        Declare("runtime", $"source = True, version = \"{runtime}\"");
+        Declare("runtime", $"version = \"{runtime}\"");
         var products = BazelStdout("query", all);
         Contains(products, "//:runtime");
         Contains(products, "//:runtime_package");
@@ -142,7 +167,7 @@ internal sealed partial class Scenario
             Reject(runtimeDuplicate);
         }
         Source("runtime", "10.0.16", conflict: "dotnet_native_tools");
-        Append(ModuleFile, "use_repo(dotnet, \"dotnet_native_tools\")\n");
+        Append(ModuleFile, "use_repo(dotnet_source, \"dotnet_native_tools\")\n");
         Contains(BazelStdout("query", "@dotnet_native_tools//:all"), "//:product");
         Inventory(runtime, core, "microsoft.dotnet.xlifftasks__11.0.0-beta.26565.102");
         Inventory(runtime, web, "microsoft.dotnet.arcade.sdk__11.0.0-beta.26565.102");

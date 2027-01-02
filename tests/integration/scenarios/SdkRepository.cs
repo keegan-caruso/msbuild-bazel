@@ -40,10 +40,9 @@ internal sealed partial class Scenario
         Save("next.json", second);
         Write("global.json", """{"sdk":{"version":"11.0.101","rollForward":"disable"}}""");
         Write(ModuleFile, "bazel_dep(name=\"platforms\", version=\"1.1.0\")\n" + SdkExtensionModule + """
-            dotnet.sdk(name="producer", version="11.0.101", platforms=["linux-x64"], source=True, register=False)
             dotnet.sdk(name="preview", version="11.0.101", platforms=["linux-x64"], releases_json="//:next.json", register=False)
             dotnet.sdk(global_json="//:global.json", platforms=["linux-x64"], releases_json="//:stable.json")
-            use_repo(dotnet, "producer", "preview", "dotnet_toolchains")
+            use_repo(dotnet, "preview", "dotnet_toolchains")
             """);
         Write("identity.bzl", """
             _sdk = "@rules_msbuild//msbuild:toolchain_type"
@@ -69,12 +68,10 @@ internal sealed partial class Scenario
             Bazel([.. request, .. flags]);
             var root = BazelStdout("info", "execution_root").Trim();
             Check(Read(Path.Combine(root, Read("bazel-bin/selected.txt"))) == marker, "Wrong SDK selected");
-            Check(!Directory.EnumerateDirectories(Path.Combine(OutputBase, "external"), "*+producer_inputs").Any(),
-                "Ordinary builds fetched source inputs");
         }
 
         var hub = BazelStdout("query", "@dotnet_toolchains//:all", "--output=build");
-        Check(!hub.Contains("producer") && !hub.Contains("preview"), hub);
+        Check(!hub.Contains("preview"), hub);
         Verify("stable");
         Verify("candidate", "--extra_toolchains=@preview//:sdk_linux_x64");
         Verify("stable");
@@ -88,8 +85,6 @@ internal sealed partial class Scenario
         second["releases"]![0]!["sdk"]!["files"]![0]!["hash"] = new string('0', 128);
         Save("stable.json", second);
         Contains(Fails(request), "Checksum");
-        Replace(ModuleFile, "releases_json=\"//:stable.json\"", "source=True, releases_json=\"//:stable.json\"");
-        Contains(Fails(request), "cannot be combined");
     }
 
     public void SdkExtension()
@@ -129,22 +124,23 @@ internal sealed partial class Scenario
         }
 
         CheckCase("version=\"11.0.100\"", metadataVersion: "11.0.100", metadataRuntime: "11.0.0");
-        Append(ModuleFile, "dotnet.sdk(source=True,name=\"dotnet_linux_arm64\",version=\"11.0.101\")\n");
+        Append(ModuleFile, "dotnet.sdk(name=\"dotnet_linux_arm64\",version=\"11.0.101\")\n");
         Contains(Fails("query", "@dotnet//:all"), "Duplicate SDK/runtime repository name: dotnet_linux_arm64");
         CheckCase("version=\"10.0.400\"");
         CheckCase();
         CheckCase("version=\"10.0.400\",global_json=\"//:global.json\"", error: "Specify exactly one");
         CheckCase("register=True", error: "Specify exactly one");
-        CheckCase("version=\"11.0.101\",components=True", error: "require source = True");
-        CheckCase("version=\"11.0.101\",runtime=\"standalone\"", error: "Remove metadata_urls");
+        foreach (var option in new[] { "source", "components", "split_fsharp" })
+            CheckCase($"version=\"11.0.101\",{option}=True", error: option);
+        CheckCase("version=\"11.0.101\",runtime=\"standalone\"", error: "runtime");
         CheckCase("version=\"11.0.101\",releases_json=\"//:missing.json\"", error: "cannot be combined");
         // The first declaration cannot resolve. A later conflict must still fail before any reads.
         Write(ModuleFile, SdkExtensionModule + """
             dotnet.sdk(name="first", global_json="//:missing.json")
-            dotnet.sdk(source=True, version="11.0.101", split_fsharp=True)
+            dotnet.sdk(version="11.0.101", global_json="//:global.json")
             use_repo(dotnet, "dotnet")
             """);
-        Contains(Fails("query", "@dotnet//:all"), "split_fsharp requires components = True");
+        Contains(Fails("query", "@dotnet//:all"), "Specify exactly one");
         CheckCase(options: ["--repo_env=RULES_MSBUILD_SDK_UPDATE=missing:request"], error: "root module: missing");
         CheckCase("version=\"10.0.400\"", options: ["--repo_env=RULES_MSBUILD_SDK_UPDATE=dotnet:request"],
             error: "edit the exact version pin");
@@ -186,6 +182,8 @@ internal sealed partial class Scenario
         QueryCase("dotnet.runtime(name=\"runtime\",version=\"10.0.0\",platforms=[\"unknown\"])",
             error: "Unsupported runtime platform");
         QueryCase("dotnet.runtime(name=\"runtime\",version=\"10.0.0\",kind=\"unknown\")", error: "kind");
+        QueryCase("dotnet.runtime(name=\"runtime\",version=\"11.0.1\",source=True)", error: "source");
+        QueryCase("dotnet.runtime(name=\"runtime\",version=\"11.0.1\",kind=\"aspnetcore-standalone\")", error: "kind");
         QueryCase("dotnet.runtime(name=\"runtime\",version=\"42.0.7\",kind=\"aspnetcore\",metadata_urls=[METADATA])",
             error: "Release metadata must identify exactly one aspnetcore");
     }
